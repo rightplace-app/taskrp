@@ -1,0 +1,45 @@
+/* Task table: copied from the Seed Spreadsheet's sheet.css, names changed to the Task BEM block. */
+.comp-task-table {
+  --task-wash: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --task-tile: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --task-line: color-mix(in srgb, var(--foreground) 11%, transparent);
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 48px; /* clears the floating Task toolbar */
+  color: var(--foreground);
+  background: var(--background);
+}
+.comp-task-table__rail { position: relative; flex: none; max-width: min(360px, 42%); padding: 7px; border-right: 1px solid var(--task-line); }
+.comp-task-table__group-heading { margin: 13px 6px 5px; font-weight: 600; color: var(--muted-foreground); }
+.comp-task-table__list { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px; border-radius: var(--radius); text-align: left; }
+.comp-task-table__list:hover, .comp-task-table__list[aria-current="page"] { background: var(--task-wash); }
+.comp-task-table__list[aria-current="page"] .comp-task-table__list-name { font-weight: 550; }
+.comp-task-table__nav-icon { display: grid; flex: none; width: 25px; height: 25px; place-items: center; border: 1px solid var(--task-line); border-radius: max(3px, calc(var(--radius) - 1px)); background: var(--task-tile); }
+.comp-task-table__nav-icon svg { width: 14px; height: 14px; opacity: .75; }
+.comp-task-table__list-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.comp-task-table__count { margin-right: 3px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.comp-task-table__workspace { display: flex; flex: 1; min-width: 0; flex-direction: column; container: workspace / inline-size; isolation: isolate; }
+.comp-task-table__table { flex: 1; min-height: 0; overflow: hidden; }
+.comp-task-table__row--focused td:not(.bg-selection) { background-color: color-mix(in srgb, var(--foreground) 5%, var(--card)); }
+.comp-task-table__row--focused td:first-child { box-shadow: inset 2px 0 var(--muted-foreground); }
+.comp-task-table__title-cell { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.comp-task-table__toggle, .comp-task-table__toggle-space { display: inline-grid; flex: none; width: 16px; height: 16px; place-items: center; }
+.comp-task-table__toggle { border-radius: 3px; opacity: .8; }
+.comp-task-table__toggle:hover { background: var(--task-wash); opacity: 1; }
+.comp-task-table__chevron--open { transform: rotate(90deg); }
+.comp-task-table__title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-table__title--done { text-decoration: line-through; opacity: .7; }
+.comp-task-table__status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.comp-task-table__labels { display: inline-flex; flex-wrap: nowrap; gap: 8px; overflow: hidden; }
+.comp-task-table__label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); white-space: nowrap; }
+.comp-task-table__label-dot { width: 8px; height: 8px; border-radius: 50%; }
+.comp-task-table__updated { color: var(--muted-foreground); }
+.comp-task-table__add { flex-shrink: 0; }
+@container workspace (max-width: 300px) { .comp-task-table__add span { display: none; } }
+
+/* group actions (only when the store offers groups) */
+.comp-task-table__group-add { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 5px; border-radius: var(--radius); text-align: left; color: var(--muted-foreground); }
+.comp-task-table__group-add:hover { background: var(--task-wash); color: var(--foreground); }
+.comp-task-table__group-input { flex: 1; min-width: 0; height: 24px; padding: 0 4px; }
+.comp-task-table__group-hint { margin: 4px 6px 0; font-size: 0.9em; line-height: 1.35; color: var(--muted-foreground); }

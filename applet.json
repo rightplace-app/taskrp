@@ -1,0 +1,2202 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm",
+    "commands": [
+      "cmd_appcache_get",
+      "cmd_fs_list_entries",
+      "cmd_fs_read_file",
+      "cmd_get_project",
+      "cmd_get_resource",
+      "cmd_list_projects",
+      "cmd_list_resources_by_type"
+    ]
+  },
+  "id": "@rightplace/stage",
+  "version": "0.4.2",
+  "package": {
+    "sdkVersion": "^0.1.0",
+    "minHostVersion": "1.0.0-rc.20",
+    "publisher": {
+      "name": "RightPlace"
+    },
+    "requiresPlatformApi": {
+      "methods": 1
+    }
+  },
+  "name": "Task",
+  "author": "RightPlace Team",
+  "icon": "GalleryVerticalEnd",
+  "color": "#64748b",
+  "category": "Operations",
+  "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/stage.listSummaries to find a board and @rightplace/stage.getStage to read its tasks tree. Use @rightplace/stage.create or @rightplace/stage.update to manage boards and @rightplace/stage.addTask, @rightplace/stage.updateTask, or @rightplace/stage.moveTask to manage tasks. The destructive tools @rightplace/stage.delete and @rightplace/stage.deleteTask are disabled by default and require user opt-in.",
+  "maturity": "alpha",
+  "systemApplet": false,
+  "resourceTypes": [
+    "task"
+  ],
+  "tabs": [
+    { "id": "content", "label": "Browse" },
+    { "id": "agent" },
+    { "id": "settings", "mountApplet": true }
+  ],
+  "scopes": [
+    "stage:read",
+    "stage:write",
+    "stage:delete",
+    "events:emit",
+    "resources:read",
+    "resources:write",
+    "resource:config:write",
+    "filesystem:read",
+    "filesystem:write",
+    "fs:project",
+    "fs:project:write",
+    "system:sidecar",
+    "native:capabilities",
+    "appcache:read",
+    "appcache:write"
+  ],
+  "nativeCapabilities": {
+    "isolatedMethods": [
+      "@rightplace/stage.health",
+      "@rightplace/stage.update",
+      "@rightplace/stage.delete",
+      "@rightplace/stage.getStage",
+      "@rightplace/stage.addTask",
+      "@rightplace/stage.updateTask",
+      "@rightplace/stage.deleteTask",
+      "@rightplace/stage.moveTask",
+      "@rightplace/stage.exportGraph",
+      "@rightplace/stage.extractKnowledge",
+      "@rightplace/stage.saveFile",
+      "@rightplace/stage.resolveFilePath",
+      "@rightplace/stage.gcFiles",
+      "@rightplace/stage.listLabels",
+      "@rightplace/stage.createLabel",
+      "@rightplace/stage.updateLabel",
+      "@rightplace/stage.deleteLabel",
+      "@rightplace/stage.seedLabels",
+      "@rightplace/stage.notifyUpdated",
+      "@rightplace/stage.resolveFolders"
+    ],
+    "browserIsolatedMethods": [
+      "@rightplace/stage.health",
+      "@rightplace/stage.update",
+      "@rightplace/stage.delete",
+      "@rightplace/stage.getStage",
+      "@rightplace/stage.addTask",
+      "@rightplace/stage.updateTask",
+      "@rightplace/stage.deleteTask",
+      "@rightplace/stage.moveTask",
+      "@rightplace/stage.addComment",
+      "@rightplace/stage.editComment",
+      "@rightplace/stage.deleteComment",
+      "@rightplace/stage.listComments",
+      "@rightplace/stage.appendLog",
+      "@rightplace/stage.listLog",
+      "@rightplace/stage.markRead",
+      "@rightplace/stage.commentSummaries",
+      "@rightplace/stage.listAttachments",
+      "@rightplace/stage.addAttachment",
+      "@rightplace/stage.removeAttachment",
+      "@rightplace/stage.attachmentCounts",
+      "@rightplace/stage.exportGraph",
+      "@rightplace/stage.extractKnowledge",
+      "@rightplace/stage.bootstrap",
+      "@rightplace/stage.saveFile",
+      "@rightplace/stage.resolveFilePath",
+      "@rightplace/stage.gcFiles",
+      "@rightplace/stage.listLabels",
+      "@rightplace/stage.createLabel",
+      "@rightplace/stage.updateLabel",
+      "@rightplace/stage.deleteLabel",
+      "@rightplace/stage.seedLabels",
+      "@rightplace/stage.initializeBoard",
+      "@rightplace/stage.notifyUpdated",
+      "@rightplace/stage.resolveFolders"
+    ]
+  },
+  "providers": [
+    {
+      "id": "@rightplace/stage",
+      "role": "knowledge",
+      "schemaVersion": 1,
+      "resourceTypes": [
+        "task"
+      ],
+      "method": "@rightplace/stage.extractKnowledge",
+      "operations": [
+        "extractKnowledge"
+      ]
+    }
+  ],
+  "categories": [
+    {
+      "id": "stages",
+      "label": "Boards"
+    },
+    {
+      "id": "tasks",
+      "label": "Tasks"
+    },
+    {
+      "id": "system",
+      "label": "System"
+    },
+    {
+      "id": "events",
+      "label": "Events"
+    },
+    {
+      "id": "activity",
+      "label": "Activity"
+    },
+    {
+      "id": "attachments",
+      "label": "Attachments"
+    },
+    {
+      "id": "files",
+      "label": "Files"
+    },
+    {
+      "id": "labels",
+      "label": "Labels"
+    },
+    {
+      "id": "graph",
+      "label": "Graph"
+    },
+    {
+      "id": "knowledge",
+      "label": "Knowledge"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/stage.health",
+      "category": "system",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for stage sidecar registration. Returns ok + applet id + sidecar pid + node version + timestamp. No params required.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "nodeVersion": {
+            "type": "string"
+          },
+          "serverTs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid",
+          "nodeVersion",
+          "serverTs"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata",
+        "health"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.getResourceContext",
+      "category": "system",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Custom `rprp context resource` body for a task resource — surfaces the resource row + any stage / project pointers found in configJson.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "folderPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata",
+        "context"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.create",
+      "category": "stages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Create a Stage board Resource in the given project.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "projectId",
+          "operationId",
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.update",
+      "category": "stages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Update Stage metadata.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "canvasJson": {
+                "type": "string"
+              },
+              "archived": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.delete",
+      "category": "stages",
+      "permission": "stage:delete",
+      "defaultEnabled": false,
+      "description": "Delete this Stage board and its resource-owned files.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:destructive"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.listSummaries",
+      "category": "stages",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List selected Stage resource summaries, including unavailable selected resources.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "projectFolder": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.getStage",
+      "category": "stages",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Read this Stage resource's durable board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.addTask",
+      "category": "tasks",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Add a task to the bound Stage board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "parentId": {
+                "type": "string"
+              },
+              "afterId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.updateTask",
+      "category": "tasks",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Update a task on the bound Stage board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "resources": {
+                "type": "array",
+                "items": {}
+              },
+              "places": {
+                "type": "array",
+                "items": {}
+              },
+              "tabs": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "taskId",
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.deleteTask",
+      "category": "tasks",
+      "permission": "stage:delete",
+      "defaultEnabled": false,
+      "description": "Delete a task and its children from the bound Stage board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "taskId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:destructive"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.moveTask",
+      "category": "tasks",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Move a task within the bound Stage tree.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "taskId": {
+                "type": "string"
+              },
+              "newParentId": {
+                "type": "string"
+              },
+              "afterId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "taskId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.addComment",
+      "category": "activity",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Add a comment to a task. Body is markdown.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "stageId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "taskId",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "authorKind": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "taskId",
+          "body",
+          "author",
+          "authorKind",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.editComment",
+      "category": "activity",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Edit the body of an existing comment.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "taskId",
+          "commentId",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "authorKind": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "taskId",
+          "body",
+          "author",
+          "authorKind",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.deleteComment",
+      "category": "activity",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Delete a comment by id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "commentId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.listComments",
+      "category": "activity",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List comments for a task (oldest first).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "taskId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stageId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body": {
+              "type": "string"
+            },
+            "author": {
+              "type": "string"
+            },
+            "authorKind": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "taskId",
+            "body",
+            "author",
+            "authorKind",
+            "createdAt",
+            "updatedAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.appendLog",
+      "category": "activity",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Append an entry to a task's activity log. Use this to record what you did to a task (e.g. \"completed the implementation\").",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string",
+            "description": "Id of the task this log entry is about."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Human-readable activity line, e.g. \"ran the test suite\"."
+          },
+          "action": {
+            "type": "string",
+            "description": "Short machine tag: created | status | title | label | comment | custom."
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "stageId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Who performed the action. Defaults to \"Agent\"."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          },
+          "meta": {}
+        },
+        "required": [
+          "taskId",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "authorKind": {
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "taskId",
+          "action",
+          "message",
+          "author",
+          "authorKind",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.listLog",
+      "category": "activity",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List a task's activity log (oldest first).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "taskId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stageId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "action": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "author": {
+              "type": "string"
+            },
+            "authorKind": {
+              "type": "string"
+            },
+            "meta": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "createdAt": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "taskId",
+            "action",
+            "message",
+            "author",
+            "authorKind",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.markRead",
+      "category": "activity",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Mark a task's comments as read up to now (clears the unread badge).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "readAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "readAt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.commentSummaries",
+      "category": "activity",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "For each taskId, return comment total, unread count (comments newer than last read, not authored by the user), and last comment time.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "taskIds"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string"
+            },
+            "total": {
+              "type": "number"
+            },
+            "unread": {
+              "type": "number"
+            },
+            "lastCommentAt": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "taskId",
+            "total",
+            "unread",
+            "lastCommentAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.listAttachments",
+      "category": "attachments",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List files attached to a task (oldest first).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "hash": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "ext": {
+              "type": "string"
+            },
+            "mime": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number"
+            },
+            "relPath": {
+              "type": "string"
+            },
+            "addedAt": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "hash",
+            "name",
+            "ext",
+            "mime",
+            "size",
+            "relPath",
+            "addedAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.addAttachment",
+      "category": "attachments",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Register a file as attached to a task. Bytes must already be stored in files/. Upserts by hash (no duplicate entry for the same content on one task).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "hash": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "ext": {
+                "type": "string"
+              },
+              "mime": {
+                "type": "string"
+              },
+              "size": {
+                "type": "number"
+              },
+              "relPath": {
+                "type": "string"
+              },
+              "addedAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "hash",
+              "name",
+              "ext",
+              "mime",
+              "size",
+              "relPath"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "taskId",
+          "meta"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ext": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "relPath": {
+            "type": "string"
+          },
+          "addedAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hash",
+          "name",
+          "ext",
+          "mime",
+          "size",
+          "relPath",
+          "addedAt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.removeAttachment",
+      "category": "attachments",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Remove a task's attachment registry entry by hash. The stored bytes are kept (a hash may be shared).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "hash"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.attachmentCounts",
+      "category": "attachments",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "For each taskId, return the number of files attached (powers the card paperclip indicator).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "taskIds"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string"
+            },
+            "count": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "taskId",
+            "count"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.exportGraph",
+      "category": "graph",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Export one opaque Stage snapshot for Graph.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ],
+      "maxResultBytes": 16777216
+    },
+    {
+      "name": "@rightplace/stage.listLegacy",
+      "category": "stages",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List unadopted legacy boards in one selected project without moving their files.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.adoptLegacy",
+      "category": "stages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Adopt an existing Stage board folder without moving or replacing its files.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          },
+          "folderName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "operationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "folderName",
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.extractKnowledge",
+      "category": "knowledge",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Return one paginated Stage task projection for Knowledge.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string",
+            "const": "extractKnowledge"
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "unitKey": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "unitKey",
+              "offset"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "resourceId",
+          "operation",
+          "params"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.bootstrap",
+      "category": "stages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Initialize a missing Stage board for an owned task Resource without replacing retained data.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ],
+      "maxResultBytes": 16777216
+    },
+    {
+      "name": "@rightplace/stage.seedLabels",
+      "category": "stages",
+      "permission": "stage:write",
+      "defaultEnabled": false,
+      "description": "Internal: copy the project shared legacy labels (rightplace/stages/shared/labels.json) into this Stage board folder unless it already has labels.json. Called by adoptLegacy.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "folderPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "folderPath"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.initializeBoard",
+      "category": "stages",
+      "permission": "stage:write",
+      "defaultEnabled": false,
+      "description": "Internal: initialize the Stage board of this task Resource (bootstrap without the board notification). Called by adoptLegacy.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.notifyUpdated",
+      "category": "stages",
+      "permission": "stage:write",
+      "defaultEnabled": false,
+      "description": "Internal: emit the board notification (@rightplace/stage.updated) for this task Resource. Called by adoptLegacy after it records its receipt.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "stageId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "stageId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.resolveFolders",
+      "category": "stages",
+      "permission": "stage:read",
+      "defaultEnabled": false,
+      "description": "Internal: resolve project-relative folder paths against this task Resource's project folder (Core resolvePath, symlinks canonicalised). Called by adoptLegacy for its claimed-folder match.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "resourceId",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.saveFile",
+      "category": "files",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Save bytes in this Stage resource's files directory.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        "required": [
+          "filename",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "string"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.resolveFilePath",
+      "category": "files",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Resolve a Stage-relative file under its bound resource folder.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "relativePath": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "relativePath"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "string"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.gcFiles",
+      "category": "files",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Remove unreferenced files from this Stage resource only.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "referencedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "referencedPaths"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "integer"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.listLabels",
+      "category": "labels",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Read labels for this Stage board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {}
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.createLabel",
+      "category": "labels",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Create a label for this Stage board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.updateLabel",
+      "category": "labels",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Update a label for this Stage board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "labelId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "labelId",
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/stage.deleteLabel",
+      "category": "labels",
+      "permission": "stage:delete",
+      "defaultEnabled": false,
+      "description": "Delete a label from this Stage board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "labelId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "labelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:destructive"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/stage.health",
+    "@rightplace/stage.create",
+    "@rightplace/stage.update",
+    "@rightplace/stage.delete",
+    "@rightplace/stage.listSummaries",
+    "@rightplace/stage.getStage",
+    "@rightplace/stage.addTask",
+    "@rightplace/stage.updateTask",
+    "@rightplace/stage.deleteTask",
+    "@rightplace/stage.moveTask",
+    "@rightplace/stage.addComment",
+    "@rightplace/stage.listComments",
+    "@rightplace/stage.appendLog",
+    "@rightplace/stage.listLog",
+    "@rightplace/stage.commentSummaries",
+    "@rightplace/stage.listAttachments",
+    "@rightplace/stage.addAttachment",
+    "@rightplace/stage.exportGraph",
+    "@rightplace/stage.listLegacy",
+    "@rightplace/stage.adoptLegacy",
+    "@rightplace/stage.extractKnowledge",
+    "@rightplace/stage.bootstrap",
+    "@rightplace/stage.saveFile",
+    "@rightplace/stage.resolveFilePath",
+    "@rightplace/stage.gcFiles",
+    "@rightplace/stage.listLabels",
+    "@rightplace/stage.createLabel",
+    "@rightplace/stage.updateLabel",
+    "@rightplace/stage.deleteLabel"
+  ],
+  "toolVersion": "2026-05-08-200000",
+  "events": {
+    "publishes": [
+      "@rightplace/stage.updated"
+    ],
+    "subscribes": [
+      "resource-updated",
+      "stage-changed"
+    ]
+  },
+  "outboundUrl": [],
+  "folderTemplate": "rightplace/stages/{slug}",
+  "addForm": {
+    "fields": [
+      {
+        "id": "name-env",
+        "type": "rp-name-env",
+        "key": "_meta",
+        "label": ""
+      },
+      {
+        "id": "description",
+        "type": "textarea",
+        "key": "description",
+        "label": "Description (optional)",
+        "placeholder": "What this board tracks..."
+      }
+    ]
+  },
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "skills": [
+    {
+      "id": "update-task",
+      "title": "Update or Rename a Task",
+      "description": "Use when the user says \"rename this task\", \"rename the task in <project> to X\", \"mark this task done\", \"change the task status\", or \"update the task's notes\". Changes a stage task's title, status, or body. Calls @rightplace/stage.updateTask with the task fields nested under `input` — NOT the project-level rightplace_update_task tool.",
+      "path": "skills/update-task.md",
+      "requires": [
+        {
+          "method": "@rightplace/stage.getStage"
+        },
+        {
+          "method": "@rightplace/stage.updateTask"
+        },
+        {
+          "method": "@rightplace/stage.moveTask"
+        }
+      ]
+    },
+    {
+      "id": "add-content-block",
+      "title": "Add Content Block to a Task",
+      "description": "Use when the user says \"add notes to this task\", \"link a doc to this task\", \"attach the place/tab to the task\", or \"put a card body on the task\". Appends rich content to a stage task — TipTap HTML, attached resource references, place pointers, or open-tab references.",
+      "path": "skills/add-content-block.md",
+      "requires": [
+        {
+          "method": "@rightplace/stage.updateTask"
+        }
+      ]
+    },
+    {
+      "id": "compose-stage-workflow",
+      "title": "Compose a Task Workflow",
+      "description": "Use when the user asks to \"set up a board for X\", \"scaffold a workflow with tasks\", \"create a kanban for <project>\", or \"build a stage with these tasks\". Builds a kanban-style stage that orchestrates a multi-step workflow — creates the stage, adds the structural tasks (parents + children), and seeds initial labels.",
+      "path": "skills/compose-stage-workflow.md",
+      "requires": [
+        {
+          "method": "@rightplace/stage.create"
+        },
+        {
+          "method": "@rightplace/stage.addTask"
+        },
+        {
+          "method": "@rightplace/stage.updateTask"
+        },
+        {
+          "method": "@rightplace/stage.delete"
+        },
+        {
+          "method": "@rightplace/stage.deleteTask"
+        }
+      ]
+    },
+    {
+      "id": "read-stage-tasks",
+      "title": "Read Tasks on a Board",
+      "description": "Use when the user asks \"what tasks do I have\", \"what tasks do I have in stage X\", \"show me the kanban\", \"list my tasks in <project>\", \"what's open in <stage>\", or \"list pending work\". Inspects what tasks live in a stage — titles, statuses, child tasks, attached tabs/resources. THE default read-path for the word \"task\" in RightPlace.",
+      "path": "skills/read-stage-tasks.md",
+      "requires": [
+        {
+          "method": "@rightplace/stage.listSummaries"
+        },
+        {
+          "method": "@rightplace/stage.getStage"
+        }
+      ]
+    },
+    {
+      "id": "inspect-stage-events",
+      "title": "Inspect Task Events",
+      "description": "Use when the user asks \"why did the stage just refresh?\", \"what is this stage applet listening for?\", \"what events trigger a stage reload?\", or \"trace the stage event flow\". Surfaces what the stage applet is observing — `resource-updated` and `stage-changed` events flow into the panel and trigger reload paths.",
+      "path": "skills/inspect-stage-events.md",
+      "requires": [
+        {
+          "method": "@rightplace/stage.listSummaries"
+        },
+        {
+          "method": "@rightplace/stage.create"
+        },
+        {
+          "method": "@rightplace/stage.update"
+        },
+        {
+          "method": "@rightplace/stage.delete"
+        },
+        {
+          "method": "@rightplace/stage.addTask"
+        },
+        {
+          "method": "@rightplace/stage.updateTask"
+        },
+        {
+          "method": "@rightplace/stage.deleteTask"
+        },
+        {
+          "method": "@rightplace/stage.moveTask"
+        }
+      ]
+    },
+    {
+      "id": "manage-task-activity",
+      "title": "Comment on a Task & Record Activity",
+      "description": "Use when the user says \"comment on this task\", \"leave a note on the task\", \"log what you did\", or when you (the agent) want to record progress onto a stage task. Adds comments (markdown) and writes activity-log entries via @rightplace/stage.addComment / @rightplace/stage.appendLog, keyed by taskId.",
+      "path": "skills/manage-task-activity.md",
+      "requires": [
+        {
+          "method": "@rightplace/stage.getStage"
+        },
+        {
+          "method": "@rightplace/stage.appendLog"
+        },
+        {
+          "method": "@rightplace/stage.listLog"
+        },
+        {
+          "method": "@rightplace/stage.addComment"
+        },
+        {
+          "method": "@rightplace/stage.listComments"
+        }
+      ]
+    }
+  ]
+}

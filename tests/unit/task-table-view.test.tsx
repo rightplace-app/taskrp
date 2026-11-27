@@ -1,0 +1,331 @@
+// @vitest-environment jsdom
+// The Task table view: group rail, indented rows, expand / collapse, selection, context menu, "New task".
+// SmartTable is replaced by a plain table that renders the same columns and `data-row-key` cells; the
+// store is a spy, so the test also proves that merely showing and selecting rows never writes the board.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Label, Task } from "../../src/compat/stageAtoms";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ui = vi.hoisted(() => ({ values: new Map<string, unknown>(), writes: [] as Array<[string, unknown]>, confirm: vi.fn(async (_options: unknown) => true) }));
+vi.mock("@rightplace/ui", async (original) => ({ ...await original<typeof import("@rightplace/ui")>(), useConfirm: () => ui.confirm }));
+
+vi.mock("@rightplace/applet-sdk/v2", async () => {
+  const React = await import("react");
+  return {
+    useAppletUiState: <T,>(_ctx: unknown, key: string, initial: T) => {
+      const [value, setValue] = React.useState<T>(() => (ui.values.has(key) ? (ui.values.get(key) as T) : initial));
+      return [value, (next: T) => { ui.writes.push([key, next]); setValue(next); }] as const;
+    },
+  };
+});
+vi.mock("@rightplace/applet-host-compat/compat/appletCtx", () => ({ useAppletCtx: () => ({ resourceId: "res-1" }) }));
+vi.mock("../../src/pages/stages/TaskDetailEditor", () => ({ relativeTime: () => "2h ago" }));
+vi.mock("@rightplace/smart-table", () => ({
+  SmartTable: (props: {
+    data: Array<Record<string, unknown>>;
+    columns: Array<{ id: string; header: string; cell?: (arg: { row: never }) => unknown }>;
+    rowKey: string;
+    rowClassName?: (row: never, index: number) => string;
+    rowAnchor?: (row: never, key: string) => { type: string; label: string };
+    toolbarRight?: unknown;
+    emptyMessage?: string;
+  }) => (
+    <div className="mock-smart-table">
+      <div className="mock-toolbar">{props.toolbarRight as never}</div>
+      {props.data.length === 0 && <p className="mock-empty">{props.emptyMessage}</p>}
+      <table><tbody>
+        {props.data.map((row, index) => {
+          const key = String(row[props.rowKey]);
+          const anchor = props.rowAnchor?.(row as never, key);
+          return (
+            <tr key={key} data-rp-id={key} data-rp-type={anchor?.type} data-rp-label={anchor?.label} className={props.rowClassName?.(row as never, index)}>
+              {props.columns.map((column) => (
+                <td key={column.id} data-row-key={key} data-column={column.id}>{column.cell ? (column.cell({ row: row as never }) as never) : null}</td>
+              ))}
+            </tr>
+          );
+        })}
+      </tbody></table>
+    </div>
+  ),
+}));
+
+import { TaskTableView, type StatusVisual } from "../../src/table/TaskTableView";
+import type { TaskStore } from "../../src/table/TaskStore";
+import { createMemoryGroupStore } from "../../src/table/memoryGroupStore";
+
+const task = (id: string, over: Partial<Task> = {}): Task => ({
+  id, title: id.toUpperCase(), status: "todo", labels: [], resources: [], places: [], tabs: [], createdAt: 1, updatedAt: 2, children: [], ...over,
+});
+const tree: Task[] = [task("a", { children: [task("a1", { children: [task("a1x")] })] }), task("b", { status: "done", labels: ["l1"] })];
+const labels: Label[] = [{ id: "l1", name: "Urgent", color: "#f00" }];
+const Dot = () => null;
+const statuses: StatusVisual[] = (["backlog", "todo", "in-progress", "review", "done"] as const).map((value) => ({ value, label: value, Icon: Dot, className: "" }));
+
+let host: HTMLDivElement;
+let root: Root;
+let store: TaskStore;
+const handlers = { onFocus: vi.fn(), onUnfocus: vi.fn(), onEditClick: vi.fn(), onReload: vi.fn(async () => {}), onNewLabel: vi.fn(), onContextMenu: vi.fn() };
+
+async function show(over: Partial<Parameters<typeof TaskTableView>[0]> = {}) {
+  await act(async () => {
+    root.render(
+      <TaskTableView tasks={tree} allTasks={tree} filtering={false} focusedTaskId={null} labels={labels} labelsMap={{ l1: labels[0] }}
+        statuses={statuses} rightPanelWidth={0} store={store} promptTarget={null} {...handlers} {...over} />,
+    );
+  });
+}
+const rowIds = () => Array.from(host.querySelectorAll("tr[data-rp-id]")).map((row) => row.getAttribute("data-rp-id"));
+const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+
+beforeEach(() => {
+  ui.values.clear();
+  ui.writes.length = 0;
+  ui.confirm.mockReset().mockResolvedValue(true);
+  Object.values(handlers).forEach((fn) => fn.mockClear());
+  store = { addTask: vi.fn(async () => task("new")), updateTask: vi.fn(async () => {}), deleteTask: vi.fn(async () => {}) };
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+describe("Task table view", () => {
+  it("shows every task as an indented row with status, labels and updated time", async () => {
+    await show();
+    expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
+    const sub = host.querySelector('tr[data-rp-id="a1x"] .comp-task-table__title-cell') as HTMLElement;
+    expect(sub.style.paddingLeft).toBe("40px");
+    expect(host.querySelector('tr[data-rp-id="b"] [data-column="status"]')?.textContent).toBe("done");
+    expect(host.querySelector('tr[data-rp-id="b"] [data-column="labels"]')?.textContent).toBe("Urgent");
+    expect(host.querySelector('tr[data-rp-id="b"] [data-column="updated"]')?.textContent).toBe("2h ago");
+  });
+
+  it("tags each row and each group item for the context selector", async () => {
+    await show();
+    const row = host.querySelector('tr[data-rp-id="a"]')!;
+    expect(row.getAttribute("data-rp-type")).toBe("stage.task");
+    expect(row.getAttribute("data-rp-label")).toBe("A");
+    const group = host.querySelector('[data-rp-id="group:tasks"]')!;
+    expect(group.getAttribute("data-rp-type")).toBe("stage.group");
+    expect(group.getAttribute("data-rp-label")).toBe("Tasks");
+  });
+
+  it("lists All tasks and the default group Tasks, each with the task count including subtasks", async () => {
+    await show();
+    const lists = Array.from(host.querySelectorAll(".comp-task-table__list"));
+    expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["All tasks", "Tasks"]);
+    expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent)).toEqual(["4", "4"]);
+    expect(lists[0].getAttribute("aria-current")).toBe("page");
+  });
+
+  it("selecting the Tasks group keeps every task and remembers the choice per resource", async () => {
+    await show();
+    await click(host.querySelector('[data-rp-id="group:tasks"]')!);
+    expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
+    expect(ui.writes).toContainEqual(["rp:stageTableGroup:res-1", "tasks"]);
+  });
+
+  it("reads a stored group that no longer exists as All tasks", async () => {
+    ui.values.set("rp:stageTableGroup:res-1", "deleted-group");
+    await show();
+    expect(host.querySelector(".comp-task-table__list[aria-current='page'] .comp-task-table__list-name")?.textContent).toBe("All tasks");
+  });
+
+  it("collapses and expands subtasks with the chevron and remembers it", async () => {
+    await show();
+    await click(host.querySelector('tr[data-rp-id="a"] .comp-task-table__toggle')!);
+    expect(rowIds()).toEqual(["a", "b"]);
+    expect(ui.writes).toContainEqual(["rp:stageTableCollapsed:res-1", ["a"]]);
+    await click(host.querySelector('tr[data-rp-id="a"] .comp-task-table__toggle')!);
+    expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
+    expect(handlers.onFocus).not.toHaveBeenCalled();
+  });
+
+  it("opens a stored collapsed state, but shows all matches while a filter is active", async () => {
+    ui.values.set("rp:stageTableCollapsed:res-1", ["a"]);
+    await show();
+    expect(rowIds()).toEqual(["a", "b"]);
+    await show({ filtering: true });
+    expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
+  });
+
+  it("shows the filtered tree it is given and keeps the parent of a matching subtask", async () => {
+    const filtered = [task("a", { children: [task("a1", { children: [task("a1x")] })] })];
+    await show({ tasks: filtered, filtering: true });
+    expect(rowIds()).toEqual(["a", "a1", "a1x"]);
+    expect(host.querySelector(".comp-task-table__count")?.textContent).toBe("4");
+  });
+
+  it("marks the focused row, focuses on a cell click and opens the editor on double click", async () => {
+    await show({ focusedTaskId: "a1" });
+    expect(host.querySelector('tr[data-rp-id="a1"]')?.className).toContain("comp-task-table__row--focused");
+    await click(host.querySelector('tr[data-rp-id="b"] td')!);
+    expect(handlers.onFocus).toHaveBeenCalledWith("b");
+    await act(async () => { host.querySelector('tr[data-rp-id="b"] td')!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+    expect(handlers.onEditClick).toHaveBeenCalledWith("b");
+  });
+
+  it("New task adds a root task, reloads and focuses it", async () => {
+    await show();
+    await click(host.querySelector(".comp-task-table__add")!);
+    expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: null, afterId: null });
+    expect(handlers.onReload).toHaveBeenCalled();
+    expect(handlers.onFocus).toHaveBeenCalledWith("new");
+  });
+
+  it("right click opens the task menu (status, label, add subtask, delete) instead of the table menu", async () => {
+    await show();
+    const cell = host.querySelector('tr[data-rp-id="b"] td')!;
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 20 });
+    await act(async () => { cell.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
+    const state = handlers.onContextMenu.mock.calls[0][0] as { x: number; y: number; items: Array<{ label: string; danger?: boolean; onAction: () => unknown; children?: Array<{ label: string; checked?: boolean }> }> };
+    expect([state.x, state.y]).toEqual([10, 20]);
+    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Mark as Todo", "Status", "Label", "Add subtask", "Delete"]);
+    expect(state.items.find((item) => item.label === "Label")?.children?.find((item) => item.label === "Urgent")?.checked).toBe(true);
+    await act(async () => { await state.items.find((item) => item.label === "Delete")!.onAction(); });
+    expect(store.deleteTask).toHaveBeenCalledWith("b");
+    await act(async () => { await state.items.find((item) => item.label === "Mark as Todo")!.onAction(); });
+    expect(store.updateTask).toHaveBeenCalledWith("b", { status: "todo" });
+  });
+
+  it("never writes the board by showing, selecting, grouping or collapsing", async () => {
+    await show();
+    await click(host.querySelector('tr[data-rp-id="b"] td')!);
+    await click(host.querySelector('[data-rp-id="group:tasks"]')!);
+    await click(host.querySelector('tr[data-rp-id="a"] .comp-task-table__toggle')!);
+    expect(store.addTask).not.toHaveBeenCalled();
+    expect(store.updateTask).not.toHaveBeenCalled();
+    expect(store.deleteTask).not.toHaveBeenCalled();
+    expect(handlers.onReload).not.toHaveBeenCalled();
+  });
+
+  it("shows the empty message for a board with no tasks and for a filter with no match", async () => {
+    await show({ tasks: [], allTasks: [] });
+    expect(host.querySelector(".mock-empty")?.textContent).toBe("No tasks yet.");
+    await show({ tasks: [], filtering: true });
+    expect(host.querySelector(".mock-empty")?.textContent).toBe("No tasks match.");
+  });
+});
+
+describe("group actions (only when the store offers groups)", () => {
+  const listNames = () => Array.from(host.querySelectorAll(".comp-task-table__list-name")).map((el) => el.textContent);
+  const counts = () => Array.from(host.querySelectorAll(".comp-task-table__count")).map((el) => el.textContent);
+  const click2 = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const menuOf = (state: { items: Array<{ label: string; onAction: () => unknown; children?: Array<{ label: string; checked?: boolean; onAction: () => unknown }> }> }) => state.items;
+  let groupStore: ReturnType<typeof createMemoryGroupStore>;
+
+  beforeEach(() => {
+    groupStore = createMemoryGroupStore(() => tree, undefined, (() => { let n = 0; return () => `g${++n}`; })());
+    store = { ...store, groups: groupStore };
+  });
+
+  it("shows no group actions without a group store (the current app)", async () => {
+    store = { ...store, groups: undefined };
+    await show();
+    expect(host.querySelector(".comp-task-table__group-add")).toBeNull();
+    expect(host.querySelector(".comp-task-table__group-hint")).toBeNull();
+    expect(listNames()).toEqual(["All tasks", "Tasks"]);
+  });
+
+  it("says near the group list that groups are saved on this device only", async () => {
+    await show();
+    expect(host.querySelector(".comp-task-table__group-hint")?.textContent).toBe("Groups are saved on this device only.");
+  });
+
+  it("adds a group, selects it and starts its rename", async () => {
+    await show();
+    await click2(host.querySelector(".comp-task-table__group-add")!);
+    // the new group is being renamed: its name is an input, not text
+    expect(listNames()).toEqual(["All tasks", "Tasks"]);
+    expect((host.querySelector(".comp-task-table__group-input") as HTMLInputElement).value).toBe("New group");
+    expect(host.querySelector(".comp-task-table__group-input")).not.toBeNull();
+    expect(ui.writes).toContainEqual(["rp:stageTableGroup:res-1", "g1"]);
+    expect(groupStore.state().groups).toEqual([{ id: "g1", title: "New group" }]);
+  });
+
+  it("renames on Enter and cancels on Escape", async () => {
+    await show();
+    await click2(host.querySelector(".comp-task-table__group-add")!);
+    const input = host.querySelector(".comp-task-table__group-input") as HTMLInputElement;
+    input.value = "Design";
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(groupStore.state().groups).toEqual([{ id: "g1", title: "Design" }]);
+    expect(listNames()).toEqual(["All tasks", "Tasks", "Design"]);
+    expect(host.querySelector(".comp-task-table__group-input")).toBeNull();
+  });
+
+  it("shows per-group counts, and a root task with its subtasks moves to a group from the row menu", async () => {
+    await groupStore.addGroup("Design");
+    await show();
+    expect(counts()).toEqual(["4", "4", "0"]);
+    const cell = host.querySelector('tr[data-rp-id="a"] td')!;
+    await act(async () => { cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 2 })); });
+    const items = menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]);
+    const move = items.find((item) => item.label === "Move to group")!;
+    expect(move.children!.map((child) => [child.label, child.checked])).toEqual([["Tasks", true], ["Design", false]]);
+    await act(async () => { await move.children![1].onAction(); });
+    expect(counts()).toEqual(["4", "1", "3"]);
+  });
+
+  it("offers no Move to group for a subtask", async () => {
+    await groupStore.addGroup("Design");
+    await show();
+    const cell = host.querySelector('tr[data-rp-id="a1"] td')!;
+    await act(async () => { cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    expect(menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]).some((item) => item.label === "Move to group")).toBe(false);
+  });
+
+  it("delete group asks first, says no task is deleted, and keeps every task", async () => {
+    await groupStore.addGroup("Design");
+    await groupStore.moveTaskToGroup("b", "g1");
+    ui.values.set("rp:stageTableGroup:res-1", "g1");
+    await show();
+    expect(rowIds()).toEqual(["b"]);
+    await act(async () => { host.querySelector('[data-rp-id="group:g1"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 3, clientY: 4 })); });
+    const items = menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]);
+    expect(items.filter((item) => item.label).map((item) => item.label)).toEqual(["Rename", "Delete group"]);
+    await act(async () => { await items.find((item) => item.label === "Delete group")!.onAction(); });
+    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Delete group “Design”?", description: "Its tasks move to Tasks. No task is deleted.", confirmLabel: "Delete group", cancelLabel: "Cancel",
+    }));
+    expect(groupStore.state().groups).toEqual([]);
+    expect(listNames()).toEqual(["All tasks", "Tasks"]);
+    expect(counts()).toEqual(["4", "4"]);
+    // the deleted group was the selected one: the view falls back to All tasks, so every task shows
+    expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
+    expect(store.deleteTask).not.toHaveBeenCalled();
+  });
+
+  it("cancelling the delete keeps the group", async () => {
+    await groupStore.addGroup("Design");
+    ui.confirm.mockResolvedValue(false);
+    await show();
+    await act(async () => { host.querySelector('[data-rp-id="group:g1"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const items = menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]);
+    await act(async () => { await items.find((item) => item.label === "Delete group")!.onAction(); });
+    expect(groupStore.state().groups).toHaveLength(1);
+  });
+
+  it("the default group and All tasks have no group menu", async () => {
+    await show();
+    await act(async () => { host.querySelector('[data-rp-id="group:tasks"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    await act(async () => { host.querySelector('[data-rp-id="group:all"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    expect(handlers.onContextMenu).not.toHaveBeenCalled();
+  });
+
+  it("group actions never write the board file: no task is added, updated or deleted", async () => {
+    await groupStore.addGroup("Design");
+    await show();
+    await click2(host.querySelector('[data-rp-id="group:g1"]')!);
+    await click2(host.querySelector(".comp-task-table__group-add")!);
+    expect(store.addTask).not.toHaveBeenCalled();
+    expect(store.updateTask).not.toHaveBeenCalled();
+    expect(store.deleteTask).not.toHaveBeenCalled();
+    expect(handlers.onReload).not.toHaveBeenCalled();
+  });
+});

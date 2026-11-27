@@ -1,0 +1,11 @@
+{
+  "name": "@rightplace-internal/task-development",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --config ../../vite.config.ts tests/unit"
+  },
+  "devDependencies": {
+    "vite": "link:../../node_modules/vite"
+  }
+}
