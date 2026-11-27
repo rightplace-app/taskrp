@@ -3,7 +3,7 @@ name = "stage-methods"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Rust methods of @rightplace/stage (profile portable-wasm-v1, desktop-design.md section 21.13 and 23.1)."
+description = "Rust methods of @rightplace/task (profile portable-wasm-v1, desktop-design.md section 21.13 and 23.1)."
 
 [workspace]
 

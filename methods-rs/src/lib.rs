@@ -1,4 +1,4 @@
-//! `@rightplace/stage` methods in Rust (profile `portable-wasm-v1`).
+//! `@rightplace/task` methods in Rust (profile `portable-wasm-v1`).
 //!
 //! A port of the Node sidecar methods in `../src/methods/`. The sidecar ran
 //! the board methods through `ctx.withResource(id).sdk.projectFs`,
@@ -84,7 +84,7 @@ rp_applet_guest::methods! {
 
 type R = Result<Value, MethodError>;
 
-const APPLET_ID: &str = "@rightplace/stage";
+const APPLET_ID: &str = "@rightplace/task";
 
 // ---------------------------------------------------------------------------
 // Time and ids: the runner's clock and random source, overridable in tests.
@@ -1040,7 +1040,7 @@ fn extract_knowledge(ctx: &Ctx, params: Value) -> R {
         Some(f) if p["offset"].is_number() && f.fract() == 0.0 && f >= 0.0 => f as usize,
         _ => return Err(params_invalid()),
     };
-    if unit_key != "@rightplace/stage" {
+    if unit_key != "@rightplace/task" {
         return Ok(json!({ "items": [], "nextOffset": offset + 1, "done": true }));
     }
     let (_, stage) = read_board(ctx, &rid)?;

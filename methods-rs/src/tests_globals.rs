@@ -34,7 +34,7 @@ use rp_applet_guest::{OpError, Realm};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-const APPLET: &str = "@rightplace/stage";
+const APPLET: &str = "@rightplace/task";
 
 #[derive(Default)]
 struct World {

@@ -187,13 +187,13 @@ fn every_manifest_method_is_exported() {
     assert_eq!(exported.len(), 39);
     // The global methods are registered as global; the internal one is never
     // run with the command bridge.
-    let scope = |verb: &str| manifest["methods"].as_array().unwrap().iter().find(|m| m["name"] == format!("@rightplace/stage.{verb}")).unwrap()["scope"].clone();
+    let scope = |verb: &str| manifest["methods"].as_array().unwrap().iter().find(|m| m["name"] == format!("@rightplace/task.{verb}")).unwrap()["scope"].clone();
     for verb in ["create", "listSummaries", "listLegacy", "adoptLegacy"] {
         assert_eq!(scope(verb), "global", "{verb}");
     }
     for list in ["isolatedMethods", "browserIsolatedMethods"] {
         for internal in ["seedLabels", "notifyUpdated", "resolveFolders"] {
-            assert!(manifest["nativeCapabilities"][list].as_array().unwrap().iter().any(|m| *m == format!("@rightplace/stage.{internal}")));
+            assert!(manifest["nativeCapabilities"][list].as_array().unwrap().iter().any(|m| *m == format!("@rightplace/task.{internal}")));
         }
     }
 }

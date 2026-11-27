@@ -5981,7 +5981,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -6508,7 +6508,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -7035,7 +7035,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -7562,7 +7562,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -8090,7 +8090,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -8897,7 +8897,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -9313,7 +9313,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -10226,7 +10226,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -11197,7 +11197,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -11708,7 +11708,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -12174,7 +12174,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -12654,7 +12654,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -13928,7 +13928,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -14636,7 +14636,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -15116,7 +15116,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -15594,7 +15594,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -17193,7 +17193,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -17644,7 +17644,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -18605,7 +18605,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -19084,7 +19084,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -19605,7 +19605,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -19902,7 +19902,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -20910,7 +20910,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -21425,7 +21425,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -23323,7 +23323,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -24306,7 +24306,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -24777,7 +24777,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -26605,7 +26605,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -27134,7 +27134,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -27658,7 +27658,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -28680,7 +28680,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -30641,7 +30641,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -31145,7 +31145,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -31650,7 +31650,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -32365,7 +32365,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -32835,7 +32835,7 @@
    {
     "op": "eventEmit",
     "params": {
-     "name": "@rightplace/stage.updated",
+     "name": "@rightplace/task.updated",
      "payload": {
       "resourceId": "R1",
       "stageId": "s1"
@@ -34542,7 +34542,7 @@
    "resourceId": "R1",
    "operation": "extractKnowledge",
    "params": {
-    "unitKey": "@rightplace/stage",
+    "unitKey": "@rightplace/task",
     "offset": 0
    }
   },
@@ -34826,7 +34826,7 @@
    "resourceId": "R1",
    "operation": "extractKnowledge",
    "params": {
-    "unitKey": "@rightplace/stage",
+    "unitKey": "@rightplace/task",
     "offset": 2
    }
   },
@@ -35098,7 +35098,7 @@
    "resourceId": "R1",
    "operation": "extractKnowledge",
    "params": {
-    "unitKey": "@rightplace/stage",
+    "unitKey": "@rightplace/task",
     "offset": 99
    }
   },
@@ -44434,7 +44434,7 @@
   },
   "result": {
    "ok": true,
-   "appletId": "@rightplace/stage",
+   "appletId": "@rightplace/task",
    "pid": 0,
    "nodeVersion": "unknown",
    "serverTs": 1700000000000

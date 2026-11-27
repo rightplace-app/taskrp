@@ -1,4 +1,4 @@
-export const STAGE_APPLET_ID = "@rightplace/stage" as const;
+export const STAGE_APPLET_ID = "@rightplace/task" as const;
 
 export { mount } from "./mount.js";
 export type { MountReturn } from "./mount.js";

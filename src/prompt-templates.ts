@@ -19,13 +19,13 @@ export const STAGE_PROMPT_SKILLS: PromptTemplateSkillRef[] = [
 ]
 
 export const STAGE_PROMPT_TOOLS: string[] = [
-  "@rightplace/stage.getStage",
-  "@rightplace/stage.listSummaries",
-  "@rightplace/stage.addTask",
-  "@rightplace/stage.updateTask",
-  "@rightplace/stage.moveTask",
-  "@rightplace/stage.deleteTask",
-  "@rightplace/stage.addComment",
+  "@rightplace/task.getStage",
+  "@rightplace/task.listSummaries",
+  "@rightplace/task.addTask",
+  "@rightplace/task.updateTask",
+  "@rightplace/task.moveTask",
+  "@rightplace/task.deleteTask",
+  "@rightplace/task.addComment",
 ]
 
 // Mirrors DONE_STATUS_OPTIONS in StagesPage.tsx.
@@ -42,7 +42,7 @@ const DONE_STATUS_OPTIONS = [
 export const STAGE_TASK_TEMPLATE: PromptTemplateDescriptor = {
   id: "task-context",
   title: "Execute task",
-  description: "Agent-ready instruction to execute this task — its title, details, and rprp hints for the @rightplace/stage.* tools.",
+  description: "Agent-ready instruction to execute this task — its title, details, and rprp hints for the @rightplace/task.* tools.",
   body: "",
   customPrompt: { label: "Any other instructions" },
   fields: [

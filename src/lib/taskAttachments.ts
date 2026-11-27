@@ -1,6 +1,6 @@
 // applets/stage/src/lib/taskAttachments.ts
 //
-// Frontend wrappers for the @rightplace/stage attachment methods, plus
+// Frontend wrappers for the @rightplace/task attachment methods, plus
 // uploadFileToTask(): hash the bytes (SHA-256), store once in the stage's
 // files/ dir as att-<hash>.<ext> (idempotent dedup), then register on the task.
 
@@ -16,7 +16,7 @@ export interface TaskAttachment {
 
 type MethodCtx = { methods: Record<string, (p: unknown) => Promise<unknown>> };
 const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> =>
-  (ctx as MethodCtx).methods[`@rightplace/stage.${name}`](params) as Promise<T>;
+  (ctx as MethodCtx).methods[`@rightplace/task.${name}`](params) as Promise<T>;
 
 export function listAttachments(ctx: unknown, taskId: string): Promise<TaskAttachment[]> {
   return call<TaskAttachment[]>(ctx, "listAttachments", { taskId });

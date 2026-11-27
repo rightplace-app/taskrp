@@ -1,6 +1,6 @@
 // applets/stage/src/lib/taskActivity.ts
 //
-// Frontend wrappers around the @rightplace/stage activity sidecar methods
+// Frontend wrappers around the @rightplace/task activity sidecar methods
 // (comments + activity log). All calls route through ctx.methods so they go
 // to the bundle's Node sidecar where ctx.sdk.db lives.
 
@@ -27,7 +27,7 @@ export interface TaskLogEntry {
 
 type MethodCtx = { methods: Record<string, (p: unknown) => Promise<unknown>> };
 const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> =>
-  ((ctx as MethodCtx).methods[`@rightplace/stage.${name}`](params) as Promise<T>);
+  ((ctx as MethodCtx).methods[`@rightplace/task.${name}`](params) as Promise<T>);
 
 export function listComments(ctx: unknown, taskId: string): Promise<TaskComment[]> {
   return call<TaskComment[]>(ctx, "listComments", { taskId });

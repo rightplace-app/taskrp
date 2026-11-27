@@ -14,7 +14,7 @@ const stageSrc = fileURLToPath(new URL("./src", import.meta.url));
 const stageCompat = `${stageSrc}/compat`;
 
 // Read this applet's own version from its manifest so the bundle can surface
-// `@rightplace/stage v<version>` in the context-export modal (and anywhere else
+// `@rightplace/task v<version>` in the context-export modal (and anywhere else
 // it needs to identify itself). Injected as a build-time define so it never
 // drifts from applet.json.
 const stageManifest = JSON.parse(

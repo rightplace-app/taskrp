@@ -1,7 +1,7 @@
 // The Task settings, shown in the resource settings screen (the "Settings" section the host mounts
 // from this applet's manifest tabs). They are the same StageSettingsSection the narrow "Task settings"
 // modal showed, with the same data calls and the same storage:
-//   - name and description: `@rightplace/stage.update`; delete: `@rightplace/stage.delete`
+//   - name and description: `@rightplace/task.update`; delete: `@rightplace/task.delete`
 //   - label style: applet UI state `rp:labelDisplay:<stageId>:resource:<resourceId>`
 // This is a separate mount from the Task view, so it reports changes through window events.
 import { useCallback, useEffect, useState } from "react";
@@ -28,7 +28,7 @@ export default function StageSettingsPage() {
   useEffect(() => {
     let current = true;
     if (!resourceId) { setError("Task applet is unavailable."); return; }
-    void ctx.methods["@rightplace/stage.bootstrap"]({ resourceId }).then((result) => {
+    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId }).then((result) => {
       const board = result as { id?: string };
       if (current && board.id) setStageId(board.id);
       else if (current) setError("Task initialization returned no board ID.");

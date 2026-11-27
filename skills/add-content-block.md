@@ -10,7 +10,7 @@ Append rich content to a task — TipTap HTML, attached resource references, pla
 ## Steps
 
 1. **Locate the task.** Need the `projectId`, `stageId`, and `taskId`. If the user pointed at "the active task", read `ctx.tabPath` or current selection from the panel UI.
-2. **Build the patch.** `@rightplace/stage.updateTask` accepts a partial input — only the fields you want to change.
+2. **Build the patch.** `@rightplace/task.updateTask` accepts a partial input — only the fields you want to change.
    - `content` — HTML string. Use TipTap-compatible markup (`<p>`, `<ul>`, `<h2>`, `<a>`, image `<img src="files/...">` for stage-relative paths).
    - `labels` — array of label ids (manage via the panel UI; agents typically reuse existing labels).
    - `resources` — array of `TaskResourceRef { resourceType, resourceId, items[] }`. Each item is `{ id, name, appLink?, meta?, savedPath? }`.

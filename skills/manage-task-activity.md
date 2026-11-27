@@ -8,7 +8,7 @@ report progress back onto a specific stage task.
 ## Two surfaces
 
 Comments and the activity log are separate, both keyed by `taskId` (the stable
-id from `@rightplace/stage.getStage`).
+id from `@rightplace/task.getStage`).
 
 - **Comments** — user-and-agent discussion attached to the task (Linear-style).
 - **Activity log** — a feed of what happened to the task. Title / status / label
@@ -18,7 +18,7 @@ id from `@rightplace/stage.getStage`).
 ## Record what you did (activity log)
 
 ```sh
-rprp call '@rightplace/stage.appendLog' --args '{
+rprp call '@rightplace/task.appendLog' --args '{
   "taskId":  "<taskId>",
   "message": "ran the migration and verified the schema",
   "action":  "custom",
@@ -35,12 +35,12 @@ rprp call '@rightplace/stage.appendLog' --args '{
 | `author`    | string | Defaults to `Agent`. Set to identify yourself.                 |
 | `authorKind`| string | `agent` (default) or `user`.                                   |
 
-Read the existing log with `@rightplace/stage.listLog` (`{ "taskId": "<id>" }`).
+Read the existing log with `@rightplace/task.listLog` (`{ "taskId": "<id>" }`).
 
 ## Add a comment
 
 ```sh
-rprp call '@rightplace/stage.addComment' --args '{
+rprp call '@rightplace/task.addComment' --args '{
   "taskId": "<taskId>",
   "body":   "Looks good — shipping this. **Note:** see the linked PR.",
   "stageId": "<stageId>",
@@ -48,13 +48,13 @@ rprp call '@rightplace/stage.addComment' --args '{
 }'
 ```
 
-`body` is markdown. Read comments with `@rightplace/stage.listComments`
+`body` is markdown. Read comments with `@rightplace/task.listComments`
 (`{ "taskId": "<id>" }`).
 
 ## Steps
 
 1. Resolve `projectId` + `stageId` + the target `taskId` via
-   `@rightplace/stage.getStage` (each task carries its `id`).
+   `@rightplace/task.getStage` (each task carries its `id`).
 2. Call `appendLog` (to record activity) or `addComment` (to discuss).
 3. The stage UI's Log / Comment tabs reflect the new entry on next open.
 
@@ -64,7 +64,7 @@ Each task carries a list of attached files (images and other files), kept by
 the UI when a user uploads or embeds a file. Read them with `listAttachments`:
 
 ```sh
-rprp call '@rightplace/stage.listAttachments' --args '{ "taskId": "<taskId>" }'
+rprp call '@rightplace/task.listAttachments' --args '{ "taskId": "<taskId>" }'
 ```
 
 Each entry is `{ hash, name, ext, mime, size, relPath, addedAt }`. `relPath` is
@@ -75,7 +75,7 @@ against the stage's folder to open the actual file on disk.
 `files/` dir (it does not upload bytes — the UI's upload flow stores the bytes):
 
 ```sh
-rprp call '@rightplace/stage.addAttachment' --args '{
+rprp call '@rightplace/task.addAttachment' --args '{
   "taskId": "<taskId>",
   "meta": { "hash": "<hash>", "name": "report.pdf", "ext": "pdf",
             "mime": "application/pdf", "size": 12345,
@@ -92,7 +92,7 @@ are kept (a file may be shared across tasks).
 of task ids — the same data the UI uses to show the comment badge on cards:
 
 ```sh
-rprp call '@rightplace/stage.commentSummaries' --args '{ "taskIds": ["<id1>","<id2>"] }'
+rprp call '@rightplace/task.commentSummaries' --args '{ "taskIds": ["<id1>","<id2>"] }'
 ```
 
 ## Notes

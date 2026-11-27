@@ -465,7 +465,7 @@ fn with_resource_id(stage: &Value, resource_id: &str) -> Value {
     with_key(stage, "resourceId", json!(resource_id))
 }
 
-/// `@rightplace/stage.bootstrap`.
+/// `@rightplace/task.bootstrap`.
 pub fn bootstrap(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let resource_id = req_str(&o, "resourceId")?;
@@ -474,7 +474,7 @@ pub fn bootstrap(ctx: &Ctx, params: Value) -> R {
     Ok(with_resource_id(&stage, &resource_id))
 }
 
-/// `@rightplace/stage.seedLabels` (internal): `repairAdoptedLabels` for one
+/// `@rightplace/task.seedLabels` (internal): `repairAdoptedLabels` for one
 /// adopted Resource. Copy the project's shared legacy labels into the board
 /// folder unless it already has a labels file. The TypeScript read the
 /// shared file with `cmd_fs_read_file`; this resource-scoped method reads the
@@ -536,7 +536,7 @@ pub fn create(ctx: &Ctx, params: Value) -> R {
             Value::Object(stage)
         };
         let create_params = json!({
-            "projectId": project_id, "name": title, "resourceType": STAGE_TYPE, "provider": "@rightplace/stage",
+            "projectId": project_id, "name": title, "resourceType": STAGE_TYPE, "provider": "@rightplace/task",
             "environment": null, "externalId": null, "status": "active", "origin": "applet",
             "configJson": stringify(&json!({ "folderPath": folder, "stageId": id })),
         });
@@ -867,7 +867,7 @@ fn notify_adopted(ctx: &Ctx, resource_id: &Value, stage_id: &Value) -> Res<()> {
     Ok(())
 }
 
-/// `@rightplace/stage.initializeBoard` (internal): `bootstrapStageBoard`
+/// `@rightplace/task.initializeBoard` (internal): `bootstrapStageBoard`
 /// without the notification, for `adoptLegacy`, which notifies after it
 /// records its receipt.
 pub fn initialize_board(ctx: &Ctx, params: Value) -> R {
@@ -876,7 +876,7 @@ pub fn initialize_board(ctx: &Ctx, params: Value) -> R {
     Ok(bootstrap_stage_board(ctx, &resource_id)?)
 }
 
-/// `@rightplace/stage.resolveFolders` (internal): `projectFs.resolvePath`
+/// `@rightplace/task.resolveFolders` (internal): `projectFs.resolvePath`
 /// of each path for this Resource, in order (the first failure is the
 /// method's failure), for `adoptLegacy`'s claimed-folder match.
 pub fn resolve_folders(ctx: &Ctx, params: Value) -> R {
@@ -893,7 +893,7 @@ pub fn resolve_folders(ctx: &Ctx, params: Value) -> R {
     Ok(Value::Array(out))
 }
 
-/// `@rightplace/stage.notifyUpdated` (internal): `notifyStageUpdated` for
+/// `@rightplace/task.notifyUpdated` (internal): `notifyStageUpdated` for
 /// this Resource.
 pub fn notify_updated(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -942,7 +942,7 @@ pub fn adopt_legacy(ctx: &Ctx, params: Value) -> R {
             prior["params"].clone()
         } else {
             json!({
-                "projectId": project_id, "name": stage["title"], "resourceType": STAGE_TYPE, "provider": "@rightplace/stage",
+                "projectId": project_id, "name": stage["title"], "resourceType": STAGE_TYPE, "provider": "@rightplace/task",
                 "environment": null, "externalId": null, "status": "active", "origin": "applet",
                 "configJson": stringify(&json!({ "folderPath": folder, "stageId": stage["id"] })),
             })

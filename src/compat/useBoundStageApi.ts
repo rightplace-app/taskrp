@@ -9,7 +9,7 @@ export function useBoundStageApi() {
     const resourceId = ctx.resourceId;
     const call = <T,>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
       if (!resourceId) return Promise.reject(new Error("stage_resource_required"));
-      return ctx.methods[`@rightplace/stage.${name}`]({ resourceId, ...args }) as Promise<T>;
+      return ctx.methods[`@rightplace/task.${name}`]({ resourceId, ...args }) as Promise<T>;
     };
     const findTask = (tasks: Task[], id: string): Task | undefined => {
       for (const task of tasks) {

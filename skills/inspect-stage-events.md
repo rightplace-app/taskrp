@@ -11,9 +11,9 @@ Surface what the stage applet is observing — `resource-updated` and `stage-cha
 
 1. **List subscribed events.** The applet's `applet.json::events.subscribes[]` declares: `resource-updated`, `stage-changed`. There are no `events.publishes[]` — the stage applet is a consumer of host events, not a producer.
 2. **Map handlers to events.**
-   - `stage-changed` triggers a stage-summary refetch via `@rightplace/stage.listSummaries`. The panel consumes this in `useStageEventListener` to keep the side rail current.
+   - `stage-changed` triggers a stage-summary refetch via `@rightplace/task.listSummaries`. The panel consumes this in `useStageEventListener` to keep the side rail current.
    - `resource-updated` is the generic resource-row signal; the panel uses it to refresh the active stage when a peer process (CLI, MCP, another tab) mutates a `task` resource.
-3. **List recent activity.** The host's activity log (rule #4) records every `@rightplace/stage.create`, `@rightplace/stage.update`, `@rightplace/stage.delete`, `@rightplace/stage.addTask`, `@rightplace/stage.updateTask`, `@rightplace/stage.deleteTask`, `@rightplace/stage.moveTask` — agents can read those via `rprp activity ls --resource <stage-resource-id>` to reconstruct what happened.
+3. **List recent activity.** The host's activity log (rule #4) records every `@rightplace/task.create`, `@rightplace/task.update`, `@rightplace/task.delete`, `@rightplace/task.addTask`, `@rightplace/task.updateTask`, `@rightplace/task.deleteTask`, `@rightplace/task.moveTask` — agents can read those via `rprp activity ls --resource <stage-resource-id>` to reconstruct what happened.
 
 ## Constraints
 

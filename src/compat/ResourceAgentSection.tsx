@@ -2,7 +2,7 @@
 // that lists an applet's tools / skills / templates). The host registers it
 // on `window.__rp.hostBridge["components/resource/ResourceAgentSection"]` at
 // boot (see `apps/rightplace-core/src/lib/windowRp.ts`). The Stage page renders
-// it in its "Agent" tab, scoped to `@rightplace/stage` via `appletIdOverride`.
+// it in its "Agent" tab, scoped to `@rightplace/task` via `appletIdOverride`.
 //
 // We read the bridge at render time (not module load) so it works regardless
 // of host-boot vs bundle-load ordering. React identity is shared with the host
@@ -14,7 +14,7 @@ export interface ResourceAgentSectionProps {
   resourceId: string;
   projectId: string;
   /** Scope the panel to this exact applet id instead of resolving by
-   *  resource type. The Stage page passes `@rightplace/stage` because a stage
+   *  resource type. The Stage page passes `@rightplace/task` because a stage
    *  is not itself a resource. */
   appletIdOverride?: string;
 }

@@ -2,7 +2,7 @@
 
 // The Task settings moved from the narrow "Task settings" modal into the resource settings screen:
 // the manifest declares the Settings section and mount() renders StageSettingsPage for it. Same data
-// calls and storage as before (`@rightplace/stage.update`/`delete`, applet UI state `rp:labelDisplay:*`).
+// calls and storage as before (`@rightplace/task.update`/`delete`, applet UI state `rp:labelDisplay:*`).
 import { createElement } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -44,8 +44,8 @@ function fakeCtx() {
     resourceId: "r1",
     projectId: "p1",
     methods: {
-      "@rightplace/stage.bootstrap": vi.fn(async () => ({ id: "s1" })),
-      "@rightplace/stage.getStage": vi.fn(async () => BOARD),
+      "@rightplace/task.bootstrap": vi.fn(async () => ({ id: "s1" })),
+      "@rightplace/task.getStage": vi.fn(async () => BOARD),
     },
   } as never;
 }
@@ -88,8 +88,8 @@ describe("Task settings in the resource settings screen", () => {
   it("loads the board through the same methods the modal used and shows the settings", async () => {
     const ctx = fakeCtx();
     await renderPage(ctx);
-    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/stage.bootstrap"]).toHaveBeenCalledWith({ resourceId: "r1" });
-    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/stage.getStage"]).toHaveBeenCalledWith({ resourceId: "r1" });
+    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/task.bootstrap"]).toHaveBeenCalledWith({ resourceId: "r1" });
+    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/task.getStage"]).toHaveBeenCalledWith({ resourceId: "r1" });
     expect(container.querySelector(".comp-stage-settings")?.getAttribute("data-title")).toBe("Board");
     expect(container.querySelector(".comp-stage-settings-page")).not.toBeNull();
   });
@@ -117,7 +117,7 @@ describe("Task settings in the resource settings screen", () => {
     window.addEventListener("stage-settings-changed", listener);
     window.addEventListener("stage-settings-deleted", listener);
     await act(async () => { mocks.section?.onUpdate(); });
-    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/stage.getStage"]).toHaveBeenCalledTimes(2);
+    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/task.getStage"]).toHaveBeenCalledTimes(2);
     await act(async () => { mocks.section?.onDeleted(); });
     window.removeEventListener("stage-settings-changed", listener);
     window.removeEventListener("stage-settings-deleted", listener);

@@ -1850,7 +1850,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return () => { window.removeEventListener("stage-activity-written", written); window.removeEventListener("stage-activity-error", failed); };
   }, [ctx.resourceId]);
 
-  useEffect(() => ctx.events.on("@rightplace/stage.updated", (payload) => {
+  useEffect(() => ctx.events.on("@rightplace/task.updated", (payload) => {
     const event = payload as { resourceId?: string } | null;
     if (!event || event.resourceId !== ctx.resourceId || !activeRef) return;
     setLogVersion((v) => v + 1);
@@ -2164,7 +2164,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
               <ResourceAgentSection
                 resourceId=""
                 projectId={ref.projectId}
-                appletIdOverride="@rightplace/stage"
+                appletIdOverride="@rightplace/task"
               />
             </div>
           ),
@@ -2730,7 +2730,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         title={(focusedTask?.title || "Task").trim() || "Task"}
         templates={[STAGE_TASK_TEMPLATE]}
         generate={generateTaskPrompt}
-        builtins={buildStandardPromptBuiltins({ appletId: "@rightplace/stage", appletName: "Task", projectId: activeRef?.projectId, resourceId: activeRef?.stageId })}
+        builtins={buildStandardPromptBuiltins({ appletId: "@rightplace/task", appletName: "Task", projectId: activeRef?.projectId, resourceId: activeRef?.stageId })}
         availableSkills={STAGE_PROMPT_SKILLS}
         availableTools={STAGE_PROMPT_TOOLS}
       />
@@ -2875,7 +2875,7 @@ const STAGE_APPLET_VERSION = (typeof __APPLET_VERSION__ !== "undefined" && __APP
  *  details below; only statuses in `includeStatuses` are emitted. The header
  *  carries the applet id + version, project, current route, and task count so
  *  an external AI agent has full context. Stable ids + rprp hints let it call
- *  @rightplace/stage.* tools (updateTask / addTask / moveTask / deleteTask)
+ *  @rightplace/task.* tools (updateTask / addTask / moveTask / deleteTask)
  *  against this stage. */
 function generateStageMarkdown(stageId: string, stageTitle: string, projectId: string, projectName: string, tasks: Task[], includeStatuses: Task["status"][], doneStatus: Task["status"] | "none" = "review", refMap?: Map<string, string>): string {
   const esc = (s: string) => (s ?? "").replace(/`/g, "'").replace(/\r?\n/g, " ").trim();
@@ -2932,10 +2932,10 @@ function generateStageMarkdown(stageId: string, stageTitle: string, projectId: s
   const notesStatusLine =
     doneStatus === "none"
       ? null
-      : `- When a task is done, set its status to \`${doneLabel}\`: \`rprp execute --id @rightplace/stage.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"${doneStatus}"}}'\`.`;
+      : `- When a task is done, set its status to \`${doneLabel}\`: \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"${doneStatus}"}}'\`.`;
   // Always-on directive: mark a task in-progress before starting on it.
   const inProgressWorkflowLine = `- Before starting work on a task, you must set its status to \`in-progress\` (see Notes for the command).`;
-  const inProgressNotesLine = `- Before starting a task, mark it in-progress: \`rprp execute --id @rightplace/stage.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"in-progress"}}'\`.`;
+  const inProgressNotesLine = `- Before starting a task, mark it in-progress: \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"in-progress"}}'\`.`;
   // Prominent top-of-note callout — the two non-negotiable prerequisites, so an
   // agent can't miss them even if it skips straight to the task list.
   const callout = `> **Required before starting:** You must (1) run the \`rightplace\` skill, and (2) set each task's status to \`in-progress\` before you begin work on it. See \`## Notes\` for the commands.`;
@@ -2946,7 +2946,7 @@ function generateStageMarkdown(stageId: string, stageTitle: string, projectId: s
     ``,
     callout,
     ``,
-    `- Applet: \`@rightplace/stage\`${versionSuffix}`,
+    `- Applet: \`@rightplace/task\`${versionSuffix}`,
     `- ${hostLine}`,
     ...(projectName ? [`- Project: ${esc(projectName)}`] : []),
     `- Tasks: ${flat.length}`,
@@ -2966,8 +2966,8 @@ function generateStageMarkdown(stageId: string, stageTitle: string, projectId: s
     `- Each task is prefixed with its stable id (in \`ID: <id>\`). Reference an id when asking an agent to change a task.`,
     inProgressNotesLine,
     ...(notesStatusLine ? [notesStatusLine] : []),
-    `- Tasks can be mutated via the rprp CLI, e.g. \`rprp execute --id @rightplace/stage.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"title":"..."}}'\`.`,
-    `- Run \`rprp tool get @rightplace/stage.updateTask\` for the full parameter schema (also: addTask, moveTask, deleteTask).`,
+    `- Tasks can be mutated via the rprp CLI, e.g. \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"title":"..."}}'\`.`,
+    `- Run \`rprp tool get @rightplace/task.updateTask\` for the full parameter schema (also: addTask, moveTask, deleteTask).`,
     ``,
   ].join("\n");
 }
@@ -3042,7 +3042,7 @@ function StageHeader({ stage, projectId, projects }: StageHeaderProps) {
         title={stage.title}
         templates={[STAGE_STAGE_TEMPLATE]}
         generate={generateStagePrompt}
-        builtins={buildStandardPromptBuiltins({ appletId: "@rightplace/stage", appletName: "Task", projectId, resourceId: stage.id })}
+        builtins={buildStandardPromptBuiltins({ appletId: "@rightplace/task", appletName: "Task", projectId, resourceId: stage.id })}
         availableSkills={STAGE_PROMPT_SKILLS}
         availableTools={STAGE_PROMPT_TOOLS}
       />

@@ -225,7 +225,7 @@ pub fn write_json(ctx: &Ctx, path: &str, data: &Value, overwrite: Option<bool>) 
 }
 
 pub fn notify_stage_updated(ctx: &Ctx, resource_id: &str, stage_id: &str) -> Res<()> {
-    match ctx.op("eventEmit", json!({ "name": "@rightplace/stage.updated", "payload": { "resourceId": resource_id, "stageId": stage_id } })) {
+    match ctx.op("eventEmit", json!({ "name": "@rightplace/task.updated", "payload": { "resourceId": resource_id, "stageId": stage_id } })) {
         Ok(_) => Ok(()),
         Err(error) => fail_with(
             "stage_notification_failed",

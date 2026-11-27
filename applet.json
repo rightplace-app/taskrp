@@ -14,7 +14,7 @@
       "cmd_list_resources_by_type"
     ]
   },
-  "id": "@rightplace/stage",
+  "id": "@rightplace/task",
   "version": "0.4.2",
   "package": {
     "sdkVersion": "^0.1.0",
@@ -32,7 +32,7 @@
   "color": "#64748b",
   "category": "Operations",
   "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
-  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/stage.listSummaries to find a board and @rightplace/stage.getStage to read its tasks tree. Use @rightplace/stage.create or @rightplace/stage.update to manage boards and @rightplace/stage.addTask, @rightplace/stage.updateTask, or @rightplace/stage.moveTask to manage tasks. The destructive tools @rightplace/stage.delete and @rightplace/stage.deleteTask are disabled by default and require user opt-in.",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in.",
   "maturity": "alpha",
   "systemApplet": false,
   "resourceTypes": [
@@ -62,73 +62,73 @@
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
-      "@rightplace/stage.health",
-      "@rightplace/stage.update",
-      "@rightplace/stage.delete",
-      "@rightplace/stage.getStage",
-      "@rightplace/stage.addTask",
-      "@rightplace/stage.updateTask",
-      "@rightplace/stage.deleteTask",
-      "@rightplace/stage.moveTask",
-      "@rightplace/stage.exportGraph",
-      "@rightplace/stage.extractKnowledge",
-      "@rightplace/stage.saveFile",
-      "@rightplace/stage.resolveFilePath",
-      "@rightplace/stage.gcFiles",
-      "@rightplace/stage.listLabels",
-      "@rightplace/stage.createLabel",
-      "@rightplace/stage.updateLabel",
-      "@rightplace/stage.deleteLabel",
-      "@rightplace/stage.seedLabels",
-      "@rightplace/stage.notifyUpdated",
-      "@rightplace/stage.resolveFolders"
+      "@rightplace/task.health",
+      "@rightplace/task.update",
+      "@rightplace/task.delete",
+      "@rightplace/task.getStage",
+      "@rightplace/task.addTask",
+      "@rightplace/task.updateTask",
+      "@rightplace/task.deleteTask",
+      "@rightplace/task.moveTask",
+      "@rightplace/task.exportGraph",
+      "@rightplace/task.extractKnowledge",
+      "@rightplace/task.saveFile",
+      "@rightplace/task.resolveFilePath",
+      "@rightplace/task.gcFiles",
+      "@rightplace/task.listLabels",
+      "@rightplace/task.createLabel",
+      "@rightplace/task.updateLabel",
+      "@rightplace/task.deleteLabel",
+      "@rightplace/task.seedLabels",
+      "@rightplace/task.notifyUpdated",
+      "@rightplace/task.resolveFolders"
     ],
     "browserIsolatedMethods": [
-      "@rightplace/stage.health",
-      "@rightplace/stage.update",
-      "@rightplace/stage.delete",
-      "@rightplace/stage.getStage",
-      "@rightplace/stage.addTask",
-      "@rightplace/stage.updateTask",
-      "@rightplace/stage.deleteTask",
-      "@rightplace/stage.moveTask",
-      "@rightplace/stage.addComment",
-      "@rightplace/stage.editComment",
-      "@rightplace/stage.deleteComment",
-      "@rightplace/stage.listComments",
-      "@rightplace/stage.appendLog",
-      "@rightplace/stage.listLog",
-      "@rightplace/stage.markRead",
-      "@rightplace/stage.commentSummaries",
-      "@rightplace/stage.listAttachments",
-      "@rightplace/stage.addAttachment",
-      "@rightplace/stage.removeAttachment",
-      "@rightplace/stage.attachmentCounts",
-      "@rightplace/stage.exportGraph",
-      "@rightplace/stage.extractKnowledge",
-      "@rightplace/stage.bootstrap",
-      "@rightplace/stage.saveFile",
-      "@rightplace/stage.resolveFilePath",
-      "@rightplace/stage.gcFiles",
-      "@rightplace/stage.listLabels",
-      "@rightplace/stage.createLabel",
-      "@rightplace/stage.updateLabel",
-      "@rightplace/stage.deleteLabel",
-      "@rightplace/stage.seedLabels",
-      "@rightplace/stage.initializeBoard",
-      "@rightplace/stage.notifyUpdated",
-      "@rightplace/stage.resolveFolders"
+      "@rightplace/task.health",
+      "@rightplace/task.update",
+      "@rightplace/task.delete",
+      "@rightplace/task.getStage",
+      "@rightplace/task.addTask",
+      "@rightplace/task.updateTask",
+      "@rightplace/task.deleteTask",
+      "@rightplace/task.moveTask",
+      "@rightplace/task.addComment",
+      "@rightplace/task.editComment",
+      "@rightplace/task.deleteComment",
+      "@rightplace/task.listComments",
+      "@rightplace/task.appendLog",
+      "@rightplace/task.listLog",
+      "@rightplace/task.markRead",
+      "@rightplace/task.commentSummaries",
+      "@rightplace/task.listAttachments",
+      "@rightplace/task.addAttachment",
+      "@rightplace/task.removeAttachment",
+      "@rightplace/task.attachmentCounts",
+      "@rightplace/task.exportGraph",
+      "@rightplace/task.extractKnowledge",
+      "@rightplace/task.bootstrap",
+      "@rightplace/task.saveFile",
+      "@rightplace/task.resolveFilePath",
+      "@rightplace/task.gcFiles",
+      "@rightplace/task.listLabels",
+      "@rightplace/task.createLabel",
+      "@rightplace/task.updateLabel",
+      "@rightplace/task.deleteLabel",
+      "@rightplace/task.seedLabels",
+      "@rightplace/task.initializeBoard",
+      "@rightplace/task.notifyUpdated",
+      "@rightplace/task.resolveFolders"
     ]
   },
   "providers": [
     {
-      "id": "@rightplace/stage",
+      "id": "@rightplace/task",
       "role": "knowledge",
       "schemaVersion": 1,
       "resourceTypes": [
         "task"
       ],
-      "method": "@rightplace/stage.extractKnowledge",
+      "method": "@rightplace/task.extractKnowledge",
       "operations": [
         "extractKnowledge"
       ]
@@ -178,7 +178,7 @@
   ],
   "methods": [
     {
-      "name": "@rightplace/stage.health",
+      "name": "@rightplace/task.health",
       "category": "system",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -226,7 +226,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.getResourceContext",
+      "name": "@rightplace/task.getResourceContext",
       "category": "system",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -270,7 +270,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.create",
+      "name": "@rightplace/task.create",
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -316,7 +316,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.update",
+      "name": "@rightplace/task.update",
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -361,7 +361,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.delete",
+      "name": "@rightplace/task.delete",
       "category": "stages",
       "permission": "stage:delete",
       "defaultEnabled": false,
@@ -388,7 +388,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.listSummaries",
+      "name": "@rightplace/task.listSummaries",
       "category": "stages",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -427,7 +427,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.getStage",
+      "name": "@rightplace/task.getStage",
       "category": "stages",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -449,7 +449,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.addTask",
+      "name": "@rightplace/task.addTask",
       "category": "tasks",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -492,7 +492,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.updateTask",
+      "name": "@rightplace/task.updateTask",
       "category": "tasks",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -556,7 +556,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.deleteTask",
+      "name": "@rightplace/task.deleteTask",
       "category": "tasks",
       "permission": "stage:delete",
       "defaultEnabled": false,
@@ -587,7 +587,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.moveTask",
+      "name": "@rightplace/task.moveTask",
       "category": "tasks",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -632,7 +632,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.addComment",
+      "name": "@rightplace/task.addComment",
       "category": "activity",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -728,7 +728,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.editComment",
+      "name": "@rightplace/task.editComment",
       "category": "activity",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -812,7 +812,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.deleteComment",
+      "name": "@rightplace/task.deleteComment",
       "category": "activity",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -855,7 +855,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.listComments",
+      "name": "@rightplace/task.listComments",
       "category": "activity",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -933,7 +933,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.appendLog",
+      "name": "@rightplace/task.appendLog",
       "category": "activity",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1045,7 +1045,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.listLog",
+      "name": "@rightplace/task.listLog",
       "category": "activity",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1131,7 +1131,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.markRead",
+      "name": "@rightplace/task.markRead",
       "category": "activity",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1174,7 +1174,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.commentSummaries",
+      "name": "@rightplace/task.commentSummaries",
       "category": "activity",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1234,7 +1234,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.listAttachments",
+      "name": "@rightplace/task.listAttachments",
       "category": "attachments",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1300,7 +1300,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.addAttachment",
+      "name": "@rightplace/task.addAttachment",
       "category": "attachments",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1399,7 +1399,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.removeAttachment",
+      "name": "@rightplace/task.removeAttachment",
       "category": "attachments",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1442,7 +1442,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.attachmentCounts",
+      "name": "@rightplace/task.attachmentCounts",
       "category": "attachments",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1491,7 +1491,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.exportGraph",
+      "name": "@rightplace/task.exportGraph",
       "category": "graph",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1517,7 +1517,7 @@
       "maxResultBytes": 16777216
     },
     {
-      "name": "@rightplace/stage.listLegacy",
+      "name": "@rightplace/task.listLegacy",
       "category": "stages",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1546,7 +1546,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.adoptLegacy",
+      "name": "@rightplace/task.adoptLegacy",
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1581,7 +1581,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.extractKnowledge",
+      "name": "@rightplace/task.extractKnowledge",
       "category": "knowledge",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1629,7 +1629,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.bootstrap",
+      "name": "@rightplace/task.bootstrap",
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1655,7 +1655,7 @@
       "maxResultBytes": 16777216
     },
     {
-      "name": "@rightplace/stage.seedLabels",
+      "name": "@rightplace/task.seedLabels",
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": false,
@@ -1686,7 +1686,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.initializeBoard",
+      "name": "@rightplace/task.initializeBoard",
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": false,
@@ -1711,11 +1711,11 @@
       ]
     },
     {
-      "name": "@rightplace/stage.notifyUpdated",
+      "name": "@rightplace/task.notifyUpdated",
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": false,
-      "description": "Internal: emit the board notification (@rightplace/stage.updated) for this task Resource. Called by adoptLegacy after it records its receipt.",
+      "description": "Internal: emit the board notification (@rightplace/task.updated) for this task Resource. Called by adoptLegacy after it records its receipt.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -1742,7 +1742,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.resolveFolders",
+      "name": "@rightplace/task.resolveFolders",
       "category": "stages",
       "permission": "stage:read",
       "defaultEnabled": false,
@@ -1779,7 +1779,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.saveFile",
+      "name": "@rightplace/task.saveFile",
       "category": "files",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1819,7 +1819,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.resolveFilePath",
+      "name": "@rightplace/task.resolveFilePath",
       "category": "files",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1850,7 +1850,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.gcFiles",
+      "name": "@rightplace/task.gcFiles",
       "category": "files",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1883,7 +1883,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.listLabels",
+      "name": "@rightplace/task.listLabels",
       "category": "labels",
       "permission": "stage:read",
       "defaultEnabled": true,
@@ -1908,7 +1908,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.createLabel",
+      "name": "@rightplace/task.createLabel",
       "category": "labels",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1940,7 +1940,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.updateLabel",
+      "name": "@rightplace/task.updateLabel",
       "category": "labels",
       "permission": "stage:write",
       "defaultEnabled": true,
@@ -1983,7 +1983,7 @@
       ]
     },
     {
-      "name": "@rightplace/stage.deleteLabel",
+      "name": "@rightplace/task.deleteLabel",
       "category": "labels",
       "permission": "stage:delete",
       "defaultEnabled": false,
@@ -2014,40 +2014,40 @@
     }
   ],
   "tools": [
-    "@rightplace/stage.health",
-    "@rightplace/stage.create",
-    "@rightplace/stage.update",
-    "@rightplace/stage.delete",
-    "@rightplace/stage.listSummaries",
-    "@rightplace/stage.getStage",
-    "@rightplace/stage.addTask",
-    "@rightplace/stage.updateTask",
-    "@rightplace/stage.deleteTask",
-    "@rightplace/stage.moveTask",
-    "@rightplace/stage.addComment",
-    "@rightplace/stage.listComments",
-    "@rightplace/stage.appendLog",
-    "@rightplace/stage.listLog",
-    "@rightplace/stage.commentSummaries",
-    "@rightplace/stage.listAttachments",
-    "@rightplace/stage.addAttachment",
-    "@rightplace/stage.exportGraph",
-    "@rightplace/stage.listLegacy",
-    "@rightplace/stage.adoptLegacy",
-    "@rightplace/stage.extractKnowledge",
-    "@rightplace/stage.bootstrap",
-    "@rightplace/stage.saveFile",
-    "@rightplace/stage.resolveFilePath",
-    "@rightplace/stage.gcFiles",
-    "@rightplace/stage.listLabels",
-    "@rightplace/stage.createLabel",
-    "@rightplace/stage.updateLabel",
-    "@rightplace/stage.deleteLabel"
+    "@rightplace/task.health",
+    "@rightplace/task.create",
+    "@rightplace/task.update",
+    "@rightplace/task.delete",
+    "@rightplace/task.listSummaries",
+    "@rightplace/task.getStage",
+    "@rightplace/task.addTask",
+    "@rightplace/task.updateTask",
+    "@rightplace/task.deleteTask",
+    "@rightplace/task.moveTask",
+    "@rightplace/task.addComment",
+    "@rightplace/task.listComments",
+    "@rightplace/task.appendLog",
+    "@rightplace/task.listLog",
+    "@rightplace/task.commentSummaries",
+    "@rightplace/task.listAttachments",
+    "@rightplace/task.addAttachment",
+    "@rightplace/task.exportGraph",
+    "@rightplace/task.listLegacy",
+    "@rightplace/task.adoptLegacy",
+    "@rightplace/task.extractKnowledge",
+    "@rightplace/task.bootstrap",
+    "@rightplace/task.saveFile",
+    "@rightplace/task.resolveFilePath",
+    "@rightplace/task.gcFiles",
+    "@rightplace/task.listLabels",
+    "@rightplace/task.createLabel",
+    "@rightplace/task.updateLabel",
+    "@rightplace/task.deleteLabel"
   ],
   "toolVersion": "2026-05-08-200000",
   "events": {
     "publishes": [
-      "@rightplace/stage.updated"
+      "@rightplace/task.updated"
     ],
     "subscribes": [
       "resource-updated",
@@ -2081,17 +2081,17 @@
     {
       "id": "update-task",
       "title": "Update or Rename a Task",
-      "description": "Use when the user says \"rename this task\", \"rename the task in <project> to X\", \"mark this task done\", \"change the task status\", or \"update the task's notes\". Changes a stage task's title, status, or body. Calls @rightplace/stage.updateTask with the task fields nested under `input` — NOT the project-level rightplace_update_task tool.",
+      "description": "Use when the user says \"rename this task\", \"rename the task in <project> to X\", \"mark this task done\", \"change the task status\", or \"update the task's notes\". Changes a stage task's title, status, or body. Calls @rightplace/task.updateTask with the task fields nested under `input` — NOT the project-level rightplace_update_task tool.",
       "path": "skills/update-task.md",
       "requires": [
         {
-          "method": "@rightplace/stage.getStage"
+          "method": "@rightplace/task.getStage"
         },
         {
-          "method": "@rightplace/stage.updateTask"
+          "method": "@rightplace/task.updateTask"
         },
         {
-          "method": "@rightplace/stage.moveTask"
+          "method": "@rightplace/task.moveTask"
         }
       ]
     },
@@ -2102,7 +2102,7 @@
       "path": "skills/add-content-block.md",
       "requires": [
         {
-          "method": "@rightplace/stage.updateTask"
+          "method": "@rightplace/task.updateTask"
         }
       ]
     },
@@ -2113,19 +2113,19 @@
       "path": "skills/compose-stage-workflow.md",
       "requires": [
         {
-          "method": "@rightplace/stage.create"
+          "method": "@rightplace/task.create"
         },
         {
-          "method": "@rightplace/stage.addTask"
+          "method": "@rightplace/task.addTask"
         },
         {
-          "method": "@rightplace/stage.updateTask"
+          "method": "@rightplace/task.updateTask"
         },
         {
-          "method": "@rightplace/stage.delete"
+          "method": "@rightplace/task.delete"
         },
         {
-          "method": "@rightplace/stage.deleteTask"
+          "method": "@rightplace/task.deleteTask"
         }
       ]
     },
@@ -2136,10 +2136,10 @@
       "path": "skills/read-stage-tasks.md",
       "requires": [
         {
-          "method": "@rightplace/stage.listSummaries"
+          "method": "@rightplace/task.listSummaries"
         },
         {
-          "method": "@rightplace/stage.getStage"
+          "method": "@rightplace/task.getStage"
         }
       ]
     },
@@ -2150,51 +2150,51 @@
       "path": "skills/inspect-stage-events.md",
       "requires": [
         {
-          "method": "@rightplace/stage.listSummaries"
+          "method": "@rightplace/task.listSummaries"
         },
         {
-          "method": "@rightplace/stage.create"
+          "method": "@rightplace/task.create"
         },
         {
-          "method": "@rightplace/stage.update"
+          "method": "@rightplace/task.update"
         },
         {
-          "method": "@rightplace/stage.delete"
+          "method": "@rightplace/task.delete"
         },
         {
-          "method": "@rightplace/stage.addTask"
+          "method": "@rightplace/task.addTask"
         },
         {
-          "method": "@rightplace/stage.updateTask"
+          "method": "@rightplace/task.updateTask"
         },
         {
-          "method": "@rightplace/stage.deleteTask"
+          "method": "@rightplace/task.deleteTask"
         },
         {
-          "method": "@rightplace/stage.moveTask"
+          "method": "@rightplace/task.moveTask"
         }
       ]
     },
     {
       "id": "manage-task-activity",
       "title": "Comment on a Task & Record Activity",
-      "description": "Use when the user says \"comment on this task\", \"leave a note on the task\", \"log what you did\", or when you (the agent) want to record progress onto a stage task. Adds comments (markdown) and writes activity-log entries via @rightplace/stage.addComment / @rightplace/stage.appendLog, keyed by taskId.",
+      "description": "Use when the user says \"comment on this task\", \"leave a note on the task\", \"log what you did\", or when you (the agent) want to record progress onto a stage task. Adds comments (markdown) and writes activity-log entries via @rightplace/task.addComment / @rightplace/task.appendLog, keyed by taskId.",
       "path": "skills/manage-task-activity.md",
       "requires": [
         {
-          "method": "@rightplace/stage.getStage"
+          "method": "@rightplace/task.getStage"
         },
         {
-          "method": "@rightplace/stage.appendLog"
+          "method": "@rightplace/task.appendLog"
         },
         {
-          "method": "@rightplace/stage.listLog"
+          "method": "@rightplace/task.listLog"
         },
         {
-          "method": "@rightplace/stage.addComment"
+          "method": "@rightplace/task.addComment"
         },
         {
-          "method": "@rightplace/stage.listComments"
+          "method": "@rightplace/task.listComments"
         }
       ]
     }
