@@ -85,6 +85,7 @@ rp_applet_guest::methods! {
 type R = Result<Value, MethodError>;
 
 const APPLET_ID: &str = "@rightplace/task";
+const BOARD_RESOURCE_TYPE: &str = "rightplace.task.item";
 
 // ---------------------------------------------------------------------------
 // Time and ids: the runner's clock and random source, overridable in tests.

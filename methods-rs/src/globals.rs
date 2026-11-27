@@ -36,7 +36,7 @@ use crate::{flatten, now_sec, object, opt_str, params_invalid, req_str, short_id
 use rp_applet_guest::{Ctx, MethodError, OpError, Realm};
 use serde_json::{json, Value};
 
-const STAGE_TYPE: &str = "task";
+use crate::BOARD_RESOURCE_TYPE;
 
 // ---------------------------------------------------------------------------
 // Host calls.
@@ -203,15 +203,15 @@ fn other_project(row: &Value, project_id: &Value) -> bool {
 /// Shared: the rows and their `configJson` from `cmd_list_resources_by_type`.
 fn owned_configs_scoped(ctx: &Ctx, project_id: &Value) -> Res<Vec<Owned>> {
     if ctx.realm() == Realm::Isolated {
-        let rows = ctx.op("resources.listByType", json!({ "resourceType": STAGE_TYPE }))?;
+        let rows = ctx.op("resources.listByType", json!({ "resourceType": BOARD_RESOURCE_TYPE }))?;
         let mut owned = Vec::new();
         for row in iterate(&rows, "rows")? {
-            if row["type"] != STAGE_TYPE || other_project(row, project_id) {
+            if row["type"] != BOARD_RESOURCE_TYPE || other_project(row, project_id) {
                 continue;
             }
             let id = row["id"].clone();
             let Ok(current) = ctx.op("resources.get", json!({ "id": id })) else { continue };
-            if !truthy(&current) || current["resourceType"] != STAGE_TYPE {
+            if !truthy(&current) || current["resourceType"] != BOARD_RESOURCE_TYPE {
                 continue;
             }
             let Ok(config) = ctx.op("resource.getConfig", json!({ "resourceId": id })) else { continue };
@@ -219,10 +219,10 @@ fn owned_configs_scoped(ctx: &Ctx, project_id: &Value) -> Res<Vec<Owned>> {
         }
         return Ok(owned);
     }
-    let rows = invoke(ctx, "cmd_list_resources_by_type", json!({ "resourceType": STAGE_TYPE }))?;
+    let rows = invoke(ctx, "cmd_list_resources_by_type", json!({ "resourceType": BOARD_RESOURCE_TYPE }))?;
     let mut owned = Vec::new();
     for row in iterate(&rows, "rows")? {
-        if row["resourceType"] != STAGE_TYPE || other_project(row, project_id) {
+        if row["resourceType"] != BOARD_RESOURCE_TYPE || other_project(row, project_id) {
             continue;
         }
         if let Some(config) = row_config(row) {
@@ -237,17 +237,17 @@ fn owned_configs_scoped(ctx: &Ctx, project_id: &Value) -> Res<Vec<Owned>> {
 /// delegated call), with each row's `configJson` from
 /// `cmd_list_resources_by_type`.
 fn owned_configs_global(ctx: &Ctx, project_id: &Value) -> Res<Vec<Owned>> {
-    let rows = ctx.op("resources.listByType", json!({ "resourceType": STAGE_TYPE }))?;
-    let full = invoke(ctx, "cmd_list_resources_by_type", json!({ "resourceType": STAGE_TYPE }))?;
+    let rows = ctx.op("resources.listByType", json!({ "resourceType": BOARD_RESOURCE_TYPE }))?;
+    let full = invoke(ctx, "cmd_list_resources_by_type", json!({ "resourceType": BOARD_RESOURCE_TYPE }))?;
     let full = full.as_array().cloned().unwrap_or_default();
     let mut owned = Vec::new();
     for row in iterate(&rows, "rows")? {
-        if row["type"] != STAGE_TYPE || other_project(row, project_id) {
+        if row["type"] != BOARD_RESOURCE_TYPE || other_project(row, project_id) {
             continue;
         }
         // `resources.get(id)`: a row that is gone or not a task is skipped.
         let Some(current) = full.iter().find(|r| r["id"] == row["id"]) else { continue };
-        if current["resourceType"] != STAGE_TYPE {
+        if current["resourceType"] != BOARD_RESOURCE_TYPE {
             continue;
         }
         if let Some(config) = row_config(current) {
@@ -322,7 +322,7 @@ fn bootstrap_stage_board(ctx: &Ctx, resource_id: &str) -> Res<Value> {
     if !truthy(&resource) {
         return fail_with("resource_not_found", json!({ "resourceId": resource_id }));
     }
-    if resource["resourceType"] != STAGE_TYPE {
+    if resource["resourceType"] != BOARD_RESOURCE_TYPE {
         return fail_with("wrong_resource_type", details(&[("resourceId", some(resource_id)), ("resourceType", member(&resource, "resourceType"))]));
     }
     let initial = ctx.op("resource.getConfigWithRevision", json!({ "resourceId": resource_id }))?;
@@ -487,7 +487,7 @@ pub fn seed_labels(ctx: &Ctx, params: Value) -> R {
     if exists(ctx, &dest)? {
         return Ok(Value::Null);
     }
-    let Ok(source) = ctx.op("project.readFile", json!({ "path": "rightplace/stages/shared/labels.json" })) else { return Ok(Value::Null) };
+    let Ok(source) = ctx.op("project.readFile", json!({ "path": "rightplace/tasks/shared/labels.json" })) else { return Ok(Value::Null) };
     let labels = parse_json(&to_js_string(&source))?;
     if let Err(error) = write_json(ctx, &dest, &labels, Some(false)) {
         if !exists(ctx, &dest)? {
@@ -519,7 +519,7 @@ pub fn create(ctx: &Ctx, params: Value) -> R {
             Value::Null => json!(short_id()),
             id => id.clone(),
         };
-        let folder = format!("rightplace/stages/{}-{}", slug(&json!(title))?, to_js_string(&id));
+        let folder = format!("rightplace/tasks/{}-{}", slug(&json!(title))?, to_js_string(&id));
         let stage = if !prior["stage"].is_null() {
             prior["stage"].clone()
         } else {
@@ -536,7 +536,7 @@ pub fn create(ctx: &Ctx, params: Value) -> R {
             Value::Object(stage)
         };
         let create_params = json!({
-            "projectId": project_id, "name": title, "resourceType": STAGE_TYPE, "provider": "@rightplace/task",
+            "projectId": project_id, "name": title, "resourceType": BOARD_RESOURCE_TYPE, "provider": "@rightplace/task",
             "environment": null, "externalId": null, "status": "active", "origin": "applet",
             "configJson": stringify(&json!({ "folderPath": folder, "stageId": id })),
         });
@@ -647,7 +647,7 @@ pub fn list_summaries(ctx: &Ctx, params: Value) -> R {
     let rows = if explicit.is_some() {
         ctx.op("resources.list", json!({ "projectId": null }))?
     } else {
-        ctx.op("resources.listByType", json!({ "resourceType": STAGE_TYPE }))?
+        ctx.op("resources.listByType", json!({ "resourceType": BOARD_RESOURCE_TYPE }))?
     };
     let rows = iterate(&rows, "rows")?;
     let candidate = |row: &Value| {
@@ -692,7 +692,7 @@ pub fn list_summaries(ctx: &Ctx, params: Value) -> R {
             out.push(unavailable(c, false, "descriptor", "resource_wrong_project", "Selected resource belongs to a different project."));
             continue;
         }
-        if c["type"] != STAGE_TYPE {
+        if c["type"] != BOARD_RESOURCE_TYPE {
             out.push(unavailable(c, false, "descriptor", "wrong_resource_type", "Selected resource is not a Stage task resource."));
             continue;
         }
@@ -702,7 +702,7 @@ pub fn list_summaries(ctx: &Ctx, params: Value) -> R {
             let resource = ctx.op("resources.get", json!({ "id": c["id"] }))?;
             let code = if !truthy(&resource) {
                 Some("resource_not_found")
-            } else if resource["resourceType"] != STAGE_TYPE {
+            } else if resource["resourceType"] != BOARD_RESOURCE_TYPE {
                 Some("wrong_resource_type")
             } else {
                 None
@@ -787,13 +787,13 @@ fn get_project(ctx: &Ctx, project_id: &str) -> Res<Value> {
     Ok(project)
 }
 
-/// `listLegacy`: the boards under `rightplace/stages/` no task Resource claims.
+/// `listLegacy`: the boards under `rightplace/tasks/` no task Resource claims.
 pub fn list_legacy(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let project_id = req_str(&o, "projectId")?;
     let project = get_project(ctx, &project_id)?;
     let project_folder = to_js_string(&project["folderPath"]);
-    let root = format!("{project_folder}/rightplace/stages");
+    let root = format!("{project_folder}/rightplace/tasks");
     let entries = invoke(ctx, "cmd_fs_list_entries", json!({ "path": root, "basePath": project_folder, "depth": 1, "foldersOnly": true }))?;
     let owned = owned_configs_global(ctx, &json!(project_id))?;
     let mut out = Vec::new();
@@ -802,7 +802,7 @@ pub fn list_legacy(ctx: &Ctx, params: Value) -> R {
             continue;
         }
         let name = to_js_string(&entry["name"]);
-        let folder = format!("rightplace/stages/{name}");
+        let folder = format!("rightplace/tasks/{name}");
         let summary: Res<Option<Value>> = (|| {
             // `resources.some(({ config }) => config.folderPath === folderPath)`.
             for candidate in &owned {
@@ -919,16 +919,16 @@ pub fn adopt_legacy(ctx: &Ctx, params: Value) -> R {
     let adoption_key = format!(
         "adopt:{}:{}",
         to_js_string(&project["id"]),
-        posix_resolve(&format!("{}/rightplace/stages/{folder_name}", posix_resolve(&project_folder)))
+        posix_resolve(&format!("{}/rightplace/tasks/{folder_name}", posix_resolve(&project_folder)))
     );
     Ok(queued(ctx, &adoption_key, || {
-        let stages_path = format!("{project_folder}/rightplace/stages");
+        let stages_path = format!("{project_folder}/rightplace/tasks");
         let entries = invoke(ctx, "cmd_fs_list_entries", json!({ "path": stages_path, "basePath": project_folder, "depth": 1, "foldersOnly": true }))?;
         let entries = entries.as_array().ok_or_else(|| E::Msg("entries.some is not a function".into()))?;
         if !entries.iter().any(|x| x["name"] == folder_name.as_str() && x["type"] == "folder") {
             return fail_with("stage_folder_not_found", json!({ "folderName": folder_name }));
         }
-        let folder = format!("rightplace/stages/{folder_name}");
+        let folder = format!("rightplace/tasks/{folder_name}");
         let file = invoke(ctx, "cmd_fs_read_file", json!({ "path": format!("{project_folder}/{folder}/stage.json"), "basePath": project_folder }))?;
         // `parseStage(JSON.parse(file.content), folderName)`.
         let stage = match parse_stage_text(file.get("content"), &folder_name) {
@@ -942,7 +942,7 @@ pub fn adopt_legacy(ctx: &Ctx, params: Value) -> R {
             prior["params"].clone()
         } else {
             json!({
-                "projectId": project_id, "name": stage["title"], "resourceType": STAGE_TYPE, "provider": "@rightplace/task",
+                "projectId": project_id, "name": stage["title"], "resourceType": BOARD_RESOURCE_TYPE, "provider": "@rightplace/task",
                 "environment": null, "externalId": null, "status": "active", "origin": "applet",
                 "configJson": stringify(&json!({ "folderPath": folder, "stageId": stage["id"] })),
             })

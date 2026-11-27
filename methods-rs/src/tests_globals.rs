@@ -418,6 +418,24 @@ fn normalized(call: &Value) -> Value {
 }
 
 #[test]
+fn fresh_task_registration_rejects_a_retired_board_before_writing() {
+    let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
+    assert_eq!(manifest["resourceTypes"], json!([BOARD_RESOURCE_TYPE]));
+    assert_eq!(manifest["providers"][0]["resourceTypes"], manifest["resourceTypes"]);
+    assert_eq!(manifest["folderTemplate"], "rightplace/tasks/{slug}");
+
+    let cases: Vec<Value> = serde_json::from_str(include_str!("../parity-globals.json")).unwrap();
+    let mut case = cases.into_iter().find(|case| case["name"] == "bootstrap new board [shared]").unwrap();
+    let id = case["params"]["resourceId"].clone();
+    let rows = case["world"]["resources"].as_array_mut().unwrap();
+    let board = rows.iter_mut().find(|row| row["id"] == id).unwrap();
+    board["resourceType"] = json!("task");
+    let (outcome, world) = run_case(&case);
+    assert_eq!(outcome.unwrap_err().code.as_deref(), Some("wrong_resource_type"));
+    assert!(world.lock().unwrap().effects.is_empty());
+}
+
+#[test]
 fn replays_every_recorded_world_case() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("../parity-globals.json")).unwrap();
     assert!(cases.len() >= 85);
@@ -504,7 +522,7 @@ fn a_project_change_during_selection_is_reported() {
     let inner = world.clone();
     set_op_handler(move |op, params| {
         if op == "resources.get" && params["id"] == "R1" {
-            return Ok(json!({ "id": "R1", "projectId": "P2", "name": "Board One", "resourceType": "task" }));
+            return Ok(json!({ "id": "R1", "projectId": "P2", "name": "Board One", "resourceType": "rightplace.task.item" }));
         }
         if op == "methods.invoke" {
             return Ok(json!({ "id": "s1", "title": "Board One", "slug": "board-one", "tasks": [], "createdAt": 1, "updatedAt": 1, "archived": false }));
@@ -550,7 +568,7 @@ fn child_codes_survive_the_write_summary() {
 
 #[test]
 fn long_lock_keys_are_bounded() {
-    let short = "rightplace/stages/b/stage.json";
+    let short = "rightplace/tasks/b/stage.json";
     assert_eq!(bound::lock_key(short), short);
     let long = format!("adopt:P1:/{}", "é".repeat(300));
     let key = bound::lock_key(&long);

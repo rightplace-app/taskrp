@@ -141,7 +141,7 @@ pub fn parse_stage_text(text: Option<&Value>, resource_id: &str) -> Result<Value
     parse_stage(&raw, resource_id).map_err(|message| format!("Error: {message}"))
 }
 
-pub const LEGACY_PREFIX: &str = "@rightplace/stage:applet:@rightplace/stage:";
+pub const LEGACY_PREFIX: &str = "@rightplace/task:applet:@rightplace/task:";
 /// `LEGACY_NAMESPACE` of `stage-auxiliary.ts`, the appcache namespace of the
 /// Resource view state.
 pub const VIEW_NAMESPACE: &str = "resource_view_state";
@@ -239,7 +239,7 @@ pub fn resolve_bound_stage(ctx: &Ctx, resource_id: &str) -> Res<Bound> {
     if !truthy(&resource) {
         return fail_with("resource_not_found", json!({ "resourceId": resource_id }));
     }
-    if resource["resourceType"] != "task" {
+    if resource["resourceType"] != crate::BOARD_RESOURCE_TYPE {
         return fail_with("wrong_resource_type", details(&[("resourceId", some(resource_id)), ("resourceType", member(&resource, "resourceType"))]));
     }
     let config = match ctx.op("resource.getConfig", json!({ "resourceId": resource_id }))? {

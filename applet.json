@@ -36,7 +36,7 @@
   "maturity": "alpha",
   "systemApplet": false,
   "resourceTypes": [
-    "task"
+    "rightplace.task.item"
   ],
   "tabs": [
     { "id": "content", "label": "Browse" },
@@ -126,7 +126,7 @@
       "role": "knowledge",
       "schemaVersion": 1,
       "resourceTypes": [
-        "task"
+        "rightplace.task.item"
       ],
       "method": "@rightplace/task.extractKnowledge",
       "operations": [
@@ -1659,7 +1659,7 @@
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": false,
-      "description": "Internal: copy the project shared legacy labels (rightplace/stages/shared/labels.json) into this Stage board folder unless it already has labels.json. Called by adoptLegacy.",
+      "description": "Internal: copy the project shared legacy labels (rightplace/tasks/shared/labels.json) into this Stage board folder unless it already has labels.json. Called by adoptLegacy.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2055,7 +2055,7 @@
     ]
   },
   "outboundUrl": [],
-  "folderTemplate": "rightplace/stages/{slug}",
+  "folderTemplate": "rightplace/tasks/{slug}",
   "addForm": {
     "fields": [
       {

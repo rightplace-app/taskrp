@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "rprp applet dev",
+    "build": "vite build",
     "test": "vitest run --config ../../vite.config.ts tests/unit"
   },
   "devDependencies": {
