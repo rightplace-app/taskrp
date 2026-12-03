@@ -36,6 +36,7 @@ import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import { ResourceAgentSection } from "@/components/resource/ResourceAgentSection";
 import { modeSettingsBuildersAtom, type AppSettingsModalState } from "@/stores/appSettingsModalAtoms";
+import "./stages/task-detail.css";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -445,7 +446,6 @@ interface StageToolbarProps {
   onFilterStatusesChange: (s: string[]) => void;
   labels: Label[];
   hasActiveFilters: boolean;
-  rightPanelWidth: number;
   onClear: () => void;
   viewMode: TaskViewMode;
   onViewModeChange: (mode: TaskViewMode) => void;
@@ -460,15 +460,13 @@ function StageToolbar({
   onFilterStatusesChange,
   labels,
   hasActiveFilters,
-  rightPanelWidth,
   onClear,
   viewMode,
   onViewModeChange,
 }: StageToolbarProps) {
   return (
     <div
-      className="comp-stage-toolbar absolute top-0 left-0 z-20 flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-background/80 backdrop-blur-sm"
-      style={{ right: rightPanelWidth }}
+      className="comp-stage-toolbar absolute top-0 inset-x-0 z-20 flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-background/80 backdrop-blur-sm"
     >
       {/* Search */}
       <div className="comp-stage-toolbar__search relative flex items-center">
@@ -994,8 +992,6 @@ interface TodoListViewProps {
   stageId: string;
   onReload: () => void;
   labels: Label[];
-  rightPanelWidth: number;
-  bottomOffset?: number;
   onTitleChange?: (taskId: string, title: string) => void;
   labelDisplayMode?: "dots" | "badges";
   onEditClick?: (id: string) => void;
@@ -1003,7 +999,7 @@ interface TodoListViewProps {
   onNewLabel?: () => void;
 }
 
-function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, rightPanelWidth, bottomOffset = 0, onTitleChange, labelDisplayMode = "dots", onEditClick, liveTitleMap, onNewLabel }: TodoListViewProps) {
+function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onEditClick, liveTitleMap, onNewLabel }: TodoListViewProps) {
   const { updateTaskUnified, addTaskUnified, deleteTaskUnified, moveTaskUnified } = useBoundStageApi();
   const todoCtx = useAppletCtx();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
@@ -1181,8 +1177,7 @@ function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onC
   if (flat.length === 0) {
     return (
       <div
-        className="stage-todo__empty absolute top-0 left-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
-        style={{ right: rightPanelWidth, bottom: bottomOffset }}
+        className="stage-todo__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
       >
         No tasks
         <button
@@ -1204,8 +1199,7 @@ function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onC
   return (
     <DndContext sensors={listDndSensors} collisionDetection={closestCenter} onDragEnd={handleListDragEnd}>
     <div
-      className="stage-todo absolute top-0 left-0 overflow-y-auto pt-12 pb-4 px-4 flex flex-col gap-1"
-      style={{ right: rightPanelWidth, bottom: bottomOffset }}
+      className="stage-todo absolute inset-0 overflow-y-auto pt-12 pb-4 px-4 flex flex-col gap-1"
       onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
     >
       {TODO_STATUS_ORDER.map((status) => {
@@ -1588,8 +1582,6 @@ interface KanbanViewProps {
   stageId: string;
   onReload: () => void;
   labels: Label[];
-  rightPanelWidth: number;
-  bottomOffset?: number;
   labelDisplayMode?: "dots" | "badges";
   onEditClick?: (id: string) => void;
   liveTitleMap?: Record<string, string>;
@@ -1598,7 +1590,7 @@ interface KanbanViewProps {
   visibleStatuses?: string[];
 }
 
-function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, rightPanelWidth, bottomOffset = 0, labelDisplayMode = "dots", onEditClick, liveTitleMap, onNewLabel, visibleStatuses }: KanbanViewProps) {
+function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onEditClick, liveTitleMap, onNewLabel, visibleStatuses }: KanbanViewProps) {
   const { updateTaskUnified, addTaskUnified, moveTaskUnified } = useBoundStageApi();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
 
@@ -1720,8 +1712,7 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
   if (flat.length === 0) {
     return (
       <div
-        className="stage-kanban__empty absolute top-0 left-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
-        style={{ right: rightPanelWidth, bottom: bottomOffset }}
+        className="stage-kanban__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
       >
         No tasks
         <button
@@ -1743,8 +1734,7 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
       <div
-        className="stage-kanban absolute top-0 left-0 overflow-x-auto overflow-y-hidden pt-12 pb-2 px-3 flex gap-2"
-        style={{ right: rightPanelWidth, bottom: bottomOffset }}
+        className="stage-kanban absolute inset-0 overflow-x-auto overflow-y-hidden pt-12 pb-2 px-3 flex gap-2"
         onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
       >
         {columnOrder.map((status) => (
@@ -1793,7 +1783,7 @@ function DetailEditorMenu({ detailDock, setDetailDock }: { detailDock: "right" |
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="comp-task-detail-editor__menu shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-50 hover:opacity-100">
+        <button type="button" aria-label="Task detail layout" className="comp-task-detail-editor__menu shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-50 hover:opacity-100">
           <MoreHorizontal size={14} />
         </button>
       </DropdownMenuTrigger>
@@ -1938,6 +1928,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [detailDock, setDetailDockRaw] = useAppletUiState<"right" | "bottom" | "popup">(ctx, `rp:stageDetailDock:${ctx.resourceId}`, "right");
   const setDetailDock = useCallback((mode: "right" | "bottom" | "popup") => {
     setDetailDockRaw(mode);
+    setPopupOpen(true);
   }, [setDetailDockRaw]);
   const [detailTab, setDetailTabRaw] = useState("details");
   const setDetailTab = useCallback((tab: string) => {
@@ -1982,6 +1973,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return filterTasks(stage.tasks, searchQuery, filterLabels, filterStatuses);
   }, [stage, searchQuery, filterLabels, filterStatuses, hasActiveFilters]);
 
+  const hasStageLoaded = !!stage && !!activeRef;
+
   // Container size tracking
   const stageContainerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(1200);
@@ -1997,7 +1990,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setContainerWidth(el.clientWidth);
     setContainerHeight(el.clientHeight);
     return () => ro.disconnect();
-  }, []);
+  }, [hasStageLoaded]);
 
   // Right panel resize — min 380, max 80% of container
   const rightPanelMax = Math.max(380, Math.round(containerWidth * 0.8));
@@ -2035,18 +2028,32 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   const isResizing = isResizingRight || isResizingBottom;
 
-  // Force popup when container is too narrow for inline detail panels
+  // Use the popup when there is too little room for a docked overlay
   const effectiveDetailDock = (detailDock === "right" && containerWidth < 900) || (detailDock === "bottom" && containerHeight < 400) ? "popup" : detailDock;
 
-  // Effective panel offsets depend on dock mode
-  const effectiveRightWidth = effectiveDetailDock === "right" ? rightPanelWidth : 0;
-  const effectiveBottomHeight = effectiveDetailDock === "bottom" ? bottomPanelHeight : 0;
+  const handleFocus = useCallback((id: string) => {
+    setFocusedTaskId(id);
+    if (effectiveDetailDock !== "popup") setPopupOpen(true);
+  }, [effectiveDetailDock, setFocusedTaskId]);
 
-  // When in popup mode, focusing a task should also open the popup
   const handleFocusWithPopup = useCallback((id: string) => {
     setFocusedTaskId(id);
     setPopupOpen(true);
+  }, [setFocusedTaskId]);
+
+  const flushContentSave = useCallback(() => {
+    if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
+    contentSaveTimerRef.current = null;
+    const save = pendingContentSaveRef.current;
+    pendingContentSaveRef.current = null;
+    save?.();
   }, []);
+
+  const closeDetail = useCallback(() => {
+    flushContentSave();
+    setPopupOpen(false);
+    setFocusedTaskId(null);
+  }, [flushContentSave, setFocusedTaskId]);
 
   // Open the new-label modal from a task context menu. LabelModal's onSave
   // auto-assigns the created label to the focused task, so the menu focuses the
@@ -2068,15 +2075,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return () => { loadSeqRef.current++; };
   }, [activeRef?.projectId, activeRef?.stageId, loadStageUnified]);
 
-  useEffect(() => {
-    return () => {
-      if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
-      contentSaveTimerRef.current = null;
-      const save = pendingContentSaveRef.current;
-      pendingContentSaveRef.current = null;
-      save?.();
-    };
-  }, [stage?.id]);
+  useEffect(() => flushContentSave, [stage?.id, flushContentSave]);
 
   useEffect(() => {
     focusedTaskIdRef.current = focusedTaskId;
@@ -2473,10 +2472,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       .catch(() => setProjectPlaces([]));
   }, [activeRef?.projectId, projects]);
 
-  const hasStageLoaded = !!stage && !!activeRef;
-
   // Detail editor inner content — shared across right/bottom/popup dock modes
-  const showDetailClose = effectiveDetailDock === "popup";
   const ownResources = focusedTask?.resources ?? [];
   const inheritedResources = useMemo(() => {
     if (!focusedTaskId || !stage || !focusedTask) return [];
@@ -2504,7 +2500,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
           reload();
         }
       }}
-      onClose={showDetailClose ? () => setPopupOpen(false) : undefined}
+      onClose={closeDetail}
       menuSlot={<DetailEditorMenu detailDock={detailDock} setDetailDock={setDetailDock} />}
       reload={reload}
       labels={labels}
@@ -2533,16 +2529,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       onInsertAttachment={handleInsertAttachment}
       onAttachmentsChange={refreshAttachmentCounts}
     />
-  ) : (
-    <div className="comp-task-detail-editor__empty flex-1 flex flex-col overflow-hidden">
-      <div className="comp-task-detail-editor__empty-toolbar flex items-center justify-end px-3 py-2 shrink-0">
-        <DetailEditorMenu detailDock={detailDock} setDetailDock={setDetailDock} />
-      </div>
-      <div className="flex-1 flex items-center justify-center">
-        <p className="text-muted-foreground opacity-70">Select a task to edit details</p>
-      </div>
-    </div>
-  );
+  ) : null;
 
   return (
     <StagePromptTargetContext.Provider value={openTaskPrompt}>
@@ -2582,7 +2569,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     onFilterStatusesChange={setFilterStatuses}
                     labels={labels}
                     hasActiveFilters={hasActiveFilters}
-                    rightPanelWidth={effectiveRightWidth}
                     onClear={clearFilters}
                     viewMode={stageViewMode}
                     onViewModeChange={setStageViewMode}
@@ -2592,15 +2578,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       tasks={filteredTasks}
                       focusedTaskId={focusedTaskId}
                       labelsMap={labelsMap}
-                      onFocus={setFocusedTaskId}
-                      onUnfocus={() => setFocusedTaskId(null)}
+                      onFocus={handleFocus}
+                      onUnfocus={closeDetail}
                       onContextMenu={setTaskCtxMenu}
                       projectId={activeRef.projectId}
                       stageId={activeRef.stageId}
                       onReload={reload}
                       labels={labels}
-                      rightPanelWidth={effectiveRightWidth}
-                      bottomOffset={effectiveBottomHeight}
                       labelDisplayMode={labelDisplayMode}
                       onEditClick={effectiveDetailDock === "popup" ? handleFocusWithPopup : undefined}
                       liveTitleMap={liveTitleMap}
@@ -2612,15 +2596,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       tasks={filteredTasks}
                       focusedTaskId={focusedTaskId}
                       labelsMap={labelsMap}
-                      onFocus={setFocusedTaskId}
-                      onUnfocus={() => setFocusedTaskId(null)}
+                      onFocus={handleFocus}
+                      onUnfocus={closeDetail}
                       onContextMenu={setTaskCtxMenu}
                       projectId={activeRef.projectId}
                       stageId={activeRef.stageId}
                       onReload={reload}
                       labels={labels}
-                      rightPanelWidth={effectiveRightWidth}
-                      bottomOffset={effectiveBottomHeight}
                       onTitleChange={handleLiveTitleChange}
                       labelDisplayMode="badges"
                       onEditClick={effectiveDetailDock === "popup" ? handleFocusWithPopup : undefined}
@@ -2637,12 +2619,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       labelsMap={labelsMap}
                       statuses={TABLE_STATUSES}
                       liveTitleMap={liveTitleMap}
-                      rightPanelWidth={effectiveRightWidth}
-                      bottomOffset={effectiveBottomHeight}
                       store={taskStore}
                       promptTarget={openTaskPrompt}
-                      onFocus={setFocusedTaskId}
-                      onUnfocus={() => setFocusedTaskId(null)}
+                      onFocus={handleFocus}
+                      onUnfocus={closeDetail}
                       onEditClick={effectiveDetailDock === "popup" ? handleFocusWithPopup : undefined}
                       onReload={reload}
                       onNewLabel={openNewLabelModal}
@@ -2651,36 +2631,25 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   )}
                 </div>
 
-                {/* Task Detail Editor — Right dock */}
-                {effectiveDetailDock === "right" && (
-                  <div
-                    className="comp-task-detail-editor comp-task-detail-editor--right absolute top-0 bottom-0 right-0 z-30 flex"
-                    style={{ width: rightPanelWidth }}
+                {detailEditorContent && effectiveDetailDock !== "popup" && (
+                  <section
+                    aria-label="Task detail"
+                    className={`comp-task-detail-editor comp-task-detail-editor--${effectiveDetailDock}`}
+                    style={effectiveDetailDock === "right" ? { width: rightPanelWidth } : { height: bottomPanelHeight }}
                   >
-                    <ResizeHandle edge="left" {...rightHandleProps} />
-                    <div className="comp-task-detail-editor__content flex-1 min-w-0 border-l border-header-border bg-background flex flex-col overflow-hidden">
+                    {effectiveDetailDock === "right"
+                      ? <ResizeHandle edge="left" {...rightHandleProps} />
+                      : <ResizeHandle edge="top" {...bottomHandleProps} />}
+                    <div className="comp-task-detail-editor__content">
                       {detailEditorContent}
                     </div>
-                  </div>
-                )}
-
-                {/* Task Detail Editor — Bottom dock */}
-                {effectiveDetailDock === "bottom" && (
-                  <div
-                    className="comp-task-detail-editor comp-task-detail-editor--bottom absolute bottom-0 left-0 right-0 z-30 flex flex-col"
-                    style={{ height: bottomPanelHeight }}
-                  >
-                    <ResizeHandle edge="top" {...bottomHandleProps} />
-                    <div className="comp-task-detail-editor__content flex-1 min-w-0 border-t border-header-border bg-background flex flex-col overflow-hidden">
-                      {detailEditorContent}
-                    </div>
-                  </div>
+                  </section>
                 )}
 
                 {/* Task Detail Editor — Popup (Modal) */}
                 <Modal
                   open={effectiveDetailDock === "popup" && popupOpen && !!focusedTask}
-                  onClose={() => setPopupOpen(false)}
+                  onClose={closeDetail}
                   maxWidth="min(90%, 1024px)"
                   className="comp-task-detail-editor comp-task-detail-editor--popup flex flex-col overflow-hidden h-[80vh]"
                 >

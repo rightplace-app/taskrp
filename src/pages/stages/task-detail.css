@@ -1,0 +1,31 @@
+.comp-task-detail-editor--right,
+.comp-task-detail-editor--bottom {
+  --detail-inset: 12px;
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  max-width: calc(100% - 2 * var(--detail-inset));
+  max-height: calc(100% - 2 * var(--detail-inset));
+}
+
+.comp-task-detail-editor--right {
+  inset: var(--detail-inset) var(--detail-inset) var(--detail-inset) auto;
+}
+
+.comp-task-detail-editor--bottom {
+  inset: auto var(--detail-inset) var(--detail-inset);
+  flex-direction: column;
+}
+
+.comp-task-detail-editor__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}

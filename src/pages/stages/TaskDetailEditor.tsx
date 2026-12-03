@@ -163,7 +163,7 @@ export interface TaskDetailEditorProps {
   titleValue: string;
   onTitleChange: (value: string) => void;
   onTitleBlur: () => void | Promise<void>;
-  /** Renders the popup close X when provided. */
+  /** Closes the task detail surface. */
   onClose?: () => void;
   /** Page-specific header menu (dock switcher); widget omits. */
   menuSlot?: ReactNode;
@@ -242,16 +242,17 @@ export default function TaskDetailEditor({
             autoCapitalize="off"
             spellCheck={false}
           />
+          {menuSlot}
           {onClose && (
             <button
               type="button"
               className="comp-task-detail-editor__close shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-70 hover:opacity-100"
+              aria-label="Close task detail"
               onClick={onClose}
             >
               <X size={14} />
             </button>
           )}
-          {menuSlot}
         </div>
         <div className="comp-task-detail-editor__status-labels flex items-center gap-1 flex-wrap min-h-6">
           <Select

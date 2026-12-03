@@ -31,8 +31,6 @@ interface Props {
   labelsMap: Record<string, Label>;
   statuses: StatusVisual[];
   liveTitleMap?: Record<string, string>;
-  rightPanelWidth: number;
-  bottomOffset?: number;
   store: TaskStore;
   /** Opens the "Get context" prompt for a task (null when the host offers none). */
   promptTarget: ((taskId: string) => void) | null;
@@ -47,7 +45,7 @@ interface Props {
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
 export function TaskTableView(props: Props) {
-  const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, rightPanelWidth, bottomOffset = 0, store, promptTarget } = props;
+  const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store, promptTarget } = props;
   const { onFocus, onUnfocus, onEditClick, onReload, onNewLabel, onContextMenu } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
@@ -243,7 +241,7 @@ export function TaskTableView(props: Props) {
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
 
   return (
-    <div className="comp-task-table absolute top-0 left-0" style={{ right: rightPanelWidth, bottom: bottomOffset }}>
+    <div className="comp-task-table absolute inset-0">
       <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
         <TaskGroupRail items={groupItems} selected={group} onSelect={setSavedGroup}
           actions={groupStore ? { renamingId, onAdd: () => void addGroup(), onMenu: openGroupMenu, onRenameCommit: (id, title) => void renameGroup(id, title), onRenameCancel: () => setRenamingId(null) } : undefined} />
