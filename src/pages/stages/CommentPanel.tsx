@@ -10,6 +10,7 @@ import {
   markRead,
   type TaskComment,
 } from "../../lib/taskActivity";
+import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdown";
 
 /** Relative time from a millisecond epoch. */
 function relTime(ms: number): string {
@@ -20,20 +21,6 @@ function relTime(ms: number): string {
   const days = Math.floor(diff / 86400);
   if (days < 7) return `${days}d ago`;
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-/** Minimal, escaped markdown → HTML (bold, italic, inline code, links, line breaks). */
-function renderMarkdown(md: string): string {
-  const esc = md
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-  return esc
-    .replace(/`([^`]+)`/g, '<code class="rounded bg-foreground/[0.08] px-1 py-0.5">$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer" class="underline opacity-80 hover:opacity-100">$1</a>')
-    .replace(/\n/g, "<br/>");
 }
 
 function authorInitial(author: string): string {
