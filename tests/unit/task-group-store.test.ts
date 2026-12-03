@@ -3,9 +3,6 @@ import { describe, expect, it } from "vitest";
 import { createMemoryGroupStore } from "../../src/table/memoryGroupStore";
 import { countInGroup, listGroups, tasksInGroup, groupIdOfRoot } from "../../src/table/groups";
 import { ALL_TASKS, DEFAULT_GROUP } from "../../src/table/buildRows";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Task } from "../../src/compat/stageAtoms";
 
 const task = (id: string, children: Task[] = []): Task => ({
@@ -77,13 +74,5 @@ describe("memory group store", () => {
     await s.deleteGroup(DEFAULT_GROUP.id);
     await s.deleteGroup("missing");
     expect((await s.load()).groups).toEqual([{ id: "g1", title: "Design" }]);
-  });
-});
-
-describe("the app's store", () => {
-  it("offers the persistent group store (groups live in the applet UI state, not in stage.json)", () => {
-    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../src/table/StageJsonStore.ts"), "utf8");
-    expect(source).toContain("createAppletStateGroupStore");
-    expect(source).not.toMatch(/stage\.json["'`]\s*,/); // no file path of the board is written here
   });
 });

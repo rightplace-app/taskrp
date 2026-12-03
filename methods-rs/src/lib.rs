@@ -1,40 +1,20 @@
-//! `@rightplace/task` methods in Rust (profile `portable-wasm-v1`).
-//!
-//! A port of the Node sidecar methods in `../src/methods/`. The sidecar ran
-//! the board methods through `ctx.withResource(id).sdk.projectFs`,
-//! `ctx.sdk.resources`, `ctx.sdk.resource`, `ctx.events` and `ctx.invoke`;
-//! here they are the `project.*`, `resources.get`, `resource.getConfig` and
-//! `eventEmit` operations (all bound to the invocation's Resource by the
-//! lease). `getResourceContext` ran in the shared sidecar and uses `core.invoke`
-//! (`cmd_get_resource`); `resolveFilePath` ran isolated for every caller and
-//! reproduces the `RAW_TAURI_INVOKE_DENIED` refusal of its `ctx.invoke`.
-//!
-//! `create`, `listSummaries`, `listLegacy`, `adoptLegacy` and `bootstrap` act
-//! on Resources other than the invocation's; they are in `globals.rs`, which
-//! delegates per-Resource work to resource-scoped methods (desktop-design.md
-//! §23.3.5). Board access is serialised per `stage.json` path with invocation
-//! locks (`bound::queued`), as the Node queue did.
-//!
-//! The realm Core reports (`ctx.realm()`) decides what Node's realm decided:
-//! the legacy auxiliary reads (`cmd_appcache_get`) use the command bridge in
-//! the shared realm and are refused in the isolated one.
-//!
-//! The Zod params/returns checks of the TypeScript are reproduced as
-//! `METHOD_VALIDATION_FAILED` failures with the SDK's message; `ctx.fail`
-//! becomes `MethodError::coded(code, "AppletMethodError(<code>)")`.
-
+//! Task operations use the bound Resource database. Only attachment bytes use project files.
+mod db;
+mod groups;
+use db::{mutate_task_aux, query, stmt};
+use groups::{add_group, delete_group, list_groups, move_task_to_group, update_group};
 mod bound;
 mod globals;
-use globals::{adopt_legacy, bootstrap, create, initialize_board, list_legacy, list_summaries, notify_updated, resolve_folders, seed_labels};
+use globals::{bootstrap, create, list_summaries};
 mod graph;
 mod js;
 mod model;
 
 use bound::{
-    details, empty_task_aux, exists, fail, fail_with, mutate_task_aux, notify_stage_updated, publish_bound_stage, read_bound_stage, read_task_aux, resolve_bound_stage,
-    resolve_path, with_bound_stage, write_json, Res, E,
+    details, empty_task_aux, exists, fail, fail_with, notify_stage_updated, read_task_aux, resolve_bound_stage, resolve_path,
+    with_bound_stage, Res, E,
 };
-use js::{num, to_js_string, trim, truthy};
+use js::{to_js_string, trim};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
 
@@ -45,13 +25,12 @@ rp_applet_guest::methods! {
     getResourceContext => get_resource_context,
     create => create,
     listSummaries => list_summaries,
-    listLegacy => list_legacy,
-    adoptLegacy => adopt_legacy,
     bootstrap => bootstrap,
-    seedLabels => seed_labels,
-    initializeBoard => initialize_board,
-    notifyUpdated => notify_updated,
-    resolveFolders => resolve_folders,
+    listGroups => list_groups,
+    addGroup => add_group,
+    updateGroup => update_group,
+    deleteGroup => delete_group,
+    moveTaskToGroup => move_task_to_group,
     update => update,
     delete => delete_stage,
     getStage => get_stage,
@@ -117,11 +96,6 @@ fn now_sec() -> i64 {
     now().div_euclid(1000)
 }
 
-/// `ctx.uuid().slice(0, 8)`.
-fn short_id() -> String {
-    new_uuid().chars().take(8).collect()
-}
-
 // ---------------------------------------------------------------------------
 // Zod-style parameter and result checks.
 
@@ -143,7 +117,10 @@ fn object(params: &Value) -> Result<Obj, MethodError> {
 }
 
 fn req_str(o: &Obj, key: &str) -> Result<String, MethodError> {
-    o.get(key).and_then(Value::as_str).map(str::to_owned).ok_or_else(params_invalid)
+    o.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(params_invalid)
 }
 
 fn opt_str(o: &Obj, key: &str) -> Result<Option<String>, MethodError> {
@@ -171,7 +148,10 @@ fn req_obj(o: &Obj, key: &str) -> Result<Obj, MethodError> {
 
 fn str_list(o: &Obj, key: &str) -> Result<Vec<String>, MethodError> {
     match o.get(key) {
-        Some(Value::Array(a)) => a.iter().map(|v| v.as_str().map(str::to_owned).ok_or_else(params_invalid)).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned).ok_or_else(params_invalid))
+            .collect(),
         _ => Err(params_invalid()),
     }
 }
@@ -280,7 +260,13 @@ fn shape_attach(v: &Value) -> R {
 
 fn sorted_by(items: &Value, key: &str) -> Vec<Value> {
     let mut list: Vec<Value> = items.as_array().cloned().unwrap_or_default();
-    list.sort_by(|a, b| a[key].as_f64().unwrap_or(f64::NAN).partial_cmp(&b[key].as_f64().unwrap_or(f64::NAN)).unwrap_or(std::cmp::Ordering::Equal));
+    list.sort_by(|a, b| {
+        a[key]
+            .as_f64()
+            .unwrap_or(f64::NAN)
+            .partial_cmp(&b[key].as_f64().unwrap_or(f64::NAN))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     list
 }
 
@@ -293,7 +279,11 @@ fn mapped(list: Vec<Value>, shape: fn(&Value) -> R) -> R {
 
 fn health(ctx: &Ctx, params: Value) -> R {
     object(&params)?;
-    let applet = if ctx.applet_id.is_empty() { APPLET_ID.to_owned() } else { ctx.applet_id.clone() };
+    let applet = if ctx.applet_id.is_empty() {
+        APPLET_ID.to_owned()
+    } else {
+        ctx.applet_id.clone()
+    };
     Ok(json!({ "ok": true, "appletId": applet, "pid": 0, "nodeVersion": "unknown", "serverTs": now() }))
 }
 
@@ -302,44 +292,9 @@ fn get_resource_context(ctx: &Ctx, params: Value) -> R {
     let resource_id = req_str(&o, "resourceId")?;
     opt_str(&o, "projectId")?;
     opt_str(&o, "folderPath")?;
-    let mut lines: Vec<String> = vec!["# Stage Task Resource".into(), String::new(), format!("- **Resource:** `{resource_id}`")];
-    let (mut name, mut stage_id, mut stage_title, mut project_id) = (None, None, None, None);
-    let row = match ctx.op("core.invoke", json!({ "cmd": "cmd_get_resource", "args": { "id": resource_id } })) {
-        Ok(row) => row,
-        Err(_) => return Ok(json!({ "markdown": format!("# Stage Task Resource\n\n_(Could not load context for `{resource_id}`)_\n") })),
-    };
-    if truthy(&row) {
-        if truthy(&row["name"]) {
-            name = Some(to_js_string(&row["name"]));
-        }
-        if truthy(&row["configJson"]) {
-            // A parse failure (or a null config) leaves the pointers unset.
-            if let Ok(Value::Object(cfg)) = serde_json::from_str::<Value>(&to_js_string(&row["configJson"])) {
-                let pick = |key: &str| cfg.get(key).filter(|v| !v.is_null()).cloned();
-                stage_id = pick("stageId");
-                stage_title = pick("stageTitle");
-                project_id = pick("projectId");
-            }
-        }
-    }
-    if let Some(n) = name {
-        lines.push(format!("- **Name:** {n}"));
-    }
-    if let Some(id) = stage_id.as_ref().filter(|v| truthy(v)) {
-        let title = match stage_title.as_ref().filter(|v| truthy(v)) {
-            Some(t) => format!(" — {}", to_js_string(t)),
-            None => String::new(),
-        };
-        lines.push(format!("- **Stage:** `{}`{title}", to_js_string(id)));
-    }
-    if let Some(p) = project_id.as_ref().filter(|v| truthy(v)) {
-        lines.push(format!("- **Project:** `{}`", to_js_string(p)));
-    }
-    if !stage_id.as_ref().is_some_and(truthy) {
-        lines.push("- **Stage:** _(unresolved — see resource configJson for stage pointer)_".into());
-    }
-    lines.push(String::new());
-    Ok(json!({ "markdown": lines.join("\n") + "\n" }))
+    let row = ctx.op("resources.get", json!({"id":resource_id}))?;
+    let name = row["name"].as_str().unwrap_or("Tasks");
+    Ok(json!({"markdown":format!("# {name}\n\n- **Task Resource:** `{resource_id}`\n")}))
 }
 
 // ---------------------------------------------------------------------------
@@ -416,16 +371,9 @@ fn take_tasks(stage: &mut Value) -> Vec<Value> {
     }
 }
 
-/// `stage.version += 1`.
-fn bump_version(stage: &mut Value) {
-    stage["version"] = num(stage["version"].as_f64().unwrap_or(0.0) + 1.0);
-}
-
-/// `readBoard`: resolve once, read (no queue).
-fn read_board(ctx: &Ctx, resource_id: &str) -> Res<(bound::Bound, Value)> {
-    let entry = resolve_bound_stage(ctx, resource_id)?;
-    let stage = read_bound_stage(ctx, &entry)?;
-    Ok((entry, stage))
+/// Read the current board and its owning Resource.
+fn read_board(ctx: &Ctx, rid: &str) -> Res<(Value, Value)> {
+    with_bound_stage(ctx, rid, |entry, board| Ok((entry.resource.clone(), board)))
 }
 
 fn get_stage(ctx: &Ctx, params: Value) -> R {
@@ -444,9 +392,17 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
     let after_id = opt_str(&input, "afterId")?;
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |entry, mut stage| {
+        let original = stage.clone();
         let now = now_sec();
+        let group = opt_str(&input, "groupId").map_err(E::Method)?;
+        if group.is_some() && parent_id.is_some() {
+            return fail("subtask_inherits_group");
+        }
+        if let Some(g) = &group {
+            groups::require_group(ctx, g)?;
+        }
         let task = json!({
-            "id": short_id(), "title": title, "status": "todo", "labels": [], "resources": [], "places": [], "tabs": [],
+            "id": new_uuid(), "groupId":group, "title": title, "status": "todo", "labels": [], "resources": [], "places": [], "tabs": [],
             "createdAt": now, "updatedAt": now, "children": [],
         });
         let mut tasks = take_tasks(&mut stage);
@@ -459,12 +415,8 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
             None => insert_after(&mut tasks, after_id.as_deref(), task.clone()),
         }
         stage["tasks"] = Value::Array(tasks);
-        if truthy(&stage["auxiliary"]) {
-            stage["auxiliary"]["tasks"][task["id"].as_str().unwrap_or_default()] = empty_task_aux();
-        }
         stage["updatedAt"] = json!(now);
-        bump_version(&mut stage);
-        publish_bound_stage(ctx, entry, &stage, None, true)?;
+        db::save(ctx, entry, &original, &stage)?;
         Ok(task)
     })?)
 }
@@ -495,8 +447,11 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
     }
     let rid = bound_resource(ctx, &o)?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
+        let original = stage.clone();
         let mut tasks = take_tasks(&mut stage);
-        let Some(task) = find_task(&mut tasks, &task_id) else { return fail_with("task_not_found", json!({ "taskId": task_id })) };
+        let Some(task) = find_task(&mut tasks, &task_id) else {
+            return fail_with("task_not_found", json!({ "taskId": task_id }));
+        };
         for (k, v) in patch {
             task[&k] = v;
         }
@@ -504,8 +459,7 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         task["updatedAt"] = json!(at);
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(at);
-        bump_version(&mut stage);
-        publish_bound_stage(ctx, entry, &stage, None, true)?;
+        db::save(ctx, entry, &original, &stage)?;
         Ok(())
     })?;
     Ok(Value::Null)
@@ -520,17 +474,25 @@ fn move_task(ctx: &Ctx, params: Value) -> R {
     let after_id = opt_str(&input, "afterId")?;
     let rid = bound_resource(ctx, &o)?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
+        let original = stage.clone();
         let mut tasks = take_tasks(&mut stage);
-        let Some(task) = find_task(&mut tasks, &task_id).map(|t| t.clone()) else { return fail_with("task_not_found", json!({ "taskId": task_id })) };
+        let Some(task) = find_task(&mut tasks, &task_id).map(|t| t.clone()) else {
+            return fail_with("task_not_found", json!({ "taskId": task_id }));
+        };
         let parent = new_parent.as_deref().filter(|p| !p.is_empty());
         if let Some(parent) = parent {
             let mut subtree = Vec::new();
             flatten(std::slice::from_ref(&task), &mut subtree);
             if parent == task["id"].as_str().unwrap_or_default() || subtree.iter().any(|t| t["id"] == parent) {
-                return fail_with("invalid_task_move", details(&[("taskId", bound::member(&task, "id")), ("newParentId", bound::some(parent))]));
+                return fail_with(
+                    "invalid_task_move",
+                    details(&[("taskId", bound::member(&task, "id")), ("newParentId", bound::some(parent))]),
+                );
             }
         }
-        let Some(moved) = extract(&mut tasks, &task_id) else { return fail_with("task_not_found", json!({ "taskId": task_id })) };
+        let Some(moved) = extract(&mut tasks, &task_id) else {
+            return fail_with("task_not_found", json!({ "taskId": task_id }));
+        };
         match parent {
             Some(parent) => {
                 if !insert_child(&mut tasks, parent, after_id.as_deref(), moved) {
@@ -541,8 +503,7 @@ fn move_task(ctx: &Ctx, params: Value) -> R {
         }
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now_sec());
-        bump_version(&mut stage);
-        publish_bound_stage(ctx, entry, &stage, None, true)?;
+        db::save(ctx, entry, &original, &stage)?;
         Ok(())
     })?;
     Ok(Value::Null)
@@ -553,14 +514,14 @@ fn delete_task(ctx: &Ctx, params: Value) -> R {
     let rid = req_str(&o, "resourceId")?;
     let task_id = req_str(&o, "taskId")?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
+        let original = stage.clone();
         let mut tasks = take_tasks(&mut stage);
         if extract(&mut tasks, &task_id).is_none() {
             return fail_with("task_not_found", json!({ "taskId": task_id }));
         }
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now_sec());
-        bump_version(&mut stage);
-        publish_bound_stage(ctx, entry, &stage, None, true)?;
+        db::save(ctx, entry, &original, &stage)?;
         Ok(())
     })?;
     Ok(Value::Null)
@@ -581,12 +542,12 @@ fn update(ctx: &Ctx, params: Value) -> R {
     }
     let rid = bound_resource(ctx, &o)?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
+        let original = stage.clone();
         for (k, v) in patch {
             stage[&k] = v;
         }
         stage["updatedAt"] = json!(now_sec());
-        bump_version(&mut stage);
-        publish_bound_stage(ctx, entry, &stage, None, true)?;
+        db::save(ctx, entry, &original, &stage)?;
         Ok(())
     })?;
     Ok(Value::Null)
@@ -595,11 +556,22 @@ fn update(ctx: &Ctx, params: Value) -> R {
 fn delete_stage(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let rid = req_str(&o, "resourceId")?;
-    with_bound_stage(ctx, &rid, |entry, stage| {
-        let folder = resolve_path(ctx, &entry.folder())?;
-        ctx.op("project.delete", json!({ "path": folder }))?;
-        notify_stage_updated(ctx, &rid, stage["id"].as_str().unwrap_or_default())?;
-        Ok(())
+    db::locked(ctx, &rid, |entry| {
+        let writes = [
+            "task_links",
+            "comments",
+            "activity",
+            "attachments",
+            "read_marks",
+            "labels",
+            "tasks",
+            "groups",
+            "board",
+        ]
+        .iter()
+        .map(|table| stmt(&format!("DELETE FROM {table}"), json!([])))
+        .collect();
+        db::commit(ctx, entry, writes, "Task board cleared")
     })?;
     Ok(Value::Null)
 }
@@ -620,10 +592,15 @@ fn base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
+        let n =
+            (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
         out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
     }
     out
@@ -644,8 +621,8 @@ fn save_file(ctx: &Ctx, params: Value) -> R {
         _ => return Err(params_invalid()),
     };
     let rid = bound_resource(ctx, &o)?;
-    let (entry, _) = (resolve_bound_stage(ctx, &rid)?, ());
-    let folder = entry.folder();
+    let entry = resolve_bound_stage(ctx, &rid)?;
+    let folder = entry.folder()?;
     let files = resolve_path(ctx, &format!("{folder}/files"))?;
     ctx.op("project.mkdir", json!({ "path": files }))?;
     let path = resolve_path(ctx, &format!("{folder}/files/{name}"))?;
@@ -665,7 +642,7 @@ fn resolve_file_path(ctx: &Ctx, params: Value) -> R {
     if rel.starts_with('/') || rel.contains('\\') || rel.split('/').any(|x| x == ".." || x == ".") {
         return Err(E::Fail("invalid_stage_path".into(), None).into());
     }
-    resolve_path(ctx, &format!("{}/{rel}", entry.folder()))?;
+    resolve_path(ctx, &format!("{}/{rel}", entry.folder()?))?;
     // The Node path then called `ctx.invoke("cmd_get_project", ...)`; this method ran in the
     // isolated realm, where `ctx.invoke` is refused. The refusal is reproduced exactly.
     Err(MethodError::new("RAW_TAURI_INVOKE_DENIED"))
@@ -677,14 +654,17 @@ fn gc_files(ctx: &Ctx, params: Value) -> R {
     let referenced = str_list(&o, "referencedPaths")?;
     let rid = bound_resource(ctx, &o)?;
     let entry = resolve_bound_stage(ctx, &rid)?;
-    let folder = entry.folder();
+    let folder = entry.folder()?;
     let files = resolve_path(ctx, &format!("{folder}/files"))?;
     if !exists(ctx, &files)? {
         return Ok(json!(0));
     }
     let entries = ctx.op("project.readDir", json!({ "path": files, "depth": 1, "foldersOnly": null }))?;
     let mut removed = 0;
-    for item in entries.as_array().ok_or_else(|| MethodError::new("entries is not iterable"))? {
+    for item in entries
+        .as_array()
+        .ok_or_else(|| MethodError::new("entries is not iterable"))?
+    {
         if item["type"] == "directory" {
             continue;
         }
@@ -701,91 +681,64 @@ fn gc_files(ctx: &Ctx, params: Value) -> R {
 // ---------------------------------------------------------------------------
 // Labels.
 
-fn labels_path(ctx: &Ctx, entry: &bound::Bound) -> Res<String> {
-    resolve_path(ctx, &format!("{}/labels.json", entry.folder()))
-}
-
-/// `readLabels`: `data?.labels` when it is an array.
-fn read_labels(ctx: &Ctx, entry: &bound::Bound) -> Res<Vec<Value>> {
-    let path = labels_path(ctx, entry)?;
-    if !exists(ctx, &path)? {
-        return Ok(Vec::new());
-    }
-    let data = bound::read_json(ctx, &path)?;
-    Ok(data.get("labels").and_then(Value::as_array).cloned().unwrap_or_default())
-}
-
 fn list_labels(ctx: &Ctx, params: Value) -> R {
-    let o = object(&params)?;
-    opt_str(&o, "resourceId")?;
-    let rid = bound_resource(ctx, &o)?;
-    Ok(Value::Array(with_bound_stage(ctx, &rid, |entry, _| read_labels(ctx, entry))?))
+    let rid = bound_resource(ctx, &object(&params)?)?;
+    Ok(Value::Array(db::locked(ctx, &rid, |_| {
+        query(ctx, "SELECT id,name,color FROM labels ORDER BY rowid", json!([]))
+    })?))
 }
 
 fn create_label(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
-    opt_str(&o, "resourceId")?;
-    let (name, color) = (req_str(&o, "name")?, req_str(&o, "color")?);
     let rid = bound_resource(ctx, &o)?;
-    Ok(with_bound_stage(ctx, &rid, |entry, _| {
-        let path = labels_path(ctx, entry)?;
-        let mut labels = read_labels(ctx, entry)?;
-        let label = json!({ "id": short_id(), "name": name, "color": color });
-        labels.push(label.clone());
-        // `path.slice(0, path.lastIndexOf("/"))`; without a slash that is `slice(0, -1)`.
-        let dir: String = match path.rfind('/') {
-            Some(i) => path[..i].to_owned(),
-            None => path.chars().take(path.chars().count().saturating_sub(1)).collect(),
-        };
-        ctx.op("project.mkdir", json!({ "path": dir }))?;
-        write_json(ctx, &path, &json!({ "labels": labels }), None)?;
-        Ok(label)
-    })?)
+    let label = json!({"id":new_uuid(),"name":req_str(&o,"name")?,"color":req_str(&o,"color")?});
+    db::locked(ctx, &rid, |entry| {
+        db::commit(
+            ctx,
+            entry,
+            vec![stmt(
+                "INSERT INTO labels VALUES(?,?,?)",
+                json!([label["id"], label["name"], label["color"]]),
+            )],
+            "Task label created",
+        )
+    })?;
+    Ok(label)
 }
 
-fn update_label(ctx: &Ctx, params: Value) -> R {
+fn change_label(ctx: &Ctx, params: Value, delete: bool) -> R {
     let o = object(&params)?;
-    opt_str(&o, "resourceId")?;
-    let label_id = req_str(&o, "labelId")?;
-    let input = req_obj(&o, "input")?;
-    let (name, color) = (opt_str(&input, "name")?, opt_str(&input, "color")?);
     let rid = bound_resource(ctx, &o)?;
-    with_bound_stage(ctx, &rid, |entry, _| {
-        let path = labels_path(ctx, entry)?;
-        let mut labels = read_labels(ctx, entry)?;
-        let Some(label) = labels.iter_mut().find(|l| l["id"] == label_id.as_str()) else { return fail_with("label_not_found", json!({ "labelId": label_id })) };
-        if let Some(n) = &name {
-            label["name"] = json!(n);
+    let id = req_str(&o, "labelId")?;
+    let writes = if delete {
+        vec![
+            stmt(
+                "DELETE FROM task_links WHERE kind='labels' AND ref=?",
+                json!([json!(id).to_string()]),
+            ),
+            stmt("DELETE FROM labels WHERE id=?", json!([id])),
+        ]
+    } else {
+        let input = req_obj(&o, "input")?;
+        vec![stmt(
+            "UPDATE labels SET name=coalesce(?,name),color=coalesce(?,color) WHERE id=?",
+            json!([opt_str(&input, "name")?, opt_str(&input, "color")?, id]),
+        )]
+    };
+    db::locked(ctx, &rid, |entry| {
+        if query(ctx, "SELECT id FROM labels WHERE id=?", json!([id]))?.is_empty() {
+            return fail("label_not_found");
         }
-        if let Some(c) = &color {
-            label["color"] = json!(c);
-        }
-        write_json(ctx, &path, &json!({ "labels": labels }), None)?;
-        Ok(())
+        db::commit(ctx, entry, writes, "Task labels updated")
     })?;
     Ok(Value::Null)
 }
-
-fn delete_label(ctx: &Ctx, params: Value) -> R {
-    let o = object(&params)?;
-    opt_str(&o, "resourceId")?;
-    let label_id = req_str(&o, "labelId")?;
-    let rid = bound_resource(ctx, &o)?;
-    with_bound_stage(ctx, &rid, |entry, _| {
-        let path = labels_path(ctx, entry)?;
-        let labels = read_labels(ctx, entry)?;
-        let next: Vec<Value> = labels.iter().filter(|l| l["id"] != label_id.as_str()).cloned().collect();
-        if next.len() == labels.len() {
-            return fail_with("label_not_found", json!({ "labelId": label_id }));
-        }
-        write_json(ctx, &path, &json!({ "labels": next }), None)?;
-        Ok(())
-    })?;
-    Ok(Value::Null)
+fn update_label(ctx: &Ctx, p: Value) -> R {
+    change_label(ctx, p, false)
 }
-
-// ---------------------------------------------------------------------------
-// Comments, log, read marks.
+fn delete_label(ctx: &Ctx, p: Value) -> R {
+    change_label(ctx, p, true)
+}
 
 fn comment_rec(o: &Obj, key: &str) -> Result<Option<String>, MethodError> {
     opt_str(o, key)
@@ -828,7 +781,10 @@ fn edit_comment(ctx: &Ctx, params: Value) -> R {
     }
     let rid = bound_resource(ctx, &o)?;
     let rec = mutate_task_aux(ctx, &rid, &task_id, |task| {
-        match task["comments"].as_array_mut().and_then(|c| c.iter_mut().find(|x| x["id"] == comment_id.as_str())) {
+        match task["comments"]
+            .as_array_mut()
+            .and_then(|c| c.iter_mut().find(|x| x["id"] == comment_id.as_str()))
+        {
             Some(rec) => {
                 rec["body"] = json!(body);
                 rec["updatedAt"] = json!(now());
@@ -919,24 +875,23 @@ fn comment_summaries(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let task_ids = str_list(&o, "taskIds")?;
     let rid = bound_resource(ctx, &o)?;
-    let mut out = Vec::new();
-    for task_id in task_ids {
-        let aux = read_task_aux(ctx, &rid, &task_id)?;
-        let comments = aux["comments"].as_array().cloned().unwrap_or_default();
-        let read_at = aux["readAt"].as_f64().unwrap_or(0.0);
-        let (mut last, mut unread) = (None::<f64>, 0);
-        for cm in &comments {
-            let created = cm["createdAt"].as_f64().unwrap_or(f64::NAN);
-            if last.is_none_or(|l| created > l) {
-                last = Some(created);
-            }
-            if created > read_at && cm["authorKind"] != "user" {
-                unread += 1;
-            }
+    Ok(db::locked(ctx, &rid, |_| {
+        let rows = query(
+            ctx,
+            "SELECT t.id AS taskId, count(c.id) AS total,
+        sum(CASE WHEN json_extract(c.record,'$.createdAt') > coalesce(m.read_at,0)
+            AND json_extract(c.record,'$.authorKind') IS NOT 'user' THEN 1 ELSE 0 END) AS unread,
+        max(json_extract(c.record,'$.createdAt')) AS lastCommentAt
+        FROM json_each(?) j JOIN tasks t ON t.id=j.value
+        LEFT JOIN comments c ON c.task_id=t.id LEFT JOIN read_marks m ON m.task_id=t.id
+        GROUP BY j.key ORDER BY j.key",
+            json!([json!(task_ids).to_string()]),
+        )?;
+        if rows.len() != task_ids.len() {
+            return fail("task_not_found_on_stage");
         }
-        out.push(json!({ "taskId": task_id, "total": comments.len(), "unread": unread, "lastCommentAt": last.map(num).unwrap_or(Value::Null) }));
-    }
-    Ok(Value::Array(out))
+        Ok(Value::Array(rows))
+    })?)
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,12 +966,18 @@ fn attachment_counts(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let task_ids = str_list(&o, "taskIds")?;
     let rid = bound_resource(ctx, &o)?;
-    let mut out = Vec::new();
-    for task_id in task_ids {
-        let task = read_task_aux(ctx, &rid, &task_id)?;
-        out.push(json!({ "taskId": task_id, "count": task["attachments"].as_array().map_or(0, Vec::len) }));
-    }
-    Ok(Value::Array(out))
+    Ok(db::locked(ctx, &rid, |_| {
+        let rows = query(
+            ctx,
+            "SELECT t.id AS taskId, count(a.id) AS count FROM json_each(?) j JOIN tasks t ON t.id=j.value
+        LEFT JOIN attachments a ON a.task_id=t.id GROUP BY j.key ORDER BY j.key",
+            json!([json!(task_ids).to_string()]),
+        )?;
+        if rows.len() != task_ids.len() {
+            return fail("task_not_found_on_stage");
+        }
+        Ok(Value::Array(rows))
+    })?)
 }
 
 // ---------------------------------------------------------------------------
@@ -1026,7 +987,7 @@ fn export_graph(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let rid = req_str(&o, "resourceId")?;
     let (entry, stage) = read_board(ctx, &rid)?;
-    Ok(graph::export(&rid, &entry.resource, &stage))
+    Ok(graph::export(&rid, &entry, &stage))
 }
 
 fn extract_knowledge(ctx: &Ctx, params: Value) -> R {
@@ -1049,7 +1010,10 @@ fn extract_knowledge(ctx: &Ctx, params: Value) -> R {
     flatten(stage["tasks"].as_array().map(Vec::as_slice).unwrap_or_default(), &mut all);
     let valid: Vec<&Value> = all
         .iter()
-        .filter(|t| !trim(t["title"].as_str().unwrap_or_default()).is_empty() || !trim(t["content"].as_str().unwrap_or_default()).is_empty())
+        .filter(|t| {
+            !trim(t["title"].as_str().unwrap_or_default()).is_empty()
+                || !trim(t["content"].as_str().unwrap_or_default()).is_empty()
+        })
         .collect();
     let page: Vec<&&Value> = valid.iter().skip(offset).take(100).collect();
     let stage_title = stage["title"].as_str().unwrap_or_default();
@@ -1063,7 +1027,12 @@ fn extract_knowledge(ctx: &Ctx, params: Value) -> R {
                 text.push_str(&format!("# {title}\n"));
             }
             text.push_str(&format!("Stage: {stage_title}\nStatus: {}\n", to_js_string(&task["status"])));
-            let labels: Vec<&str> = task["labels"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let labels: Vec<&str> = task["labels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
             if !labels.is_empty() {
                 text.push_str(&format!("Labels: {}\n", labels.join(", ")));
             }

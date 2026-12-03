@@ -1,8 +1,4 @@
-// applets/stage/src/lib/taskActivity.ts
-//
-// Frontend wrappers around the @rightplace/task activity sidecar methods
-// (comments + activity log). All calls route through ctx.methods so they go
-// to the bundle's Node sidecar where ctx.sdk.db lives.
+// Resource-bound Task methods own comments and activity in SQLite.
 
 export interface TaskComment {
   id: string;

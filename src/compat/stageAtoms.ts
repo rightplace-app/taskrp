@@ -103,6 +103,7 @@ export interface CreateStageInput {
 }
 
 export interface CreateTaskInput {
+  groupId?: string;
   title: string;
   parentId?: string | null;
   afterId?: string | null;

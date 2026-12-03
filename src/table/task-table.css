@@ -42,4 +42,3 @@
 .comp-task-table__group-add { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 5px; border-radius: var(--radius); text-align: left; color: var(--muted-foreground); }
 .comp-task-table__group-add:hover { background: var(--task-wash); color: var(--foreground); }
 .comp-task-table__group-input { flex: 1; min-width: 0; height: 24px; padding: 0 4px; }
-.comp-task-table__group-hint { margin: 4px 6px 0; font-size: 0.9em; line-height: 1.35; color: var(--muted-foreground); }

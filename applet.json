@@ -5,13 +5,7 @@
     "profile": "portable-wasm-v1",
     "methodsEntry": "dist/methods.wasm",
     "commands": [
-      "cmd_appcache_get",
-      "cmd_fs_list_entries",
-      "cmd_fs_read_file",
-      "cmd_get_project",
-      "cmd_get_resource",
-      "cmd_list_projects",
-      "cmd_list_resources_by_type"
+      "cmd_list_projects"
     ]
   },
   "id": "@rightplace/task",
@@ -32,16 +26,24 @@
   "color": "#64748b",
   "category": "Operations",
   "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
-  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in.",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group restores its tasks to the default group.",
   "maturity": "alpha",
   "systemApplet": false,
   "resourceTypes": [
     "rightplace.task.item"
   ],
   "tabs": [
-    { "id": "content", "label": "Browse" },
-    { "id": "agent" },
-    { "id": "settings", "mountApplet": true }
+    {
+      "id": "content",
+      "label": "Browse"
+    },
+    {
+      "id": "agent"
+    },
+    {
+      "id": "settings",
+      "mountApplet": true
+    }
   ],
   "scopes": [
     "stage:read",
@@ -57,8 +59,8 @@
     "fs:project:write",
     "system:sidecar",
     "native:capabilities",
-    "appcache:read",
-    "appcache:write"
+    "resourceDb:read",
+    "resourceDb:write"
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
@@ -79,9 +81,11 @@
       "@rightplace/task.createLabel",
       "@rightplace/task.updateLabel",
       "@rightplace/task.deleteLabel",
-      "@rightplace/task.seedLabels",
-      "@rightplace/task.notifyUpdated",
-      "@rightplace/task.resolveFolders"
+      "@rightplace/task.listGroups",
+      "@rightplace/task.addGroup",
+      "@rightplace/task.updateGroup",
+      "@rightplace/task.moveTaskToGroup",
+      "@rightplace/task.deleteGroup"
     ],
     "browserIsolatedMethods": [
       "@rightplace/task.health",
@@ -114,10 +118,11 @@
       "@rightplace/task.createLabel",
       "@rightplace/task.updateLabel",
       "@rightplace/task.deleteLabel",
-      "@rightplace/task.seedLabels",
-      "@rightplace/task.initializeBoard",
-      "@rightplace/task.notifyUpdated",
-      "@rightplace/task.resolveFolders"
+      "@rightplace/task.listGroups",
+      "@rightplace/task.addGroup",
+      "@rightplace/task.updateGroup",
+      "@rightplace/task.moveTaskToGroup",
+      "@rightplace/task.deleteGroup"
     ]
   },
   "providers": [
@@ -174,6 +179,10 @@
     {
       "id": "knowledge",
       "label": "Knowledge"
+    },
+    {
+      "id": "groups",
+      "label": "Groups"
     }
   ],
   "methods": [
@@ -365,7 +374,7 @@
       "category": "stages",
       "permission": "stage:delete",
       "defaultEnabled": false,
-      "description": "Delete this Stage board and its resource-owned files.",
+      "description": "Clear the board database, including tasks, groups and activity. Attachment files remain on disk.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -472,6 +481,10 @@
               },
               "afterId": {
                 "type": "string"
+              },
+              "groupId": {
+                "type": "string",
+                "description": "Group for a new root task. Subtasks inherit their parent group."
               }
             },
             "required": [
@@ -1517,70 +1530,6 @@
       "maxResultBytes": 16777216
     },
     {
-      "name": "@rightplace/task.listLegacy",
-      "category": "stages",
-      "permission": "stage:read",
-      "defaultEnabled": true,
-      "description": "List unadopted legacy boards in one selected project without moving their files.",
-      "handler": "backend",
-      "scope": "global",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "projectId"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {
-        "type": "array",
-        "items": {}
-      },
-      "tags": [
-        "kind:getter",
-        "safety:read-only"
-      ]
-    },
-    {
-      "name": "@rightplace/task.adoptLegacy",
-      "category": "stages",
-      "permission": "stage:write",
-      "defaultEnabled": true,
-      "description": "Adopt an existing Stage board folder without moving or replacing its files.",
-      "handler": "backend",
-      "scope": "global",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string"
-          },
-          "folderName": {
-            "type": "string",
-            "minLength": 1
-          },
-          "operationId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "projectId",
-          "folderName",
-          "operationId"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {},
-      "tags": [
-        "kind:action",
-        "safety:write"
-      ]
-    },
-    {
       "name": "@rightplace/task.extractKnowledge",
       "category": "knowledge",
       "permission": "stage:read",
@@ -1633,7 +1582,7 @@
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Initialize a missing Stage board for an owned task Resource without replacing retained data.",
+      "description": "Open or initialize the Task Resource database.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -1653,130 +1602,6 @@
         "safety:write"
       ],
       "maxResultBytes": 16777216
-    },
-    {
-      "name": "@rightplace/task.seedLabels",
-      "category": "stages",
-      "permission": "stage:write",
-      "defaultEnabled": false,
-      "description": "Internal: copy the project shared legacy labels (rightplace/tasks/shared/labels.json) into this Stage board folder unless it already has labels.json. Called by adoptLegacy.",
-      "handler": "backend",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "resourceId": {
-            "type": "string"
-          },
-          "folderPath": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "resourceId",
-          "folderPath"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {
-        "type": "null"
-      },
-      "tags": [
-        "kind:action",
-        "safety:write"
-      ]
-    },
-    {
-      "name": "@rightplace/task.initializeBoard",
-      "category": "stages",
-      "permission": "stage:write",
-      "defaultEnabled": false,
-      "description": "Internal: initialize the Stage board of this task Resource (bootstrap without the board notification). Called by adoptLegacy.",
-      "handler": "backend",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "resourceId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "resourceId"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {},
-      "tags": [
-        "kind:action",
-        "safety:write"
-      ]
-    },
-    {
-      "name": "@rightplace/task.notifyUpdated",
-      "category": "stages",
-      "permission": "stage:write",
-      "defaultEnabled": false,
-      "description": "Internal: emit the board notification (@rightplace/task.updated) for this task Resource. Called by adoptLegacy after it records its receipt.",
-      "handler": "backend",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "resourceId": {
-            "type": "string"
-          },
-          "stageId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "resourceId",
-          "stageId"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {
-        "type": "null"
-      },
-      "tags": [
-        "kind:action",
-        "safety:write"
-      ]
-    },
-    {
-      "name": "@rightplace/task.resolveFolders",
-      "category": "stages",
-      "permission": "stage:read",
-      "defaultEnabled": false,
-      "description": "Internal: resolve project-relative folder paths against this task Resource's project folder (Core resolvePath, symlinks canonicalised). Called by adoptLegacy for its claimed-folder match.",
-      "handler": "backend",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "resourceId": {
-            "type": "string"
-          },
-          "paths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "resourceId",
-          "paths"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
-      "tags": [
-        "kind:getter",
-        "safety:read-only"
-      ]
     },
     {
       "name": "@rightplace/task.saveFile",
@@ -2011,6 +1836,259 @@
         "kind:action",
         "safety:destructive"
       ]
+    },
+    {
+      "name": "@rightplace/task.listGroups",
+      "category": "groups",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List custom groups, the built-in Tasks group and root task assignments.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "assignment": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "defaultGroup": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "groups",
+          "assignment",
+          "defaultGroup"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.addGroup",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Create a group on this board.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.updateGroup",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Rename a custom group.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "groupId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "groupId",
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.moveTaskToGroup",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Assign a root task and its subtree to a group. Use tasks for the default group.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "groupId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "taskId",
+          "groupId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.deleteGroup",
+      "category": "groups",
+      "permission": "stage:delete",
+      "defaultEnabled": false,
+      "description": "Remove a custom group and return its root tasks to Tasks atomically.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "groupId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "groupId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:destructive"
+      ]
     }
   ],
   "tools": [
@@ -2032,8 +2110,6 @@
     "@rightplace/task.listAttachments",
     "@rightplace/task.addAttachment",
     "@rightplace/task.exportGraph",
-    "@rightplace/task.listLegacy",
-    "@rightplace/task.adoptLegacy",
     "@rightplace/task.extractKnowledge",
     "@rightplace/task.bootstrap",
     "@rightplace/task.saveFile",
@@ -2042,7 +2118,12 @@
     "@rightplace/task.listLabels",
     "@rightplace/task.createLabel",
     "@rightplace/task.updateLabel",
-    "@rightplace/task.deleteLabel"
+    "@rightplace/task.deleteLabel",
+    "@rightplace/task.listGroups",
+    "@rightplace/task.addGroup",
+    "@rightplace/task.updateGroup",
+    "@rightplace/task.moveTaskToGroup",
+    "@rightplace/task.deleteGroup"
   ],
   "toolVersion": "2026-05-08-200000",
   "events": {
@@ -2197,6 +2278,86 @@
           "method": "@rightplace/task.listComments"
         }
       ]
+    },
+    {
+      "id": "manage-task-groups",
+      "title": "Manage Task groups",
+      "description": "Create a group, rename it, list its members or move a task to a group on a Task board.",
+      "path": "skills/manage-task-groups.md",
+      "requires": [
+        {
+          "method": "@rightplace/task.listGroups"
+        },
+        {
+          "method": "@rightplace/task.addGroup"
+        },
+        {
+          "method": "@rightplace/task.updateGroup"
+        },
+        {
+          "method": "@rightplace/task.moveTaskToGroup"
+        }
+      ]
     }
-  ]
+  ],
+  "sync": {
+    "databases": [
+      {
+        "id": "tasks",
+        "engine": "sqlite",
+        "scope": "resource",
+        "filename": "tasks.db",
+        "schemaEpoch": 1,
+        "tables": {
+          "include": [
+            "board",
+            "tasks",
+            "groups",
+            "task_links",
+            "labels",
+            "comments",
+            "activity",
+            "attachments"
+          ],
+          "exclude": [
+            "read_marks"
+          ],
+          "policies": {
+            "board": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "tasks": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "groups": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "task_links": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "labels": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "comments": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "activity": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "attachments": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            }
+          }
+        }
+      }
+    ]
+  }
 }

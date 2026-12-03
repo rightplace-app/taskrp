@@ -1,0 +1,240 @@
+//! Resource-scoped SQLite. The UI tree exists only at the method boundary.
+use super::*;
+use bound::{queued, Bound};
+use std::collections::{BTreeMap, HashMap};
+
+const SCHEMA: &str = include_str!("schema.sql");
+const LINKS: [&str; 4] = ["labels", "resources", "places", "tabs"];
+const AUX: [(&str, &str, &str); 3] = [
+    ("comments", "comments", "id"),
+    ("activity", "log", "id"),
+    ("attachments", "attachments", "hash"),
+];
+
+pub fn stmt(sql: &str, params: Value) -> Value {
+    json!({"sql":sql,"params":params})
+}
+
+pub fn query(ctx: &Ctx, sql: &str, params: Value) -> Res<Vec<Value>> {
+    match ctx.op("resourceDb.query", json!({"database":"tasks","sql":sql,"params":params}))? {
+        Value::Array(rows) => Ok(rows),
+        _ => fail("task_query_invalid"),
+    }
+}
+
+fn batch(ctx: &Ctx, statements: Vec<Value>) -> Res<()> {
+    ctx.op("resourceDb.batch", json!({"database":"tasks","statements":statements}))?;
+    Ok(())
+}
+
+pub fn commit(ctx: &Ctx, entry: &Bound, mut writes: Vec<Value>, action: &str) -> Res<()> {
+    if writes.is_empty() {
+        return Ok(());
+    }
+    writes.push(stmt("UPDATE board SET version=version+1, updated_at=?", json!([now_sec()])));
+    batch(ctx, writes)?;
+    let rid = entry.resource_id();
+    let _ = ctx.op(
+        "activity.create",
+        json!({"kind":"notification","title":action,"origin":ctx.applet_id,
+        "severity":"success","relations":[{"entity_type":"resource","entity_id":rid}]}),
+    );
+    notify_stage_updated(ctx, rid, rid)
+}
+
+pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Res<T> {
+    if ctx.resource_id.as_deref() != Some(rid) {
+        return fail("task_resource_mismatch");
+    }
+    queued(ctx, &format!("task-db:{rid}"), || {
+        let entry = resolve_bound_stage(ctx, rid)?;
+        ctx.op(
+            "resourceDb.migrate",
+            json!({"database":"tasks","migrations":[{"id":"001","sql":SCHEMA}]}),
+        )?;
+        if query(ctx, "SELECT id FROM board", json!([]))?.is_empty() {
+            let title = entry.resource["name"].as_str().unwrap_or("Tasks");
+            let slug = crate::globals::slug(&json!(title))?;
+            let now = now_sec();
+            batch(ctx,vec![stmt("INSERT INTO board (id,title,slug,description,archived,version,created_at,updated_at) VALUES (?,?,?,?,0,1,?,?)",
+                json!([rid,title,slug,entry.config.get("description"),now,now]))])?;
+        }
+        run(&entry)
+    })
+}
+
+fn decode(value: &Value) -> Res<Value> {
+    serde_json::from_str(value.as_str().unwrap_or_default()).map_err(|e| E::Msg(e.to_string()))
+}
+
+pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
+    let mut board=query(ctx,"SELECT id,title,slug,description,canvas AS canvasJson,archived,version,created_at AS createdAt,updated_at AS updatedAt FROM board WHERE id=?",json!([entry.resource_id()]))?
+        .pop().ok_or_else(||E::Msg("task_board_missing".into()))?;
+    board["archived"] = json!(board["archived"] == 1);
+    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,parent_id,group_id FROM tasks ORDER BY rank,id",json!([]))?;
+    let mut tasks = HashMap::new();
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    for mut row in rows {
+        let id = to_js_string(&row["id"]);
+        let parent = row["parent_id"].as_str().unwrap_or_default().to_owned();
+        children.entry(parent.clone()).or_default().push(id.clone());
+        if parent.is_empty() {
+            row["groupId"] = row["group_id"].clone();
+        }
+        let fields = row.as_object_mut().unwrap();
+        fields.remove("parent_id");
+        fields.remove("group_id");
+        for key in LINKS {
+            row[key] = json!([]);
+        }
+        tasks.insert(id, row);
+    }
+    for row in query(
+        ctx,
+        "SELECT task_id,kind,ref FROM task_links ORDER BY task_id,kind,rank,ref",
+        json!([]),
+    )? {
+        let key = row["kind"].as_str().unwrap_or_default();
+        if !LINKS.contains(&key) {
+            return fail("task_link_invalid");
+        }
+        if let Some(task) = tasks.get_mut(&to_js_string(&row["task_id"])) {
+            task[key].as_array_mut().unwrap().push(decode(&row["ref"])?);
+        }
+    }
+    fn tree(parent: &str, tasks: &mut HashMap<String, Value>, children: &mut HashMap<String, Vec<String>>) -> Vec<Value> {
+        children
+            .remove(parent)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|id| {
+                let mut task = tasks.remove(&id).unwrap();
+                task["children"] = Value::Array(tree(&id, tasks, children));
+                task
+            })
+            .collect()
+    }
+    board["tasks"] = Value::Array(tree("", &mut tasks, &mut children));
+    if !tasks.is_empty() {
+        return fail("task_tree_invalid");
+    }
+    model::parse_stage(&board, entry.resource_id()).map_err(E::Msg)
+}
+
+fn rows<'a>(tasks: &'a Value, parent: Option<&'a str>, out: &mut BTreeMap<&'a str, (Option<&'a str>, usize, &'a Value)>) {
+    for (rank, t) in tasks.as_array().into_iter().flatten().enumerate() {
+        let id = t["id"].as_str().unwrap();
+        out.insert(id, (parent, rank, t));
+        rows(&t["children"], Some(id), out);
+    }
+}
+
+pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
+    let next = model::parse_stage(next, entry.resource_id()).map_err(E::Msg)?;
+    let mut before = BTreeMap::new();
+    let mut after = BTreeMap::new();
+    rows(&old["tasks"], None, &mut before);
+    rows(&next["tasks"], None, &mut after);
+    let mut writes = Vec::new();
+    if ["title", "description", "canvasJson", "archived"]
+        .iter()
+        .any(|k| old[*k] != next[*k])
+    {
+        writes.push(stmt(
+            "UPDATE board SET title=?,description=?,canvas=?,archived=?",
+            json!([
+                next["title"],
+                next["description"],
+                next["canvasJson"],
+                next["archived"] == true
+            ]),
+        ));
+    }
+    for id in before.keys().filter(|id| !after.contains_key(**id)) {
+        for table in ["task_links", "comments", "activity", "attachments", "read_marks"] {
+            writes.push(stmt(&format!("DELETE FROM {table} WHERE task_id=?"), json!([id])));
+        }
+        writes.push(stmt("DELETE FROM tasks WHERE id=?", json!([id])));
+    }
+    for (id, (parent, rank, t)) in after {
+        let prev = before.get(id);
+        let prior = prev.map_or(&Value::Null, |x| x.2);
+        if prev.is_none_or(|(p, i, _)| *p != parent || *i != rank)
+            || ["title", "status", "content", "groupId", "updatedAt"]
+                .iter()
+                .any(|k| prior[*k] != t[*k])
+        {
+            let group = if parent.is_none() {
+                t["groupId"].as_str().filter(|g| *g != "tasks")
+            } else {
+                None
+            };
+            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at",
+                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"]])));
+        }
+        for key in LINKS {
+            if prior[key] == t[key] {
+                continue;
+            }
+            if !prior[key].is_null() {
+                writes.push(stmt("DELETE FROM task_links WHERE task_id=? AND kind=?", json!([id, key])));
+            }
+            for (pos, item) in t[key].as_array().into_iter().flatten().enumerate() {
+                writes.push(stmt(
+                    "INSERT OR IGNORE INTO task_links(task_id,kind,ref,rank) VALUES(?,?,?,?)",
+                    json!([id, key, item.to_string(), pos]),
+                ));
+            }
+        }
+    }
+    commit(ctx, entry, writes, "Task board updated")
+}
+
+pub fn aux(ctx: &Ctx, task_id: &str) -> Res<Value> {
+    if query(ctx, "SELECT id FROM tasks WHERE id=?", json!([task_id]))?.is_empty() {
+        return fail("task_not_found_on_stage");
+    }
+    let mut out = empty_task_aux();
+    for (table, key, _) in AUX {
+        let rows = query(
+            ctx,
+            &format!("SELECT record FROM {table} WHERE task_id=? ORDER BY rowid"),
+            json!([task_id]),
+        )?;
+        out[key] = Value::Array(rows.iter().map(|r| decode(&r["record"])).collect::<Res<_>>()?);
+    }
+    if let Some(row) = query(ctx, "SELECT read_at FROM read_marks WHERE task_id=?", json!([task_id]))?.first() {
+        out["readAt"] = row["read_at"].clone();
+    }
+    Ok(out)
+}
+
+pub fn mutate_task_aux(ctx: &Ctx, rid: &str, task_id: &str, mutate: impl FnOnce(&mut Obj) -> Res<Value>) -> Res<Value> {
+    locked(ctx, rid, |entry| {
+        let old = aux(ctx, task_id)?;
+        let mut next = old.clone();
+        let result = mutate(next.as_object_mut().unwrap())?;
+        let mut writes = vec![];
+        for (table, key, pk) in AUX {
+            if old[key] == next[key] {
+                continue;
+            }
+            let before = old[key].as_array().unwrap();
+            let after = next[key].as_array().unwrap();
+            for row in before.iter().filter(|row| !after.iter().any(|v| v[pk] == row[pk])) {
+                writes.push(stmt(
+                    &format!("DELETE FROM {table} WHERE task_id=? AND id=?"),
+                    json!([task_id, row[pk]]),
+                ));
+            }
+            for row in after.iter().filter(|row| !before.contains(row)) {
+                writes.push(stmt(&format!("INSERT INTO {table}(task_id,id,record) VALUES(?,?,?) ON CONFLICT(task_id,id) DO UPDATE SET record=excluded.record"),json!([task_id,row[pk],row.to_string()])));
+            }
+        }
+        if old["readAt"] != next["readAt"] {
+            batch(ctx,vec![stmt("INSERT INTO read_marks(task_id,read_at) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET read_at=excluded.read_at",json!([task_id,next["readAt"]]))])?;
+        }
+        commit(ctx, entry, writes, "Task activity updated")?;
+        Ok(result)
+    })
+}

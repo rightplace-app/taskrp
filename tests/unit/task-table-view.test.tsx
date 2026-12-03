@@ -224,7 +224,7 @@ describe("group actions (only when the store offers groups)", () => {
     store = { ...store, groups: groupStore };
   });
 
-  it("shows no group actions without a group store (the current app)", async () => {
+  it("shows no group actions without a group store", async () => {
     store = { ...store, groups: undefined };
     await show();
     expect(host.querySelector(".comp-task-table__group-add")).toBeNull();
@@ -232,9 +232,12 @@ describe("group actions (only when the store offers groups)", () => {
     expect(listNames()).toEqual(["All tasks", "Tasks"]);
   });
 
-  it("says near the group list that groups are saved on this device only", async () => {
+  it("creates a root task in the selected group in one call", async () => {
+    await groupStore.addGroup("Design");
     await show();
-    expect(host.querySelector(".comp-task-table__group-hint")?.textContent).toBe("Groups are saved on this device only.");
+    await click2(host.querySelector('[data-rp-id="group:g1"]')!);
+    await click2(host.querySelector(".comp-task-table__add")!);
+    expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: null, afterId: null, groupId: "g1" });
   });
 
   it("adds a group, selects it and starts its rename", async () => {

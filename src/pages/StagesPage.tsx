@@ -30,7 +30,7 @@ import LogPanel from "./stages/LogPanel";
 import AttachmentPanel from "./stages/AttachmentPanel";
 import { commentSummaries } from "../lib/taskActivity";
 import { TaskTableView, type StatusVisual } from "../table/TaskTableView";
-import { useStageJsonStore } from "../table/StageJsonStore";
+import { useResourceDbStore } from "../table/ResourceDbStore";
 import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
@@ -1857,7 +1857,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [showLabelModal, setShowLabelModal] = useState(false);
   const [editingLabel, setEditingLabel] = useState<Label | null>(null);
   const [taskCtxMenu, setTaskCtxMenu] = useState<ContextMenuState | null>(null);
-  const taskStore = useStageJsonStore(activeRef?.projectId ?? "", activeRef?.stageId ?? "", () => stageRef.current?.tasks ?? []);
+  const taskStore = useResourceDbStore(activeRef?.projectId ?? "", activeRef?.stageId ?? "");
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   const [focusedTaskId, setFocusedTaskId] = useAppletUiState<string | null>(ctx, scopedKey(`rp:stageFocused:${stageId}`), null);
@@ -1910,7 +1910,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [labels, setLabels] = useState<Label[]>([]);
   const [projectResources, setProjectResources] = useState<Resource[]>([]);
   const [projectPlaces, setProjectPlaces] = useState<Workspace[]>([]);
-  // Search and filters are remembered per Task (applet UI state, never written to stage.json).
+  // Search and filters are remembered per Task.
   const { searchQuery, setSearchQuery, filterLabels, setFilterLabels, filterStatuses, setFilterStatuses, hasActiveFilters, clear: clearFilters } = useTaskFilters(ctx);
   const LABEL_DISPLAY_KEY = activeRef ? scopedKey(`rp:labelDisplay:${activeRef.stageId}`) : null;
   const [labelDisplayMode, setLabelDisplayModeRaw] = useState<"dots" | "badges">("dots");

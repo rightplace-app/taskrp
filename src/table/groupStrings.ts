@@ -1,7 +1,6 @@
 // Copy of the group actions in the Task table's left list (shown only when the store offers groups).
 export const groupStrings = {
   addGroup: "Add group",
-  deviceOnlyHint: "Groups are saved on this device only.",
   newGroupTitle: "New group",
   rename: "Rename",
   deleteGroup: "Delete group",

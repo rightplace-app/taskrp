@@ -1,208 +1,172 @@
-//! TS-vs-Rust parity. `parity.json` was recorded by running the TypeScript
-//! methods (`../src/methods/*.ts`, through `method.invoke` so the Zod params
-//! and returns checks ran) against a fake ctx over an in-memory project
-//! folder. Methods listed in the manifest's `isolatedMethods` (all but
-//! `getResourceContext`) ran with `ctx.invoke` refused, as they did in the
-//! isolated realm. Each case records the exact host requests, the files left
-//! behind and the result or error. Here the same virtual folder answers the
-//! host operations and everything must match: the request sequence, the
-//! final files, and the result or the error (message and validation code).
-//!
-//! The recordings kept no error `details`. Each `ctx.fail` case's `details`
-//! (2026-11-19) is what its `ctx.fail(code, details)` call in the TypeScript
-//! passes for that case's inputs, written from the source, not recorded:
-//! `String(error)` is `<name>: <message>`, `safeError` the message.
-
+//! Execute the registered methods against a fresh SQLite file. Each op
+//! reopens it, so no test can pass on in-memory board state alone.
 use super::*;
 use rp_applet_guest::testing::set_op_handler;
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::rc::Rc;
+use rusqlite::{params_from_iter, types::Value as Sql, Connection};
+use std::{cell::Cell, rc::Rc};
 
-fn listed(v: &Value, key: &str, item: &str) -> bool {
-    v[key].as_array().is_some_and(|a| a.iter().any(|x| x == item))
+fn args(values: &Value) -> Vec<Sql> {
+    values
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| match v {
+            Value::Null => Sql::Null,
+            Value::Bool(b) => Sql::Integer(i64::from(*b)),
+            Value::String(s) => Sql::Text(s.clone()),
+            Value::Number(n) => Sql::Integer(n.as_i64().unwrap()),
+            _ => panic!("expected scalar parameter"),
+        })
+        .collect()
 }
 
-fn fail_op(message: &str) -> Result<Value, (String, String)> {
-    Err(("failed".into(), message.to_owned()))
+fn sql(conn: &mut Connection, op: &str, p: &Value, interrupt: bool) -> rusqlite::Result<Value> {
+    assert_eq!(p["database"], "tasks");
+    match op {
+        "resourceDb.migrate" => {
+            if conn.query_row("SELECT count(*) FROM sqlite_master WHERE name=?1", ["board"], |r| {
+                r.get::<_, i64>(0)
+            })? == 0
+            {
+                let tx = conn.transaction()?;
+                tx.execute_batch(p["migrations"][0]["sql"].as_str().unwrap())?;
+                tx.commit()?;
+            }
+        }
+        "resourceDb.batch" => {
+            let tx = conn.transaction()?;
+            for (i, s) in p["statements"].as_array().unwrap().iter().enumerate() {
+                if interrupt && i == 1 {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                tx.execute(s["sql"].as_str().unwrap(), params_from_iter(args(&s["params"])))?;
+            }
+            tx.commit()?;
+        }
+        "resourceDb.query" => {
+            let mut st = conn.prepare(p["sql"].as_str().unwrap())?;
+            let mut rows = st.query(params_from_iter(args(&p["params"])))?;
+            let mut out = vec![];
+            while let Some(row) = rows.next()? {
+                let mut item = json!({});
+                for (i, name) in row.as_ref().column_names().iter().enumerate() {
+                    item[*name] = match row.get::<_, Sql>(i)? {
+                        Sql::Text(s) => json!(s),
+                        Sql::Integer(n) => json!(n),
+                        Sql::Null => Value::Null,
+                        Sql::Real(v) => json!(v),
+                        Sql::Blob(_) => panic!("unexpected blob"),
+                    };
+                }
+                out.push(item);
+            }
+            return Ok(Value::Array(out));
+        }
+        _ => panic!("unexpected storage op {op}"),
+    }
+    Ok(Value::Null)
+}
+
+fn call(verb: &str, params: Value) -> R {
+    let ctx = Ctx {
+        applet_id: APPLET_ID.into(),
+        resource_id: Some("R1".into()),
+    };
+    RP_METHODS.iter().find(|(v, _)| *v == verb).unwrap().1(&ctx, params)
 }
 
 #[test]
-fn replays_every_recorded_typescript_case() {
-    let cases: Vec<Value> = serde_json::from_str(include_str!("../parity.json")).unwrap();
-    assert!(cases.len() >= 140);
-    for case in cases {
-        let name = case["name"].as_str().unwrap().to_owned();
-        let verb = case["verb"].as_str().unwrap();
-        let setup = case["setup"].clone();
-        let files: Rc<RefCell<BTreeMap<String, String>>> = Rc::new(RefCell::new(
-            setup["files"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned())).collect()).unwrap_or_default(),
-        ));
-        let calls: Rc<RefCell<Vec<Value>>> = Rc::default();
-        TEST_NOW.with(|n| n.set(1_700_000_000_000));
-        TEST_UUID.with(|u| *u.borrow_mut() = "11111111-2222-4333-8444-555555555555".to_owned());
-
-        let (files_in, calls_in, setup_in, case_name) = (files.clone(), calls.clone(), setup.clone(), name.clone());
-        let locks: Rc<RefCell<(i32, Vec<String>)>> = Rc::default();
-        let locks_in = locks.clone();
-        set_op_handler(move |op, params| {
-            // The invocation lock (L1) the Node queue became: not a recorded
-            // host request; board writes must happen while it is held.
-            match op {
-                "lock.acquire" => {
-                    let mut l = locks_in.borrow_mut();
-                    l.0 += 1;
-                    l.1.push(params["key"].as_str().unwrap().to_owned());
-                    return Ok(json!({ "lockRef": "L1" }));
-                }
-                "lock.release" => {
-                    locks_in.borrow_mut().0 -= 1;
-                    return Ok(json!({ "released": true }));
-                }
-                "project.writeJsonAtomic" => assert!(locks_in.borrow().0 > 0, "{case_name}: board write outside the lock"),
-                _ => {}
-            }
-            calls_in.borrow_mut().push(json!({ "op": op, "params": params }));
-            let path = params["path"].as_str().unwrap_or_default().to_owned();
-            match op {
-                "resources.get" => match setup_in["getError"].as_str() {
-                    Some(m) => fail_op(m),
-                    None => Ok(setup_in["resources"][params["id"].as_str().unwrap()].clone()),
-                },
-                "core.invoke" => {
-                    assert_eq!(params["cmd"], "cmd_get_resource", "{case_name}");
-                    match setup_in["getError"].as_str() {
-                        Some(m) => fail_op(m),
-                        None => Ok(setup_in["resources"][params["args"]["id"].as_str().unwrap()].clone()),
-                    }
-                }
-                "resource.getConfig" => match setup_in["configError"].as_str() {
-                    Some(m) => fail_op(m),
-                    None => Ok(setup_in["configs"][params["resourceId"].as_str().unwrap()].clone()),
-                },
-                "project.resolvePath" => match setup_in["resolveError"].as_str() {
-                    Some(m) => fail_op(m),
-                    None => Ok(json!(format!("/proj/{path}"))),
-                },
-                "project.exists" => {
-                    if listed(&setup_in, "existsErrors", &path) {
-                        return fail_op("exists failed");
-                    }
-                    Ok(json!(files_in.borrow().contains_key(&path)))
-                }
-                "project.readFile" => {
-                    if listed(&setup_in, "readErrors", &path) {
-                        return fail_op("read failed");
-                    }
-                    match files_in.borrow().get(&path) {
-                        Some(content) => Ok(json!(content)),
-                        None => fail_op(&format!("ENOENT {path}")),
-                    }
-                }
-                "project.writeJsonAtomic" => {
-                    if let Some(m) = setup_in["writeError"].as_str() {
-                        return fail_op(m);
-                    }
-                    assert!(params["overwrite"].is_boolean());
-                    files_in.borrow_mut().insert(path, serde_json::to_string(&params["data"]).unwrap());
-                    Ok(Value::Null)
-                }
-                "project.mkdir" => match setup_in["mkdirError"].as_str() {
-                    Some(m) => fail_op(m),
-                    None => Ok(Value::Null),
-                },
-                "project.writeFileBase64" => {
-                    if let Some(m) = setup_in["binWriteError"].as_str() {
-                        return fail_op(m);
-                    }
-                    files_in.borrow_mut().insert(path, format!("bin:{}", params["content"].as_str().unwrap()));
-                    Ok(Value::Null)
-                }
-                "project.delete" => match setup_in["deleteError"].as_str() {
-                    Some(m) => fail_op(m),
-                    None => {
-                        files_in.borrow_mut().remove(&path);
-                        Ok(Value::Null)
-                    }
-                },
-                "project.readDir" => match setup_in["dirs"].get(&path) {
-                    Some(entries) => Ok(entries.clone()),
-                    None => fail_op("ENOENT dir"),
-                },
-                "eventEmit" => match setup_in["emitError"].as_str() {
-                    Some(m) => fail_op(m),
-                    None => Ok(Value::Null),
-                },
-                other => panic!("{case_name}: unexpected op {other}"),
-            }
-        });
-        let ctx = Ctx { applet_id: APPLET_ID.to_owned(), resource_id: case["bound"].as_bool().unwrap().then(|| "R1".to_owned()) };
-        let handler = RP_METHODS.iter().find(|(v, _)| *v == verb).unwrap().1;
-        let outcome = handler(&ctx, case["params"].clone());
-
-        assert_eq!(Value::Array(calls.borrow().clone()), case["calls"], "{name}: host requests");
-        // The lock key is the board path the first resolve returned, as
-        // `enqueueStagePath(initial.path)`; every lock is released.
-        let (held, keys) = locks.borrow().clone();
-        assert_eq!(held, 0, "{name}: locks released");
-        assert!(keys.iter().all(|k| k.ends_with("/stage.json")), "{name}: {keys:?}");
-        let final_files: Map<String, Value> = files
-            .borrow()
-            .iter()
-            .map(|(k, v)| {
-                let value = if k.ends_with(".json") { serde_json::from_str(v).unwrap_or_else(|_| json!(v)) } else { json!(v) };
-                (k.clone(), value)
-            })
-            .collect();
-        assert_eq!(Value::Object(final_files), case["files"], "{name}: files");
-        // `ctx.fail(code, details)`: the details the TypeScript passed (none: null).
-        if let Err(err) = &outcome {
-            assert_eq!(err.details.clone().unwrap_or(Value::Null), case["details"], "{name}: details");
-        }
-        match (&case["error"], outcome) {
-            (Value::Null, Ok(result)) => assert_eq!(result, case["result"], "{name}: result"),
-            // V8's JSON.parse message is not reproduced; the failure must still be an error.
-            (Value::String(_), Err(_)) if name.contains("bad json") => {}
-            (Value::String(message), Err(err)) => {
-                assert_eq!(&err.message, message, "{name}: error");
-                // A failed host operation carries the host's code; the TypeScript error had none.
-                if let Some(code) = case["code"].as_str() {
-                    assert_eq!(err.code.as_deref(), Some(code), "{name}: code");
-                }
-            }
-            (expected, got) => panic!("{name}: expected {expected:?}, got {got:?}"),
-        }
+fn board_survives_reopen_and_group_rollback() {
+    let path = std::env::temp_dir().join(format!(
+        "task-method-{}-{}.db",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let file = path.clone();
+    let fail_batch = Rc::new(Cell::new(false));
+    let interrupt = fail_batch.clone();
+    set_op_handler(move |op, p| match op {
+        "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "resource.getConfig" => Ok(Value::Null),
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        _ => sql(
+            &mut Connection::open(&file).unwrap(),
+            op,
+            &p,
+            op == "resourceDb.batch" && interrupt.replace(false),
+        )
+        .map_err(|e| ("failed".into(), e.to_string())),
+    });
+    TEST_NOW.with(|n| n.set(1700000000000));
+    let uuid = |id: &str| TEST_UUID.with(|x| *x.borrow_mut() = id.into());
+    assert!(call("getStage", json!({"resourceId":"other"})).is_err());
+    assert_eq!(call("bootstrap", json!({"resourceId":"R1"})).unwrap()["tasks"], json!([]));
+    uuid("g");
+    call("addGroup", json!({"input":{"title":"First"}})).unwrap();
+    call("updateGroup", json!({"groupId":"g","input":{"title":"Finance"}})).unwrap();
+    uuid("root");
+    call("addTask", json!({"input":{"title":"Return","groupId":"g"}})).unwrap();
+    uuid("child");
+    call("addTask", json!({"input":{"title":"Collect","parentId":"root"}})).unwrap();
+    assert!(call("moveTask", json!({"input":{"taskId":"root","newParentId":"child"}})).is_err());
+    assert!(call("moveTaskToGroup", json!({"taskId":"child","groupId":"tasks"})).is_err());
+    assert!(call("deleteGroup", json!({"groupId":"tasks"})).is_err());
+    assert!(call("addTask", json!({"input":{"title":"Invalid","groupId":"missing"}})).is_err());
+    uuid("label");
+    call("createLabel", json!({"name":"Due","color":"red"})).unwrap();
+    call(
+        "updateTask",
+        json!({"taskId":"root","input":{"content":"Body","labels":["label"],"tabs":["x"]}}),
+    )
+    .unwrap();
+    uuid("comment");
+    call("addComment", json!({"taskId":"root","body":"hello"})).unwrap();
+    call("appendLog", json!({"taskId":"root","message":"Edited"})).unwrap();
+    call(
+        "addAttachment",
+        json!({"taskId":"root","meta":{"hash":"h","name":"a","ext":"txt","mime":"text/plain","size":1,"relPath":"files/a"}}),
+    )
+    .unwrap();
+    let board = call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    let root = &board["tasks"][0];
+    assert_eq!(root["content"], "Body");
+    assert_eq!(root["children"][0]["id"], "child");
+    assert_eq!(root["labels"], json!(["label"]));
+    assert_eq!(root["tabs"], json!(["x"]));
+    assert_eq!(call("listComments", json!({"taskId":"root"})).unwrap()[0]["body"], "hello");
+    assert_eq!(call("listLog", json!({"taskId":"root"})).unwrap()[0]["message"], "Edited");
+    assert_eq!(call("attachmentCounts", json!({"taskIds":["root"]})).unwrap()[0]["count"], 1);
+    assert_eq!(call("commentSummaries", json!({"taskIds":["root"]})).unwrap()[0]["unread"], 1);
+    call("markRead", json!({"taskId":"root"})).unwrap();
+    assert_eq!(call("commentSummaries", json!({"taskIds":["root"]})).unwrap()[0]["unread"], 0);
+    fail_batch.set(true);
+    assert!(call("deleteGroup", json!({"groupId":"g"})).is_err());
+    let groups = call("listGroups", json!({})).unwrap();
+    assert_eq!(groups["groups"][0]["title"], "Finance");
+    assert_eq!(groups["assignment"]["root"], "g");
+    for group in ["tasks", "g"] {
+        call("moveTaskToGroup", json!({"taskId":"root","groupId":group})).unwrap();
     }
-}
-
-#[test]
-fn every_manifest_method_is_exported() {
-    let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
-    let mut declared: Vec<String> =
-        manifest["methods"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().rsplit('.').next().unwrap().to_owned()).collect();
-    let mut exported: Vec<String> = RP_METHOD_VERBS.iter().map(|v| (*v).to_owned()).collect();
-    declared.sort();
-    exported.sort();
-    assert_eq!(declared, exported);
-    assert_eq!(exported.len(), 39);
-    // The global methods are registered as global; the internal one is never
-    // run with the command bridge.
-    let scope = |verb: &str| manifest["methods"].as_array().unwrap().iter().find(|m| m["name"] == format!("@rightplace/task.{verb}")).unwrap()["scope"].clone();
-    for verb in ["create", "listSummaries", "listLegacy", "adoptLegacy"] {
-        assert_eq!(scope(verb), "global", "{verb}");
+    call("deleteGroup", json!({"groupId":"g"})).unwrap();
+    assert_eq!(call("listGroups", json!({})).unwrap()["assignment"], json!({}));
+    assert_eq!(call("getStage", json!({})).unwrap()["tasks"], {
+        let mut tasks = board["tasks"].clone();
+        tasks[0]["groupId"] = Value::Null;
+        tasks
+    });
+    call("deleteTask", json!({"resourceId":"R1","taskId":"root"})).unwrap();
+    let db = Connection::open(&path).unwrap();
+    for table in ["tasks", "comments", "activity", "attachments", "read_marks", "task_links"] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
     }
-    for list in ["isolatedMethods", "browserIsolatedMethods"] {
-        for internal in ["seedLabels", "notifyUpdated", "resolveFolders"] {
-            assert!(manifest["nativeCapabilities"][list].as_array().unwrap().iter().any(|m| *m == format!("@rightplace/task.{internal}")));
-        }
-    }
-}
-
-#[test]
-fn base64_matches_btoa() {
-    assert_eq!(base64(&[]), "");
-    assert_eq!(base64(b"f"), "Zg==");
-    assert_eq!(base64(b"fo"), "Zm8=");
-    assert_eq!(base64(b"foo"), "Zm9v");
-    assert_eq!(base64(&[0, 1, 2, 255, 128]), "AAEC/4A=");
+    drop(db);
+    std::fs::remove_file(path).unwrap();
 }

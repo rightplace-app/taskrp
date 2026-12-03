@@ -60,13 +60,24 @@ export function TaskTableView(props: Props) {
   const groupStore = store.groups;
   const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!groupStore) { setGroupsState(EMPTY_GROUPS); return; }
-    let active = true;
-    void groupStore.load().then((loaded) => { if (active) setGroupsState(loaded); });
-    return () => { active = false; };
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const request = useRef(0);
+  const refreshGroups = useCallback(async () => {
+    const sequence = ++request.current;
+    try {
+      const loaded = groupStore ? await groupStore.load() : EMPTY_GROUPS;
+      if (sequence === request.current) {
+        setGroupsState(loaded);
+        setGroupError(null);
+      }
+    } catch (error) {
+      if (sequence === request.current) setGroupError(String(error));
+    }
   }, [groupStore]);
-  const refreshGroups = useCallback(async () => { if (groupStore) setGroupsState(await groupStore.load()); }, [groupStore]);
+  useEffect(() => {
+    void refreshGroups();
+    return () => { request.current++; };
+  }, [refreshGroups, allTasks]);
   const groupItems = useMemo<RailItem[]>(() => [
     { id: ALL_TASKS, label: "All tasks", count: countTasks(allTasks), Icon: Layers, editable: false },
     ...listGroups(groupsState).map((entry) => ({
@@ -96,10 +107,11 @@ export function TaskTableView(props: Props) {
   }, [allTasks]);
 
   const addTask = useCallback(async (parentId: string | null) => {
-    const created = await store.addTask({ title: "", parentId, afterId: null });
+    const groupId = !parentId && group !== ALL_TASKS && group !== DEFAULT_GROUP.id ? group : undefined;
+    const created = await store.addTask({ title: "", parentId, afterId: null, ...(groupId ? { groupId } : {}) });
     await onReload();
     onFocus(created.id);
-  }, [store, onReload, onFocus]);
+  }, [store, onReload, onFocus, group]);
 
   const addGroup = useCallback(async () => {
     const created = await groupStore?.addGroup(groupStrings.newGroupTitle);
@@ -135,7 +147,7 @@ export function TaskTableView(props: Props) {
       items: [
         { label: groupStrings.rename, onAction: () => setRenamingId(groupId) },
         separator,
-        { label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId) },
+        { label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) },
       ],
     });
   }, [onContextMenu, removeGroup]);
@@ -191,7 +203,7 @@ export function TaskTableView(props: Props) {
           children: listGroups(groupsState).map((entry) => ({
             label: entry.title,
             checked: (groupsState.assignment[taskId] && groupsState.groups.some((g) => g.id === groupsState.assignment[taskId]) ? groupsState.assignment[taskId] : DEFAULT_GROUP.id) === entry.id,
-            onAction: async () => { await groupStore.moveTaskToGroup(taskId, entry.id); await refreshGroups(); },
+            onAction: async () => { try { await groupStore.moveTaskToGroup(taskId, entry.id); await refreshGroups(); } catch (error) { setGroupError(String(error)); } },
           })),
         } as ContextMenuItem] : []),
         separator,
@@ -243,8 +255,9 @@ export function TaskTableView(props: Props) {
   return (
     <div className="comp-task-table absolute inset-0">
       <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
+        {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
         <TaskGroupRail items={groupItems} selected={group} onSelect={setSavedGroup}
-          actions={groupStore ? { renamingId, onAdd: () => void addGroup(), onMenu: openGroupMenu, onRenameCommit: (id, title) => void renameGroup(id, title), onRenameCancel: () => setRenamingId(null) } : undefined} />
+          actions={groupStore ? { renamingId, onAdd: () => void addGroup().catch((error) => setGroupError(String(error))), onMenu: openGroupMenu, onRenameCommit: (id, title) => void renameGroup(id, title).catch((error) => setGroupError(String(error))), onRenameCancel: () => setRenamingId(null) } : undefined} />
         <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
           setLiveNavWidth(save ? null : width);
           if (save) setSavedNavWidth(width);

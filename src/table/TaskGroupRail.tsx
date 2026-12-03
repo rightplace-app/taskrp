@@ -77,7 +77,6 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
             <Plus size={14} aria-hidden="true" />
             <span>{groupStrings.addGroup}</span>
           </button>
-          <p className="comp-task-table__group-hint">{groupStrings.deviceOnlyHint}</p>
         </>
       )}
     </>

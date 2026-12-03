@@ -30,7 +30,7 @@ export function useBoundStageApi() {
         }
       }
     };
-    const taskInput = (input: CreateTaskInput) => ({ title: input.title, ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
+    const taskInput = (input: CreateTaskInput) => ({ title: input.title, ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
     const moveInput = (input: MoveTaskInput) => ({ taskId: input.taskId, ...(input.newParentId ? { newParentId: input.newParentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
     return {
       loadStageUnified: (_projectId: string, _stageId: string) => call<Stage>("getStage"),
