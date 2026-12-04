@@ -1,7 +1,7 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
-import { Plus, ChevronRight, Layers, Search, Tag, Target, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
+import { Plus, ChevronRight, Layers, Search, Tag, Target, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
 import { STAGE_TASK_TEMPLATE, STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
@@ -1779,7 +1779,9 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
   );
 }
 
-function DetailEditorMenu({ detailDock, setDetailDock }: { detailDock: "right" | "bottom" | "popup"; setDetailDock: (v: "right" | "bottom" | "popup") => void }) {
+type TaskDetailDock = "left" | "right" | "bottom" | "popup";
+
+function DetailEditorMenu({ detailDock, setDetailDock }: { detailDock: TaskDetailDock; setDetailDock: (v: TaskDetailDock) => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1789,10 +1791,14 @@ function DetailEditorMenu({ detailDock, setDetailDock }: { detailDock: "right" |
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[160px]">
         <DropdownMenuLabel>Dock Position</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={detailDock} onValueChange={(v) => setDetailDock(v as "right" | "bottom" | "popup")}>
+        <DropdownMenuRadioGroup value={detailDock} onValueChange={(v) => setDetailDock(v as TaskDetailDock)}>
           <DropdownMenuRadioItem value="bottom">
             <PanelBottom size={13} className="mr-1.5 opacity-70" />
             Bottom
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="left">
+            <PanelLeft size={13} className="mr-1.5 opacity-70" />
+            Left
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="right">
             <PanelRight size={13} className="mr-1.5 opacity-70" />
@@ -1925,8 +1931,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       setLabelDisplayModeRaw((v as "dots" | "badges" | null) || "dots");
     });
   }, [ctx, LABEL_DISPLAY_KEY]);
-  const [detailDock, setDetailDockRaw] = useAppletUiState<"right" | "bottom" | "popup">(ctx, `rp:stageDetailDock:${ctx.resourceId}`, "right");
-  const setDetailDock = useCallback((mode: "right" | "bottom" | "popup") => {
+  const [detailDock, setDetailDockRaw] = useAppletUiState<TaskDetailDock>(ctx, `rp:stageDetailDock:${ctx.resourceId}`, "right");
+  const setDetailDock = useCallback((mode: TaskDetailDock) => {
     setDetailDockRaw(mode);
     setPopupOpen(true);
   }, [setDetailDockRaw]);
@@ -1992,18 +1998,19 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return () => ro.disconnect();
   }, [hasStageLoaded]);
 
-  // Right panel resize — min 380, max 80% of container
-  const rightPanelMax = Math.max(380, Math.round(containerWidth * 0.8));
-  const { size: rightPanelWidth, isResizing: isResizingRight, handleProps: rightHandleProps, setSize: setRightPanelWidth } = useResize({
+  // Both side overlays share the existing width preference.
+  const sidePanelEdge = detailDock === "left" ? "right" : "left";
+  const sidePanelMax = Math.max(380, Math.round(containerWidth * 0.8));
+  const { size: sidePanelWidth, isResizing: isResizingSide, handleProps: sideHandleProps, setSize: setSidePanelWidth } = useResize({
     defaultSize: 380,
     min: 380,
-    max: rightPanelMax,
-    edge: "left",
+    max: sidePanelMax,
+    edge: sidePanelEdge,
     onResizeEnd: (size) => void setAppletUiState<string>(ctx, `rp:stageRightPanelWidth:${ctx.resourceId}`, String(size)),
   });
   useEffect(() => {
     void getAppletUiState<string | null>(ctx, `rp:stageRightPanelWidth:${ctx.resourceId}`, null).then((saved) => {
-      if (saved) setRightPanelWidth(Math.max(380, Math.min(rightPanelMax, Number(saved))));
+      if (saved) setSidePanelWidth(Math.max(380, Math.min(sidePanelMax, Number(saved))));
     });
   // Only run on mount
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2026,10 +2033,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const isResizing = isResizingRight || isResizingBottom;
+  const isResizing = isResizingSide || isResizingBottom;
 
   // Use the popup when there is too little room for a docked overlay
-  const effectiveDetailDock = (detailDock === "right" && containerWidth < 900) || (detailDock === "bottom" && containerHeight < 400) ? "popup" : detailDock;
+  const usePopup = detailDock === "bottom" ? containerHeight < 400 : detailDock !== "popup" && containerWidth < 900;
+  const effectiveDetailDock = usePopup ? "popup" : detailDock;
 
   const handleFocus = useCallback((id: string) => {
     setFocusedTaskId(id);
@@ -2635,11 +2643,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   <section
                     aria-label="Task detail"
                     className={`comp-task-detail-editor comp-task-detail-editor--${effectiveDetailDock}`}
-                    style={effectiveDetailDock === "right" ? { width: rightPanelWidth } : { height: bottomPanelHeight }}
+                    style={effectiveDetailDock === "bottom" ? { height: bottomPanelHeight } : { width: sidePanelWidth }}
                   >
-                    {effectiveDetailDock === "right"
-                      ? <ResizeHandle edge="left" {...rightHandleProps} />
-                      : <ResizeHandle edge="top" {...bottomHandleProps} />}
+                    {effectiveDetailDock === "bottom"
+                      ? <ResizeHandle edge="top" {...bottomHandleProps} />
+                      : <ResizeHandle edge={sidePanelEdge} {...sideHandleProps} />}
                     <div className="comp-task-detail-editor__content">
                       {detailEditorContent}
                     </div>

@@ -4,7 +4,7 @@ import { useBoundStageApi } from "../../compat/useBoundStageApi";
 // The task detail editor — extracted VERBATIM from StagesPage's inline
 // `detailEditorContent` (title textarea, status + labels row, timestamps,
 // Details/Comment/Log/Attachments tabs) so the same editor renders in the
-// page's right/bottom/popup docks AND the Tasks widget's modal. Page-only
+// page's docked overlays and popup AND the Tasks widget's modal. Page-only
 // affordances (dock switcher menu, Target button, editor view-state) are
 // optional props; everything else is required.
 
@@ -230,7 +230,7 @@ export default function TaskDetailEditor({
       <div className="comp-task-detail-editor__header px-3 py-2 shrink-0 space-y-2">
         <div className="comp-task-detail-editor__title-row flex items-start gap-1">
           <TextareaAutosize
-            className="comp-task-detail-editor__title flex-1 w-full bg-transparent border-none outline-none font-medium resize-none placeholder:text-muted-foreground"
+            className="comp-task-detail-editor__title flex-1 min-w-0 w-full bg-transparent border-none outline-none font-medium resize-none placeholder:text-muted-foreground"
             value={titleValue}
             onChange={(e) => onTitleChange(e.target.value)}
             onBlur={() => void onTitleBlur()}
@@ -242,16 +242,20 @@ export default function TaskDetailEditor({
             autoCapitalize="off"
             spellCheck={false}
           />
-          {menuSlot}
-          {onClose && (
-            <button
-              type="button"
-              className="comp-task-detail-editor__close shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-70 hover:opacity-100"
-              aria-label="Close task detail"
-              onClick={onClose}
-            >
-              <X size={14} />
-            </button>
+          {(menuSlot || onClose) && (
+            <div className="comp-task-detail-editor__actions">
+              {menuSlot}
+              {onClose && (
+                <button
+                  type="button"
+                  className="comp-task-detail-editor__close shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-70 hover:opacity-100"
+                  aria-label="Close task detail"
+                  onClick={onClose}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
           )}
         </div>
         <div className="comp-task-detail-editor__status-labels flex items-center gap-1 flex-wrap min-h-6">
