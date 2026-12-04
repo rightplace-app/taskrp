@@ -9,7 +9,7 @@
     ]
   },
   "id": "@rightplace/task",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
