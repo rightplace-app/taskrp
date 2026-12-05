@@ -7,9 +7,9 @@ const preset = rightplaceAppletPreset({
   entry: "src/index.ts",
 });
 
-const sharedDir = fileURLToPath(new URL("../../shared", import.meta.url));
+const sharedDir = fileURLToPath(new URL("./shared", import.meta.url));
 // Host adapters shared with the In-house repository (repo-split design 4.3).
-const hostCompatDir = fileURLToPath(new URL("../../node_modules/@rightplace/applet-host-compat/src", import.meta.url));
+const hostCompatDir = fileURLToPath(new URL("./node_modules/@rightplace/applet-host-compat/src", import.meta.url));
 const stageSrc = fileURLToPath(new URL("./src", import.meta.url));
 const stageCompat = `${stageSrc}/compat`;
 

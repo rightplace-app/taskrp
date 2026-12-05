@@ -1,1 +1,6 @@
+**/dist/
+**/methods-rs/target/
 .rprp/
+dist/
+methods-rs/target/
+node_modules/
