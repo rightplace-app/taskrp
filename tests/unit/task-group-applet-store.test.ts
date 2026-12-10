@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
-import { createGroupStore } from "../../src/table/resourceDbGroups";
+import { createGroupStore } from "../../page/table/resourceDbGroups";
 
 describe("Task group methods", () => {
   it("sends all operations to the current resource, using the same parameters as the tools", async () => {

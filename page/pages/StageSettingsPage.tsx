@@ -1,0 +1,95 @@
+// The Task settings, shown in the resource settings screen (the "Settings" section the host mounts
+// from this applet's manifest tabs). They are the same StageSettingsSection the narrow "Task settings"
+// modal showed, with the same data calls and the same storage:
+//   - name and description: `@rightplace/task.update`; delete: `@rightplace/task.delete`
+//   - label style: applet UI state `rp:labelDisplay:<stageId>:resource:<resourceId>`
+// This is a separate mount from the Task view, so it reports changes through window events.
+import { useCallback, useEffect, useState } from "react";
+import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
+import { useAppletCtx } from "../compat/appletCtx.js";
+import { useBoundStageApi } from "../compat/useBoundStageApi";
+import { StageSettingsSection } from "./StagesPage";
+
+type LabelMode = "dots" | "badges";
+type Stage = Awaited<ReturnType<ReturnType<typeof useBoundStageApi>["loadStageUnified"]>>;
+
+export default function StageSettingsPage() {
+  const ctx = useAppletCtx();
+  const { loadStageUnified } = useBoundStageApi();
+  const resourceId = ctx.resourceId;
+  const projectId = ctx.projectId ?? "";
+  const [stageId, setStageId] = useState<string | null>(null);
+  const [stage, setStage] = useState<Stage | null>(null);
+  const [labelDisplayMode, setLabelDisplayModeRaw] = useState<LabelMode>("dots");
+  const [error, setError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
+  const labelKey = stageId && resourceId ? `rp:labelDisplay:${stageId}:resource:${resourceId}` : null;
+
+  useEffect(() => {
+    let current = true;
+    if (!resourceId) { setError("Task applet is unavailable."); return; }
+    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId }).then((result) => {
+      const board = result as { id?: string };
+      if (current && board.id) setStageId(board.id);
+      else if (current) setError("Task initialization returned no board ID.");
+    }).catch((cause) => { if (current) setError(String(cause)); });
+    return () => { current = false; };
+  }, [ctx, resourceId]);
+
+  const reload = useCallback(async () => {
+    if (!stageId) return;
+    setStage(await loadStageUnified(projectId, stageId));
+  }, [stageId, projectId, loadStageUnified]);
+
+  useEffect(() => {
+    if (!stageId) return;
+    void reload().catch((cause) => setError(String(cause)));
+  }, [stageId, reload]);
+
+  useEffect(() => {
+    if (!labelKey) return;
+    void getAppletUiState<string | null>(ctx, labelKey, null).then((saved) => {
+      setLabelDisplayModeRaw(saved === "badges" ? "badges" : "dots");
+    });
+  }, [ctx, labelKey]);
+
+  const announce = useCallback((name: string, detail: Record<string, unknown>) => {
+    // The board is another frame: tell it through this Applet's views (ctx.views).
+    ctx.views?.post(name, { resourceId, ...detail });
+  }, [ctx, resourceId]);
+
+  const onUpdate = useCallback(() => {
+    void reload();
+    announce("stage-settings-changed", {});
+  }, [reload, announce]);
+
+  const onDeleted = useCallback(() => {
+    setDeleted(true);
+    announce("stage-settings-deleted", {});
+  }, [announce]);
+
+  const onLabelDisplayModeChange = useCallback((mode: LabelMode) => {
+    setLabelDisplayModeRaw(mode);
+    if (labelKey) void setAppletUiState<string>(ctx, labelKey, mode);
+    announce("stage-settings-changed", { labelDisplayMode: mode });
+  }, [ctx, labelKey, announce]);
+
+  if (error) return <div className="comp-stage-settings-page__error" role="alert">{error}</div>;
+  if (deleted) return <div className="comp-stage-settings-page__deleted" role="status">This Task was deleted.</div>;
+  if (!stageId || !stage) return <div className="comp-stage-settings-page__loading" role="status">Loading Task…</div>;
+  return (
+    <div className="comp-stage-settings-page absolute inset-0 overflow-y-auto bg-background px-6 py-4">
+      <div className="comp-stage-settings-page__content mx-auto max-w-3xl">
+        <StageSettingsSection
+          projectId={projectId}
+          stageId={stageId}
+          stage={stage}
+          onUpdate={onUpdate}
+          onDeleted={onDeleted}
+          labelDisplayMode={labelDisplayMode}
+          onLabelDisplayModeChange={onLabelDisplayModeChange}
+        />
+      </div>
+    </div>
+  );
+}

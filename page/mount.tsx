@@ -1,0 +1,42 @@
+import { createElement, useEffect, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { Provider } from "jotai";
+import { ConfirmProvider } from "@rightplace/ui";
+import { flushAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
+import { AppletCtxProvider } from "./compat/appletCtx.js";
+import StagesPage from "./pages/StagesPage";
+import { setTaskCtx } from "./host.js";
+import { setFrameCtx } from "./host-stubs/frame-ctx.js";
+import StageSettingsPage from "./pages/StageSettingsPage";
+
+export interface MountReturn { unmount: () => void | Promise<void> }
+interface MountCtxLike extends AppletCtx { tabPath?: string }
+
+function StageResource({ ctx }: { ctx: MountCtxLike }) {
+  const [stageId, setStageId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    if (!ctx.resourceId) { setError("Task applet is unavailable."); return; }
+    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId: ctx.resourceId }).then((result) => {
+      const stage = result as { id?: string };
+      if (current && stage.id) setStageId(stage.id);
+      else if (current) setError("Task initialization returned no board ID.");
+    }).catch((cause) => { if (current) setError(String(cause)); });
+    return () => { current = false; };
+  }, [ctx]);
+  if (error) return <div className="comp-stage-applet__error" role="alert">{error}</div>;
+  if (!stageId) return <div className="comp-stage-applet__loading">Loading Task…</div>;
+  return <StagesPage stageId={stageId} />;
+}
+
+export function mount(container: HTMLElement, ctx: MountCtxLike): MountReturn {
+  setTaskCtx(ctx);
+  setFrameCtx(ctx);
+  // The host owns the generic settings shell; Task supplies its Settings body (manifest tabs).
+  if (ctx.tabPath === "agent" || ctx.tabPath === "automate") return { unmount: () => {} };
+  const content = ctx.tabPath === "settings" ? createElement(StageSettingsPage) : createElement(StageResource, { ctx });
+  const root: Root = createRoot(container);
+  root.render(createElement(Provider, null, createElement(ConfirmProvider, null, createElement(AppletCtxProvider, { value: ctx, children: content }))));
+  return { unmount: async () => { root.unmount(); await flushAppletUiState(ctx); } };
+}

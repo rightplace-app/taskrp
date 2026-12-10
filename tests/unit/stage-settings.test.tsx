@@ -25,7 +25,7 @@ vi.mock("@rightplace/applet-sdk/v2", () => ({
   flushAppletUiState: vi.fn(async () => {}),
 }));
 
-vi.mock("../../src/pages/StagesPage", () => ({
+vi.mock("../../page/pages/StagesPage", () => ({
   default: () => null,
   StageSettingsSection: (props: Record<string, never>) => {
     mocks.section = props;
@@ -33,14 +33,16 @@ vi.mock("../../src/pages/StagesPage", () => ({
   },
 }));
 
-import StageSettingsPage from "../../src/pages/StageSettingsPage";
-import { mount } from "../../src/mount";
-import { AppletCtxProvider } from "@rightplace/applet-host-compat/compat/appletCtx";
+import StageSettingsPage from "../../page/pages/StageSettingsPage";
+import { mount } from "../../page/mount";
+import { AppletCtxProvider } from "../../page/compat/appletCtx.js";
 
 const BOARD = { id: "s1", title: "Board", description: "", tasks: [], createdAt: 1, updatedAt: 1, slug: "board" };
 
+const posts: Array<{ topic: string; data: unknown }> = [];
 function fakeCtx() {
   return {
+    views: { post: (topic: string, data: unknown) => { posts.push({ topic, data }); }, on: () => () => {} },
     resourceId: "r1",
     projectId: "p1",
     methods: {
@@ -59,6 +61,7 @@ beforeEach(() => {
   mocks.setAppletUiState.mockClear();
   mocks.getAppletUiState.mockClear();
   mocks.section = null;
+  posts.length = 0;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -100,33 +103,24 @@ describe("Task settings in the resource settings screen", () => {
     expect(mocks.getAppletUiState).toHaveBeenCalledWith(expect.anything(), "rp:labelDisplay:s1:resource:r1", null);
     expect(mocks.section?.labelDisplayMode).toBe("badges");
 
-    const seen: CustomEvent[] = [];
-    const listener = (event: Event) => seen.push(event as CustomEvent);
-    window.addEventListener("stage-settings-changed", listener);
     await act(async () => { mocks.section?.onLabelDisplayModeChange("dots"); });
-    window.removeEventListener("stage-settings-changed", listener);
     expect(mocks.setAppletUiState).toHaveBeenCalledWith(expect.anything(), "rp:labelDisplay:s1:resource:r1", "dots");
-    expect(seen[0].detail).toEqual({ resourceId: "r1", labelDisplayMode: "dots" });
+    // The board is another frame: the settings page tells it through ctx.views.
+    expect(posts).toEqual([{ topic: "stage-settings-changed", data: { resourceId: "r1", labelDisplayMode: "dots" } }]);
   });
 
   it("reloads and announces a saved change, and announces a delete", async () => {
     const ctx = fakeCtx();
     await renderPage(ctx);
-    const events: string[] = [];
-    const listener = (event: Event) => events.push(event.type);
-    window.addEventListener("stage-settings-changed", listener);
-    window.addEventListener("stage-settings-deleted", listener);
     await act(async () => { mocks.section?.onUpdate(); });
     expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/task.getStage"]).toHaveBeenCalledTimes(2);
     await act(async () => { mocks.section?.onDeleted(); });
-    window.removeEventListener("stage-settings-changed", listener);
-    window.removeEventListener("stage-settings-deleted", listener);
-    expect(events).toEqual(["stage-settings-changed", "stage-settings-deleted"]);
+    expect(posts.map((p) => p.topic)).toEqual(["stage-settings-changed", "stage-settings-deleted"]);
     expect(container.querySelector(".comp-stage-settings-page__deleted")?.textContent).toBe("This Task was deleted.");
   });
 
   it("no longer has the Task settings button, its header or its narrow modal in the Task view", () => {
-    const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../src/pages/StagesPage.tsx"), "utf8");
+    const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../page/pages/StagesPage.tsx"), "utf8");
     expect(page).not.toContain("setSettingsOpen");
     expect(page).not.toContain("page-stages__resource-header");
     expect(page).not.toMatch(/<Modal\.Header>Task settings<\/Modal\.Header>/);

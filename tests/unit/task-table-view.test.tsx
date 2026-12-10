@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Label, Task } from "../../src/compat/stageAtoms";
+import type { Label, Task } from "../../page/compat/stageAtoms";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -21,8 +21,8 @@ vi.mock("@rightplace/applet-sdk/v2", async () => {
     },
   };
 });
-vi.mock("@rightplace/applet-host-compat/compat/appletCtx", () => ({ useAppletCtx: () => ({ resourceId: "res-1" }) }));
-vi.mock("../../src/pages/stages/TaskDetailEditor", () => ({ relativeTime: () => "2h ago" }));
+vi.mock("../../page/compat/appletCtx.js", () => ({ useAppletCtx: () => ({ resourceId: "res-1" }) }));
+vi.mock("../../page/pages/stages/TaskDetailEditor", () => ({ relativeTime: () => "2h ago" }));
 vi.mock("@rightplace/smart-table", () => ({
   SmartTable: (props: {
     data: Array<Record<string, unknown>>;
@@ -53,9 +53,9 @@ vi.mock("@rightplace/smart-table", () => ({
   ),
 }));
 
-import { TaskTableView, type StatusVisual } from "../../src/table/TaskTableView";
-import type { TaskStore } from "../../src/table/TaskStore";
-import { createMemoryGroupStore } from "../../src/table/memoryGroupStore";
+import { TaskTableView, type StatusVisual } from "../../page/table/TaskTableView";
+import type { TaskStore } from "../../page/table/TaskStore";
+import { createMemoryGroupStore } from "../../page/table/memoryGroupStore";
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
   id, title: id.toUpperCase(), status: "todo", labels: [], resources: [], places: [], tabs: [], createdAt: 1, updatedAt: 2, children: [], ...over,

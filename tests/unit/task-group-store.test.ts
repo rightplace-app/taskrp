@@ -1,9 +1,9 @@
 // The in-memory GroupStore runs the shared group rules; the interface is what a real store must satisfy.
 import { describe, expect, it } from "vitest";
-import { createMemoryGroupStore } from "../../src/table/memoryGroupStore";
-import { countInGroup, listGroups, tasksInGroup, groupIdOfRoot } from "../../src/table/groups";
-import { ALL_TASKS, DEFAULT_GROUP } from "../../src/table/buildRows";
-import type { Task } from "../../src/compat/stageAtoms";
+import { createMemoryGroupStore } from "../../page/table/memoryGroupStore";
+import { countInGroup, listGroups, tasksInGroup, groupIdOfRoot } from "../../page/table/groups";
+import { ALL_TASKS, DEFAULT_GROUP } from "../../page/table/buildRows";
+import type { Task } from "../../page/compat/stageAtoms";
 
 const task = (id: string, children: Task[] = []): Task => ({
   id, title: id, status: "todo", labels: [], resources: [], places: [], tabs: [], createdAt: 1, updatedAt: 2, children,

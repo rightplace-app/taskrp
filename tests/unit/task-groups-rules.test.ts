@@ -1,11 +1,11 @@
 // The group rules of the Task table: pure functions, no storage. Design 3.2 read rules and deletes.
 import { describe, expect, it } from "vitest";
-import { ALL_TASKS, DEFAULT_GROUP } from "../../src/table/buildRows";
+import { ALL_TASKS, DEFAULT_GROUP } from "../../page/table/buildRows";
 import {
   addGroup, countInGroup, deleteGroup, EMPTY_GROUPS, groupIdOfRoot, inRounds, listGroups, MAX_MOVES_PER_ROUND,
   moveTaskToGroup, renameGroup, tasksInGroup, type GroupsState,
-} from "../../src/table/groups";
-import type { Task } from "../../src/compat/stageAtoms";
+} from "../../page/table/groups";
+import type { Task } from "../../page/compat/stageAtoms";
 
 const task = (id: string, children: Task[] = []): Task => ({
   id, title: id, status: "todo", labels: [], resources: [], places: [], tabs: [], createdAt: 1, updatedAt: 2, children,

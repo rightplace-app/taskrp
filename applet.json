@@ -3,13 +3,10 @@
   "runtime": "portable",
   "portable": {
     "profile": "portable-wasm-v1",
-    "methodsEntry": "dist/methods.wasm",
-    "commands": [
-      "cmd_list_projects"
-    ]
+    "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/task",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -60,7 +57,11 @@
     "system:sidecar",
     "native:capabilities",
     "resourceDb:read",
-    "resourceDb:write"
+    "resourceDb:write",
+    "projects:read",
+    "places:read",
+    "fs:local:read",
+    "fs:local:write"
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
@@ -1665,6 +1666,77 @@
           "relativePath"
         ],
         "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "string"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.filesFolder",
+      "category": "files",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "The absolute files/ folder of the stage, created when missing.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "returnsSchema": {
+        "type": "string"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.statFile",
+      "category": "files",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Size and times of a stage file (path relative to the stage folder).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relativePath"
+        ]
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.readFileBase64",
+      "category": "files",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Reads a stage file (path relative to the stage folder, files/...) as base64.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relativePath"
+        ]
       },
       "returnsSchema": {
         "type": "string"

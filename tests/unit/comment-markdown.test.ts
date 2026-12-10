@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Task comments render a small markdown subset as HTML (security audit A-05).
 import { describe, expect, it } from "vitest";
-import { renderCommentMarkdown } from "../../src/lib/commentMarkdown";
+import { renderCommentMarkdown } from "../../page/lib/commentMarkdown";
 
 function render(md: string): HTMLElement {
   const el = document.createElement("div");

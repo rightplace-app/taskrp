@@ -21,8 +21,8 @@ vi.mock("@rightplace/applet-sdk/v2", async () => {
   };
 });
 
-import { useTaskFilters } from "../../src/table/useTaskFilters";
-import { resolveViewMode } from "../../src/table/viewMode";
+import { useTaskFilters } from "../../page/table/useTaskFilters";
+import { resolveViewMode } from "../../page/table/viewMode";
 
 describe("resolveViewMode", () => {
   it.each([
@@ -33,7 +33,7 @@ describe("resolveViewMode", () => {
   });
 
   it("the toolbar buttons store table / list / kanban; List never stores the old 'todo' (a deliberate choice must survive)", () => {
-    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../src/pages/StagesPage.tsx"), "utf8");
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../page/pages/StagesPage.tsx"), "utf8");
     expect(source).toContain('onViewModeChange("table")');
     expect(source).toContain('onViewModeChange("list")');
     expect(source).toContain('onViewModeChange("kanban")');
