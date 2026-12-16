@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import type { ContextMenuItem, ContextMenuState } from "@rightplace/ui";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
@@ -9,6 +9,7 @@ import { relativeTime } from "../pages/stages/TaskDetailEditor";
 import { buildRows, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, type TaskRow } from "./buildRows";
 import { DraftTaskInput } from "./DraftTaskInput";
 import { LabelCellEditor } from "./LabelCellEditor";
+import { TitleCellEditor } from "./TitleCellEditor";
 import { listGroups } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { OpenTaskButton } from "./OpenTaskButton";
@@ -47,6 +48,13 @@ interface Props {
   onCountChange?(count: number): void;
   /** The board's groups, shared with the List and Board views. */
   groups: TaskGroups;
+}
+
+/** A status icon; In Progress spins, as in the List view. */
+function StatusIcon({ visual }: { visual?: StatusVisual }) {
+  if (!visual) return null;
+  const { Icon } = visual;
+  return <Icon size={14} className={`comp-task-table__status-icon ${visual.className}${visual.value === "in-progress" ? " comp-task-table__status-icon--spinning" : ""}`} />;
 }
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
@@ -177,59 +185,6 @@ export function TaskTableView(props: Props) {
     });
   }, [taskById, parentOf, statusByValue, statuses, labels, promptTarget, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, groupStore, groupsState, allTasks, refreshGroups]);
 
-  const columns = useMemo<ColumnDef<TaskRow>[]>(() => [
-    {
-      id: "title", header: "Title", accessorKey: "title", width: 380, editable: true, editType: "text",
-      cell: ({ row }) => row.draft ? (
-        <span className="comp-task-table__title-cell comp-task-table__title-cell--draft">
-          <span className="comp-task-table__toggle-space" aria-hidden="true" />
-          <DraftTaskInput create={createDraft} rename={renameDraft} onDraftChange={draftChanged} onError={(error) => setGroupError(String(error))} />
-        </span>
-      ) : (
-        <span className="comp-task-table__title-cell" style={{ paddingLeft: row.depth * 20 }}>
-          {row.hasChildren ? (
-            <button type="button" className="comp-task-table__toggle" aria-expanded={row.expanded}
-              aria-label={row.expanded ? "Collapse subtasks" : "Expand subtasks"} onClick={() => toggle(row.id)}>
-              <ChevronRight size={12} className={row.expanded ? "comp-task-table__chevron--open" : undefined} />
-            </button>
-          ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
-          <span className={"comp-task-table__title" + (row.status === "done" ? " comp-task-table__title--done" : "")}>{row.title || "Untitled"}</span>
-          <OpenTaskButton taskId={row.id} onOpen={onOpen} />
-        </span>
-      ),
-    },
-    {
-      id: "status", header: "Status", accessorFn: (row) => statusByValue.get(row.status)?.label ?? row.status, width: 150,
-      filterType: "multi-select", filterOptions: statuses.map((status) => status.label),
-      editable: true, editType: "select", editOptions: statuses.map((status) => status.label),
-      cell: ({ row }) => {
-        if (row.draft) return null;
-        const visual = statusByValue.get(row.status);
-        const Icon = visual?.Icon;
-        return <span className="comp-task-table__status">{Icon && <Icon size={14} className={visual.className} />}{visual?.label ?? row.status}</span>;
-      },
-    },
-    {
-      id: "labels", header: "Labels", accessorFn: (row) => row.labels.map((id) => labelsMap[id]?.name ?? "").join(", "), width: 240,
-      filterType: "multi-select", filterOptions: labels.map((label) => label.name),
-      filterValueFn: (value) => String(value ?? "").split(", ").filter(Boolean),
-      editable: true, editType: "custom", editAccessorFn: (row) => row.labels,
-      renderEditor: ({ value, onChange, onCommit, onCancel }) => (
-        <LabelCellEditor value={value} labels={labels} onChange={onChange} onCommit={onCommit} onCancel={onCancel} />
-      ),
-      cell: ({ row }) => (
-        <span className="comp-task-table__labels">
-          {row.labels.map((id) => labelsMap[id]).filter(Boolean).map((label) => (
-            <span key={label.id} className="comp-task-table__label">
-              <span className="comp-task-table__label-dot" style={{ backgroundColor: label.color }} />{label.name}
-            </span>
-          ))}
-        </span>
-      ),
-    },
-    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged]);
-
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.
   const [resetChangesKey, setResetChangesKey] = useState(0);
@@ -251,6 +206,81 @@ export function TaskTableView(props: Props) {
       setResetChangesKey((key) => key + 1);
     }
   }, [taskById, statuses, store, onReload]);
+
+  const columns = useMemo<ColumnDef<TaskRow>[]>(() => [
+    {
+      id: "title", header: "Title", accessorKey: "title", width: 380, editable: true, editType: "text",
+      // The editor starts where the title text starts: past the indentation and the chevron space.
+      renderEditor: ({ value, row, onChange, onCommit, onCancel }) => (
+        <TitleCellEditor value={value} depth={row.depth} onChange={onChange} onCommit={onCommit} onCancel={onCancel} />
+      ),
+      cell: ({ row }) => row.draft ? (
+        <span className="comp-task-table__title-cell comp-task-table__title-cell--draft">
+          <span className="comp-task-table__toggle-space" aria-hidden="true" />
+          <DraftTaskInput create={createDraft} rename={renameDraft} onDraftChange={draftChanged} onError={(error) => setGroupError(String(error))} />
+        </span>
+      ) : (
+        <span className="comp-task-table__title-cell" style={{ paddingLeft: row.depth * 20 }}>
+          {row.hasChildren ? (
+            <button type="button" className="comp-task-table__toggle" aria-expanded={row.expanded}
+              aria-label={row.expanded ? "Collapse subtasks" : "Expand subtasks"} onClick={() => toggle(row.id)}>
+              <ChevronRight size={12} className={row.expanded ? "comp-task-table__chevron--open" : undefined} />
+            </button>
+          ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
+          <span className={"comp-task-table__title" + (row.status === "done" ? " comp-task-table__title--done" : "")}>{row.title || "Untitled"}</span>
+          <OpenTaskButton taskId={row.id} onOpen={onOpen} />
+        </span>
+      ),
+    },
+    {
+      id: "status", header: "Status", accessorFn: (row) => statusByValue.get(row.status)?.label ?? row.status, width: 150,
+      filterType: "multi-select", filterOptions: statuses.map((status) => status.label),
+      // The whole cell opens the status menu; it is not a table edit.
+      editable: false,
+      cell: ({ row }) => {
+        if (row.draft) return null;
+        const visual = statusByValue.get(row.status);
+        return (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="comp-task-table__status" aria-label={`Status: ${visual?.label ?? row.status}`}>
+                <StatusIcon visual={visual} />{visual?.label ?? row.status}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="comp-task-table__status-menu w-44">
+              {statuses.map((status) => (
+                <DropdownMenuCheckboxItem key={status.value} className="comp-task-table__status-option"
+                  checked={row.status === status.value}
+                  onCheckedChange={() => void editCell(row.id, "status", status.value)}>
+                  <StatusIcon visual={status} />
+                  <span className="comp-task-table__status-option-label">{status.label}</span>
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        );
+      },
+    },
+    {
+      id: "labels", header: "Labels", accessorFn: (row) => row.labels.map((id) => labelsMap[id]?.name ?? "").join(", "), width: 240,
+      filterType: "multi-select", filterOptions: labels.map((label) => label.name),
+      filterValueFn: (value) => String(value ?? "").split(", ").filter(Boolean),
+      editable: true, editType: "custom", editAccessorFn: (row) => row.labels,
+      renderEditor: ({ value, onChange, onCommit, onCancel }) => (
+        <LabelCellEditor value={value} labels={labels} onChange={onChange} onCommit={onCommit} onCancel={onCancel} />
+      ),
+      cell: ({ row }) => (
+        <span className="comp-task-table__labels">
+          {row.labels.map((id) => labelsMap[id]).filter(Boolean).map((label) => (
+            <span key={label.id} className="comp-task-table__label">
+              <span className="comp-task-table__label-dot" style={{ backgroundColor: label.color }} />{label.name}
+            </span>
+          ))}
+        </span>
+      ),
+    },
+    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
+  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
 

@@ -10,7 +10,17 @@ import type { Label, Task } from "../../page/compat/stageAtoms";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const ui = vi.hoisted(() => ({ values: new Map<string, unknown>(), writes: [] as Array<[string, unknown]>, confirm: vi.fn(async (_options: unknown) => true), hostSidebar: false, sidebar: null as null | { onAction: (action: never, host: never) => void }, tableProps: null as null | { onCellEdit?: (rowKey: string, columnId: string, value: unknown) => void; columns: Array<{ id: string; editable?: boolean }> } }));
-vi.mock("@rightplace/ui", async (original) => ({ ...await original<typeof import("@rightplace/ui")>(), useConfirm: () => ui.confirm }));
+vi.mock("@rightplace/ui", async (original) => ({
+  ...await original<typeof import("@rightplace/ui")>(),
+  useConfirm: () => ui.confirm,
+  // The status menu: plain elements, so the test can open it and pick a status.
+  DropdownMenu: ({ children }: { children: unknown }) => <div className="mock-menu">{children as never}</div>,
+  DropdownMenuTrigger: ({ children }: { children: unknown }) => <>{children as never}</>,
+  DropdownMenuContent: ({ children }: { children: unknown }) => <div className="mock-menu-content">{children as never}</div>,
+  DropdownMenuCheckboxItem: ({ children, checked, onCheckedChange }: { children: unknown; checked?: boolean; onCheckedChange?: () => void }) => (
+    <button type="button" className="mock-menu-item" aria-checked={checked} onClick={() => onCheckedChange?.()}>{children as never}</button>
+  ),
+}));
 
 vi.mock("@rightplace/applet-sdk/v2", async () => {
   const React = await import("react");
@@ -70,7 +80,7 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
 });
 const tree: Task[] = [task("a", { children: [task("a1", { children: [task("a1x")] })] }), task("b", { status: "done", labels: ["l1"] })];
 const labels: Label[] = [{ id: "l1", name: "Urgent", color: "#f00" }];
-const Dot = () => null;
+const Dot = ({ className }: { size?: number; className?: string }) => <i className={className} />;
 const statuses: StatusVisual[] = (["backlog", "todo", "in-progress", "review", "done"] as const).map((value) => ({ value, label: value, Icon: Dot, className: "" }));
 
 let host: HTMLDivElement;
@@ -115,7 +125,7 @@ describe("Task table view", () => {
     expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
     const sub = host.querySelector('tr[data-rp-id="a1x"] .comp-task-table__title-cell') as HTMLElement;
     expect(sub.style.paddingLeft).toBe("40px");
-    expect(host.querySelector('tr[data-rp-id="b"] [data-column="status"]')?.textContent).toBe("done");
+    expect(host.querySelector('tr[data-rp-id="b"] [data-column="status"] .comp-task-table__status')?.textContent).toBe("done");
     expect(host.querySelector('tr[data-rp-id="b"] [data-column="labels"]')?.textContent).toBe("Urgent");
     expect(host.querySelector('tr[data-rp-id="b"] [data-column="updated"]')?.textContent).toBe("2h ago");
   });
@@ -245,7 +255,7 @@ describe("Task table view", () => {
 
   it("saves title, status and label cell edits to the store and ignores the empty row", async () => {
     await show();
-    expect(ui.tableProps!.columns.filter((column) => column.editable).map((column) => column.id)).toEqual(["title", "status", "labels"]);
+    expect(ui.tableProps!.columns.filter((column) => column.editable).map((column) => column.id)).toEqual(["title", "labels"]);
     const edit = (key: string, column: string, value: unknown) => act(async () => { ui.tableProps!.onCellEdit!(key, column, value); });
     await edit("b", "title", "Renamed");
     expect(store.updateTask).toHaveBeenLastCalledWith("b", { title: "Renamed" });
@@ -256,6 +266,16 @@ describe("Task table view", () => {
     expect(handlers.onReload).toHaveBeenCalledTimes(3);
     await edit("__new-task__", "title", "x");
     expect(store.updateTask).toHaveBeenCalledTimes(3);
+  });
+
+  it("the status cell opens a menu with every status and its icon; In Progress spins", async () => {
+    await show({ tasks: [task("p", { status: "in-progress" })], allTasks: [task("p", { status: "in-progress" })] });
+    const cell = host.querySelector('tr[data-rp-id="p"] td[data-column="status"]')!;
+    expect(cell.querySelector(".comp-task-table__status .comp-task-table__status-icon--spinning")).not.toBeNull();
+    const items = Array.from(cell.querySelectorAll(".mock-menu-item"));
+    expect(items.map((item) => item.textContent)).toEqual(["backlog", "todo", "in-progress", "review", "done"]);
+    await click(items[4]);
+    expect(store.updateTask).toHaveBeenCalledWith("p", { status: "done" });
   });
 
   it("never writes the board by showing, selecting, grouping or collapsing", async () => {
