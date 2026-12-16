@@ -15,6 +15,7 @@ import { isArchived } from "./archive";
 import { listGroups } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { OpenTaskButton } from "./OpenTaskButton";
+import { RestoreTaskButton } from "./RestoreTaskButton";
 import type { TaskStore } from "./TaskStore";
 import type { TaskGroups } from "./useTaskGroups";
 import "./task-table.css";
@@ -213,6 +214,11 @@ export function TaskTableView(props: Props) {
     }
   }, [taskById, statuses, store, onReload]);
 
+  const restoreTask = useCallback(async (taskId: string) => {
+    await store.updateTask(taskId, { archived: false });
+    await onReload();
+  }, [store, onReload]);
+
   const columns = useMemo<ColumnDef<TaskRow>[]>(() => [
     {
       id: "title", header: "Title", accessorKey: "title", width: 380, editable: true, editType: "text",
@@ -234,6 +240,7 @@ export function TaskTableView(props: Props) {
             </button>
           ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
           <span className={"comp-task-table__title" + (row.status === "done" ? " comp-task-table__title--done" : "")}>{row.title || "Untitled"}</span>
+          {typeof taskById.get(row.id)?.archivedAt === "number" && <RestoreTaskButton onRestore={() => restoreTask(row.id)} />}
           <OpenTaskButton taskId={row.id} onOpen={onOpen} />
         </span>
       ),
@@ -286,7 +293,7 @@ export function TaskTableView(props: Props) {
       ),
     },
     { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell]);
+  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
 

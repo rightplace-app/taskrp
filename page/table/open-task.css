@@ -18,3 +18,20 @@
 .stage-kanban__card:hover .comp-task-open {
   visibility: visible;
 }
+
+.comp-task-restore {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.comp-task-restore:hover {
+  background: color-mix(in srgb, var(--foreground) 8%, var(--background));
+}

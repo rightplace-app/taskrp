@@ -41,6 +41,7 @@ import { countTasks } from "../table/buildRows";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
 import { OpenTaskButton } from "../table/OpenTaskButton";
+import { RestoreTaskButton } from "../table/RestoreTaskButton";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -955,6 +956,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
         )}
         <span className="stage-todo__item-attachment shrink-0 ml-1"><AttachmentBadge taskId={task.id} /></span>
         <span className="stage-todo__item-comments shrink-0 ml-1"><CommentBadge taskId={task.id} /></span>
+        {typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
         <OpenTaskButton taskId={task.id} onOpen={onOpen} />
       </div>
     </div>
@@ -1503,6 +1505,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           <div className="stage-kanban__card-date text-muted-foreground opacity-70 text-[10px]">{relativeTime(task.createdAt)}</div>
         )}
         <span className="ml-auto"><CommentBadge taskId={task.id} /></span>
+        {typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
         <OpenTaskButton taskId={task.id} onOpen={onOpen} />
       </div>
     </div>

@@ -296,10 +296,14 @@ describe("Task table view", () => {
     await click(host.querySelector('[data-rp-id="group:archive"]')!);
     expect(rowIds()).toEqual(["a", "a1"]);
     expect(draftInput()).toBeNull();
+    // The archived task has a Restore button; its subtask does not.
+    expect(host.querySelector('tr[data-rp-id="a"] .comp-task-restore')).not.toBeNull();
+    expect(host.querySelector('tr[data-rp-id="a1"] .comp-task-restore')).toBeNull();
+    await click(host.querySelector('tr[data-rp-id="a"] .comp-task-restore')!);
+    expect(store.updateTask).toHaveBeenCalledWith("a", { archived: false });
     await act(async () => { host.querySelector('tr[data-rp-id="a"] td')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     const state = handlers.onContextMenu.mock.calls.at(-1)![0] as { items: Array<{ label: string; onAction: () => unknown }> };
-    await act(async () => { await state.items.find((item) => item.label === "Restore")!.onAction(); });
-    expect(store.updateTask).toHaveBeenCalledWith("a", { archived: false });
+    expect(state.items.some((item) => item.label === "Restore")).toBe(true);
   });
 
   it("never writes the board by showing, selecting, grouping or collapsing", async () => {
