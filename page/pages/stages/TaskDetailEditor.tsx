@@ -58,8 +58,8 @@ export function relativeTime(epochSec: number): string {
   return `${years} year${years > 1 ? "s" : ""} ago`;
 }
 
-const DETAIL_TAB_TRIGGER_CLASS =
-  "relative rounded-none px-2.5 h-full flex items-center font-medium tracking-tight shadow-none opacity-70 data-[state=active]:opacity-100 data-[state=active]:shadow-none data-[state=active]:bg-transparent hover:opacity-100 data-[state=active]:after:absolute data-[state=active]:after:bottom-0 data-[state=active]:after:left-0 data-[state=active]:after:right-0 data-[state=active]:after:h-[1.5px] data-[state=active]:after:bg-foreground";
+// The active state lives in task-detail.css: arbitrary data-[state] utilities are not in the host stylesheet.
+const DETAIL_TAB_TRIGGER_CLASS = "comp-task-detail-editor__tab";
 
 // The panel's display lives in task-detail.css: an inactive panel (the Details editor is
 // always mounted) must be hidden, and a utility `flex` class would override `hidden`.

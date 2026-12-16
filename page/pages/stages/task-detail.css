@@ -63,3 +63,9 @@
 .comp-task-log__text { display: block; overflow-wrap: anywhere; }
 .comp-task-log__author { font-weight: 600; }
 .comp-task-log__time { display: block; margin-top: 2px; color: var(--muted-foreground); opacity: .85; }
+
+/* Detail tabs: a clear active tab in light and dark */
+.comp-task-detail-editor__tab { position: relative; display: flex; align-items: center; height: 100%; padding: 0 10px; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-weight: 500; color: var(--muted-foreground); }
+.comp-task-detail-editor__tab:hover { color: var(--foreground); }
+.comp-task-detail-editor__tab[data-state="active"] { color: var(--foreground); background: transparent; box-shadow: none; }
+.comp-task-detail-editor__tab[data-state="active"]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--foreground); }

@@ -419,7 +419,7 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
         }
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now);
-        db::save(ctx, entry, &original, &stage)?;
+        db::save_quiet(ctx, entry, &original, &stage)?;
         Ok(task)
     })?)
 }
@@ -466,7 +466,7 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         task["updatedAt"] = json!(at);
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(at);
-        db::save(ctx, entry, &original, &stage)?;
+        db::save_quiet(ctx, entry, &original, &stage)?;
         Ok(())
     })?;
     Ok(Value::Null)
@@ -510,7 +510,7 @@ fn move_task(ctx: &Ctx, params: Value) -> R {
         }
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now_sec());
-        db::save(ctx, entry, &original, &stage)?;
+        db::save_quiet(ctx, entry, &original, &stage)?;
         Ok(())
     })?;
     Ok(Value::Null)

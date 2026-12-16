@@ -29,18 +29,26 @@ fn batch(ctx: &Ctx, statements: Vec<Value>) -> Res<()> {
     Ok(())
 }
 
-pub fn commit(ctx: &Ctx, entry: &Bound, mut writes: Vec<Value>, action: &str) -> Res<()> {
+pub fn commit(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, action: &str) -> Res<()> {
+    commit_with(ctx, entry, writes, Some(action))
+}
+
+/// Saves the writes. `notice` is the app notification (shown as a toast); routine task edits
+/// pass None: they happen on every keystroke and the task's own Log already records them.
+pub fn commit_with(ctx: &Ctx, entry: &Bound, mut writes: Vec<Value>, notice: Option<&str>) -> Res<()> {
     if writes.is_empty() {
         return Ok(());
     }
     writes.push(stmt("UPDATE board SET version=version+1, updated_at=?", json!([now_sec()])));
     batch(ctx, writes)?;
     let rid = entry.resource_id();
-    let _ = ctx.op(
-        "activity.create",
-        json!({"kind":"notification","title":action,"origin":ctx.applet_id,
-        "severity":"success","relations":[{"entity_type":"resource","entity_id":rid}]}),
-    );
+    if let Some(action) = notice {
+        let _ = ctx.op(
+            "activity.create",
+            json!({"kind":"notification","title":action,"origin":ctx.applet_id,
+            "severity":"success","relations":[{"entity_type":"resource","entity_id":rid}]}),
+        );
+    }
     notify_stage_updated(ctx, rid, rid)
 }
 
@@ -136,6 +144,15 @@ fn rows<'a>(tasks: &'a Value, parent: Option<&'a str>, out: &mut BTreeMap<&'a st
 }
 
 pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
+    save_with(ctx, entry, old, next, Some("Task board updated"))
+}
+
+/// `save` for routine task edits: no app notification (see `commit_with`).
+pub fn save_quiet(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
+    save_with(ctx, entry, old, next, None)
+}
+
+fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option<&str>) -> Res<()> {
     let next = model::parse_stage(next, entry.resource_id()).map_err(E::Msg)?;
     let mut before = BTreeMap::new();
     let mut after = BTreeMap::new();
@@ -193,7 +210,7 @@ pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
             }
         }
     }
-    commit(ctx, entry, writes, "Task board updated")
+    commit_with(ctx, entry, writes, notice)
 }
 
 pub fn aux(ctx: &Ctx, task_id: &str) -> Res<Value> {
@@ -240,7 +257,8 @@ pub fn mutate_task_aux(ctx: &Ctx, rid: &str, task_id: &str, mutate: impl FnOnce(
         if old["readAt"] != next["readAt"] {
             batch(ctx,vec![stmt("INSERT INTO read_marks(task_id,read_at) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET read_at=excluded.read_at",json!([task_id,next["readAt"]]))])?;
         }
-        commit(ctx, entry, writes, "Task activity updated")?;
+        // Comments, log entries and attachments are the task's own record: no app notification.
+        commit_with(ctx, entry, writes, None)?;
         Ok(result)
     })
 }
