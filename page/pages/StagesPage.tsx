@@ -42,6 +42,9 @@ import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttach
 import "./stages/task-detail.css";
 import { OpenTaskButton } from "../table/OpenTaskButton";
 import { RestoreTaskButton } from "../table/RestoreTaskButton";
+import { TaskSelectionBar } from "../table/TaskSelectionBar";
+import { hasSelectionModifier, TaskSelectionContext, TASK_ITEM_TYPE, useIsTaskSelected, useTaskSelection, type SelectionModifiers } from "../table/taskSelection";
+import { confirmTasksDelete } from "../table/confirmDelete";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -652,7 +655,7 @@ interface TodoItemProps {
   isHighlighted: boolean;
   labelsMap: Record<string, Label>;
   labels: Label[];
-  onFocus: (id: string) => void;
+  onFocus: (id: string, mods?: SelectionModifiers) => void;
   onContextMenu: (state: ContextMenuState) => void;
   onTitleChange?: (taskId: string, title: string) => void;
   onKeyDown?: (e: React.KeyboardEvent, taskId: string) => void;
@@ -678,6 +681,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
   // Drag-to-reorder: grip handle is the draggable, the whole row is the drop
   // target (distinct id namespaces so the two registrations don't collide).
   const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({ id: `todo-${task.id}`, data: { taskId: task.id } });
+  const isSelected = useIsTaskSelected(task.id);
   const { setNodeRef: setDropRef, isOver } = useDroppable({ id: `todo-drop-${task.id}`, data: { taskId: task.id, status: task.status } });
 
   useEffect(() => { setLocalTitle(task.title); }, [task.title]);
@@ -716,9 +720,14 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
   return (
     <div
       ref={setDropRef}
-      className={`stage-todo__item relative px-3 py-1 my-px rounded ring-1 ${isHighlighted ? "bg-blue-500/15 ring-blue-500/30" : isFocused ? "bg-foreground/[0.08] ring-transparent" : "hover:bg-foreground/[0.04] ring-transparent"} ${isDragging ? "opacity-40" : ""} ${isOver && !isDragging ? "before:absolute before:-top-px before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
+      data-rp-id={task.id}
+      data-rp-type={TASK_ITEM_TYPE}
+      data-rp-label={task.title || "Untitled"}
+      className={`stage-todo__item${isSelected ? " is-selected" : ""} relative px-3 py-1 my-px rounded ring-1 ${isHighlighted ? "bg-blue-500/15 ring-blue-500/30" : isFocused ? "bg-foreground/[0.08] ring-transparent" : "hover:bg-foreground/[0.04] ring-transparent"} ${isDragging ? "opacity-40" : ""} ${isOver && !isDragging ? "before:absolute before:-top-px before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
       style={depth > 0 ? { paddingLeft: `${12 + depth * 20}px` } : undefined}
-      onClick={() => onFocus(task.id)}
+      // Cmd/Ctrl/Shift-click selects the task; keep it from focusing the title or selecting text.
+      onMouseDown={(e) => { if (hasSelectionModifier(e)) e.preventDefault(); }}
+      onClick={(e) => onFocus(task.id, e)}
       onContextMenu={(e) => {
         const ta = e.target as HTMLTextAreaElement;
         if (ta.tagName === "TEXTAREA" && ta.selectionStart !== ta.selectionEnd) return;
@@ -1009,7 +1018,7 @@ interface TodoListViewProps {
   tasks: Task[];
   focusedTaskId: string | null;
   labelsMap: Record<string, Label>;
-  onFocus: (id: string) => void;
+  onFocus: (id: string, mods?: SelectionModifiers) => void;
   onUnfocus: () => void;
   onContextMenu: (state: ContextMenuState) => void;
   projectId: string;
@@ -1308,7 +1317,7 @@ interface KanbanCardProps {
   labelsMap: Record<string, Label>;
   labels: Label[];
   subtaskCount: { total: number; done: number; byStatus: Record<string, number>; idsByStatus: Record<string, string[]> } | null;
-  onFocus: (id: string) => void;
+  onFocus: (id: string, mods?: SelectionModifiers) => void;
   onContextMenu: (state: ContextMenuState) => void;
   projectId: string;
   stageId: string;
@@ -1339,6 +1348,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
   });
   const style = transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined;
   const isDone = task.status === "done";
+  const isSelected = useIsTaskSelected(task.id);
 
   return (
     <div
@@ -1346,9 +1356,12 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
       {...listeners}
       {...attributes}
       data-kanban-over={isOver ? "" : undefined}
-      className={`stage-kanban__card relative px-2.5 py-1.5 rounded border bg-background cursor-grab ${isHighlighted ? "border-blue-500/30 bg-blue-500/15" : isFocused ? "border-ring bg-foreground/[0.08]" : "border-border/80"} ${isDragging ? "opacity-40" : "hover:bg-foreground/[0.04]"} ${isOver && !isDragging ? "before:absolute before:-top-0.5 before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
+      data-rp-id={task.id}
+      data-rp-type={TASK_ITEM_TYPE}
+      data-rp-label={task.title || "Untitled"}
+      className={`stage-kanban__card${isSelected ? " is-selected" : ""} relative px-2.5 py-1.5 rounded border bg-background cursor-grab ${isHighlighted ? "border-blue-500/30 bg-blue-500/15" : isFocused ? "border-ring bg-foreground/[0.08]" : "border-border/80"} ${isDragging ? "opacity-40" : "hover:bg-foreground/[0.04]"} ${isOver && !isDragging ? "before:absolute before:-top-0.5 before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
       style={style}
-      onClick={() => onFocus(task.id)}
+      onClick={(e) => onFocus(task.id, e)}
       onContextMenu={(e) => {
         e.preventDefault();
         const taskLabels = task.labels ?? [];
@@ -1519,7 +1532,7 @@ interface KanbanColumnProps {
   labels: Label[];
   subtaskCounts: Map<string, { total: number; done: number; byStatus: Record<string, number>; idsByStatus: Record<string, string[]> }>;
   focusedTaskId: string | null;
-  onFocus: (id: string) => void;
+  onFocus: (id: string, mods?: SelectionModifiers) => void;
   onContextMenu: (state: ContextMenuState) => void;
   projectId: string;
   stageId: string;
@@ -1614,7 +1627,7 @@ interface KanbanViewProps {
   tasks: Task[];
   focusedTaskId: string | null;
   labelsMap: Record<string, Label>;
-  onFocus: (id: string) => void;
+  onFocus: (id: string, mods?: SelectionModifiers) => void;
   onUnfocus: () => void;
   onContextMenu: (state: ContextMenuState) => void;
   projectId: string;
@@ -2101,10 +2114,18 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const effectiveDetailDock = usePopup ? "popup" : detailDock;
 
   // A click selects a task; only its Open button (openTask) shows the detail.
-  const selectTask = useCallback((id: string) => {
+  // Cmd/Ctrl/Shift-click adds to the multi-selection instead; a plain click ends it.
+  const selection = useTaskSelection(selectedTaskId ?? focusedTaskId);
+  const { click: selectionClick, clear: clearSelection } = selection;
+  const selectTask = useCallback((id: string, mods?: SelectionModifiers) => {
+    if (hasSelectionModifier(mods)) {
+      selectionClick(id, mods!);
+      return;
+    }
+    clearSelection();
     selectedTaskIdRef.current = id;
     setSelectedTaskId(id);
-  }, []);
+  }, [selectionClick, clearSelection]);
 
   const openTask = useCallback((id: string) => {
     selectTask(id);
@@ -2163,6 +2184,42 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     // Drop the result if a newer load/switch superseded this reload.
     if (seq === loadSeqRef.current) setStage(s);
   }, [activeRef]);
+
+  // The multi-selection keeps only tasks the current view still shows (group, filters, deletes).
+  const { keepOnly: keepSelection } = selection;
+  useEffect(() => {
+    const shown = new Set<string>();
+    const walk = (list: Task[]) => { for (const t of list) { shown.add(t.id); walk(t.children); } };
+    walk(groupTasks);
+    keepSelection(shown);
+  }, [groupTasks, keepSelection]);
+  useEffect(() => { clearSelection(); }, [stageViewMode, clearSelection]);
+
+  const confirmBulk = useConfirm();
+  const selectedIds = selection.ids;
+  const runBulk = useCallback(async (each: (id: string) => Promise<void>) => {
+    try {
+      for (const id of selectedIds) {
+        // A subtask may already be gone with its parent.
+        try { await each(id); } catch (error) { if (!/not.?found/i.test(String(error))) throw error; }
+      }
+    } finally {
+      await reload();
+    }
+  }, [selectedIds, reload]);
+  const bulkStatus = useCallback((status: string) => {
+    void runBulk((id) => taskStore.updateTask(id, { status: status as Task["status"] }));
+  }, [runBulk, taskStore]);
+  const bulkArchive = useCallback(async (archived: boolean) => {
+    await runBulk((id) => taskStore.updateTask(id, { archived }));
+    clearSelection();
+  }, [runBulk, taskStore, clearSelection]);
+  const bulkDelete = useCallback(async () => {
+    if (!(await confirmTasksDelete(confirmBulk, selectedIds.size))) return;
+    if (selectedTaskIdRef.current && selectedIds.has(selectedTaskIdRef.current)) closeDetail();
+    await runBulk((id) => taskStore.deleteTask(id));
+    clearSelection();
+  }, [confirmBulk, selectedIds, runBulk, taskStore, clearSelection, closeDetail]);
 
   // After a stage is deleted, clear state and refresh summaries
   const handleStageDeleted = useCallback(async () => {
@@ -2590,7 +2647,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
               <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
                 {taskGroups.rail}
-                <div className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
+                <TaskSelectionContext.Provider value={selectedIds}>
+                <div ref={selection.rootRef} className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
+                  {selectedIds.size > 0 && (
+                    <TaskSelectionBar count={selectedIds.size} archive={taskGroups.archive} statuses={STATUS_OPTIONS}
+                      onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
+                      onDelete={() => void bulkDelete()} onClear={clearSelection} />
+                  )}
                   {stageViewMode === "kanban" ? (
                     <KanbanView
                       tasks={groupTasks}
@@ -2632,6 +2695,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   ) : (
                     <TaskTableView
                       groups={taskGroups}
+                      selection={selection}
                       onCountChange={setTableCount}
                       tasks={filteredTasks}
                       allTasks={stage?.tasks ?? []}
@@ -2652,6 +2716,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     />
                   )}
                 </div>
+                </TaskSelectionContext.Provider>
                 </div>
 
                 {detailEditorContent && effectiveDetailDock !== "popup" && (

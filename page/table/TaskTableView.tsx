@@ -18,6 +18,7 @@ import { OpenTaskButton } from "./OpenTaskButton";
 import { RestoreTaskButton } from "./RestoreTaskButton";
 import type { TaskStore } from "./TaskStore";
 import type { TaskGroups } from "./useTaskGroups";
+import { hasSelectionModifier, TASK_ITEM_TYPE, type TaskSelection } from "./taskSelection";
 import "./task-table.css";
 
 export interface StatusVisual {
@@ -51,6 +52,8 @@ interface Props {
   onCountChange?(count: number): void;
   /** The board's groups, shared with the List and Board views. */
   groups: TaskGroups;
+  /** The multi-selection shared with the List and Board views (the left checkbox column). */
+  selection?: TaskSelection;
 }
 
 /** A status icon; In Progress spins, as in the List view. */
@@ -64,7 +67,7 @@ const separator: ContextMenuItem = { label: "", separator: true, onAction: () =>
 
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store, promptTarget } = props;
-  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
   // null until a view was saved: SmartTable then takes the stored list when it arrives.
@@ -296,11 +299,30 @@ export function TaskTableView(props: Props) {
   ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
+  // A task row anywhere in it, the checkbox column included (its cell has no data-row-key).
+  const taskRowOf = (event: MouseEvent) => (event.target instanceof Element
+    ? event.target.closest<HTMLElement>(`tr[data-rp-type="${TASK_ITEM_TYPE}"]`)?.dataset.rpId : undefined);
+  const selectedKeys = useMemo(() => [...(selection?.ids ?? [])], [selection?.ids]);
+  const replaceSelection = selection?.replace;
+  const selectionChanged = useCallback((keys: Set<string>) => {
+    replaceSelection?.(new Set([...keys].filter((key) => key !== DRAFT_ROW_ID)));
+  }, [replaceSelection]);
 
   return (
     <div className="comp-task-table absolute inset-0">
       <section className="comp-task-table__workspace" aria-label="Tasks"
+        onMouseDownCapture={(event) => {
+          // Cmd/Ctrl and Shift select whole tasks here, not a range of cells.
+          if (!selection || !hasSelectionModifier(event) || event.button !== 0) return;
+          if (event.target instanceof Element && event.target.closest("input,textarea,[role=menu]")) return;
+          const key = taskRowOf(event);
+          if (!key) return;
+          event.preventDefault();
+          event.stopPropagation();
+          selection.click(key, event);
+        }}
         onClick={(event) => {
+          if (selection && hasSelectionModifier(event)) return;
           if (!(event.target instanceof Element) || event.target.closest("button,input,a,[role=button]")) return;
           const key = rowKeyOf(event);
           if (key) onFocus(key); else if (event.target === event.currentTarget) onUnfocus();
@@ -320,7 +342,10 @@ export function TaskTableView(props: Props) {
             editable trackChanges={false} resetChangesKey={resetChangesKey}
             onCellEdit={(rowKey, columnId, value) => void editCell(rowKey, columnId, value)}
             filterable onFilterChange={setTableFilters} onSortChange={setTableSort} onSearchChange={setTableSearch}
-            rowClassName={(row) => (row.draft ? "comp-task-table__row--draft" : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
+            selectable={!!selection} selectedKeys={selection ? selectedKeys : undefined} onSelectionChange={selection ? selectionChanged : undefined}
+            rowClassName={(row) => (row.draft ? "comp-task-table__row--draft"
+              : selection?.ids.has(row.id) ? "comp-task-table__row--selected"
+              : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
             rowAnchor={(row) => (row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title })}
             emptyMessage={filtering ? "No tasks match." : "No tasks yet."}
           />

@@ -18,3 +18,14 @@ export function confirmTaskDelete(confirm: Confirm, task: Task): Promise<boolean
     variant: "danger",
   });
 }
+
+/** Asks before several selected tasks are deleted at once. */
+export function confirmTasksDelete(confirm: Confirm, count: number): Promise<boolean> {
+  return confirm({
+    title: `Delete ${count} ${count === 1 ? "task" : "tasks"}?`,
+    description: "The selected tasks and their subtasks will be deleted. This can't be undone.",
+    confirmLabel: "Delete",
+    cancelLabel: "Cancel",
+    variant: "danger",
+  });
+}

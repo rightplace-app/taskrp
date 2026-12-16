@@ -1,0 +1,79 @@
+/* Multi-select: selected items in the List and Board views, selected table rows, and the bar. */
+
+.stage-todo__item.is-selected,
+.stage-kanban__card.is-selected {
+  background-color: color-mix(in oklch, var(--primary) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 45%, transparent);
+}
+
+.comp-task-table__row--selected > td {
+  background-color: color-mix(in oklch, var(--primary) 10%, transparent);
+}
+
+/* The table's left column always shows a checkbox (not a row number); the new-task row has none. */
+.comp-task-table tbody td:not([data-col-id]) > div > span {
+  display: none;
+}
+.comp-task-table tbody td:not([data-col-id]) > div > div {
+  display: flex !important;
+}
+.comp-task-table tbody tr.comp-task-table__row--draft > td:not([data-col-id]) > div {
+  visibility: hidden;
+}
+
+.comp-task-selection-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover, var(--background));
+  color: var(--popover-foreground, var(--foreground));
+  box-shadow: 0 6px 24px color-mix(in oklch, var(--foreground) 16%, transparent);
+  white-space: nowrap;
+}
+
+.comp-task-selection-bar__count {
+  padding: 0 8px;
+  font-weight: 500;
+}
+
+.comp-task-selection-bar__divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+.comp-task-selection-bar__action,
+.comp-task-selection-bar__clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.comp-task-selection-bar__action:hover,
+.comp-task-selection-bar__clear:hover {
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+.comp-task-selection-bar__action--danger {
+  color: var(--destructive);
+}
+
+.comp-task-selection-bar__clear {
+  padding: 0 6px;
+}
