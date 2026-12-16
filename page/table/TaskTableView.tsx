@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
@@ -10,6 +10,7 @@ import { buildRows, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, type Task
 import { DraftTaskInput } from "./DraftTaskInput";
 import { LabelCellEditor } from "./LabelCellEditor";
 import { TitleCellEditor } from "./TitleCellEditor";
+import { confirmTaskDelete } from "./confirmDelete";
 import { listGroups } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { OpenTaskButton } from "./OpenTaskButton";
@@ -67,6 +68,7 @@ export function TaskTableView(props: Props) {
   // null until a view was saved: SmartTable then takes the stored list when it arrives.
   const [savedViews, setSavedViews] = useAppletUiState<TableView[] | null>(ctx, `rp:stageTableViews:${ctx.resourceId}`, null);
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
+  const confirm = useConfirm();
   const { groupStore, groupsState, refreshGroups, setGroupError, groupFor, inGroup } = groups;
   const statusByValue = useMemo(() => new Map(statuses.map((status) => [status.value, status])), [statuses]);
 
@@ -180,10 +182,10 @@ export function TaskTableView(props: Props) {
           })),
         } as ContextMenuItem] : []),
         separator,
-        { label: "Delete", danger: true, onAction: async () => { await store.deleteTask(taskId); await onReload(); } },
+        { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, parentOf, statusByValue, statuses, labels, promptTarget, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, groupStore, groupsState, allTasks, refreshGroups]);
+  }, [taskById, parentOf, statusByValue, statuses, labels, promptTarget, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, groupStore, groupsState, allTasks, refreshGroups]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.

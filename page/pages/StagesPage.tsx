@@ -32,6 +32,7 @@ import { commentSummaries } from "../lib/taskActivity";
 import { TaskTableView, type StatusVisual } from "../table/TaskTableView";
 import { useResourceDbStore } from "../table/ResourceDbStore";
 import { useTaskGroups } from "../table/useTaskGroups";
+import { confirmTaskDelete } from "../table/confirmDelete";
 
 const EMPTY_TASKS: Task[] = [];
 import { useTaskFilters } from "../table/useTaskFilters";
@@ -668,6 +669,7 @@ interface TodoItemProps {
 
 function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix, isFocused, isHighlighted, labelsMap, labels, onFocus, onContextMenu, onTitleChange, onKeyDown, onHighlight, highlightIds, projectId, stageId, onReload, hideBreadcrumb, labelDisplayMode = "dots", onOpen, liveTitle, onNewLabel }: TodoItemProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
+  const confirmDelete = useConfirm();
   const [localTitle, setLocalTitle] = useState(task.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isDone = task.status === "done";
@@ -781,6 +783,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
               label: "Delete",
               danger: true,
               onAction: async () => {
+                if (!(await confirmTaskDelete(confirmDelete, task))) return;
                 await deleteTaskUnified(projectId, stageId, task.id);
                 onReload();
               },
@@ -1311,6 +1314,7 @@ interface KanbanCardProps {
 
 function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode = "dots", isFocused, isHighlighted, onHighlight, onOpen, liveTitle, onNewLabel }: KanbanCardProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
+  const confirmDelete = useConfirm();
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: `kanban-${task.id}`,
     data: { taskId: task.id },
@@ -1398,6 +1402,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
               label: "Delete",
               danger: true,
               onAction: async () => {
+                if (!(await confirmTaskDelete(confirmDelete, task))) return;
                 await deleteTaskUnified(projectId, stageId, task.id);
                 onReload();
               },

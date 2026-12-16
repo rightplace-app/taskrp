@@ -278,6 +278,16 @@ describe("Task table view", () => {
     expect(store.updateTask).toHaveBeenCalledWith("p", { status: "done" });
   });
 
+  it("asks before Delete and keeps the task when cancelled", async () => {
+    ui.confirm.mockResolvedValue(false);
+    await show();
+    await act(async () => { host.querySelector('tr[data-rp-id="a"] td')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const state = handlers.onContextMenu.mock.calls.at(-1)![0] as { items: Array<{ label: string; onAction: () => unknown }> };
+    await act(async () => { await state.items.find((item) => item.label === "Delete")!.onAction(); });
+    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete “A”?", description: "This task and its 2 subtasks will be deleted. This can't be undone.", variant: "danger" }));
+    expect(store.deleteTask).not.toHaveBeenCalled();
+  });
+
   it("never writes the board by showing, selecting, grouping or collapsing", async () => {
     await show();
     await click(host.querySelector('tr[data-rp-id="b"] td')!);
