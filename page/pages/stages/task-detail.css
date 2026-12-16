@@ -43,3 +43,23 @@
   overflow: hidden;
   background: var(--background);
 }
+
+/* Detail tab panels: the Details editor stays mounted, so an inactive panel must hide. */
+.comp-task-detail-editor__tab-panel { position: absolute; inset: 0; display: flex; flex-direction: column; margin: 0; }
+.comp-task-detail-editor__tab-panel[data-state="inactive"],
+.comp-task-detail-editor__tab-panel[hidden] { display: none; }
+
+/* Log: a timeline grouped by day */
+.comp-task-log__timeline, .comp-task-log__entries { list-style: none; margin: 0; padding: 0; }
+.comp-task-log__day + .comp-task-log__day { margin-top: 14px; }
+.comp-task-log__day-label { margin: 0 0 8px; font-weight: 600; color: var(--muted-foreground); }
+.comp-task-log__item { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 10px; padding-bottom: 14px; }
+.comp-task-log__item::before { content: ""; position: absolute; left: 10.5px; top: 24px; bottom: 2px; width: 1px; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
+.comp-task-log__item:last-child { padding-bottom: 0; }
+.comp-task-log__item:last-child::before { display: none; }
+.comp-task-log__icon { display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); border-radius: 50%; background: var(--background); color: var(--muted-foreground); }
+.comp-task-log__item--agent .comp-task-log__icon { border-color: color-mix(in srgb, #3b82f6 45%, transparent); color: #3b82f6; }
+.comp-task-log__body { min-width: 0; padding-top: 2px; line-height: 1.4; }
+.comp-task-log__text { display: block; overflow-wrap: anywhere; }
+.comp-task-log__author { font-weight: 600; }
+.comp-task-log__time { display: block; margin-top: 2px; color: var(--muted-foreground); opacity: .85; }

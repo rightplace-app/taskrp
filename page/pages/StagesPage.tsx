@@ -476,7 +476,7 @@ function StageToolbar({
 }: StageToolbarProps) {
   return (
     <div
-      className="comp-stage-toolbar absolute top-0 inset-x-0 z-20 flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-background/80 backdrop-blur-sm"
+      className="comp-stage-toolbar relative shrink-0 z-20 flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-background/80 backdrop-blur-sm"
     >
       {/* Search */}
       <div className="comp-stage-toolbar__search relative flex items-center">
@@ -1223,7 +1223,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   return (
     <DndContext sensors={listDndSensors} collisionDetection={closestCenter} onDragEnd={handleListDragEnd}>
     <div
-      className="stage-todo absolute inset-0 overflow-y-auto pt-12 pb-4 px-4 flex flex-col gap-1"
+      className="stage-todo absolute inset-0 overflow-y-auto pt-3 pb-4 px-4 flex flex-col gap-1"
       onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
     >
       {TODO_STATUS_ORDER.map((status) => {
@@ -1771,7 +1771,7 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
       <div
-        className="stage-kanban absolute inset-0 overflow-x-auto overflow-y-hidden pt-12 pb-2 px-3 flex gap-2"
+        className="stage-kanban absolute inset-0 overflow-x-auto overflow-y-hidden pt-3 pb-2 px-3 flex gap-2"
         onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
       >
         {columnOrder.map((status) => (
@@ -2569,11 +2569,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
           <div className="flex-1 overflow-hidden relative">
             {/* Tasks tab */}
             <TabsContent value="tasks" className={TAB_CONTENT_CLASS} forceMount>
-              <div ref={stageContainerRef} className={`stage-task-views absolute inset-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
-                <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
-                {taskGroups.rail}
-                <div className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
-                  {/* Toolbar — floats above the task views column only */}
+              <div className="stage-tasks absolute inset-0 flex flex-col">
+                  {/* Toolbar — spans the views and the docked detail, which sit below it */}
                   <StageToolbar
                     searchQuery={searchQuery}
                     onSearchChange={setSearchQuery}
@@ -2587,6 +2584,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     viewMode={stageViewMode}
                     onViewModeChange={setStageViewMode}
                   />
+              <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
+                <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
+                {taskGroups.rail}
+                <div className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
                   {stageViewMode === "kanban" ? (
                     <KanbanView
                       tasks={groupTasks}
@@ -2674,6 +2675,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                 >
                   {detailEditorContent}
                 </Modal>
+              </div>
               </div>
             </TabsContent>
 

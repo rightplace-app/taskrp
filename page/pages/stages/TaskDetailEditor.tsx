@@ -61,8 +61,9 @@ export function relativeTime(epochSec: number): string {
 const DETAIL_TAB_TRIGGER_CLASS =
   "relative rounded-none px-2.5 h-full flex items-center font-medium tracking-tight shadow-none opacity-70 data-[state=active]:opacity-100 data-[state=active]:shadow-none data-[state=active]:bg-transparent hover:opacity-100 data-[state=active]:after:absolute data-[state=active]:after:bottom-0 data-[state=active]:after:left-0 data-[state=active]:after:right-0 data-[state=active]:after:h-[1.5px] data-[state=active]:after:bg-foreground";
 
-const DETAIL_TAB_CONTENT_CLASS =
-  "m-0 absolute inset-0 flex flex-col data-[state=inactive]:hidden data-[state=inactive]:z-0 data-[state=active]:z-10";
+// The panel's display lives in task-detail.css: an inactive panel (the Details editor is
+// always mounted) must be hidden, and a utility `flex` class would override `hidden`.
+const DETAIL_TAB_CONTENT_CLASS = "comp-task-detail-editor__tab-panel";
 
 // ── TaskLabelDropdown ───────────────────────────────────────────────
 

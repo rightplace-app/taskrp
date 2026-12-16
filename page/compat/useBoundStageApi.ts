@@ -54,6 +54,7 @@ export function useBoundStageApi() {
           for (const id of input.labels) if (!old.labels.includes(id)) entries.push({ action: "label", message: `added label "${labelName(id)}"` });
           for (const id of old.labels) if (!input.labels.includes(id)) entries.push({ action: "label", message: `removed label "${labelName(id)}"` });
         }
+        if (input.archived !== undefined) entries.push({ action: "archive", message: input.archived ? "archived it" : "restored it" });
         await call<void>("updateTask", { taskId, input });
         await record(projectId, stageId, taskId, entries);
       },

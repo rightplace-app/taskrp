@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Plus, CircleDot, Pencil, Tag, MessageSquare, Activity, Loader2, History } from "lucide-react";
+import { Archive, Plus, CircleDot, Pencil, Tag, MessageSquare, Activity, Loader2, History } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { listLog, type TaskLogEntry } from "../../lib/taskActivity";
 
@@ -13,6 +13,29 @@ function relTime(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function timeOfDay(ms: number): string {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+/** Entries by calendar day, oldest first, as the log reads. */
+function groupByDay(entries: TaskLogEntry[]): Array<{ key: string; label: string; entries: TaskLogEntry[] }> {
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const label = (d: Date) => {
+    if (d.toDateString() === today.toDateString()) return "Today";
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
+  };
+  const days = new Map<string, { key: string; label: string; entries: TaskLogEntry[] }>();
+  for (const entry of entries) {
+    const d = new Date(entry.createdAt);
+    const key = d.toDateString();
+    if (!days.has(key)) days.set(key, { key, label: label(d), entries: [] });
+    days.get(key)!.entries.push(entry);
+  }
+  return [...days.values()].sort((a, b) => a.entries[0].createdAt - b.entries[0].createdAt);
+}
+
 const ACTION_ICON: Record<string, typeof Activity> = {
   created: Plus,
   status: CircleDot,
@@ -20,6 +43,7 @@ const ACTION_ICON: Record<string, typeof Activity> = {
   label: Tag,
   comment: MessageSquare,
   custom: Activity,
+  archive: Archive,
 };
 
 interface LogPanelProps {
@@ -60,29 +84,38 @@ export default function LogPanel({ taskId, refreshSignal }: LogPanelProps) {
             <span className="text-xs">No activity yet</span>
           </div>
         ) : (
-          <div className="comp-task-log__timeline relative flex flex-col gap-0.5">
-            {entries.map((e) => {
-              const Icon = ACTION_ICON[e.action] ?? Activity;
-              return (
-                <div
-                  key={e.id}
-                  className="comp-task-log__item flex items-start gap-2 py-1.5"
-                  data-rp-id={e.id}
-                  data-rp-type="stage.log"
-                  data-rp-label={e.message}
-                >
-                  <span className={`comp-task-log__icon shrink-0 flex items-center justify-center w-5 h-5 rounded-full mt-0.5 ${e.authorKind === "agent" ? "bg-blue-500/15 text-blue-500" : "bg-foreground/[0.06] opacity-70"}`}>
-                    <Icon size={11} />
-                  </span>
-                  <div className="comp-task-log__body flex-1 min-w-0 leading-snug">
-                    <span className="comp-task-log__author font-medium">{e.author}</span>{" "}
-                    <span className="comp-task-log__message">{e.message}</span>
-                    <span className="comp-task-log__time block text-muted-foreground opacity-60 text-[11px]">{relTime(e.createdAt)}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <ol className="comp-task-log__timeline">
+            {groupByDay(entries).map((day) => (
+              <li key={day.key} className="comp-task-log__day">
+                <div className="comp-task-log__day-label">{day.label}</div>
+                <ol className="comp-task-log__entries">
+                  {day.entries.map((e) => {
+                    const Icon = ACTION_ICON[e.action] ?? Activity;
+                    return (
+                      <li
+                        key={e.id}
+                        className={`comp-task-log__item${e.authorKind === "agent" ? " comp-task-log__item--agent" : ""}`}
+                        data-rp-id={e.id}
+                        data-rp-type="stage.log"
+                        data-rp-label={e.message}
+                      >
+                        <span className="comp-task-log__icon" aria-hidden="true"><Icon size={12} /></span>
+                        <div className="comp-task-log__body">
+                          <span className="comp-task-log__text">
+                            <span className="comp-task-log__author">{e.author}</span>{" "}
+                            <span className="comp-task-log__message">{e.message}</span>
+                          </span>
+                          <time className="comp-task-log__time" dateTime={new Date(e.createdAt).toISOString()} title={new Date(e.createdAt).toLocaleString()}>
+                            {timeOfDay(e.createdAt)} · {relTime(e.createdAt)}
+                          </time>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </li>
+            ))}
+          </ol>
         )}
       </div>
     </div>

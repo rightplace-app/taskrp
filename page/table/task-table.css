@@ -6,7 +6,6 @@
   display: flex;
   min-height: 0;
   overflow: hidden;
-  padding-top: 48px; /* clears the floating Task toolbar */
   color: var(--foreground);
   background: var(--background);
 }
