@@ -1,0 +1,20 @@
+.comp-task-open {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  line-height: 1.5;
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.comp-task-open:hover {
+  background: color-mix(in srgb, var(--foreground) 8%, var(--background));
+}
+
+.comp-task-table tr:hover .comp-task-open,
+.stage-todo__item:hover .comp-task-open,
+.stage-kanban__card:hover .comp-task-open {
+  visibility: visible;
+}

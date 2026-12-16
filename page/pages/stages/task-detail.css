@@ -1,16 +1,29 @@
+/* Docked detail: a resizable pane of the task views layout. Only the popup dock floats. */
 .comp-task-detail-editor--left,
 .comp-task-detail-editor--right,
 .comp-task-detail-editor--bottom {
-  --detail-inset: 12px;
-  position: absolute;
-  z-index: 30;
+  position: relative;
   display: flex;
-  max-width: calc(100% - 2 * var(--detail-inset));
-  max-height: calc(100% - 2 * var(--detail-inset));
+  flex: none;
+  min-width: 0;
+  min-height: 0;
 }
 
 .comp-task-detail-editor--left {
-  inset: var(--detail-inset) auto var(--detail-inset) var(--detail-inset);
+  order: -1;
+  max-width: 80%;
+  border-right: 1px solid var(--border);
+}
+
+.comp-task-detail-editor--right {
+  max-width: 80%;
+  border-left: 1px solid var(--border);
+}
+
+.comp-task-detail-editor--bottom {
+  flex-direction: column;
+  max-height: 80%;
+  border-top: 1px solid var(--border);
 }
 
 .comp-task-detail-editor__actions {
@@ -21,15 +34,6 @@
   direction: ltr;
 }
 
-.comp-task-detail-editor--right {
-  inset: var(--detail-inset) var(--detail-inset) var(--detail-inset) auto;
-}
-
-.comp-task-detail-editor--bottom {
-  inset: auto var(--detail-inset) var(--detail-inset);
-  flex-direction: column;
-}
-
 .comp-task-detail-editor__content {
   display: flex;
   flex: 1;
@@ -38,7 +42,4 @@
   min-height: 0;
   overflow: hidden;
   background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
 }

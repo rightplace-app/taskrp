@@ -35,6 +35,7 @@ import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
+import { OpenTaskButton } from "../table/OpenTaskButton";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -650,12 +651,12 @@ interface TodoItemProps {
   onReload: () => void;
   hideBreadcrumb?: boolean;
   labelDisplayMode?: "dots" | "badges";
-  onEditClick?: (id: string) => void;
+  onOpen: (id: string) => void;
   liveTitle?: string;
   onNewLabel?: () => void;
 }
 
-function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix, isFocused, isHighlighted, labelsMap, labels, onFocus, onContextMenu, onTitleChange, onKeyDown, onHighlight, highlightIds, projectId, stageId, onReload, hideBreadcrumb, labelDisplayMode = "dots", onEditClick, liveTitle, onNewLabel }: TodoItemProps) {
+function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix, isFocused, isHighlighted, labelsMap, labels, onFocus, onContextMenu, onTitleChange, onKeyDown, onHighlight, highlightIds, projectId, stageId, onReload, hideBreadcrumb, labelDisplayMode = "dots", onOpen, liveTitle, onNewLabel }: TodoItemProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const [localTitle, setLocalTitle] = useState(task.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -705,7 +706,6 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
       className={`stage-todo__item relative px-3 py-1 my-px rounded ring-1 ${isHighlighted ? "bg-blue-500/15 ring-blue-500/30" : isFocused ? "bg-foreground/[0.08] ring-transparent" : "hover:bg-foreground/[0.04] ring-transparent"} ${isDragging ? "opacity-40" : ""} ${isOver && !isDragging ? "before:absolute before:-top-px before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
       style={depth > 0 ? { paddingLeft: `${12 + depth * 20}px` } : undefined}
       onClick={() => onFocus(task.id)}
-      onDoubleClick={() => onEditClick?.(task.id)}
       onContextMenu={(e) => {
         const ta = e.target as HTMLTextAreaElement;
         if (ta.tagName === "TEXTAREA" && ta.selectionStart !== ta.selectionEnd) return;
@@ -934,6 +934,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
         )}
         <span className="stage-todo__item-attachment shrink-0 ml-1"><AttachmentBadge taskId={task.id} /></span>
         <span className="stage-todo__item-comments shrink-0 ml-1"><CommentBadge taskId={task.id} /></span>
+        <OpenTaskButton taskId={task.id} onOpen={onOpen} />
       </div>
     </div>
   );
@@ -992,12 +993,12 @@ interface TodoListViewProps {
   labels: Label[];
   onTitleChange?: (taskId: string, title: string) => void;
   labelDisplayMode?: "dots" | "badges";
-  onEditClick?: (id: string) => void;
+  onOpen: (id: string) => void;
   liveTitleMap?: Record<string, string>;
   onNewLabel?: () => void;
 }
 
-function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onEditClick, liveTitleMap, onNewLabel }: TodoListViewProps) {
+function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel }: TodoListViewProps) {
   const { updateTaskUnified, addTaskUnified, deleteTaskUnified, moveTaskUnified } = useBoundStageApi();
   const todoCtx = useAppletCtx();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
@@ -1255,7 +1256,7 @@ function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onC
                     onReload={onReload}
                     hideBreadcrumb={hideBreadcrumb}
                     labelDisplayMode={labelDisplayMode}
-                    onEditClick={onEditClick}
+                    onOpen={onOpen}
                     liveTitle={liveTitleMap?.[task.id]}
                     onNewLabel={onNewLabel}
                   />
@@ -1289,12 +1290,12 @@ interface KanbanCardProps {
   isFocused: boolean;
   isHighlighted: boolean;
   onHighlight: (ids: Set<string> | null) => void;
-  onEditClick?: (id: string) => void;
+  onOpen: (id: string) => void;
   liveTitle?: string;
   onNewLabel?: () => void;
 }
 
-function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode = "dots", isFocused, isHighlighted, onHighlight, onEditClick, liveTitle, onNewLabel }: KanbanCardProps) {
+function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode = "dots", isFocused, isHighlighted, onHighlight, onOpen, liveTitle, onNewLabel }: KanbanCardProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: `kanban-${task.id}`,
@@ -1320,7 +1321,6 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
       className={`stage-kanban__card relative px-2.5 py-1.5 rounded border bg-background cursor-grab ${isHighlighted ? "border-blue-500/30 bg-blue-500/15" : isFocused ? "border-ring bg-foreground/[0.08]" : "border-border/80"} ${isDragging ? "opacity-40" : "hover:bg-foreground/[0.04]"} ${isOver && !isDragging ? "before:absolute before:-top-0.5 before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
       style={style}
       onClick={() => onFocus(task.id)}
-      onDoubleClick={() => onEditClick?.(task.id)}
       onContextMenu={(e) => {
         e.preventDefault();
         const taskLabels = task.labels ?? [];
@@ -1468,6 +1468,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           <div className="stage-kanban__card-date text-muted-foreground opacity-70 text-[10px]">{relativeTime(task.createdAt)}</div>
         )}
         <span className="ml-auto"><CommentBadge taskId={task.id} /></span>
+        <OpenTaskButton taskId={task.id} onOpen={onOpen} />
       </div>
     </div>
   );
@@ -1488,13 +1489,13 @@ interface KanbanColumnProps {
   labelDisplayMode?: "dots" | "badges";
   highlightIds: Set<string> | null;
   onHighlight: (ids: Set<string> | null) => void;
-  onEditClick?: (id: string) => void;
+  onOpen: (id: string) => void;
   liveTitleMap?: Record<string, string>;
   onNewLabel?: () => void;
   onAddCard?: (status: Task["status"]) => void;
 }
 
-function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focusedTaskId, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode, highlightIds, onHighlight, onEditClick, liveTitleMap, onNewLabel, onAddCard }: KanbanColumnProps) {
+function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focusedTaskId, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode, highlightIds, onHighlight, onOpen, liveTitleMap, onNewLabel, onAddCard }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({
     id: `kanban-col-${status}`,
     data: { status },
@@ -1548,7 +1549,7 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
               labelDisplayMode={labelDisplayMode}
               isHighlighted={highlightIds?.has(entry.task.id) ?? false}
               onHighlight={onHighlight}
-              onEditClick={onEditClick}
+              onOpen={onOpen}
               liveTitle={liveTitleMap?.[entry.task.id]}
               onNewLabel={onNewLabel}
             />
@@ -1581,14 +1582,14 @@ interface KanbanViewProps {
   onReload: () => void;
   labels: Label[];
   labelDisplayMode?: "dots" | "badges";
-  onEditClick?: (id: string) => void;
+  onOpen: (id: string) => void;
   liveTitleMap?: Record<string, string>;
   onNewLabel?: () => void;
   /** Toolbar status filter — when non-empty, only these columns render. */
   visibleStatuses?: string[];
 }
 
-function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onEditClick, liveTitleMap, onNewLabel, visibleStatuses }: KanbanViewProps) {
+function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses }: KanbanViewProps) {
   const { updateTaskUnified, addTaskUnified, moveTaskUnified } = useBoundStageApi();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
 
@@ -1704,8 +1705,9 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
       await updateTaskUnified(projectId, stageId, newTask.id, { status });
     }
     await onReload();
-    onFocus(newTask.id);
-  }, [projectId, stageId, onReload, onFocus]);
+    // A card has no inline title field, so a new task opens to be named.
+    onOpen(newTask.id);
+  }, [projectId, stageId, onReload, onOpen]);
 
   if (flat.length === 0) {
     return (
@@ -1719,7 +1721,7 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
           onClick={async () => {
             const newTask = await addTaskUnified(projectId, stageId, { title: "", parentId: null, afterId: null });
             await onReload();
-            onFocus(newTask.id);
+            onOpen(newTask.id);
           }}
         >
           <Plus size={14} />
@@ -1752,7 +1754,7 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
             labelDisplayMode={labelDisplayMode}
             highlightIds={highlightIds}
             onHighlight={handleHighlight}
-            onEditClick={onEditClick}
+            onOpen={onOpen}
             liveTitleMap={liveTitleMap}
             onNewLabel={onNewLabel}
             onAddCard={handleAddCard}
@@ -1866,6 +1868,12 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   const [focusedTaskId, setFocusedTaskId] = useAppletUiState<string | null>(ctx, scopedKey(`rp:stageFocused:${stageId}`), null);
   const [popupOpen, setPopupOpen] = useState(false);
+  // focusedTaskId is the task shown in the detail; this is the one highlighted in the views.
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const selectedTaskIdRef = useRef<string | null>(null);
+  // The task "Add label…" assigns the new label to, and the one "Get context" describes.
+  const labelTargetRef = useRef<string | null>(null);
+  const [promptTaskId, setPromptTaskId] = useState<string | null>(null);
   const focusedTaskIdRef = useRef<string | null>(null);
   const setFocusedStageTask = useSetAtom(focusedStageTaskAtom);
 
@@ -1996,7 +2004,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return () => ro.disconnect();
   }, [hasStageLoaded]);
 
-  // Both side overlays share the existing width preference.
+  // Both side docks share the existing width preference.
   const sidePanelEdge = detailDock === "left" ? "right" : "left";
   const sidePanelMax = Math.max(380, Math.round(containerWidth * 0.8));
   const { size: sidePanelWidth, isResizing: isResizingSide, handleProps: sideHandleProps, setSize: setSidePanelWidth } = useResize({
@@ -2033,19 +2041,21 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   const isResizing = isResizingSide || isResizingBottom;
 
-  // Use the popup when there is too little room for a docked overlay
+  // Use the popup when there is too little room for a docked panel
   const usePopup = detailDock === "bottom" ? containerHeight < 400 : detailDock !== "popup" && containerWidth < 900;
   const effectiveDetailDock = usePopup ? "popup" : detailDock;
 
-  const handleFocus = useCallback((id: string) => {
-    setFocusedTaskId(id);
-    if (effectiveDetailDock !== "popup") setPopupOpen(true);
-  }, [effectiveDetailDock, setFocusedTaskId]);
+  // A click selects a task; only its Open button (openTask) shows the detail.
+  const selectTask = useCallback((id: string) => {
+    selectedTaskIdRef.current = id;
+    setSelectedTaskId(id);
+  }, []);
 
-  const handleFocusWithPopup = useCallback((id: string) => {
+  const openTask = useCallback((id: string) => {
+    selectTask(id);
     setFocusedTaskId(id);
     setPopupOpen(true);
-  }, [setFocusedTaskId]);
+  }, [selectTask, setFocusedTaskId]);
 
   const flushContentSave = useCallback(() => {
     if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
@@ -2059,12 +2069,15 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     flushContentSave();
     setPopupOpen(false);
     setFocusedTaskId(null);
+    selectedTaskIdRef.current = null;
+    setSelectedTaskId(null);
   }, [flushContentSave, setFocusedTaskId]);
 
   // Open the new-label modal from a task context menu. LabelModal's onSave
   // auto-assigns the created label to the focused task, so the menu focuses the
   // right-clicked task before calling this.
   const openNewLabelModal = useCallback(() => {
+    labelTargetRef.current = selectedTaskIdRef.current;
     setEditingLabel(null);
     setShowLabelModal(true);
   }, []);
@@ -2282,28 +2295,34 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [taskExportOpen, setTaskExportOpen] = useState(false);
 
   const handleTargetTask = useCallback(() => {
+    setPromptTaskId(focusedTaskId);
     setTaskExportOpen(true);
-  }, []);
+  }, [focusedTaskId]);
 
   // Opener provided to task cards so their context-menu "Get context" item
   // opens the item-scope modal for the right-clicked task.
   const openTaskPrompt = useCallback((taskId: string) => {
-    setFocusedTaskId(taskId);
+    setPromptTaskId(taskId);
     setTaskExportOpen(true);
   }, []);
+
+  const promptTask = useMemo(
+    () => (promptTaskId && stage ? findTaskById(stage.tasks, promptTaskId) : null),
+    [promptTaskId, stage],
+  );
 
   const generateTaskPrompt = useCallback(
     async (templateId: string, state: PromptTemplateFormState) => {
       // Not our template (e.g. the auto-injected default) → engine fallback.
       if (templateId !== STAGE_TASK_TEMPLATE.id) return null;
-      if (!focusedTask || !activeRef || !stage) return "";
+      if (!promptTask || !activeRef || !stage) return "";
       const ds = String(state.fields.doneStatus ?? "review") as Task["status"] | "none";
-      const refMap = await resolveStageRefMap(activeRef.projectId, activeRef.stageId, [focusedTask], resolveStageFilePathUnified);
+      const refMap = await resolveStageRefMap(activeRef.projectId, activeRef.stageId, [promptTask], resolveStageFilePathUnified);
       const projName = projects.find((p) => p.id === activeRef.projectId)?.name ?? "";
       // All statuses passed so the single task is always included, whatever its status.
-      return generateStageMarkdown(stage.id, stage.title, activeRef.projectId, projName, [focusedTask], EXPORT_STATUS_ORDER, ds, refMap);
+      return generateStageMarkdown(stage.id, stage.title, activeRef.projectId, projName, [promptTask], EXPORT_STATUS_ORDER, ds, refMap);
     },
-    [focusedTask, activeRef, stage, projects],
+    [promptTask, activeRef, stage, projects],
   );
 
   // Insert a stored attachment into the task body (image → <img>, other → file-chip).
@@ -2448,7 +2467,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       labels={labels}
       labelsMap={labelsMap}
       onTaskCtxMenu={setTaskCtxMenu}
-      onNewLabel={() => { setEditingLabel(null); setShowLabelModal(true); }}
+      onNewLabel={() => { labelTargetRef.current = focusedTaskId; setEditingLabel(null); setShowLabelModal(true); }}
       onEditLabel={(lbl) => { setEditingLabel(lbl); setShowLabelModal(true); }}
       onTarget={handleTargetTask}
       tab={detailTab}
@@ -2498,9 +2517,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
           <div className="flex-1 overflow-hidden relative">
             {/* Tasks tab */}
             <TabsContent value="tasks" className={TAB_CONTENT_CLASS} forceMount>
-              <div ref={stageContainerRef} className={`stage-task-views absolute inset-0 flex ${isResizing ? "select-none" : ""}`}>
-                <div className="stage-task-views__main absolute inset-0">
-                  {/* Toolbar — floats above left column only */}
+              <div ref={stageContainerRef} className={`stage-task-views absolute inset-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
+                <div className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
+                  {/* Toolbar — floats above the task views column only */}
                   <StageToolbar
                     searchQuery={searchQuery}
                     onSearchChange={setSearchQuery}
@@ -2517,9 +2536,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   {stageViewMode === "kanban" ? (
                     <KanbanView
                       tasks={filteredTasks}
-                      focusedTaskId={focusedTaskId}
+                      focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labelsMap={labelsMap}
-                      onFocus={handleFocus}
+                      onFocus={selectTask}
                       onUnfocus={closeDetail}
                       onContextMenu={setTaskCtxMenu}
                       projectId={activeRef.projectId}
@@ -2527,7 +2546,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onReload={reload}
                       labels={labels}
                       labelDisplayMode={labelDisplayMode}
-                      onEditClick={effectiveDetailDock === "popup" ? handleFocusWithPopup : undefined}
+                      onOpen={openTask}
                       liveTitleMap={liveTitleMap}
                       onNewLabel={openNewLabelModal}
                       visibleStatuses={filterStatuses}
@@ -2535,9 +2554,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   ) : stageViewMode === "list" ? (
                     <TodoListView
                       tasks={filteredTasks}
-                      focusedTaskId={focusedTaskId}
+                      focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labelsMap={labelsMap}
-                      onFocus={handleFocus}
+                      onFocus={selectTask}
                       onUnfocus={closeDetail}
                       onContextMenu={setTaskCtxMenu}
                       projectId={activeRef.projectId}
@@ -2546,7 +2565,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       labels={labels}
                       onTitleChange={handleLiveTitleChange}
                       labelDisplayMode="badges"
-                      onEditClick={effectiveDetailDock === "popup" ? handleFocusWithPopup : undefined}
+                      onOpen={openTask}
                       liveTitleMap={liveTitleMap}
                       onNewLabel={openNewLabelModal}
                     />
@@ -2555,16 +2574,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       tasks={filteredTasks}
                       allTasks={stage?.tasks ?? []}
                       filtering={hasActiveFilters}
-                      focusedTaskId={focusedTaskId}
+                      focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labels={labels}
                       labelsMap={labelsMap}
                       statuses={TABLE_STATUSES}
                       liveTitleMap={liveTitleMap}
                       store={taskStore}
                       promptTarget={openTaskPrompt}
-                      onFocus={handleFocus}
+                      onFocus={selectTask}
                       onUnfocus={closeDetail}
-                      onEditClick={effectiveDetailDock === "popup" ? handleFocusWithPopup : undefined}
+                      onOpen={openTask}
                       onReload={reload}
                       onNewLabel={openNewLabelModal}
                       onContextMenu={setTaskCtxMenu}
@@ -2613,11 +2632,12 @@ function StagesPageContent({ stageId }: { stageId: string }) {
             await updateLabelUnified(activeRef.projectId, editingLabel.id, { name, color });
           } else {
             const newLabel = await createLabelUnified(activeRef.projectId, name, color);
-            // Auto-assign new label to focused task
-            if (focusedTaskId) {
-              const task = stage ? findTaskById(stage.tasks, focusedTaskId) : null;
+            // Auto-assign the new label to the task it was asked from
+            const targetId = labelTargetRef.current;
+            if (targetId) {
+              const task = stage ? findTaskById(stage.tasks, targetId) : null;
               const current = task?.labels ?? [];
-              await updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, {
+              await updateTaskUnified(activeRef.projectId, activeRef.stageId, targetId, {
                 labels: [...current, newLabel.id],
               });
               reload();
@@ -2637,7 +2657,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       <PromptTemplatesModal
         open={taskExportOpen}
         onClose={() => setTaskExportOpen(false)}
-        title={(focusedTask?.title || "Task").trim() || "Task"}
+        title={(promptTask?.title || "Task").trim() || "Task"}
         templates={[STAGE_TASK_TEMPLATE]}
         generate={generateTaskPrompt}
         builtins={buildStandardPromptBuiltins({ appletId: "@rightplace/task", appletName: "Task", projectId: activeRef?.projectId, resourceId: activeRef?.stageId })}

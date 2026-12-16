@@ -23,7 +23,8 @@
 .comp-task-table__table { flex: 1; min-height: 0; overflow: hidden; }
 .comp-task-table__row--focused td:not(.bg-selection) { background-color: color-mix(in srgb, var(--foreground) 5%, var(--card)); }
 .comp-task-table__row--focused td:first-child { box-shadow: inset 2px 0 var(--muted-foreground); }
-.comp-task-table__title-cell { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.comp-task-table__title-cell { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
+.comp-task-table__title-cell .comp-task-open { margin-left: auto; }
 .comp-task-table__toggle, .comp-task-table__toggle-space { display: inline-grid; flex: none; width: 16px; height: 16px; place-items: center; }
 .comp-task-table__toggle { border-radius: 3px; opacity: .8; }
 .comp-task-table__toggle:hover { background: var(--task-wash); opacity: 1; }

@@ -11,6 +11,7 @@ import { countInGroup, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState 
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
+import { OpenTaskButton } from "./OpenTaskButton";
 import { ADD_GROUP_ACTION, buildGroupSidebarModel } from "./task-host-sidebar";
 import type { TaskStore } from "./TaskStore";
 import "./task-table.css";
@@ -37,7 +38,8 @@ interface Props {
   promptTarget: ((taskId: string) => void) | null;
   onFocus(taskId: string): void;
   onUnfocus(): void;
-  onEditClick?(taskId: string): void;
+  /** Opens the task detail; a row click only selects. */
+  onOpen(taskId: string): void;
   onReload(): void | Promise<void>;
   onNewLabel?(): void;
   onContextMenu(state: ContextMenuState): void;
@@ -47,7 +49,7 @@ const separator: ContextMenuItem = { label: "", separator: true, onAction: () =>
 
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store, promptTarget } = props;
-  const { onFocus, onUnfocus, onEditClick, onReload, onNewLabel, onContextMenu } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
@@ -111,8 +113,9 @@ export function TaskTableView(props: Props) {
     const groupId = !parentId && group !== ALL_TASKS && group !== DEFAULT_GROUP.id ? group : undefined;
     const created = await store.addTask({ title: "", parentId, afterId: null, ...(groupId ? { groupId } : {}) });
     await onReload();
-    onFocus(created.id);
-  }, [store, onReload, onFocus, group]);
+    // A table row has no inline title field, so a new task opens to be named.
+    onOpen(created.id);
+  }, [store, onReload, onOpen, group]);
 
   const addGroup = useCallback(async () => {
     const created = await groupStore?.addGroup(groupStrings.newGroupTitle);
@@ -246,6 +249,7 @@ export function TaskTableView(props: Props) {
             </button>
           ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
           <span className={"comp-task-table__title" + (row.status === "done" ? " comp-task-table__title--done" : "")}>{row.title || "Untitled"}</span>
+          <OpenTaskButton taskId={row.id} onOpen={onOpen} />
         </span>
       ),
     },
@@ -270,7 +274,7 @@ export function TaskTableView(props: Props) {
       ),
     },
     { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, cell: ({ row }) => <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, labelsMap]);
+  ], [toggle, statusByValue, labelsMap, onOpen]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
 
@@ -293,7 +297,6 @@ export function TaskTableView(props: Props) {
           const key = rowKeyOf(event);
           if (key) onFocus(key); else if (event.target === event.currentTarget) onUnfocus();
         }}
-        onDoubleClick={(event) => { const key = rowKeyOf(event); if (key) onEditClick?.(key); }}
         onContextMenuCapture={(event) => {
           const key = rowKeyOf(event);
           if (!key) return;

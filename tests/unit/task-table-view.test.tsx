@@ -69,7 +69,7 @@ const statuses: StatusVisual[] = (["backlog", "todo", "in-progress", "review", "
 let host: HTMLDivElement;
 let root: Root;
 let store: TaskStore;
-const handlers = { onFocus: vi.fn(), onUnfocus: vi.fn(), onEditClick: vi.fn(), onReload: vi.fn(async () => {}), onNewLabel: vi.fn(), onContextMenu: vi.fn() };
+const handlers = { onFocus: vi.fn(), onUnfocus: vi.fn(), onOpen: vi.fn(), onReload: vi.fn(async () => {}), onNewLabel: vi.fn(), onContextMenu: vi.fn() };
 
 async function show(over: Partial<Parameters<typeof TaskTableView>[0]> = {}) {
   await act(async () => {
@@ -170,13 +170,17 @@ describe("Task table view", () => {
     expect(host.querySelector(".comp-task-table__count")?.textContent).toBe("4");
   });
 
-  it("marks the focused row, focuses on a cell click and opens the editor on double click", async () => {
+  it("marks the focused row, only selects on a cell click and opens with the Open button", async () => {
     await show({ focusedTaskId: "a1" });
     expect(host.querySelector('tr[data-rp-id="a1"]')?.className).toContain("comp-task-table__row--focused");
     await click(host.querySelector('tr[data-rp-id="b"] td')!);
     expect(handlers.onFocus).toHaveBeenCalledWith("b");
     await act(async () => { host.querySelector('tr[data-rp-id="b"] td')!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
-    expect(handlers.onEditClick).toHaveBeenCalledWith("b");
+    expect(handlers.onOpen).not.toHaveBeenCalled();
+    handlers.onFocus.mockClear();
+    await click(host.querySelector('tr[data-rp-id="b"] .comp-task-open')!);
+    expect(handlers.onOpen).toHaveBeenCalledWith("b");
+    expect(handlers.onFocus).not.toHaveBeenCalled();
   });
 
   it("New task adds a root task, reloads and focuses it", async () => {
@@ -184,7 +188,7 @@ describe("Task table view", () => {
     await click(host.querySelector(".comp-task-table__add")!);
     expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: null, afterId: null });
     expect(handlers.onReload).toHaveBeenCalled();
-    expect(handlers.onFocus).toHaveBeenCalledWith("new");
+    expect(handlers.onOpen).toHaveBeenCalledWith("new");
   });
 
   it("right click opens the task menu (status, label, add subtask, delete) instead of the table menu", async () => {
