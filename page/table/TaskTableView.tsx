@@ -1,21 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from "react";
-import { ChevronRight, Layers, Plus, Rows3 } from "lucide-react";
-import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
+import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
+import { ChevronRight, Plus } from "lucide-react";
+import type { ContextMenuItem, ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
-import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
+import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
-import { ALL_TASKS, buildRows, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, type TaskRow } from "./buildRows";
+import { buildRows, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, type TaskRow } from "./buildRows";
 import { DraftTaskInput } from "./DraftTaskInput";
 import { LabelCellEditor } from "./LabelCellEditor";
-import { countInGroup, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState } from "./groups";
+import { listGroups } from "./groups";
 import { groupStrings } from "./groupStrings";
-import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
-import { PaneDivider, panelSize } from "./PaneDivider";
 import { OpenTaskButton } from "./OpenTaskButton";
-import { ADD_GROUP_ACTION, buildGroupSidebarModel } from "./task-host-sidebar";
 import type { TaskStore } from "./TaskStore";
+import type { TaskGroups } from "./useTaskGroups";
 import "./task-table.css";
 
 export interface StatusVisual {
@@ -47,55 +45,21 @@ interface Props {
   onContextMenu(state: ContextMenuState): void;
   /** The number of tasks the table shows (the selected group, after filters), for the footer. */
   onCountChange?(count: number): void;
+  /** The board's groups, shared with the List and Board views. */
+  groups: TaskGroups;
 }
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store, promptTarget } = props;
-  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
-  const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
-  const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
   // null until a view was saved: SmartTable then takes the stored list when it arrives.
   const [savedViews, setSavedViews] = useAppletUiState<TableView[] | null>(ctx, `rp:stageTableViews:${ctx.resourceId}`, null);
-  const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
-  const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
-  const navPanel = useRef<HTMLElement>(null);
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
-  const confirm = useConfirm();
-  // The user's groups: only when the store offers them. Without a group store the list is All tasks + Tasks.
-  const groupStore = store.groups;
-  const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [groupError, setGroupError] = useState<string | null>(null);
-  const request = useRef(0);
-  const refreshGroups = useCallback(async () => {
-    const sequence = ++request.current;
-    try {
-      const loaded = groupStore ? await groupStore.load() : EMPTY_GROUPS;
-      if (sequence === request.current) {
-        setGroupsState(loaded);
-        setGroupError(null);
-      }
-    } catch (error) {
-      if (sequence === request.current) setGroupError(String(error));
-    }
-  }, [groupStore]);
-  useEffect(() => {
-    void refreshGroups();
-    return () => { request.current++; };
-  }, [refreshGroups, allTasks]);
-  const groupItems = useMemo<RailItem[]>(() => [
-    { id: ALL_TASKS, label: "All tasks", count: countTasks(allTasks), Icon: Layers, editable: false },
-    ...listGroups(groupsState).map((entry) => ({
-      id: entry.id, label: entry.title, count: countInGroup(allTasks, entry.id, groupsState), Icon: Rows3,
-      editable: entry.id !== DEFAULT_GROUP.id,
-    })),
-  ], [allTasks, groupsState]);
-  // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
-  const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
+  const { groupStore, groupsState, refreshGroups, setGroupError, groupFor, inGroup } = groups;
   const statusByValue = useMemo(() => new Map(statuses.map((status) => [status.value, status])), [statuses]);
 
   const toggle = useCallback((taskId: string) => {
@@ -104,7 +68,7 @@ export function TaskTableView(props: Props) {
     setCollapsedArr([...next]);
   }, [collapsedArr, setCollapsedArr]);
 
-  const groupTasks = useMemo(() => tasksInGroup(tasks, group, groupsState), [tasks, group, groupsState]);
+  const groupTasks = useMemo(() => inGroup(tasks), [tasks, inGroup]);
   useEffect(() => { onCountChange?.(countTasks(groupTasks)); }, [groupTasks, onCountChange]);
   // The empty row shows only while no filter, sort or search is on (the table's or the
   // page's), so it always stays the last row and a new task never hides under a filter.
@@ -133,13 +97,6 @@ export function TaskTableView(props: Props) {
     return [map, parents] as const;
   }, [allTasks]);
 
-  // A root task goes to the selected group, or to the group of the task it is added after.
-  const groupFor = useCallback((afterId: string | null) => {
-    const assigned = afterId ? groupsState.assignment[afterId] : undefined;
-    const target = assigned ?? (group !== ALL_TASKS ? group : undefined);
-    return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
-  }, [group, groupsState]);
-
   const addTask = useCallback(async (parentId: string | null, afterId: string | null = null) => {
     const groupId = parentId ? undefined : groupFor(afterId);
     const created = await store.addTask({ title: "", parentId, afterId, ...(groupId ? { groupId } : {}) });
@@ -158,66 +115,6 @@ export function TaskTableView(props: Props) {
     setDraftTaskId(taskId);
     void onReload();
   }, [onReload]);
-
-  const addGroup = useCallback(async () => {
-    const created = await groupStore?.addGroup(groupStrings.newGroupTitle);
-    await refreshGroups();
-    if (created) { setSavedGroup(created.id); setRenamingId(created.id); }
-  }, [groupStore, refreshGroups, setSavedGroup]);
-
-  const renameGroup = useCallback(async (groupId: string, title: string) => {
-    setRenamingId(null);
-    await groupStore?.renameGroup(groupId, title);
-    await refreshGroups();
-  }, [groupStore, refreshGroups]);
-
-  const removeGroup = useCallback(async (groupId: string) => {
-    const target = groupItems.find((item) => item.id === groupId);
-    if (!groupStore || !target) return;
-    const ok = await confirm({
-      title: groupStrings.deleteConfirm.title(target.label),
-      description: groupStrings.deleteConfirm.body,
-      confirmLabel: groupStrings.deleteConfirm.confirm,
-      cancelLabel: groupStrings.deleteConfirm.cancel,
-      variant: "warning",
-    });
-    if (!ok) return;
-    await groupStore.deleteGroup(groupId);
-    if (savedGroup === groupId) setSavedGroup(ALL_TASKS);
-    await refreshGroups();
-  }, [groupStore, groupItems, confirm, savedGroup, setSavedGroup, refreshGroups]);
-
-  const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
-    { label: groupStrings.rename, onAction: () => setRenamingId(groupId) },
-    separator,
-    { label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) },
-  ], [removeGroup]);
-
-  const openGroupMenu = useCallback((groupId: string, event: MouseEvent) => {
-    onContextMenu({ x: event.clientX, y: event.clientY, items: groupMenuItems(groupId) });
-  }, [onContextMenu, groupMenuItems]);
-
-  const startAddGroup = () => void addGroup().catch((error) => setGroupError(String(error)));
-  const commitRename = (groupId: string, title: string) => void renameGroup(groupId, title).catch((error) => setGroupError(String(error)));
-
-  // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
-  const sidebarModel = useMemo(
-    () => buildGroupSidebarModel({ items: groupItems, selected: group, canAdd: !!groupStore, renamingId, error: groupError }),
-    [groupItems, group, groupStore, renamingId, groupError],
-  );
-  const { hostSidebar } = useSidebarHost({
-    ctx,
-    model: sidebarModel,
-    onAction: (action, host) => {
-      if (action.type === "select") setSavedGroup(action.id);
-      else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();
-      else if (action.type === "rename") commitRename(action.id, action.name);
-      else if (action.type === "editCancel") setRenamingId(null);
-      else if (action.type === "contextMenu" && groupStore && groupItems.some((item) => item.id === action.id && item.editable)) {
-        host.presentMenu(action.token, groupMenuItems(action.id as string));
-      }
-    },
-  });
 
   const openMenu = useCallback((taskId: string, x: number, y: number) => {
     const task = taskById.get(taskId);
@@ -359,18 +256,7 @@ export function TaskTableView(props: Props) {
 
   return (
     <div className="comp-task-table absolute inset-0">
-      {!hostSidebar && (
-        <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
-          {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
-          <TaskGroupRail items={groupItems} selected={group} onSelect={setSavedGroup}
-            actions={groupStore ? { renamingId, onAdd: startAddGroup, onMenu: openGroupMenu, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
-          <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
-            setLiveNavWidth(save ? null : width);
-            if (save) setSavedNavWidth(width);
-          }} />
-        </nav>
-      )}
-      <section className="comp-task-table__workspace" aria-label={groupItems.find((item) => item.id === group)?.label}
+      <section className="comp-task-table__workspace" aria-label="Tasks"
         onClick={(event) => {
           if (!(event.target instanceof Element) || event.target.closest("button,input,a,[role=button]")) return;
           const key = rowKeyOf(event);

@@ -31,6 +31,9 @@ import AttachmentPanel from "./stages/AttachmentPanel";
 import { commentSummaries } from "../lib/taskActivity";
 import { TaskTableView, type StatusVisual } from "../table/TaskTableView";
 import { useResourceDbStore } from "../table/ResourceDbStore";
+import { useTaskGroups } from "../table/useTaskGroups";
+
+const EMPTY_TASKS: Task[] = [];
 import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { countTasks } from "../table/buildRows";
@@ -40,6 +43,12 @@ import { OpenTaskButton } from "../table/OpenTaskButton";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
+
+/** A new root task joins the group the view shows. */
+function withGroup<T extends { parentId: string | null; afterId: string | null }>(input: T, groupFor?: (afterId: string | null) => string | undefined): T & { groupId?: string } {
+  const groupId = input.parentId ? undefined : groupFor?.(input.afterId);
+  return groupId ? { ...input, groupId } : input;
+}
 
 function findParentTask(tasks: Task[], taskId: string): Task | null {
   for (const task of tasks) {
@@ -982,6 +991,8 @@ function flattenWithParent(tasks: Task[], parentId: string | null = null, parent
 }
 
 interface TodoListViewProps {
+  /** The group a new root task joins (the selected group, or that of the task it follows). */
+  newTaskGroup?: (afterId: string | null) => string | undefined;
   tasks: Task[];
   focusedTaskId: string | null;
   labelsMap: Record<string, Label>;
@@ -999,7 +1010,7 @@ interface TodoListViewProps {
   onNewLabel?: () => void;
 }
 
-function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel }: TodoListViewProps) {
+function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel }: TodoListViewProps) {
   const { updateTaskUnified, addTaskUnified, deleteTaskUnified, moveTaskUnified } = useBoundStageApi();
   const todoCtx = useAppletCtx();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
@@ -1054,10 +1065,12 @@ function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onC
       if (entry && ta.value !== entry.task.title) {
         await updateTaskUnified(projectId, stageId, taskId, { title: ta.value });
       }
+      const rootGroup = entry?.parentId ? undefined : newTaskGroup?.(taskId);
       const newTask = await addTaskUnified(projectId, stageId, {
         title: "",
         parentId: entry?.parentId ?? null,
         afterId: taskId,
+        ...(rootGroup ? { groupId: rootGroup } : {}),
       });
       await onReload();
       onFocus(newTask.id);
@@ -1184,7 +1197,7 @@ function TodoListView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onC
           type="button"
           className="stage-todo__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
           onClick={async () => {
-            const newTask = await addTaskUnified(projectId, stageId, { title: "", parentId: null, afterId: null });
+            const newTask = await addTaskUnified(projectId, stageId, withGroup({ title: "", parentId: null, afterId: null }, newTaskGroup));
             await onReload();
             onFocus(newTask.id);
           }}
@@ -1572,6 +1585,8 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
 }
 
 interface KanbanViewProps {
+  /** The group a new root task joins (the selected group, or that of the task it follows). */
+  newTaskGroup?: (afterId: string | null) => string | undefined;
   tasks: Task[];
   focusedTaskId: string | null;
   labelsMap: Record<string, Label>;
@@ -1590,7 +1605,7 @@ interface KanbanViewProps {
   visibleStatuses?: string[];
 }
 
-function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses }: KanbanViewProps) {
+function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses }: KanbanViewProps) {
   const { updateTaskUnified, addTaskUnified, moveTaskUnified } = useBoundStageApi();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
 
@@ -1701,7 +1716,7 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
   // set to the column's status, and focused so its title can be typed in the
   // detail editor.
   const handleAddCard = useCallback(async (status: Task["status"]) => {
-    const newTask = await addTaskUnified(projectId, stageId, { title: "", parentId: null, afterId: null });
+    const newTask = await addTaskUnified(projectId, stageId, withGroup({ title: "", parentId: null, afterId: null }, newTaskGroup));
     if (status !== newTask.status) {
       await updateTaskUnified(projectId, stageId, newTask.id, { status });
     }
@@ -1720,7 +1735,7 @@ function KanbanView({ tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onCon
           type="button"
           className="stage-kanban__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
           onClick={async () => {
-            const newTask = await addTaskUnified(projectId, stageId, { title: "", parentId: null, afterId: null });
+            const newTask = await addTaskUnified(projectId, stageId, withGroup({ title: "", parentId: null, afterId: null }, newTaskGroup));
             await onReload();
             onOpen(newTask.id);
           }}
@@ -1865,6 +1880,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [editingLabel, setEditingLabel] = useState<Label | null>(null);
   const [taskCtxMenu, setTaskCtxMenu] = useState<ContextMenuState | null>(null);
   const taskStore = useResourceDbStore(activeRef?.projectId ?? "", activeRef?.stageId ?? "");
+  // Groups are shared by every view: Table, List and Board show the selected group.
+  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu);
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   const [focusedTaskId, setFocusedTaskId] = useAppletUiState<string | null>(ctx, scopedKey(`rp:stageFocused:${stageId}`), null);
@@ -1991,7 +2008,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Global footer: how many tasks the current view shows. The table reports its
   // own count because it also narrows by the selected group.
   const [tableCount, setTableCount] = useState<number | null>(null);
-  const shownCount = stageViewMode === "table" && tableCount !== null ? tableCount : countTasks(filteredTasks);
+  const groupTasks = useMemo(() => taskGroups.inGroup(filteredTasks), [taskGroups, filteredTasks]);
+  const shownCount = stageViewMode === "table" && tableCount !== null ? tableCount : countTasks(groupTasks);
   useEffect(() => {
     const workspaces = ctx.sdk?.workspaces;
     if (!hasStageLoaded || !workspaces?.setFooter) return;
@@ -2531,6 +2549,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
             {/* Tasks tab */}
             <TabsContent value="tasks" className={TAB_CONTENT_CLASS} forceMount>
               <div ref={stageContainerRef} className={`stage-task-views absolute inset-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
+                <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
+                {taskGroups.rail}
                 <div className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
                   {/* Toolbar — floats above the task views column only */}
                   <StageToolbar
@@ -2548,7 +2568,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   />
                   {stageViewMode === "kanban" ? (
                     <KanbanView
-                      tasks={filteredTasks}
+                      tasks={groupTasks}
+                      newTaskGroup={taskGroups.groupFor}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labelsMap={labelsMap}
                       onFocus={selectTask}
@@ -2566,7 +2587,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     />
                   ) : stageViewMode === "list" ? (
                     <TodoListView
-                      tasks={filteredTasks}
+                      tasks={groupTasks}
+                      newTaskGroup={taskGroups.groupFor}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labelsMap={labelsMap}
                       onFocus={selectTask}
@@ -2584,6 +2606,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     />
                   ) : (
                     <TaskTableView
+                      groups={taskGroups}
                       onCountChange={setTableCount}
                       tasks={filteredTasks}
                       allTasks={stage?.tasks ?? []}
@@ -2603,6 +2626,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onContextMenu={setTaskCtxMenu}
                     />
                   )}
+                </div>
                 </div>
 
                 {detailEditorContent && effectiveDetailDock !== "popup" && (

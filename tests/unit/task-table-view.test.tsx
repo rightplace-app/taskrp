@@ -57,6 +57,13 @@ vi.mock("@rightplace/smart-table", () => ({
 import { TaskTableView, type StatusVisual } from "../../page/table/TaskTableView";
 import type { TaskStore } from "../../page/table/TaskStore";
 import { createMemoryGroupStore } from "../../page/table/memoryGroupStore";
+import { useTaskGroups } from "../../page/table/useTaskGroups";
+
+// The page owns the groups (shared with the List and Board views); this stands in for it.
+function Page(props: Omit<Parameters<typeof TaskTableView>[0], "groups">) {
+  const groups = useTaskGroups(props.allTasks, props.store.groups, props.onContextMenu);
+  return <>{groups.rail}<TaskTableView {...props} groups={groups} /></>;
+}
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
   id, title: id.toUpperCase(), status: "todo", labels: [], resources: [], places: [], tabs: [], createdAt: 1, updatedAt: 2, children: [], ...over,
@@ -71,10 +78,10 @@ let root: Root;
 let store: TaskStore;
 const handlers = { onFocus: vi.fn(), onUnfocus: vi.fn(), onOpen: vi.fn(), onReload: vi.fn(async () => {}), onNewLabel: vi.fn(), onContextMenu: vi.fn() };
 
-async function show(over: Partial<Parameters<typeof TaskTableView>[0]> = {}) {
+async function show(over: Partial<Omit<Parameters<typeof TaskTableView>[0], "groups">> = {}) {
   await act(async () => {
     root.render(
-      <TaskTableView tasks={tree} allTasks={tree} filtering={false} focusedTaskId={null} labels={labels} labelsMap={{ l1: labels[0] }}
+      <Page tasks={tree} allTasks={tree} filtering={false} focusedTaskId={null} labels={labels} labelsMap={{ l1: labels[0] }}
         statuses={statuses} store={store} promptTarget={null} {...handlers} {...over} />,
     );
   });

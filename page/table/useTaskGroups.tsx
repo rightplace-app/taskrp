@@ -1,0 +1,152 @@
+// The task groups of one board, shared by the Table, List and Board views: the selected group,
+// the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Layers, Rows3 } from "lucide-react";
+import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
+import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
+import { useAppletCtx } from "../compat/appletCtx.js";
+import type { Task } from "../compat/stageAtoms";
+import { ALL_TASKS, countTasks, DEFAULT_GROUP } from "./buildRows";
+import { countInGroup, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState } from "./groups";
+import { groupStrings } from "./groupStrings";
+import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
+import { PaneDivider, panelSize } from "./PaneDivider";
+import { ADD_GROUP_ACTION, buildGroupSidebarModel } from "./task-host-sidebar";
+import type { GroupStore } from "./GroupStore";
+
+const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
+
+export interface TaskGroups {
+  /** The selected group id, or ALL_TASKS. */
+  group: string;
+  groupsState: GroupsState;
+  groupStore?: GroupStore;
+  /** The tasks of the selected group (a subtask follows its root). */
+  inGroup(tasks: Task[]): Task[];
+  /** The group a new root task joins: the group of the task it is added after, else the selected group. */
+  groupFor(afterId: string | null): string | undefined;
+  refreshGroups(): Promise<void>;
+  setGroupError(error: string | null): void;
+  /** The in-page group rail when the host sidebar is not available; null otherwise. */
+  rail: ReactNode;
+}
+
+export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void): TaskGroups {
+  const ctx = useAppletCtx();
+  const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
+  const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
+  const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
+  const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
+  const navPanel = useRef<HTMLElement>(null);
+  const confirm = useConfirm();
+  const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const request = useRef(0);
+  const refreshGroups = useCallback(async () => {
+    const sequence = ++request.current;
+    try {
+      const loaded = groupStore ? await groupStore.load() : EMPTY_GROUPS;
+      if (sequence === request.current) {
+        setGroupsState(loaded);
+        setGroupError(null);
+      }
+    } catch (error) {
+      if (sequence === request.current) setGroupError(String(error));
+    }
+  }, [groupStore]);
+  useEffect(() => {
+    void refreshGroups();
+    return () => { request.current++; };
+  }, [refreshGroups, allTasks]);
+  const groupItems = useMemo<RailItem[]>(() => [
+    { id: ALL_TASKS, label: "All tasks", count: countTasks(allTasks), Icon: Layers, editable: false },
+    ...listGroups(groupsState).map((entry) => ({
+      id: entry.id, label: entry.title, count: countInGroup(allTasks, entry.id, groupsState), Icon: Rows3,
+      editable: entry.id !== DEFAULT_GROUP.id,
+    })),
+  ], [allTasks, groupsState]);
+  // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
+  const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
+
+  const inGroup = useCallback((tasks: Task[]) => tasksInGroup(tasks, group, groupsState) as Task[], [group, groupsState]);
+  const groupFor = useCallback((afterId: string | null) => {
+    const assigned = afterId ? groupsState.assignment[afterId] : undefined;
+    const target = assigned ?? (group !== ALL_TASKS ? group : undefined);
+    return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
+  }, [group, groupsState]);
+
+  const addGroup = useCallback(async () => {
+    const created = await groupStore?.addGroup(groupStrings.newGroupTitle);
+    await refreshGroups();
+    if (created) { setSavedGroup(created.id); setRenamingId(created.id); }
+  }, [groupStore, refreshGroups, setSavedGroup]);
+
+  const renameGroup = useCallback(async (groupId: string, title: string) => {
+    setRenamingId(null);
+    await groupStore?.renameGroup(groupId, title);
+    await refreshGroups();
+  }, [groupStore, refreshGroups]);
+
+  const removeGroup = useCallback(async (groupId: string) => {
+    const target = groupItems.find((item) => item.id === groupId);
+    if (!groupStore || !target) return;
+    const ok = await confirm({
+      title: groupStrings.deleteConfirm.title(target.label),
+      description: groupStrings.deleteConfirm.body,
+      confirmLabel: groupStrings.deleteConfirm.confirm,
+      cancelLabel: groupStrings.deleteConfirm.cancel,
+      variant: "warning",
+    });
+    if (!ok) return;
+    await groupStore.deleteGroup(groupId);
+    if (savedGroup === groupId) setSavedGroup(ALL_TASKS);
+    await refreshGroups();
+  }, [groupStore, groupItems, confirm, savedGroup, setSavedGroup, refreshGroups]);
+
+  const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
+    { label: groupStrings.rename, onAction: () => setRenamingId(groupId) },
+    separator,
+    { label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) },
+  ], [removeGroup]);
+
+  const openGroupMenu = useCallback((groupId: string, event: MouseEvent) => {
+    onContextMenu({ x: event.clientX, y: event.clientY, items: groupMenuItems(groupId) });
+  }, [onContextMenu, groupMenuItems]);
+
+  const startAddGroup = () => void addGroup().catch((error) => setGroupError(String(error)));
+  const commitRename = (groupId: string, title: string) => void renameGroup(groupId, title).catch((error) => setGroupError(String(error)));
+
+  // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
+  const sidebarModel = useMemo(
+    () => buildGroupSidebarModel({ items: groupItems, selected: group, canAdd: !!groupStore, renamingId, error: groupError }),
+    [groupItems, group, groupStore, renamingId, groupError],
+  );
+  const { hostSidebar } = useSidebarHost({
+    ctx,
+    model: sidebarModel,
+    onAction: (action, host) => {
+      if (action.type === "select") setSavedGroup(action.id);
+      else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();
+      else if (action.type === "rename") commitRename(action.id, action.name);
+      else if (action.type === "editCancel") setRenamingId(null);
+      else if (action.type === "contextMenu" && groupStore && groupItems.some((item) => item.id === action.id && item.editable)) {
+        host.presentMenu(action.token, groupMenuItems(action.id as string));
+      }
+    },
+  });
+
+  const rail = hostSidebar ? null : (
+    <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
+      {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
+      <TaskGroupRail items={groupItems} selected={group} onSelect={setSavedGroup}
+        actions={groupStore ? { renamingId, onAdd: startAddGroup, onMenu: openGroupMenu, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
+      <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
+        setLiveNavWidth(save ? null : width);
+        if (save) setSavedNavWidth(width);
+      }} />
+    </nav>
+  );
+
+  return { group, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail };
+}
