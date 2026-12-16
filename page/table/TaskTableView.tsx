@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from "react";
 import { ChevronRight, Layers, Plus, Rows3 } from "lucide-react";
 import { Button, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
-import { SmartTable, type ColumnDef } from "@rightplace/smart-table";
+import { SmartTable, type ColumnDef, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
@@ -43,17 +43,21 @@ interface Props {
   onReload(): void | Promise<void>;
   onNewLabel?(): void;
   onContextMenu(state: ContextMenuState): void;
+  /** The number of tasks the table shows (the selected group, after filters), for the footer. */
+  onCountChange?(count: number): void;
 }
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store, promptTarget } = props;
-  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
   const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
+  // null until a view was saved: SmartTable then takes the stored list when it arrives.
+  const [savedViews, setSavedViews] = useAppletUiState<TableView[] | null>(ctx, `rp:stageTableViews:${ctx.resourceId}`, null);
   const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
   const navPanel = useRef<HTMLElement>(null);
@@ -98,9 +102,11 @@ export function TaskTableView(props: Props) {
     setCollapsedArr([...next]);
   }, [collapsedArr, setCollapsedArr]);
 
+  const groupTasks = useMemo(() => tasksInGroup(tasks, group, groupsState), [tasks, group, groupsState]);
+  useEffect(() => { onCountChange?.(countTasks(groupTasks)); }, [groupTasks, onCountChange]);
   const rows = useMemo(
-    () => buildRows(tasksInGroup(tasks, group, groupsState), collapsed, filtering, (task) => liveTitleMap?.[task.id] ?? task.title),
-    [tasks, group, groupsState, collapsed, filtering, liveTitleMap],
+    () => buildRows(groupTasks, collapsed, filtering, (task) => liveTitleMap?.[task.id] ?? task.title),
+    [groupTasks, collapsed, filtering, liveTitleMap],
   );
   const taskById = useMemo(() => {
     const map = new Map<string, Task>();
@@ -307,7 +313,8 @@ export function TaskTableView(props: Props) {
         <div className="comp-task-table__table">
           <SmartTable<TaskRow>
             data={rows} columns={columns} rowKey="id"
-            showToolbar showFooter borderless fitParent resizable rowHeight={32}
+            showToolbar showFooter showFooterStats={false} borderless
+            views initialViews={savedViews ?? undefined} onViewsChange={setSavedViews} fitParent resizable rowHeight={32}
             rowClassName={(row) => (row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
             rowAnchor={(row) => ({ type: "stage.task", label: row.title })}
             toolbarRight={<Button size="sm" className="comp-task-table__add" onClick={() => void addTask(null)} aria-label="New task"><Plus aria-hidden="true" /><span>New task</span></Button>}

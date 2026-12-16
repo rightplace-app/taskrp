@@ -33,6 +33,7 @@ import { TaskTableView, type StatusVisual } from "../table/TaskTableView";
 import { useResourceDbStore } from "../table/ResourceDbStore";
 import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
+import { countTasks } from "../table/buildRows";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
 import { OpenTaskButton } from "../table/OpenTaskButton";
@@ -1987,6 +1988,18 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   const hasStageLoaded = !!stage && !!activeRef;
 
+  // Global footer: how many tasks the current view shows. The table reports its
+  // own count because it also narrows by the selected group.
+  const [tableCount, setTableCount] = useState<number | null>(null);
+  const shownCount = stageViewMode === "table" && tableCount !== null ? tableCount : countTasks(filteredTasks);
+  useEffect(() => {
+    const workspaces = ctx.sdk?.workspaces;
+    if (!hasStageLoaded || !workspaces?.setFooter) return;
+    const text = `${shownCount} ${shownCount === 1 ? "task" : "tasks"}`;
+    void Promise.resolve(workspaces.setFooter({ items: [{ text }] })).catch(() => {});
+  }, [ctx, hasStageLoaded, shownCount]);
+  useEffect(() => () => { void Promise.resolve(ctx.sdk?.workspaces?.setFooter?.(null)).catch(() => {}); }, [ctx]);
+
   // Container size tracking
   const stageContainerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(1200);
@@ -2571,6 +2584,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     />
                   ) : (
                     <TaskTableView
+                      onCountChange={setTableCount}
                       tasks={filteredTasks}
                       allTasks={stage?.tasks ?? []}
                       filtering={hasActiveFilters}
