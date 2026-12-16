@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from "react";
 import { ChevronRight, Layers, Plus, Rows3 } from "lucide-react";
-import { Button, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
-import { SmartTable, type ColumnDef, type TableView } from "@rightplace/smart-table";
+import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
+import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
-import { ALL_TASKS, buildRows, countTasks, DEFAULT_GROUP, type TaskRow } from "./buildRows";
+import { ALL_TASKS, buildRows, countTasks, DEFAULT_GROUP, draftRow, type TaskRow } from "./buildRows";
+import { DraftTaskInput } from "./DraftTaskInput";
 import { countInGroup, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
@@ -104,24 +105,58 @@ export function TaskTableView(props: Props) {
 
   const groupTasks = useMemo(() => tasksInGroup(tasks, group, groupsState), [tasks, group, groupsState]);
   useEffect(() => { onCountChange?.(countTasks(groupTasks)); }, [groupTasks, onCountChange]);
-  const rows = useMemo(
-    () => buildRows(groupTasks, collapsed, filtering, (task) => liveTitleMap?.[task.id] ?? task.title),
-    [groupTasks, collapsed, filtering, liveTitleMap],
-  );
-  const taskById = useMemo(() => {
+  // The empty row shows only while no filter, sort or search is on (the table's or the
+  // page's), so it always stays the last row and a new task never hides under a filter.
+  const [tableFilters, setTableFilters] = useState<FilterState[]>([]);
+  const [tableSort, setTableSort] = useState<SortState | null>(null);
+  const [tableSearch, setTableSearch] = useState("");
+  const tableNarrowed = tableFilters.some((filter) => filter.value !== "") || tableSort !== null || tableSearch.trim() !== "";
+  // The task being typed in the empty row: its own row stays hidden until typing ends.
+  const [draftTaskId, setDraftTaskId] = useState<string | null>(null);
+  const rows = useMemo(() => {
+    const built = buildRows(groupTasks, collapsed, filtering, (task) => liveTitleMap?.[task.id] ?? task.title)
+      .filter((row) => row.id !== draftTaskId);
+    return tableNarrowed || filtering ? built : [...built, draftRow()];
+  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed]);
+  const [taskById, parentOf] = useMemo(() => {
     const map = new Map<string, Task>();
-    const walk = (list: readonly Task[]) => { for (const task of list) { map.set(task.id, task); walk(task.children); } };
-    walk(allTasks);
-    return map;
+    const parents = new Map<string, string>();
+    const walk = (list: readonly Task[], parentId: string | null) => {
+      for (const task of list) {
+        map.set(task.id, task);
+        if (parentId) parents.set(task.id, parentId);
+        walk(task.children, task.id);
+      }
+    };
+    walk(allTasks, null);
+    return [map, parents] as const;
   }, [allTasks]);
 
-  const addTask = useCallback(async (parentId: string | null) => {
-    const groupId = !parentId && group !== ALL_TASKS && group !== DEFAULT_GROUP.id ? group : undefined;
-    const created = await store.addTask({ title: "", parentId, afterId: null, ...(groupId ? { groupId } : {}) });
+  // A root task goes to the selected group, or to the group of the task it is added after.
+  const groupFor = useCallback((afterId: string | null) => {
+    const assigned = afterId ? groupsState.assignment[afterId] : undefined;
+    const target = assigned ?? (group !== ALL_TASKS ? group : undefined);
+    return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
+  }, [group, groupsState]);
+
+  const addTask = useCallback(async (parentId: string | null, afterId: string | null = null) => {
+    const groupId = parentId ? undefined : groupFor(afterId);
+    const created = await store.addTask({ title: "", parentId, afterId, ...(groupId ? { groupId } : {}) });
     await onReload();
     // A table row has no inline title field, so a new task opens to be named.
     onOpen(created.id);
-  }, [store, onReload, onOpen, group]);
+  }, [store, onReload, onOpen, groupFor]);
+
+  const createDraft = useCallback(async (title: string) => {
+    const groupId = groupFor(null);
+    const created = await store.addTask({ title, parentId: null, afterId: null, ...(groupId ? { groupId } : {}) });
+    return created.id;
+  }, [store, groupFor]);
+  const renameDraft = useCallback((taskId: string, title: string) => store.updateTask(taskId, { title }), [store]);
+  const draftChanged = useCallback((taskId: string | null) => {
+    setDraftTaskId(taskId);
+    void onReload();
+  }, [onReload]);
 
   const addGroup = useCallback(async () => {
     const created = await groupStore?.addGroup(groupStrings.newGroupTitle);
@@ -226,6 +261,7 @@ export function TaskTableView(props: Props) {
             { label: "Add label…", icon: Plus, onAction: () => { onFocus(taskId); onNewLabel?.(); } },
           ],
         },
+        { label: "Add task below", icon: Plus, onAction: () => addTask(parentOf.get(taskId) ?? null, taskId) },
         { label: "Add subtask", icon: Plus, onAction: () => addTask(taskId) },
         // Only a root task has a group of its own; a subtask follows its root.
         ...(groupStore && allTasks.some((root) => root.id === taskId) ? [{
@@ -241,12 +277,17 @@ export function TaskTableView(props: Props) {
         { label: "Delete", danger: true, onAction: async () => { await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, statusByValue, statuses, labels, promptTarget, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, groupStore, groupsState, allTasks, refreshGroups]);
+  }, [taskById, parentOf, statusByValue, statuses, labels, promptTarget, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, groupStore, groupsState, allTasks, refreshGroups]);
 
   const columns = useMemo<ColumnDef<TaskRow>[]>(() => [
     {
       id: "title", header: "Title", accessorKey: "title", width: 380,
-      cell: ({ row }) => (
+      cell: ({ row }) => row.draft ? (
+        <span className="comp-task-table__title-cell comp-task-table__title-cell--draft">
+          <span className="comp-task-table__toggle-space" aria-hidden="true" />
+          <DraftTaskInput create={createDraft} rename={renameDraft} onDraftChange={draftChanged} onError={(error) => setGroupError(String(error))} />
+        </span>
+      ) : (
         <span className="comp-task-table__title-cell" style={{ paddingLeft: row.depth * 20 }}>
           {row.hasChildren ? (
             <button type="button" className="comp-task-table__toggle" aria-expanded={row.expanded}
@@ -261,7 +302,9 @@ export function TaskTableView(props: Props) {
     },
     {
       id: "status", header: "Status", accessorFn: (row) => statusByValue.get(row.status)?.label ?? row.status, width: 150,
+      filterType: "multi-select", filterOptions: statuses.map((status) => status.label),
       cell: ({ row }) => {
+        if (row.draft) return null;
         const visual = statusByValue.get(row.status);
         const Icon = visual?.Icon;
         return <span className="comp-task-table__status">{Icon && <Icon size={14} className={visual.className} />}{visual?.label ?? row.status}</span>;
@@ -269,6 +312,8 @@ export function TaskTableView(props: Props) {
     },
     {
       id: "labels", header: "Labels", accessorFn: (row) => row.labels.map((id) => labelsMap[id]?.name ?? "").join(", "), width: 240,
+      filterType: "multi-select", filterOptions: labels.map((label) => label.name),
+      filterValueFn: (value) => String(value ?? "").split(", ").filter(Boolean),
       cell: ({ row }) => (
         <span className="comp-task-table__labels">
           {row.labels.map((id) => labelsMap[id]).filter(Boolean).map((label) => (
@@ -279,8 +324,8 @@ export function TaskTableView(props: Props) {
         </span>
       ),
     },
-    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, cell: ({ row }) => <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, labelsMap, onOpen]);
+    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, cell: ({ row }) => row.draft ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
+  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
 
@@ -315,9 +360,9 @@ export function TaskTableView(props: Props) {
             data={rows} columns={columns} rowKey="id"
             showToolbar showFooter showFooterStats={false} borderless
             views initialViews={savedViews ?? undefined} onViewsChange={setSavedViews} fitParent resizable rowHeight={32}
-            rowClassName={(row) => (row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
-            rowAnchor={(row) => ({ type: "stage.task", label: row.title })}
-            toolbarRight={<Button size="sm" className="comp-task-table__add" onClick={() => void addTask(null)} aria-label="New task"><Plus aria-hidden="true" /><span>New task</span></Button>}
+            filterable onFilterChange={setTableFilters} onSortChange={setTableSort} onSearchChange={setTableSearch}
+            rowClassName={(row) => (row.draft ? "comp-task-table__row--draft" : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
+            rowAnchor={(row) => (row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title })}
             emptyMessage={filtering ? "No tasks match." : "No tasks yet."}
           />
         </div>

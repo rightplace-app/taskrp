@@ -10,6 +10,14 @@ export interface TaskRow {
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
+  /** The empty last row where typing starts a new task. */
+  draft?: boolean;
+}
+
+export const DRAFT_ROW_ID = "__new-task__";
+
+export function draftRow(): TaskRow {
+  return { id: DRAFT_ROW_ID, title: "", status: "todo", labels: [], updatedAt: 0, parentId: null, depth: 0, hasChildren: false, expanded: false, draft: true };
 }
 
 /** The default group every task belongs to until groups are persisted (design 0, step 3). */

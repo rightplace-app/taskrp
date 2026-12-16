@@ -36,8 +36,8 @@
 .comp-task-table__label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); white-space: nowrap; }
 .comp-task-table__label-dot { width: 8px; height: 8px; border-radius: 50%; }
 .comp-task-table__updated { color: var(--muted-foreground); }
-.comp-task-table__add { flex-shrink: 0; }
-@container workspace (max-width: 300px) { .comp-task-table__add span { display: none; } }
+.comp-task-table__draft-input { flex: 1; min-width: 0; height: 24px; padding: 0; border: 0; outline: none; background: transparent; color: var(--foreground); }
+.comp-task-table__draft-input::placeholder { color: var(--muted-foreground); opacity: .8; }
 
 /* group actions (only when the store offers groups) */
 .comp-task-table__group-add { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 5px; border-radius: var(--radius); text-align: left; color: var(--muted-foreground); }

@@ -79,7 +79,14 @@ async function show(over: Partial<Parameters<typeof TaskTableView>[0]> = {}) {
     );
   });
 }
-const rowIds = () => Array.from(host.querySelectorAll("tr[data-rp-id]")).map((row) => row.getAttribute("data-rp-id"));
+const rowIds = () => Array.from(host.querySelectorAll("tr[data-rp-id]")).map((row) => row.getAttribute("data-rp-id")).filter((id) => id !== "__new-task__");
+const draftInput = () => host.querySelector(".comp-task-table__draft-input") as HTMLInputElement | null;
+const typeDraft = (value: string) => act(async () => {
+  const input = draftInput()!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const pressDraft = (key: string) => act(async () => { draftInput()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
 const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
 
 beforeEach(() => {
@@ -183,12 +190,23 @@ describe("Task table view", () => {
     expect(handlers.onFocus).not.toHaveBeenCalled();
   });
 
-  it("New task adds a root task, reloads and focuses it", async () => {
+  it("typing in the empty last row creates a task, renames it while typing and empties on Enter", async () => {
     await show();
-    await click(host.querySelector(".comp-task-table__add")!);
-    expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: null, afterId: null });
+    expect(Array.from(host.querySelectorAll("tr[data-rp-id]")).at(-1)?.getAttribute("data-rp-id")).toBe("__new-task__");
+    await typeDraft("N");
+    expect(store.addTask).toHaveBeenCalledWith({ title: "N", parentId: null, afterId: null });
+    await typeDraft("New");
+    await pressDraft("Enter");
+    expect(store.updateTask).toHaveBeenCalledWith("new", { title: "New" });
+    expect(store.addTask).toHaveBeenCalledTimes(1);
     expect(handlers.onReload).toHaveBeenCalled();
-    expect(handlers.onOpen).toHaveBeenCalledWith("new");
+    expect(handlers.onOpen).not.toHaveBeenCalled();
+    expect(draftInput()!.value).toBe("");
+  });
+
+  it("hides the empty row while the page filters", async () => {
+    await show({ filtering: true });
+    expect(draftInput()).toBeNull();
   });
 
   it("right click opens the task menu (status, label, add subtask, delete) instead of the table menu", async () => {
@@ -199,12 +217,23 @@ describe("Task table view", () => {
     expect(event.defaultPrevented).toBe(true);
     const state = handlers.onContextMenu.mock.calls[0][0] as { x: number; y: number; items: Array<{ label: string; danger?: boolean; onAction: () => unknown; children?: Array<{ label: string; checked?: boolean }> }> };
     expect([state.x, state.y]).toEqual([10, 20]);
-    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Mark as Todo", "Status", "Label", "Add subtask", "Delete"]);
+    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Mark as Todo", "Status", "Label", "Add task below", "Add subtask", "Delete"]);
     expect(state.items.find((item) => item.label === "Label")?.children?.find((item) => item.label === "Urgent")?.checked).toBe(true);
     await act(async () => { await state.items.find((item) => item.label === "Delete")!.onAction(); });
     expect(store.deleteTask).toHaveBeenCalledWith("b");
     await act(async () => { await state.items.find((item) => item.label === "Mark as Todo")!.onAction(); });
     expect(store.updateTask).toHaveBeenCalledWith("b", { status: "todo" });
+    await act(async () => { await state.items.find((item) => item.label === "Add task below")!.onAction(); });
+    expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: null, afterId: "b" });
+    expect(handlers.onOpen).toHaveBeenCalledWith("new");
+  });
+
+  it("Add task below on a subtask adds a sibling under the same parent", async () => {
+    await show();
+    await act(async () => { host.querySelector('tr[data-rp-id="a1x"] td')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const state = handlers.onContextMenu.mock.calls.at(-1)![0] as { items: Array<{ label: string; onAction: () => unknown }> };
+    await act(async () => { await state.items.find((item) => item.label === "Add task below")!.onAction(); });
+    expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: "a1", afterId: "a1x" });
   });
 
   it("never writes the board by showing, selecting, grouping or collapsing", async () => {
@@ -218,9 +247,10 @@ describe("Task table view", () => {
     expect(handlers.onReload).not.toHaveBeenCalled();
   });
 
-  it("shows the empty message for a board with no tasks and for a filter with no match", async () => {
+  it("shows only the empty row for a board with no tasks, and the empty message for a filter with no match", async () => {
     await show({ tasks: [], allTasks: [] });
-    expect(host.querySelector(".mock-empty")?.textContent).toBe("No tasks yet.");
+    expect(rowIds()).toEqual([]);
+    expect(draftInput()).not.toBeNull();
     await show({ tasks: [], filtering: true });
     expect(host.querySelector(".mock-empty")?.textContent).toBe("No tasks match.");
   });
@@ -250,8 +280,8 @@ describe("group actions (only when the store offers groups)", () => {
     await groupStore.addGroup("Design");
     await show();
     await click2(host.querySelector('[data-rp-id="group:g1"]')!);
-    await click2(host.querySelector(".comp-task-table__add")!);
-    expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: null, afterId: null, groupId: "g1" });
+    await typeDraft("D");
+    expect(store.addTask).toHaveBeenCalledWith({ title: "D", parentId: null, afterId: null, groupId: "g1" });
   });
 
   it("adds a group, selects it and starts its rename", async () => {

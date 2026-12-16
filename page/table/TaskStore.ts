@@ -4,7 +4,7 @@ import type { GroupStore } from "./GroupStore";
 
 export interface TaskStore {
   addTask(input: { groupId?: string; title: string; parentId: string | null; afterId: string | null }): Promise<Task>;
-  updateTask(taskId: string, patch: { status?: Task["status"]; labels?: string[] }): Promise<void>;
+  updateTask(taskId: string, patch: { title?: string; status?: Task["status"]; labels?: string[] }): Promise<void>;
   deleteTask(taskId: string): Promise<void>;
   /** The group store. When absent, the group actions stay hidden. */
   groups?: GroupStore;
