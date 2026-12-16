@@ -4,6 +4,8 @@ use bound::{queued, Bound};
 use std::collections::{BTreeMap, HashMap};
 
 const SCHEMA: &str = include_str!("schema.sql");
+/// 002: a task can be archived. Additive: older builds ignore the column.
+pub const ARCHIVE_MIGRATION: &str = "ALTER TABLE tasks ADD COLUMN archived_at INTEGER;";
 const LINKS: [&str; 4] = ["labels", "resources", "places", "tabs"];
 const AUX: [(&str, &str, &str); 3] = [
     ("comments", "comments", "id"),
@@ -50,7 +52,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         let entry = resolve_bound_stage(ctx, rid)?;
         ctx.op(
             "resourceDb.migrate",
-            json!({"database":"tasks","migrations":[{"id":"001","sql":SCHEMA}]}),
+            json!({"database":"tasks","migrations":[{"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION}]}),
         )?;
         if query(ctx, "SELECT id FROM board", json!([]))?.is_empty() {
             let title = entry.resource["name"].as_str().unwrap_or("Tasks");
@@ -71,7 +73,7 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
     let mut board=query(ctx,"SELECT id,title,slug,description,canvas AS canvasJson,archived,version,created_at AS createdAt,updated_at AS updatedAt FROM board WHERE id=?",json!([entry.resource_id()]))?
         .pop().ok_or_else(||E::Msg("task_board_missing".into()))?;
     board["archived"] = json!(board["archived"] == 1);
-    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,parent_id,group_id FROM tasks ORDER BY rank,id",json!([]))?;
+    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id FROM tasks ORDER BY rank,id",json!([]))?;
     let mut tasks = HashMap::new();
     let mut children: HashMap<String, Vec<String>> = HashMap::new();
     for mut row in rows {
@@ -84,6 +86,10 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
         let fields = row.as_object_mut().unwrap();
         fields.remove("parent_id");
         fields.remove("group_id");
+        // Only an archived task carries archivedAt.
+        if fields.get("archivedAt").is_some_and(Value::is_null) {
+            fields.remove("archivedAt");
+        }
         for key in LINKS {
             row[key] = json!([]);
         }
@@ -160,7 +166,7 @@ pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
         let prev = before.get(id);
         let prior = prev.map_or(&Value::Null, |x| x.2);
         if prev.is_none_or(|(p, i, _)| *p != parent || *i != rank)
-            || ["title", "status", "content", "groupId", "updatedAt"]
+            || ["title", "status", "content", "groupId", "updatedAt", "archivedAt"]
                 .iter()
                 .any(|k| prior[*k] != t[*k])
         {
@@ -169,8 +175,8 @@ pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
             } else {
                 None
             };
-            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at",
-                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"]])));
+            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at",
+                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null)])));
         }
         for key in LINKS {
             if prior[key] == t[key] {

@@ -439,6 +439,10 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
     if input.contains_key("labels") {
         patch.insert("labels".into(), json!(str_list(&input, "labels")?));
     }
+    // Archiving stamps the time; restoring clears it.
+    if let Some(archived) = opt_bool(&input, "archived")? {
+        patch.insert("archivedAt".into(), if archived { json!(now_sec()) } else { Value::Null });
+    }
     for key in ["resources", "places", "tabs"] {
         match input.get(key) {
             None => {}

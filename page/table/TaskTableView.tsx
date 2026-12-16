@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
-import { ChevronRight, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronRight, Plus } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
@@ -11,6 +11,7 @@ import { DraftTaskInput } from "./DraftTaskInput";
 import { LabelCellEditor } from "./LabelCellEditor";
 import { TitleCellEditor } from "./TitleCellEditor";
 import { confirmTaskDelete } from "./confirmDelete";
+import { isArchived } from "./archive";
 import { listGroups } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { OpenTaskButton } from "./OpenTaskButton";
@@ -91,8 +92,8 @@ export function TaskTableView(props: Props) {
   const rows = useMemo(() => {
     const built = buildRows(groupTasks, collapsed, filtering, (task) => liveTitleMap?.[task.id] ?? task.title)
       .filter((row) => row.id !== draftTaskId);
-    return tableNarrowed || filtering ? built : [...built, draftRow()];
-  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed]);
+    return tableNarrowed || filtering || groups.archive ? built : [...built, draftRow()];
+  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed, groups.archive]);
   const [taskById, parentOf] = useMemo(() => {
     const map = new Map<string, Task>();
     const parents = new Map<string, string>();
@@ -133,7 +134,7 @@ export function TaskTableView(props: Props) {
     const isDone = task.status === "done";
     const doneVisual = statusByValue.get("done");
     const todoVisual = statusByValue.get("todo");
-    const change = async (patch: { status?: Task["status"]; labels?: string[] }) => { await store.updateTask(taskId, patch); await onReload(); };
+    const change = async (patch: { status?: Task["status"]; labels?: string[]; archived?: boolean }) => { await store.updateTask(taskId, patch); await onReload(); };
     onContextMenu({
       x, y,
       items: [
@@ -182,6 +183,9 @@ export function TaskTableView(props: Props) {
           })),
         } as ContextMenuItem] : []),
         separator,
+        isArchived(task)
+          ? { label: "Restore", icon: ArchiveRestore, onAction: () => change({ archived: false }) }
+          : { label: "Archive", icon: Archive, onAction: () => change({ archived: true }) },
         { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });

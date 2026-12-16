@@ -143,8 +143,8 @@ describe("Task table view", () => {
   it("lists All tasks and the default group Tasks, each with the task count including subtasks", async () => {
     await show();
     const lists = Array.from(host.querySelectorAll(".comp-task-table__list"));
-    expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["All tasks", "Tasks"]);
-    expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent)).toEqual(["4", "4"]);
+    expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["All tasks", "Archive", "Tasks"]);
+    expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent)).toEqual(["4", "0", "4"]);
     expect(lists[0].getAttribute("aria-current")).toBe("page");
   });
 
@@ -234,7 +234,7 @@ describe("Task table view", () => {
     expect(event.defaultPrevented).toBe(true);
     const state = handlers.onContextMenu.mock.calls[0][0] as { x: number; y: number; items: Array<{ label: string; danger?: boolean; onAction: () => unknown; children?: Array<{ label: string; checked?: boolean }> }> };
     expect([state.x, state.y]).toEqual([10, 20]);
-    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Mark as Todo", "Status", "Label", "Add task below", "Add subtask", "Delete"]);
+    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Mark as Todo", "Status", "Label", "Add task below", "Add subtask", "Archive", "Delete"]);
     expect(state.items.find((item) => item.label === "Label")?.children?.find((item) => item.label === "Urgent")?.checked).toBe(true);
     await act(async () => { await state.items.find((item) => item.label === "Delete")!.onAction(); });
     expect(store.deleteTask).toHaveBeenCalledWith("b");
@@ -288,6 +288,20 @@ describe("Task table view", () => {
     expect(store.deleteTask).not.toHaveBeenCalled();
   });
 
+  it("Archive hides a task and its subtasks from the views and shows it under Archive, where it can be restored", async () => {
+    const archivedTree: Task[] = [task("a", { archivedAt: 5, children: [task("a1")] }), task("b")];
+    await show({ tasks: archivedTree, allTasks: archivedTree });
+    expect(rowIds()).toEqual(["b"]);
+    expect(Array.from(host.querySelectorAll(".comp-task-table__count")).map((el) => el.textContent)).toEqual(["1", "2", "1"]);
+    await click(host.querySelector('[data-rp-id="group:archive"]')!);
+    expect(rowIds()).toEqual(["a", "a1"]);
+    expect(draftInput()).toBeNull();
+    await act(async () => { host.querySelector('tr[data-rp-id="a"] td')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const state = handlers.onContextMenu.mock.calls.at(-1)![0] as { items: Array<{ label: string; onAction: () => unknown }> };
+    await act(async () => { await state.items.find((item) => item.label === "Restore")!.onAction(); });
+    expect(store.updateTask).toHaveBeenCalledWith("a", { archived: false });
+  });
+
   it("never writes the board by showing, selecting, grouping or collapsing", async () => {
     await show();
     await click(host.querySelector('tr[data-rp-id="b"] td')!);
@@ -325,7 +339,7 @@ describe("group actions (only when the store offers groups)", () => {
     await show();
     expect(host.querySelector(".comp-task-table__group-add")).toBeNull();
     expect(host.querySelector(".comp-task-table__group-hint")).toBeNull();
-    expect(listNames()).toEqual(["All tasks", "Tasks"]);
+    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks"]);
   });
 
   it("creates a root task in the selected group in one call", async () => {
@@ -340,7 +354,7 @@ describe("group actions (only when the store offers groups)", () => {
     await show();
     await click2(host.querySelector(".comp-task-table__group-add")!);
     // the new group is being renamed: its name is an input, not text
-    expect(listNames()).toEqual(["All tasks", "Tasks"]);
+    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks"]);
     expect((host.querySelector(".comp-task-table__group-input") as HTMLInputElement).value).toBe("New group");
     expect(host.querySelector(".comp-task-table__group-input")).not.toBeNull();
     expect(ui.writes).toContainEqual(["rp:stageTableGroup:res-1", "g1"]);
@@ -354,21 +368,21 @@ describe("group actions (only when the store offers groups)", () => {
     input.value = "Design";
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(groupStore.state().groups).toEqual([{ id: "g1", title: "Design" }]);
-    expect(listNames()).toEqual(["All tasks", "Tasks", "Design"]);
+    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks", "Design"]);
     expect(host.querySelector(".comp-task-table__group-input")).toBeNull();
   });
 
   it("shows per-group counts, and a root task with its subtasks moves to a group from the row menu", async () => {
     await groupStore.addGroup("Design");
     await show();
-    expect(counts()).toEqual(["4", "4", "0"]);
+    expect(counts()).toEqual(["4", "0", "4", "0"]);
     const cell = host.querySelector('tr[data-rp-id="a"] td')!;
     await act(async () => { cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 2 })); });
     const items = menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]);
     const move = items.find((item) => item.label === "Move to group")!;
     expect(move.children!.map((child) => [child.label, child.checked])).toEqual([["Tasks", true], ["Design", false]]);
     await act(async () => { await move.children![1].onAction(); });
-    expect(counts()).toEqual(["4", "1", "3"]);
+    expect(counts()).toEqual(["4", "0", "1", "3"]);
   });
 
   it("offers no Move to group for a subtask", async () => {
@@ -393,8 +407,8 @@ describe("group actions (only when the store offers groups)", () => {
       title: "Delete group “Design”?", description: "Its tasks move to Tasks. No task is deleted.", confirmLabel: "Delete group", cancelLabel: "Cancel",
     }));
     expect(groupStore.state().groups).toEqual([]);
-    expect(listNames()).toEqual(["All tasks", "Tasks"]);
-    expect(counts()).toEqual(["4", "4"]);
+    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks"]);
+    expect(counts()).toEqual(["4", "0", "4"]);
     // the deleted group was the selected one: the view falls back to All tasks, so every task shows
     expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
     expect(store.deleteTask).not.toHaveBeenCalled();

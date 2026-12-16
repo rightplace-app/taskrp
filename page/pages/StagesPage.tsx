@@ -1,7 +1,7 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
-import { Plus, ChevronRight, Layers, Search, Tag, Target, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, Target, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
 import { STAGE_TASK_TEMPLATE, STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
@@ -780,6 +780,14 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
             },
             { label: "", separator: true, onAction: () => {} },
             {
+              label: task.archivedAt ? "Restore" : "Archive",
+              icon: task.archivedAt ? ArchiveRestore : Archive,
+              onAction: async () => {
+                await updateTaskUnified(projectId, stageId, task.id, { archived: !task.archivedAt });
+                onReload();
+              },
+            },
+            {
               label: "Delete",
               danger: true,
               onAction: async () => {
@@ -1398,6 +1406,14 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
               ],
             },
             { label: "", separator: true, onAction: () => {} },
+            {
+              label: task.archivedAt ? "Restore" : "Archive",
+              icon: task.archivedAt ? ArchiveRestore : Archive,
+              onAction: async () => {
+                await updateTaskUnified(projectId, stageId, task.id, { archived: !task.archivedAt });
+                onReload();
+              },
+            },
             {
               label: "Delete",
               danger: true,

@@ -58,6 +58,8 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   children: Task[];
+  /** Set while the task is archived (seconds). */
+  archivedAt?: number;
 }
 
 export interface Label {
@@ -117,6 +119,8 @@ export interface UpdateTaskInput {
   resources?: TaskResourceRef[];
   places?: (string | TaskPlaceRef)[];
   tabs?: TaskTabRef[];
+  /** true archives the task, false restores it. */
+  archived?: boolean;
 }
 
 export interface UpdateStageInput {

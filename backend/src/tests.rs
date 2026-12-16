@@ -29,7 +29,9 @@ fn sql(conn: &mut Connection, op: &str, p: &Value, interrupt: bool) -> rusqlite:
             })? == 0
             {
                 let tx = conn.transaction()?;
-                tx.execute_batch(p["migrations"][0]["sql"].as_str().unwrap())?;
+                for migration in p["migrations"].as_array().unwrap() {
+                    tx.execute_batch(migration["sql"].as_str().unwrap())?;
+                }
                 tx.commit()?;
             }
         }
@@ -136,6 +138,14 @@ fn board_survives_reopen_and_group_rollback() {
     assert_eq!(root["content"], "Body");
     assert_eq!(root["children"][0]["id"], "child");
     assert_eq!(root["labels"], json!(["label"]));
+    assert!(root.get("archivedAt").is_none());
+    call("updateTask", json!({"taskId":"root","input":{"archived":true}})).unwrap();
+    let archived = call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    assert_eq!(archived["tasks"][0]["archivedAt"], json!(1700000000i64));
+    assert_eq!(archived["tasks"][0]["children"][0]["id"], "child");
+    call("updateTask", json!({"taskId":"root","input":{"archived":false}})).unwrap();
+    let restored = call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    assert!(restored["tasks"][0].get("archivedAt").is_none());
     assert_eq!(root["tabs"], json!(["x"]));
     assert_eq!(call("listComments", json!({"taskId":"root"})).unwrap()[0]["body"], "hello");
     assert_eq!(call("listLog", json!({"taskId":"root"})).unwrap()[0]["message"], "Edited");

@@ -10,6 +10,8 @@ export interface RailItem {
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
   /** A user group: it can be renamed and deleted. "All tasks" and the default group cannot. */
   editable: boolean;
+  /** "All tasks" and "Archive": shown above the Groups heading. */
+  view?: boolean;
 }
 
 interface Props {
@@ -58,7 +60,7 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
     <>
       {items.map((item, index) => (
         <div key={item.id}>
-          {index === 1 && <h2 className="comp-task-table__group-heading">Groups</h2>}
+          {index === items.findIndex((entry) => !entry.view) && <h2 className="comp-task-table__group-heading">Groups</h2>}
           <button type="button" className="comp-task-table__list" aria-current={selected === item.id ? "page" : undefined}
             onClick={() => onSelect(item.id)}
             onContextMenu={actions && item.editable ? (event) => { event.preventDefault(); actions.onMenu(item.id, event); } : undefined}

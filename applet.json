@@ -549,7 +549,11 @@
               },
               "tabs": {
                 "type": "array",
-                "items": {}
+                "items": {},
+              "archived": {
+                "type": "boolean",
+                "description": "true archives the task (it and its subtasks leave every view and show under Archive); false restores it."
+              }
               }
             },
             "additionalProperties": false

@@ -1,7 +1,7 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Layers, Rows3 } from "lucide-react";
+import { Archive, Layers, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
@@ -12,13 +12,16 @@ import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
 import { ADD_GROUP_ACTION, buildGroupSidebarModel } from "./task-host-sidebar";
+import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import type { GroupStore } from "./GroupStore";
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
 export interface TaskGroups {
-  /** The selected group id, or ALL_TASKS. */
+  /** The selected group id, ALL_TASKS or ARCHIVE. */
   group: string;
+  /** Archive is shown: archived tasks only, nothing new is added there. */
+  archive: boolean;
   groupsState: GroupsState;
   groupStore?: GroupStore;
   /** The tasks of the selected group (a subtask follows its root). */
@@ -59,20 +62,25 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     void refreshGroups();
     return () => { request.current++; };
   }, [refreshGroups, allTasks]);
+  // Counts leave archived tasks out; Archive counts the archived tasks with their subtasks.
+  const activeTasks = useMemo(() => withoutArchived(allTasks), [allTasks]);
   const groupItems = useMemo<RailItem[]>(() => [
-    { id: ALL_TASKS, label: "All tasks", count: countTasks(allTasks), Icon: Layers, editable: false },
+    { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, editable: false, view: true },
+    { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, editable: false, view: true },
     ...listGroups(groupsState).map((entry) => ({
-      id: entry.id, label: entry.title, count: countInGroup(allTasks, entry.id, groupsState), Icon: Rows3,
+      id: entry.id, label: entry.title, count: countInGroup(activeTasks, entry.id, groupsState), Icon: Rows3,
       editable: entry.id !== DEFAULT_GROUP.id,
     })),
-  ], [allTasks, groupsState]);
+  ], [allTasks, activeTasks, groupsState]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
 
-  const inGroup = useCallback((tasks: Task[]) => tasksInGroup(tasks, group, groupsState) as Task[], [group, groupsState]);
+  const inGroup = useCallback((tasks: Task[]) => (
+    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group, groupsState) as Task[]
+  ), [group, groupsState]);
   const groupFor = useCallback((afterId: string | null) => {
     const assigned = afterId ? groupsState.assignment[afterId] : undefined;
-    const target = assigned ?? (group !== ALL_TASKS ? group : undefined);
+    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE ? group : undefined);
     return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
   }, [group, groupsState]);
 
@@ -148,5 +156,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     </nav>
   );
 
-  return { group, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail };
+  return { group, archive: group === ARCHIVE, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail };
 }
