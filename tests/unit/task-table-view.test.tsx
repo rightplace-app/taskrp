@@ -9,12 +9,13 @@ import type { Label, Task } from "../../page/compat/stageAtoms";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const ui = vi.hoisted(() => ({ values: new Map<string, unknown>(), writes: [] as Array<[string, unknown]>, confirm: vi.fn(async (_options: unknown) => true) }));
+const ui = vi.hoisted(() => ({ values: new Map<string, unknown>(), writes: [] as Array<[string, unknown]>, confirm: vi.fn(async (_options: unknown) => true), hostSidebar: false, sidebar: null as null | { onAction: (action: never, host: never) => void } }));
 vi.mock("@rightplace/ui", async (original) => ({ ...await original<typeof import("@rightplace/ui")>(), useConfirm: () => ui.confirm }));
 
 vi.mock("@rightplace/applet-sdk/v2", async () => {
   const React = await import("react");
   return {
+    useSidebarHost: (options: { onAction: (action: never, host: never) => void }) => { ui.sidebar = options; return { hostSidebar: ui.hostSidebar }; },
     useAppletUiState: <T,>(_ctx: unknown, key: string, initial: T) => {
       const [value, setValue] = React.useState<T>(() => (ui.values.has(key) ? (ui.values.get(key) as T) : initial));
       return [value, (next: T) => { ui.writes.push([key, next]); setValue(next); }] as const;
@@ -84,6 +85,7 @@ const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent
 beforeEach(() => {
   ui.values.clear();
   ui.writes.length = 0;
+  ui.hostSidebar = false;
   ui.confirm.mockReset().mockResolvedValue(true);
   Object.values(handlers).forEach((fn) => fn.mockClear());
   store = { addTask: vi.fn(async () => task("new")), updateTask: vi.fn(async () => {}), deleteTask: vi.fn(async () => {}) };
@@ -120,6 +122,14 @@ describe("Task table view", () => {
     expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["All tasks", "Tasks"]);
     expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent)).toEqual(["4", "4"]);
     expect(lists[0].getAttribute("aria-current")).toBe("page");
+  });
+
+  it("hides the in-page rail while the app sidebar shows the groups, and follows its selection", async () => {
+    ui.hostSidebar = true;
+    await show();
+    expect(host.querySelector(".comp-task-table__rail")).toBeNull();
+    await act(async () => { ui.sidebar!.onAction({ type: "select", blockId: "task-groups", id: "tasks" } as never, {} as never); });
+    expect(ui.writes).toContainEqual(["rp:stageTableGroup:res-1", "tasks"]);
   });
 
   it("selecting the Tasks group keeps every task and remembers the choice per resource", async () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, 
 import { ChevronRight, Layers, Plus, Rows3 } from "lucide-react";
 import { Button, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef } from "@rightplace/smart-table";
-import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
@@ -11,6 +11,7 @@ import { countInGroup, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState 
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
+import { ADD_GROUP_ACTION, buildGroupSidebarModel } from "./task-host-sidebar";
 import type { TaskStore } from "./TaskStore";
 import "./task-table.css";
 
@@ -141,16 +142,37 @@ export function TaskTableView(props: Props) {
     await refreshGroups();
   }, [groupStore, groupItems, confirm, savedGroup, setSavedGroup, refreshGroups]);
 
+  const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
+    { label: groupStrings.rename, onAction: () => setRenamingId(groupId) },
+    separator,
+    { label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) },
+  ], [removeGroup]);
+
   const openGroupMenu = useCallback((groupId: string, event: MouseEvent) => {
-    onContextMenu({
-      x: event.clientX, y: event.clientY,
-      items: [
-        { label: groupStrings.rename, onAction: () => setRenamingId(groupId) },
-        separator,
-        { label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) },
-      ],
-    });
-  }, [onContextMenu, removeGroup]);
+    onContextMenu({ x: event.clientX, y: event.clientY, items: groupMenuItems(groupId) });
+  }, [onContextMenu, groupMenuItems]);
+
+  const startAddGroup = () => void addGroup().catch((error) => setGroupError(String(error)));
+  const commitRename = (groupId: string, title: string) => void renameGroup(groupId, title).catch((error) => setGroupError(String(error)));
+
+  // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
+  const sidebarModel = useMemo(
+    () => buildGroupSidebarModel({ items: groupItems, selected: group, canAdd: !!groupStore, renamingId, error: groupError }),
+    [groupItems, group, groupStore, renamingId, groupError],
+  );
+  const { hostSidebar } = useSidebarHost({
+    ctx,
+    model: sidebarModel,
+    onAction: (action, host) => {
+      if (action.type === "select") setSavedGroup(action.id);
+      else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();
+      else if (action.type === "rename") commitRename(action.id, action.name);
+      else if (action.type === "editCancel") setRenamingId(null);
+      else if (action.type === "contextMenu" && groupStore && groupItems.some((item) => item.id === action.id && item.editable)) {
+        host.presentMenu(action.token, groupMenuItems(action.id as string));
+      }
+    },
+  });
 
   const openMenu = useCallback((taskId: string, x: number, y: number) => {
     const task = taskById.get(taskId);
@@ -254,15 +276,17 @@ export function TaskTableView(props: Props) {
 
   return (
     <div className="comp-task-table absolute inset-0">
-      <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
-        {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
-        <TaskGroupRail items={groupItems} selected={group} onSelect={setSavedGroup}
-          actions={groupStore ? { renamingId, onAdd: () => void addGroup().catch((error) => setGroupError(String(error))), onMenu: openGroupMenu, onRenameCommit: (id, title) => void renameGroup(id, title).catch((error) => setGroupError(String(error))), onRenameCancel: () => setRenamingId(null) } : undefined} />
-        <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
-          setLiveNavWidth(save ? null : width);
-          if (save) setSavedNavWidth(width);
-        }} />
-      </nav>
+      {!hostSidebar && (
+        <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
+          {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
+          <TaskGroupRail items={groupItems} selected={group} onSelect={setSavedGroup}
+            actions={groupStore ? { renamingId, onAdd: startAddGroup, onMenu: openGroupMenu, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
+          <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
+            setLiveNavWidth(save ? null : width);
+            if (save) setSavedNavWidth(width);
+          }} />
+        </nav>
+      )}
       <section className="comp-task-table__workspace" aria-label={groupItems.find((item) => item.id === group)?.label}
         onClick={(event) => {
           if (!(event.target instanceof Element) || event.target.closest("button,input,a,[role=button]")) return;
