@@ -6,8 +6,9 @@ import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
-import { ALL_TASKS, buildRows, countTasks, DEFAULT_GROUP, draftRow, type TaskRow } from "./buildRows";
+import { ALL_TASKS, buildRows, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, type TaskRow } from "./buildRows";
 import { DraftTaskInput } from "./DraftTaskInput";
+import { LabelCellEditor } from "./LabelCellEditor";
 import { countInGroup, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
@@ -281,7 +282,7 @@ export function TaskTableView(props: Props) {
 
   const columns = useMemo<ColumnDef<TaskRow>[]>(() => [
     {
-      id: "title", header: "Title", accessorKey: "title", width: 380,
+      id: "title", header: "Title", accessorKey: "title", width: 380, editable: true, editType: "text",
       cell: ({ row }) => row.draft ? (
         <span className="comp-task-table__title-cell comp-task-table__title-cell--draft">
           <span className="comp-task-table__toggle-space" aria-hidden="true" />
@@ -303,6 +304,7 @@ export function TaskTableView(props: Props) {
     {
       id: "status", header: "Status", accessorFn: (row) => statusByValue.get(row.status)?.label ?? row.status, width: 150,
       filterType: "multi-select", filterOptions: statuses.map((status) => status.label),
+      editable: true, editType: "select", editOptions: statuses.map((status) => status.label),
       cell: ({ row }) => {
         if (row.draft) return null;
         const visual = statusByValue.get(row.status);
@@ -314,6 +316,10 @@ export function TaskTableView(props: Props) {
       id: "labels", header: "Labels", accessorFn: (row) => row.labels.map((id) => labelsMap[id]?.name ?? "").join(", "), width: 240,
       filterType: "multi-select", filterOptions: labels.map((label) => label.name),
       filterValueFn: (value) => String(value ?? "").split(", ").filter(Boolean),
+      editable: true, editType: "custom", editAccessorFn: (row) => row.labels,
+      renderEditor: ({ value, onChange, onCommit, onCancel }) => (
+        <LabelCellEditor value={value} labels={labels} onChange={onChange} onCommit={onCommit} onCancel={onCancel} />
+      ),
       cell: ({ row }) => (
         <span className="comp-task-table__labels">
           {row.labels.map((id) => labelsMap[id]).filter(Boolean).map((label) => (
@@ -324,8 +330,30 @@ export function TaskTableView(props: Props) {
         </span>
       ),
     },
-    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, cell: ({ row }) => row.draft ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
+    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
   ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged]);
+
+  // Cell edits save straight away (no changes bar); the table's own record of the edit is
+  // cleared once the board is read again.
+  const [resetChangesKey, setResetChangesKey] = useState(0);
+  const editCell = useCallback(async (taskId: string, columnId: string, value: unknown) => {
+    if (taskId === DRAFT_ROW_ID || !taskById.has(taskId)) return;
+    let patch: { title?: string; status?: Task["status"]; labels?: string[] } | null = null;
+    if (columnId === "title") patch = { title: String(value ?? "") };
+    else if (columnId === "status") {
+      const status = statuses.find((entry) => entry.label === value || entry.value === value);
+      if (status) patch = { status: status.value };
+    } else if (columnId === "labels" && Array.isArray(value)) patch = { labels: value.map(String) };
+    if (!patch) return;
+    try {
+      await store.updateTask(taskId, patch);
+      await onReload();
+    } catch (error) {
+      setGroupError(String(error));
+    } finally {
+      setResetChangesKey((key) => key + 1);
+    }
+  }, [taskById, statuses, store, onReload]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
 
@@ -360,6 +388,8 @@ export function TaskTableView(props: Props) {
             data={rows} columns={columns} rowKey="id"
             showToolbar showFooter showFooterStats={false} borderless
             views initialViews={savedViews ?? undefined} onViewsChange={setSavedViews} fitParent resizable rowHeight={32}
+            editable trackChanges={false} resetChangesKey={resetChangesKey}
+            onCellEdit={(rowKey, columnId, value) => void editCell(rowKey, columnId, value)}
             filterable onFilterChange={setTableFilters} onSortChange={setTableSort} onSearchChange={setTableSearch}
             rowClassName={(row) => (row.draft ? "comp-task-table__row--draft" : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
             rowAnchor={(row) => (row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title })}

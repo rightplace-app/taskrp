@@ -9,7 +9,7 @@ import type { Label, Task } from "../../page/compat/stageAtoms";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const ui = vi.hoisted(() => ({ values: new Map<string, unknown>(), writes: [] as Array<[string, unknown]>, confirm: vi.fn(async (_options: unknown) => true), hostSidebar: false, sidebar: null as null | { onAction: (action: never, host: never) => void } }));
+const ui = vi.hoisted(() => ({ values: new Map<string, unknown>(), writes: [] as Array<[string, unknown]>, confirm: vi.fn(async (_options: unknown) => true), hostSidebar: false, sidebar: null as null | { onAction: (action: never, host: never) => void }, tableProps: null as null | { onCellEdit?: (rowKey: string, columnId: string, value: unknown) => void; columns: Array<{ id: string; editable?: boolean }> } }));
 vi.mock("@rightplace/ui", async (original) => ({ ...await original<typeof import("@rightplace/ui")>(), useConfirm: () => ui.confirm }));
 
 vi.mock("@rightplace/applet-sdk/v2", async () => {
@@ -33,7 +33,7 @@ vi.mock("@rightplace/smart-table", () => ({
     rowAnchor?: (row: never, key: string) => { type: string; label: string };
     toolbarRight?: unknown;
     emptyMessage?: string;
-  }) => (
+  }) => { ui.tableProps = props as never; return (
     <div className="mock-smart-table">
       <div className="mock-toolbar">{props.toolbarRight as never}</div>
       {props.data.length === 0 && <p className="mock-empty">{props.emptyMessage}</p>}
@@ -51,7 +51,7 @@ vi.mock("@rightplace/smart-table", () => ({
         })}
       </tbody></table>
     </div>
-  ),
+  ); },
 }));
 
 import { TaskTableView, type StatusVisual } from "../../page/table/TaskTableView";
@@ -234,6 +234,21 @@ describe("Task table view", () => {
     const state = handlers.onContextMenu.mock.calls.at(-1)![0] as { items: Array<{ label: string; onAction: () => unknown }> };
     await act(async () => { await state.items.find((item) => item.label === "Add task below")!.onAction(); });
     expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: "a1", afterId: "a1x" });
+  });
+
+  it("saves title, status and label cell edits to the store and ignores the empty row", async () => {
+    await show();
+    expect(ui.tableProps!.columns.filter((column) => column.editable).map((column) => column.id)).toEqual(["title", "status", "labels"]);
+    const edit = (key: string, column: string, value: unknown) => act(async () => { ui.tableProps!.onCellEdit!(key, column, value); });
+    await edit("b", "title", "Renamed");
+    expect(store.updateTask).toHaveBeenLastCalledWith("b", { title: "Renamed" });
+    await edit("a1", "status", "review");
+    expect(store.updateTask).toHaveBeenLastCalledWith("a1", { status: "review" });
+    await edit("a", "labels", ["l1"]);
+    expect(store.updateTask).toHaveBeenLastCalledWith("a", { labels: ["l1"] });
+    expect(handlers.onReload).toHaveBeenCalledTimes(3);
+    await edit("__new-task__", "title", "x");
+    expect(store.updateTask).toHaveBeenCalledTimes(3);
   });
 
   it("never writes the board by showing, selecting, grouping or collapsing", async () => {

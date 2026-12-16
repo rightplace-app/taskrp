@@ -84,6 +84,7 @@ export function DraftTaskInput({ create, rename, onDraftChange, onError }: Props
       }}
       onMouseDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
     />
   );
 }
