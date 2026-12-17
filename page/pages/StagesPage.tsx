@@ -1475,13 +1475,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           </span>
         )}
         {subtaskCount && (
-          <button
-            type="button"
-            className="stage-kanban__card-subtasks"
-            title="Open subtasks"
-            aria-label={`Open ${subtaskCount.total} subtasks`}
-            onClick={(e) => { e.stopPropagation(); onEnter?.(task.id); }}
-          >
+          <span className="stage-kanban__card-subtasks">
             <span className="stage-kanban__card-gauge inline-flex items-center rounded-full overflow-hidden" style={{ width: 40, height: 6, backgroundColor: "var(--border)" }}>
               <span className="stage-kanban__card-gauge-fill h-full rounded-full" style={{ width: `${Math.round((subtaskCount.done / subtaskCount.total) * 100)}%`, backgroundColor: "var(--color-emerald-500)" }} />
             </span>
@@ -1502,8 +1496,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
                 </span>
               );
             })}
-            <ChevronRight size={12} className="stage-kanban__card-enter-icon" />
-          </button>
+          </span>
         )}
       </div>
       <div className="stage-kanban__card-footer flex items-center gap-2 mt-1">
@@ -1514,6 +1507,18 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
         {typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
         <OpenTaskButton taskId={task.id} onOpen={onOpen} />
       </div>
+      {subtaskCount && onEnter && (
+        <button
+          type="button"
+          className="stage-kanban__card-enter"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onEnter(task.id); }}
+        >
+          <Layers size={13} className="stage-kanban__card-enter-icon" />
+          <span className="stage-kanban__card-enter-label">{subtaskCount.total === 1 ? "1 subtask" : `${subtaskCount.total} subtasks`}</span>
+          <ChevronRight size={14} className="stage-kanban__card-enter-arrow" />
+        </button>
+      )}
     </div>
   );
 }

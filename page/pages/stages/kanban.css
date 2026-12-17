@@ -20,7 +20,15 @@
 .stage-kanban__card[data-drop-place="before"]::before { top: -3px; }
 .stage-kanban__card[data-drop-place="after"]::before { bottom: -3px; }
 
-/* Subtask summary: opens the card's subtasks as the board. */
-.stage-kanban__card-subtasks { display: inline-flex; align-items: center; gap: 6px; margin: 0 -4px; padding: 1px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; }
-.stage-kanban__card-subtasks:hover { background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--foreground); }
-.stage-kanban__card-enter-icon { flex: none; }
+/* Subtask progress, and the strip at the card's foot that opens its subtasks as the board. */
+.stage-kanban__card-subtasks { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.stage-kanban__card-enter {
+  display: flex; align-items: center; gap: 6px; width: calc(100% + 20px); margin: 6px -10px -6px; padding: 5px 10px;
+  border: 0; border-top: 1px solid var(--border); border-radius: 0 0 4px 4px; background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  color: var(--foreground); font-size: 12px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.stage-kanban__card-enter:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.stage-kanban__card-enter-icon { flex: none; color: var(--muted-foreground); }
+.stage-kanban__card-enter:hover .stage-kanban__card-enter-icon { color: inherit; }
+.stage-kanban__card-enter-label { flex: 1; }
+.stage-kanban__card-enter-arrow { flex: none; }
