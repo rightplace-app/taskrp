@@ -73,7 +73,7 @@
 /* Header meta row: status, labels, add-label and the last change, on one quiet line. */
 .comp-task-detail-editor__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
 .comp-task-detail-editor__header .comp-task-detail-editor__meta .comp-task-detail-editor__status-trigger {
-  height: 24px; width: auto; min-width: 0; gap: 4px; padding: 0 6px; margin-right: 2px;
+  height: 26px; width: auto; min-width: 0; gap: 6px; padding: 0 8px; margin-right: 2px; font-size: 13px;
   border-color: transparent; background: transparent; box-shadow: none;
 }
 .comp-task-detail-editor__header .comp-task-detail-editor__meta .comp-task-detail-editor__status-trigger:hover,
@@ -81,8 +81,8 @@
   background: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 .comp-task-detail-editor__assigned-label {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px;
-  font-size: 11px; font-weight: 500; cursor: default; user-select: none;
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px;
+  font-size: 12px; font-weight: 500; cursor: default; user-select: none;
 }
 .comp-task-label-dropdown__trigger {
   display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
@@ -93,5 +93,9 @@
   opacity: 1; color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 .comp-task-detail-editor__timestamp {
-  margin-left: auto; padding-left: 8px; font-size: 11px; color: var(--muted-foreground); white-space: nowrap; cursor: default;
+  margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; cursor: default;
 }
+
+/* Title reads as the heading of the detail. */
+.comp-task-detail-editor__header .comp-task-detail-editor__title { font-size: 16px; font-weight: 600; line-height: 1.4; }
+.comp-task-detail-editor__header .comp-task-detail-editor__status-trigger svg { width: 14px; height: 14px; }
