@@ -35,7 +35,8 @@
 .comp-task-table__status-icon--spinning { animation: comp-task-table-spin .5s linear infinite; }
 @keyframes comp-task-table-spin { to { transform: rotate(360deg); } }
 .comp-task-table__status-option { display: flex; align-items: center; gap: 8px; }
-.comp-task-table__title-editor { width: 100%; height: 100%; border: 0; outline: none; background: transparent; color: var(--foreground); font-weight: 500; }
+.comp-task-table__title-editor-cell { height: 100%; }
+.comp-task-table__title-editor { flex: 1; min-width: 0; height: 24px; margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--foreground); font: inherit; font-weight: 500; letter-spacing: inherit; }
 .comp-task-table__labels { display: inline-flex; flex-wrap: nowrap; gap: 8px; overflow: hidden; }
 .comp-task-table__label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); white-space: nowrap; }
 .comp-task-table__label-dot { width: 8px; height: 8px; border-radius: 50%; }

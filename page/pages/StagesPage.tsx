@@ -4,7 +4,7 @@ import { useSetAtom } from "jotai";
 import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
-import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
+import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
 import TextareaAutosize from "react-textarea-autosize";
 import {
   DEFAULT_PROJECT_ID,
@@ -40,10 +40,13 @@ import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { countTasks } from "../table/buildRows";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
+import "./stages/kanban.css";
+import { applyKanbanMove, type KanbanPendingMove } from "./stages/kanbanMove";
+import { HISTORY_APPLIED_EVENT, redoHistory, undoHistory } from "../compat/taskHistory";
 import { OpenTaskButton } from "../table/OpenTaskButton";
 import { RestoreTaskButton } from "../table/RestoreTaskButton";
 import { TaskSelectionBar } from "../table/TaskSelectionBar";
-import { hasSelectionModifier, TaskSelectionContext, TASK_ITEM_TYPE, useIsTaskSelected, useTaskSelection, type SelectionModifiers } from "../table/taskSelection";
+import { isTextEditingTarget, hasSelectionModifier, TaskSelectionContext, TASK_ITEM_TYPE, useIsTaskSelected, useTaskSelection, type SelectionModifiers } from "../table/taskSelection";
 import { confirmTasksDelete } from "../table/confirmDelete";
 
 
@@ -1012,7 +1015,7 @@ interface TodoListViewProps {
 }
 
 function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel }: TodoListViewProps) {
-  const { updateTaskUnified, addTaskUnified, deleteTaskUnified, moveTaskUnified } = useBoundStageApi();
+  const { updateTaskUnified, addTaskUnified, deleteTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
   const todoCtx = useAppletCtx();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
   const grouped = useMemo(() => {
@@ -1178,15 +1181,18 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
     // Insert before the target; if already the immediately-preceding sibling,
     // drop after instead (predictable toggle). Adopt the target's status so a
     // cross-group drag also moves the task between status sections.
-    let afterId: string | null = overIdx > 0 ? siblings[overIdx - 1].id : null;
-    if (afterId === taskId) afterId = overTaskId;
+    const dropAfter = overIdx > 0 && siblings[overIdx - 1].id === taskId;
     const cur = findTaskById(tasks, taskId);
-    if (cur && overStatus && cur.status !== overStatus) {
-      await updateTaskUnified(projectId, stageId, taskId, { status: overStatus });
-    }
-    await moveTaskUnified(projectId, stageId, { taskId, newParentId: overParent?.id ?? null, afterId });
+    await historyGroup(async () => {
+      if (cur && overStatus && cur.status !== overStatus) {
+        await updateTaskUnified(projectId, stageId, taskId, { status: overStatus });
+      }
+      await moveTaskUnified(projectId, stageId, dropAfter
+        ? { taskId, newParentId: overParent?.id ?? null, afterId: overTaskId }
+        : { taskId, newParentId: overParent?.id ?? null, beforeId: overTaskId });
+    });
     onReload();
-  }, [tasks, projectId, stageId, onReload]);
+  }, [tasks, projectId, stageId, onReload, historyGroup]);
 
   if (flat.length === 0) {
     return (
@@ -1308,23 +1314,26 @@ interface KanbanCardProps {
   onOpen: (id: string) => void;
   liveTitle?: string;
   onNewLabel?: () => void;
+  /** Where a dragged card would land relative to this one. */
+  dropPlace?: "before" | "after" | null;
+  /** Opens this task's subtasks as the board (shown when it has any). */
+  onEnter?: (id: string) => void;
 }
 
-function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode = "dots", isFocused, isHighlighted, onHighlight, onOpen, liveTitle, onNewLabel }: KanbanCardProps) {
+function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode = "dots", isFocused, isHighlighted, onHighlight, onOpen, liveTitle, onNewLabel, dropPlace, onEnter }: KanbanCardProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `kanban-${task.id}`,
     data: { taskId: task.id },
   });
   // Also a drop target so a dragged card can be dropped onto this one to
   // reorder relative to it (distinct id namespace avoids colliding with the
   // draggable registration above).
-  const { setNodeRef: setDropRef, isOver } = useDroppable({
+  const { setNodeRef: setDropRef } = useDroppable({
     id: `kanban-drop-${task.id}`,
     data: { taskId: task.id, status: task.status },
   });
-  const style = transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined;
   const isDone = task.status === "done";
   const isSelected = useIsTaskSelected(task.id);
 
@@ -1333,12 +1342,12 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
       ref={(node) => { setNodeRef(node); setDropRef(node); }}
       {...listeners}
       {...attributes}
-      data-kanban-over={isOver ? "" : undefined}
+      data-kanban-card={task.id}
+      data-drop-place={dropPlace ?? undefined}
       data-rp-id={task.id}
       data-rp-type={TASK_ITEM_TYPE}
       data-rp-label={task.title || "Untitled"}
-      className={`stage-kanban__card${isSelected ? " is-selected" : ""} relative px-2.5 py-1.5 rounded border bg-background cursor-grab ${isHighlighted ? "border-blue-500/30 bg-blue-500/15" : isFocused ? "border-ring bg-foreground/[0.08]" : "border-border/80"} ${isDragging ? "opacity-40" : "hover:bg-foreground/[0.04]"} ${isOver && !isDragging ? "before:absolute before:-top-0.5 before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
-      style={style}
+      className={`stage-kanban__card${isSelected ? " is-selected" : ""} relative px-2.5 py-1.5 rounded border bg-background cursor-grab ${isHighlighted ? "border-blue-500/30 bg-blue-500/15" : isFocused ? "border-ring bg-foreground/[0.08]" : "border-border/80"} ${isDragging ? "is-dragging" : "hover:bg-foreground/[0.04]"}`}
       onClick={(e) => onFocus(task.id, e)}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -1466,7 +1475,13 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           </span>
         )}
         {subtaskCount && (
-          <span className="stage-kanban__card-subtasks flex items-center gap-1.5 opacity-70 text-[10px] tabular-nums">
+          <button
+            type="button"
+            className="stage-kanban__card-subtasks"
+            title="Open subtasks"
+            aria-label={`Open ${subtaskCount.total} subtasks`}
+            onClick={(e) => { e.stopPropagation(); onEnter?.(task.id); }}
+          >
             <span className="stage-kanban__card-gauge inline-flex items-center rounded-full overflow-hidden" style={{ width: 40, height: 6, backgroundColor: "var(--border)" }}>
               <span className="stage-kanban__card-gauge-fill h-full rounded-full" style={{ width: `${Math.round((subtaskCount.done / subtaskCount.total) * 100)}%`, backgroundColor: "var(--color-emerald-500)" }} />
             </span>
@@ -1487,7 +1502,8 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
                 </span>
               );
             })}
-          </span>
+            <ChevronRight size={12} className="stage-kanban__card-enter-icon" />
+          </button>
         )}
       </div>
       <div className="stage-kanban__card-footer flex items-center gap-2 mt-1">
@@ -1521,10 +1537,14 @@ interface KanbanColumnProps {
   liveTitleMap?: Record<string, string>;
   onNewLabel?: () => void;
   onAddCard?: (status: Task["status"]) => void;
+  /** The drop would land in this column. */
+  isDropTarget?: boolean;
+  dropHint?: { taskId: string; place: "before" | "after" } | null;
+  onEnter?: (id: string) => void;
 }
 
-function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focusedTaskId, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode, highlightIds, onHighlight, onOpen, liveTitleMap, onNewLabel, onAddCard }: KanbanColumnProps) {
-  const { setNodeRef, isOver } = useDroppable({
+function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focusedTaskId, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode, highlightIds, onHighlight, onOpen, liveTitleMap, onNewLabel, onAddCard, isDropTarget, dropHint, onEnter }: KanbanColumnProps) {
+  const { setNodeRef } = useDroppable({
     id: `kanban-col-${status}`,
     data: { status },
   });
@@ -1534,7 +1554,7 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
   return (
     <div
       ref={setNodeRef}
-      className={`stage-kanban__column flex flex-col flex-1 rounded-lg ${isOver ? "bg-foreground/[0.06]" : "bg-foreground/[0.02]"}`}
+      className={`stage-kanban__column flex flex-col flex-1 rounded-lg${isDropTarget ? " is-drop-target" : ""}`}
     >
       <div
         className="stage-kanban__column-header flex items-center gap-1.5 px-3 shrink-0"
@@ -1554,7 +1574,7 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
           </button>
         )}
       </div>
-      <div className="stage-kanban__column-body flex-1 overflow-y-auto px-1.5 pb-2 flex flex-col gap-1">
+      <div data-kanban-body={status} className="stage-kanban__column-body flex-1 overflow-y-auto px-1.5 pb-2 flex flex-col gap-1">
         {cards.length === 0 ? (
           <div className="stage-kanban__column-empty flex items-center justify-center py-6 text-muted-foreground opacity-70">
             No tasks
@@ -1580,6 +1600,8 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
               onOpen={onOpen}
               liveTitle={liveTitleMap?.[entry.task.id]}
               onNewLabel={onNewLabel}
+              dropPlace={dropHint?.taskId === entry.task.id ? dropHint.place : null}
+              onEnter={onEnter}
             />
           ))
         )}
@@ -1609,7 +1631,7 @@ interface KanbanViewProps {
   onContextMenu: (state: ContextMenuState) => void;
   projectId: string;
   stageId: string;
-  onReload: () => void;
+  onReload: () => void | Promise<void>;
   labels: Label[];
   labelDisplayMode?: "dots" | "badges";
   onOpen: (id: string) => void;
@@ -1617,11 +1639,48 @@ interface KanbanViewProps {
   onNewLabel?: () => void;
   /** Toolbar status filter — when non-empty, only these columns render. */
   visibleStatuses?: string[];
+  /** Ids from a top-level task down to the task whose subtasks the board shows; empty for the top level. */
+  path: string[];
+  onPathChange: (path: string[]) => void;
 }
 
-function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses }: KanbanViewProps) {
-  const { updateTaskUnified, addTaskUnified, moveTaskUnified } = useBoundStageApi();
-  const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
+type KanbanDropHint =
+  | { kind: "card"; taskId: string; status: Task["status"]; place: "before" | "after" }
+  | { kind: "column"; status: Task["status"] };
+
+
+// Pointer first: the card under the pointer, else its column; nearest rect only when the pointer is outside every target.
+const kanbanCollision: CollisionDetection = (args) => {
+  const under = pointerWithin(args);
+  const cards = under.filter((c) => String(c.id).startsWith("kanban-drop-"));
+  if (cards.length > 0) return cards;
+  if (under.length > 0) return under;
+  return rectIntersection(args);
+};
+
+function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses, path, onPathChange }: KanbanViewProps) {
+  const { updateTaskUnified, addTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
+
+  // The task whose subtasks are shown, and the trail to it. Ids that no longer exist are dropped.
+  const trail = useMemo(() => {
+    const out: Task[] = [];
+    let list = tasks;
+    for (const id of path) {
+      const found = list.find((t) => t.id === id);
+      if (!found) break;
+      out.push(found);
+      list = found.children;
+    }
+    return out;
+  }, [tasks, path]);
+  useEffect(() => {
+    if (trail.length !== path.length) onPathChange(trail.map((t) => t.id));
+  }, [trail, path, onPathChange]);
+  const parent = trail.length > 0 ? trail[trail.length - 1] : null;
+  const level = parent ? parent.children : tasks;
+
+  const [pending, setPending] = useState<KanbanPendingMove | null>(null);
+  const shown = useMemo(() => (pending ? applyKanbanMove(level, pending) : level), [level, pending]);
 
   // Status filter hides whole columns (not just cards) in kanban.
   const columnOrder = useMemo(
@@ -1634,14 +1693,11 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
   const grouped = useMemo(() => {
     const map = new Map<string, FlatTask[]>();
     for (const status of KANBAN_COLUMN_ORDER) map.set(status, []);
-    for (const entry of flat) {
-      const group = map.get(entry.task.status);
-      if (group) group.push(entry);
+    for (const task of shown) {
+      map.get(task.status)?.push({ task, parentTitle: parent?.title ?? null, parentId: parent?.id ?? null, parentStatus: parent?.status ?? null, ancestors: [], depth: 0, numberPrefix: "" });
     }
-    // Keep the natural tree (DFS) order within each column so manual
-    // drag-to-reorder is reflected — sorting by updatedAt would override it.
     return map;
-  }, [flat]);
+  }, [shown, parent]);
 
   const subtaskCounts = useMemo(() => {
     const counts = new Map<string, { total: number; done: number; byStatus: Record<string, number>; idsByStatus: Record<string, string[]> }>();
@@ -1675,71 +1731,135 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
   const handleHighlight = useCallback((ids: Set<string> | null) => setHighlightIds(ids), []);
 
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [hint, setHint] = useState<KanbanDropHint | null>(null);
+  const hintRef = useRef<KanbanDropHint | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  const activeTask = useMemo(() => {
-    if (!activeId) return null;
-    return flat.find((f) => f.task.id === activeId) ?? null;
-  }, [activeId, flat]);
+  const activeTask = useMemo(() => (activeId ? shown.find((t) => t.id === activeId) ?? null : null), [activeId, shown]);
 
-  const handleDragStart = useCallback((event: any) => {
-    const taskId = event.active.data.current?.taskId;
+  // Cards glide from where they were to where they are now (FLIP). Old rects are kept with the
+  // scroll offsets they were measured at, so scrolling between two layouts does not read as movement.
+  const boardRef = useRef<HTMLDivElement>(null);
+  const rectsRef = useRef(new Map<string, { left: number; top: number; column: string; scrollX: number; scrollY: number }>());
+  const dropFromRef = useRef<{ id: string; left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    const bodies = new Map<string, HTMLElement>();
+    board.querySelectorAll<HTMLElement>("[data-kanban-body]").forEach((body) => bodies.set(body.dataset.kanbanBody!, body));
+    const next = new Map<string, { left: number; top: number; column: string; scrollX: number; scrollY: number }>();
+    const dropFrom = dropFromRef.current;
+    dropFromRef.current = null;
+    board.querySelectorAll<HTMLElement>("[data-kanban-card]").forEach((card) => {
+      const id = card.dataset.kanbanCard!;
+      const column = (card.closest("[data-kanban-body]") as HTMLElement | null)?.dataset.kanbanBody ?? "";
+      const rect = card.getBoundingClientRect();
+      next.set(id, { left: rect.left, top: rect.top, column, scrollX: board.scrollLeft, scrollY: bodies.get(column)?.scrollTop ?? 0 });
+      if (activeId) return;
+      let from: { left: number; top: number } | null = null;
+      if (dropFrom?.id === id) from = dropFrom;
+      else {
+        const old = rectsRef.current.get(id);
+        if (old) {
+          from = {
+            left: old.left - (board.scrollLeft - old.scrollX),
+            top: old.top - ((bodies.get(old.column)?.scrollTop ?? old.scrollY) - old.scrollY),
+          };
+        }
+      }
+      if (!from) return;
+      const dx = from.left - rect.left;
+      const dy = from.top - rect.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      card.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+    });
+    rectsRef.current = next;
+  });
+
+  const setDropHint = useCallback((next: KanbanDropHint | null) => {
+    const prev = hintRef.current;
+    const same = prev === next || (!!prev && !!next && prev.kind === next.kind && prev.status === next.status
+      && (prev.kind === "column" || (next.kind === "card" && prev.taskId === next.taskId && prev.place === next.place)));
+    if (same) return;
+    hintRef.current = next;
+    setHint(next);
+  }, []);
+
+  const trackDrop = useCallback((event: DragMoveEvent | DragOverEvent) => {
+    const { over, activatorEvent, delta } = event;
+    const data = over?.data.current as { taskId?: string; status?: Task["status"] } | undefined;
+    if (!over || !data?.status) { setDropHint(null); return; }
+    if (data.taskId) {
+      if (data.taskId === event.active.data.current?.taskId) { setDropHint(null); return; }
+      const pointerY = ("clientY" in activatorEvent ? (activatorEvent as PointerEvent).clientY : over.rect.top) + delta.y;
+      setDropHint({ kind: "card", taskId: data.taskId, status: data.status, place: pointerY < over.rect.top + over.rect.height / 2 ? "before" : "after" });
+    } else {
+      setDropHint({ kind: "column", status: data.status });
+    }
+  }, [setDropHint]);
+
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    const taskId = event.active.data.current?.taskId as string | undefined;
     if (taskId) setActiveId(taskId);
   }, []);
 
-  const handleDragEnd = useCallback(async (event: any) => {
+  const handleDragEnd = useCallback(async (event: DragEndEvent) => {
+    const drop = hintRef.current;
+    hintRef.current = null;
+    setHint(null);
     setActiveId(null);
-    const { active, over } = event;
-    if (!over) return;
-    const taskId = active.data.current?.taskId as string | undefined;
-    if (!taskId) return;
-    const entry = flat.find((f) => f.task.id === taskId);
-    if (!entry) return;
-    const overData = over.data.current as { taskId?: string; status?: Task["status"] } | undefined;
+    const taskId = event.active.data.current?.taskId as string | undefined;
+    const moving = taskId ? shown.find((t) => t.id === taskId) : undefined;
+    if (!drop || !taskId || !moving) return;
 
-    // Dropped onto another card → reorder relative to it (and adopt its column).
-    if (overData?.taskId && overData.taskId !== taskId) {
-      const overTaskId = overData.taskId;
-      const overStatus = overData.status ?? entry.task.status;
-      const overParent = findParentTask(tasks, overTaskId);
-      const siblings = overParent ? overParent.children : tasks;
-      const overIdx = siblings.findIndex((t) => t.id === overTaskId);
-      // Insert before the target. If the dragged card is already the sibling
-      // immediately before it, drop it after instead (predictable toggle).
-      let afterId: string | null = overIdx > 0 ? siblings[overIdx - 1].id : null;
-      if (afterId === taskId) afterId = overTaskId;
-      if (overStatus !== entry.task.status) {
-        await updateTaskUnified(projectId, stageId, taskId, { status: overStatus });
-      }
-      await moveTaskUnified(projectId, stageId, { taskId, newParentId: overParent?.id ?? null, afterId });
-      onReload();
-      return;
+    let move: KanbanPendingMove;
+    if (drop.kind === "card") {
+      move = drop.place === "before"
+        ? { taskId, status: drop.status, beforeId: drop.taskId, afterId: null }
+        : { taskId, status: drop.status, beforeId: null, afterId: drop.taskId };
+    } else {
+      // Empty part of a column: the card goes after that column's last card.
+      const last = [...shown].reverse().find((t) => t.status === drop.status && t.id !== taskId);
+      move = { taskId, status: drop.status, beforeId: null, afterId: last?.id ?? null };
     }
+    const nextOrder = applyKanbanMove(shown, move);
+    const unchanged = moving.status === move.status && nextOrder.every((t, i) => t.id === shown[i].id);
+    if (unchanged) return;
+    const placeChanged = nextOrder.some((t, i) => t.id !== shown[i].id);
 
-    // Dropped onto a column's empty area → status change only.
-    const targetStatus = overData?.status as Task["status"] | undefined;
-    if (targetStatus && entry.task.status !== targetStatus) {
-      await updateTaskUnified(projectId, stageId, taskId, { status: targetStatus });
-      onReload();
+    const translated = event.active.rect.current.translated;
+    if (translated) dropFromRef.current = { id: taskId, left: translated.left, top: translated.top };
+    setPending(move);
+    try {
+      await historyGroup(async () => {
+        if (move.status !== moving.status) await updateTaskUnified(projectId, stageId, taskId, { status: move.status });
+        if (placeChanged && (move.beforeId || move.afterId)) {
+          await moveTaskUnified(projectId, stageId, { taskId, newParentId: parent?.id ?? null, afterId: move.afterId, beforeId: move.beforeId });
+        }
+      });
+    } finally {
+      await onReload();
+      setPending(null);
     }
-  }, [flat, tasks, projectId, stageId, onReload]);
+  }, [shown, parent, projectId, stageId, onReload, historyGroup, updateTaskUnified, moveTaskUnified]);
 
-  const handleDragCancel = useCallback(() => setActiveId(null), []);
+  const handleDragCancel = useCallback(() => { hintRef.current = null; setHint(null); setActiveId(null); }, []);
 
-  // Add a new (empty) task directly into a column — created at the root then
-  // set to the column's status, and focused so its title can be typed in the
-  // detail editor.
+  // Add a new (empty) task directly into a column — created under the shown task (or at the
+  // top level) then set to the column's status, and opened so its title can be typed.
   const handleAddCard = useCallback(async (status: Task["status"]) => {
-    const newTask = await addTaskUnified(projectId, stageId, withGroup({ title: "", parentId: null, afterId: null }, newTaskGroup));
+    const input = { title: "", parentId: parent?.id ?? null, afterId: null };
+    const newTask = await addTaskUnified(projectId, stageId, parent ? input : withGroup(input, newTaskGroup));
     if (status !== newTask.status) {
       await updateTaskUnified(projectId, stageId, newTask.id, { status });
     }
     await onReload();
-    // A card has no inline title field, so a new task opens to be named.
     onOpen(newTask.id);
-  }, [projectId, stageId, onReload, onOpen]);
+  }, [projectId, stageId, onReload, onOpen, parent, newTaskGroup]);
 
-  if (flat.length === 0) {
+  const enter = useCallback((id: string) => onPathChange([...trail.map((t) => t.id), id]), [trail, onPathChange]);
+
+  if (!parent && level.length === 0) {
     return (
       <div
         className="stage-kanban__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
@@ -1748,11 +1868,7 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
         <button
           type="button"
           className="stage-kanban__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
-          onClick={async () => {
-            const newTask = await addTaskUnified(projectId, stageId, withGroup({ title: "", parentId: null, afterId: null }, newTaskGroup));
-            await onReload();
-            onOpen(newTask.id);
-          }}
+          onClick={() => void handleAddCard("todo")}
         >
           <Plus size={14} />
           Add task
@@ -1762,44 +1878,65 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
   }
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
-      <div
-        className="stage-kanban absolute inset-0 overflow-x-auto overflow-y-hidden pt-3 pb-2 px-3 flex gap-2"
-        onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
-      >
-        {columnOrder.map((status) => (
-          <KanbanColumn
-            key={status}
-            status={status}
-            cards={grouped.get(status) ?? []}
-            labelsMap={labelsMap}
-            labels={labels}
-            subtaskCounts={subtaskCounts}
-            focusedTaskId={focusedTaskId}
-            onFocus={onFocus}
-            onContextMenu={onContextMenu}
-            projectId={projectId}
-            stageId={stageId}
-            onReload={onReload}
-            labelDisplayMode={labelDisplayMode}
-            highlightIds={highlightIds}
-            onHighlight={handleHighlight}
-            onOpen={onOpen}
-            liveTitleMap={liveTitleMap}
-            onNewLabel={onNewLabel}
-            onAddCard={handleAddCard}
-          />
-        ))}
+    <DndContext sensors={sensors} collisionDetection={kanbanCollision} onDragStart={handleDragStart} onDragMove={trackDrop} onDragOver={trackDrop} onDragEnd={(e) => void handleDragEnd(e)} onDragCancel={handleDragCancel}>
+      <div className="stage-kanban-view">
+        {trail.length > 0 && (
+          <nav className="stage-kanban__crumbs" aria-label="Board path">
+            <button type="button" className="stage-kanban__crumb" onClick={() => onPathChange([])}>All tasks</button>
+            {trail.map((t, i) => (
+              <span key={t.id} className="stage-kanban__crumb-part">
+                <ChevronRight size={12} className="stage-kanban__crumb-sep" aria-hidden="true" />
+                {i === trail.length - 1 ? (
+                  <span className="stage-kanban__crumb stage-kanban__crumb--current" aria-current="page">{t.title || "Untitled"}</span>
+                ) : (
+                  <button type="button" className="stage-kanban__crumb" onClick={() => onPathChange(trail.slice(0, i + 1).map((x) => x.id))}>{t.title || "Untitled"}</button>
+                )}
+              </span>
+            ))}
+          </nav>
+        )}
+        <div
+          ref={boardRef}
+          className="stage-kanban"
+          onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
+        >
+          {columnOrder.map((status) => (
+            <KanbanColumn
+              key={status}
+              status={status}
+              cards={grouped.get(status) ?? []}
+              labelsMap={labelsMap}
+              labels={labels}
+              subtaskCounts={subtaskCounts}
+              focusedTaskId={focusedTaskId}
+              onFocus={onFocus}
+              onContextMenu={onContextMenu}
+              projectId={projectId}
+              stageId={stageId}
+              onReload={onReload}
+              labelDisplayMode={labelDisplayMode}
+              highlightIds={highlightIds}
+              onHighlight={handleHighlight}
+              onOpen={onOpen}
+              liveTitleMap={liveTitleMap}
+              onNewLabel={onNewLabel}
+              onAddCard={handleAddCard}
+              isDropTarget={!!hint && hint.status === status}
+              dropHint={hint?.kind === "card" && hint.status === status ? { taskId: hint.taskId, place: hint.place } : null}
+              onEnter={enter}
+            />
+          ))}
+        </div>
       </div>
       <DragOverlay dropAnimation={null}>
         {activeTask && (() => {
-          const Icon = STATUS_ICON[activeTask.task.status] ?? Circle;
-          const cls = STATUS_COLOR[activeTask.task.status] ?? "opacity-70";
+          const Icon = STATUS_ICON[activeTask.status] ?? Circle;
+          const cls = STATUS_COLOR[activeTask.status] ?? "opacity-70";
           return (
             <div className="stage-kanban__drag-preview px-2.5 py-1.5 rounded border border-border bg-background shadow-lg max-w-[240px]">
               <div className="flex items-center gap-1.5">
                 <Icon size={14} className={cls} />
-                <span className="truncate">{activeTask.task.title || "Untitled"}</span>
+                <span className="truncate">{activeTask.title || "Untitled"}</span>
               </div>
             </div>
           );
@@ -1849,7 +1986,7 @@ export default function StagesPage({ stageId }: { stageId: string }) {
 }
 
 function StagesPageContent({ stageId }: { stageId: string }) {
-  const { loadStageUnified, updateTaskUnified, listLabelsUnified, createLabelUnified, updateLabelUnified, deleteLabelUnified, resolveStageFilePathUnified, saveFileToStageUnified, deleteStageUnified } = useBoundStageApi();
+  const { loadStageUnified, updateTaskUnified, historyGroup, listLabelsUnified, createLabelUnified, updateLabelUnified, deleteLabelUnified, resolveStageFilePathUnified, saveFileToStageUnified, deleteStageUnified } = useBoundStageApi();
   const ctx = useAppletCtx();
   const isTab = true;
   const [activeRef, setActiveRef] = useState<{ projectId: string; stageId: string } | null>(() => ({ projectId: ctx.projectId ?? "", stageId }));
@@ -1899,6 +2036,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   const [focusedTaskId, setFocusedTaskId] = useAppletUiState<string | null>(ctx, scopedKey(`rp:stageFocused:${stageId}`), null);
+  // The Board's place in the task tree: ids from a top-level task down to the one whose subtasks it shows.
+  const [boardPath, setBoardPath] = useAppletUiState<string[]>(ctx, scopedKey(`rp:stageBoardPath:${stageId}`), []);
   const [popupOpen, setPopupOpen] = useState(false);
   // focusedTaskId is the task shown in the detail; this is the one highlighted in the views.
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -2175,14 +2314,39 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const selectedIds = selection.ids;
   const runBulk = useCallback(async (each: (id: string) => Promise<void>) => {
     try {
-      for (const id of selectedIds) {
-        // A subtask may already be gone with its parent.
-        try { await each(id); } catch (error) { if (!/not.?found/i.test(String(error))) throw error; }
-      }
+      // One undo step for the whole selection.
+      await historyGroup(async () => {
+        for (const id of selectedIds) {
+          // A subtask may already be gone with its parent.
+          try { await each(id); } catch (error) { if (!/not.?found/i.test(String(error))) throw error; }
+        }
+      });
     } finally {
       await reload();
     }
-  }, [selectedIds, reload]);
+  }, [selectedIds, reload, historyGroup]);
+
+  // Cmd/Ctrl+Z undoes the last saved change; Shift+Cmd/Ctrl+Z or Ctrl+Y redoes it.
+  // A text field keeps its own undo.
+  useEffect(() => {
+    const resourceId = ctx.resourceId;
+    if (!resourceId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      const redo = (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey && !event.metaKey);
+      if (key !== "z" && !redo) return;
+      if (isTextEditingTarget(event.target)) return;
+      event.preventDefault();
+      void (redo ? redoHistory(resourceId) : undoHistory(resourceId));
+    };
+    const onApplied = (event: Event) => {
+      if ((event as CustomEvent<{ resourceId?: string }>).detail?.resourceId === resourceId) void reload();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener(HISTORY_APPLIED_EVENT, onApplied);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener(HISTORY_APPLIED_EVENT, onApplied); };
+  }, [ctx.resourceId, reload]);
   const bulkStatus = useCallback((status: string) => {
     void runBulk((id) => taskStore.updateTask(id, { status: status as Task["status"] }));
   }, [runBulk, taskStore]);
@@ -2612,6 +2776,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       liveTitleMap={liveTitleMap}
                       onNewLabel={openNewLabelModal}
                       visibleStatuses={filterStatuses}
+                      path={boardPath}
+                      onPathChange={setBoardPath}
                     />
                   ) : stageViewMode === "list" ? (
                     <TodoListView

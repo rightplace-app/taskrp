@@ -334,11 +334,22 @@ fn insert_after(tasks: &mut Vec<Value>, after_id: Option<&str>, task: Value) {
     }
 }
 
-fn insert_child(tasks: &mut Vec<Value>, parent_id: &str, after_id: Option<&str>, task: Value) -> bool {
+/// Inserts `task` right before `before_id` when that sibling exists, otherwise after `after_id`.
+fn insert_placed(tasks: &mut Vec<Value>, after_id: Option<&str>, before_id: Option<&str>, task: Value) {
+    if let Some(before) = before_id.filter(|b| !b.is_empty()) {
+        if let Some(i) = tasks.iter().position(|t| t["id"] == before) {
+            tasks.insert(i, task);
+            return;
+        }
+    }
+    insert_after(tasks, after_id, task);
+}
+
+fn insert_child(tasks: &mut Vec<Value>, parent_id: &str, after_id: Option<&str>, before_id: Option<&str>, task: Value) -> bool {
     match find_task(tasks, parent_id) {
         None => false,
         Some(parent) => {
-            insert_after(children_mut(parent), after_id, task);
+            insert_placed(children_mut(parent), after_id, before_id, task);
             true
         }
     }
@@ -411,7 +422,7 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
         let mut tasks = take_tasks(&mut stage);
         match parent_id.as_deref().filter(|p| !p.is_empty()) {
             Some(parent) => {
-                if !insert_child(&mut tasks, parent, after_id.as_deref(), task.clone()) {
+                if !insert_child(&mut tasks, parent, after_id.as_deref(), None, task.clone()) {
                     return fail_with("parent_task_not_found", json!({ "parentId": parent }));
                 }
             }
@@ -479,6 +490,7 @@ fn move_task(ctx: &Ctx, params: Value) -> R {
     let task_id = req_str(&input, "taskId")?;
     let new_parent = opt_str(&input, "newParentId")?;
     let after_id = opt_str(&input, "afterId")?;
+    let before_id = opt_str(&input, "beforeId")?;
     let rid = bound_resource(ctx, &o)?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
@@ -502,11 +514,11 @@ fn move_task(ctx: &Ctx, params: Value) -> R {
         };
         match parent {
             Some(parent) => {
-                if !insert_child(&mut tasks, parent, after_id.as_deref(), moved) {
+                if !insert_child(&mut tasks, parent, after_id.as_deref(), before_id.as_deref(), moved) {
                     return fail_with("parent_task_not_found", json!({ "parentId": parent }));
                 }
             }
-            None => insert_after(&mut tasks, after_id.as_deref(), moved),
+            None => insert_placed(&mut tasks, after_id.as_deref(), before_id.as_deref(), moved),
         }
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now_sec());

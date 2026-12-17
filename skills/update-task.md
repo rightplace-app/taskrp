@@ -37,7 +37,7 @@ An empty `input` (`{}`) is rejected, not silently accepted.
 
 - **Use the applet name, not a guessed snake-case tool.** `rprp call rightplace_update_task` is the **project-level** task system (`@rightplace/core:*`), a *different* store — it will not find your stage task and returns "Task <id> not found". Always call `@rightplace/task.updateTask`.
 - **Fields go inside `input`.** `@rightplace/task.updateTask` takes `{ projectId, stageId, taskId, input: { title } }`. Putting `title` at the top level (a sibling of `taskId`) does nothing through the applet method.
-- **Reordering / reparenting is a different verb.** To move a task under another parent or change its order, use `@rightplace/task.moveTask { projectId, stageId, input: { taskId, newParentId?, afterId? } }`, not `updateTask`.
+- **Reordering / reparenting is a different verb.** To move a task under another parent or change its order, use `@rightplace/task.moveTask { projectId, stageId, input: { taskId, newParentId?, afterId?, beforeId? } }` (`beforeId` places it right before that sibling; with neither, it goes last), not `updateTask`.
 - **Deleting** is `@rightplace/task.deleteTask` and ships `defaultEnabled: false` — get user opt-in first.
 
 <!-- pf-test: rename this task -->

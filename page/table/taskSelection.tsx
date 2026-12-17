@@ -59,6 +59,12 @@ export function applySelectionClick(
 }
 
 /** The task ids shown inside `root`, in page order, once each. */
+/** True for keys typed into a text field (input, textarea, rich text), which keep their own handling. */
+export function isTextEditingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el?.closest?.("input,textarea,[contenteditable=true],[contenteditable=''],[contenteditable=plaintext-only]");
+}
+
 export function taskOrderIn(root: ParentNode | null): string[] {
   if (!root) return [];
   const seen = new Set<string>();

@@ -628,6 +628,9 @@
               },
               "afterId": {
                 "type": "string"
+              },
+              "beforeId": {
+                "type": "string"
               }
             },
             "required": [

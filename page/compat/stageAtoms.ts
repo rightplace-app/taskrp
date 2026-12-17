@@ -134,6 +134,8 @@ export interface MoveTaskInput {
   taskId: string;
   newParentId?: string | null;
   afterId?: string | null;
+  /** Places the task right before this sibling (wins over afterId). */
+  beforeId?: string | null;
 }
 
 // ── Constants ────────────────────────────────────────────────────────

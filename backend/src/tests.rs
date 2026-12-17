@@ -180,3 +180,17 @@ fn board_survives_reopen_and_group_rollback() {
     drop(db);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn insert_placed_puts_a_task_before_a_sibling_or_after_one() {
+    let ids = |tasks: &Vec<Value>| tasks.iter().map(|t| t["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let mut tasks = vec![json!({"id":"a"}), json!({"id":"b"})];
+    super::insert_placed(&mut tasks, None, Some("a"), json!({"id":"first"}));
+    assert_eq!(ids(&tasks), ["first", "a", "b"]);
+    super::insert_placed(&mut tasks, Some("a"), None, json!({"id":"mid"}));
+    assert_eq!(ids(&tasks), ["first", "a", "mid", "b"]);
+    super::insert_placed(&mut tasks, Some("a"), Some("missing"), json!({"id":"fallback"}));
+    assert_eq!(ids(&tasks), ["first", "a", "fallback", "mid", "b"]);
+    super::insert_placed(&mut tasks, None, None, json!({"id":"last"}));
+    assert_eq!(ids(&tasks).last().unwrap(), "last");
+}
