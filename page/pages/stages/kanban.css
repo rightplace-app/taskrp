@@ -11,6 +11,8 @@
 
 /* Columns: 25% wider minimum than the former 220px. */
 .stage-kanban__column { min-width: 275px; background: color-mix(in srgb, var(--foreground) 2%, transparent); }
+/* Cards measure their place from the body (offsetParent). */
+.stage-kanban__column-body { position: relative; }
 .stage-kanban__column.is-drop-target { background: color-mix(in srgb, var(--foreground) 6%, transparent); }
 
 /* Cards: the dragged card stays as a faint placeholder; a line shows where it will land. */

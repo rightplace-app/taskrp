@@ -1742,8 +1742,9 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
 
   const activeTask = useMemo(() => (activeId ? shown.find((t) => t.id === activeId) ?? null : null), [activeId, shown]);
 
-  // Cards glide from where they were to where they are now (FLIP). Old rects are kept with the
-  // scroll offsets they were measured at, so scrolling between two layouts does not read as movement.
+  // Cards glide from where they were to where they are now (FLIP). Positions are read from the
+  // layout (offsets inside the column body), not from getBoundingClientRect, so a card that is still
+  // gliding is not measured at its in-between spot; a new move continues from where it is drawn.
   const boardRef = useRef<HTMLDivElement>(null);
   const rectsRef = useRef(new Map<string, { left: number; top: number; column: string; scrollX: number; scrollY: number }>());
   const dropFromRef = useRef<{ id: string; left: number; top: number } | null>(null);
@@ -1757,24 +1758,31 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
     dropFromRef.current = null;
     board.querySelectorAll<HTMLElement>("[data-kanban-card]").forEach((card) => {
       const id = card.dataset.kanbanCard!;
-      const column = (card.closest("[data-kanban-body]") as HTMLElement | null)?.dataset.kanbanBody ?? "";
-      const rect = card.getBoundingClientRect();
-      next.set(id, { left: rect.left, top: rect.top, column, scrollX: board.scrollLeft, scrollY: bodies.get(column)?.scrollTop ?? 0 });
+      const body = card.closest<HTMLElement>("[data-kanban-body]");
+      if (!body) return;
+      const column = body.dataset.kanbanBody!;
+      const bodyRect = body.getBoundingClientRect();
+      const settled = {
+        left: bodyRect.left + body.clientLeft + card.offsetLeft - body.scrollLeft,
+        top: bodyRect.top + body.clientTop + card.offsetTop - body.scrollTop,
+      };
+      next.set(id, { ...settled, column, scrollX: board.scrollLeft, scrollY: body.scrollTop });
       if (activeId) return;
       let from: { left: number; top: number } | null = null;
       if (dropFrom?.id === id) from = dropFrom;
       else {
         const old = rectsRef.current.get(id);
-        if (old) {
-          from = {
-            left: old.left - (board.scrollLeft - old.scrollX),
-            top: old.top - ((bodies.get(old.column)?.scrollTop ?? old.scrollY) - old.scrollY),
-          };
-        }
+        if (!old) return;
+        const oldLeft = old.left - (board.scrollLeft - old.scrollX);
+        const oldTop = old.top - ((bodies.get(old.column)?.scrollTop ?? old.scrollY) - old.scrollY);
+        if (Math.abs(oldLeft - settled.left) < 1 && Math.abs(oldTop - settled.top) < 1) return;
+        // Keep the offset of a glide still running, so the card does not jump back to its start.
+        const drawn = card.getBoundingClientRect();
+        from = { left: oldLeft + (drawn.left - settled.left), top: oldTop + (drawn.top - settled.top) };
       }
-      if (!from) return;
-      const dx = from.left - rect.left;
-      const dy = from.top - rect.top;
+      const dx = from.left - settled.left;
+      const dy = from.top - settled.top;
+      card.getAnimations().forEach((animation) => animation.cancel());
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
       card.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
     });
