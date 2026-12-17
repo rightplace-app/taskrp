@@ -69,3 +69,29 @@
 .comp-task-detail-editor__tab:hover { color: var(--foreground); }
 .comp-task-detail-editor__tab[data-state="active"] { color: var(--foreground); background: transparent; box-shadow: none; }
 .comp-task-detail-editor__tab[data-state="active"]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--foreground); }
+
+/* Header meta row: status, labels, add-label and the last change, on one quiet line. */
+.comp-task-detail-editor__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
+.comp-task-detail-editor__header .comp-task-detail-editor__meta .comp-task-detail-editor__status-trigger {
+  height: 24px; width: auto; min-width: 0; gap: 4px; padding: 0 6px; margin-right: 2px;
+  border-color: transparent; background: transparent; box-shadow: none;
+}
+.comp-task-detail-editor__header .comp-task-detail-editor__meta .comp-task-detail-editor__status-trigger:hover,
+.comp-task-detail-editor__header .comp-task-detail-editor__meta .comp-task-detail-editor__status-trigger[data-state="open"] {
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.comp-task-detail-editor__assigned-label {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px;
+  font-size: 11px; font-weight: 500; cursor: default; user-select: none;
+}
+.comp-task-label-dropdown__trigger {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); opacity: 0.7; cursor: pointer;
+}
+.comp-task-label-dropdown__trigger:hover,
+.comp-task-label-dropdown__trigger[data-state="open"] {
+  opacity: 1; color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.comp-task-detail-editor__timestamp {
+  margin-left: auto; padding-left: 8px; font-size: 11px; color: var(--muted-foreground); white-space: nowrap; cursor: default;
+}

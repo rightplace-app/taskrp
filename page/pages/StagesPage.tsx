@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { useSetAtom } from "jotai";
 import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
-import { STAGE_TASK_TEMPLATE, STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
+import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
 import TextareaAutosize from "react-textarea-autosize";
 import {
@@ -1903,9 +1903,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // focusedTaskId is the task shown in the detail; this is the one highlighted in the views.
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const selectedTaskIdRef = useRef<string | null>(null);
-  // The task "Add label…" assigns the new label to, and the one "Get context" describes.
+  // The task "Add label…" assigns the new label to.
   const labelTargetRef = useRef<string | null>(null);
-  const [promptTaskId, setPromptTaskId] = useState<string | null>(null);
   const focusedTaskIdRef = useRef<string | null>(null);
   const setFocusedStageTask = useSetAtom(focusedStageTaskAtom);
 
@@ -2378,34 +2377,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return { relPath: att.relPath, name: att.name, size: att.size, mime: att.mime };
   }, [activeRef, focusedTaskId, ctx, refreshAttachmentCounts]);
 
-  // Per-task Prompt Templates export — the "Execute task" template rendered by
-  // PromptTemplatesModal via a level-2 generate hook (serializes the one
-  // focused task; done-status comes from the modal's select field).
-  const [taskExportOpen, setTaskExportOpen] = useState(false);
-
-  const handleTargetTask = useCallback(() => {
-    setPromptTaskId(focusedTaskId);
-    setTaskExportOpen(true);
-  }, [focusedTaskId]);
-
-  const promptTask = useMemo(
-    () => (promptTaskId && stage ? findTaskById(stage.tasks, promptTaskId) : null),
-    [promptTaskId, stage],
-  );
-
-  const generateTaskPrompt = useCallback(
-    async (templateId: string, state: PromptTemplateFormState) => {
-      // Not our template (e.g. the auto-injected default) → engine fallback.
-      if (templateId !== STAGE_TASK_TEMPLATE.id) return null;
-      if (!promptTask || !activeRef || !stage) return "";
-      const ds = String(state.fields.doneStatus ?? "review") as Task["status"] | "none";
-      const refMap = await resolveStageRefMap(activeRef.projectId, activeRef.stageId, [promptTask], resolveStageFilePathUnified);
-      const projName = projects.find((p) => p.id === activeRef.projectId)?.name ?? "";
-      // All statuses passed so the single task is always included, whatever its status.
-      return generateStageMarkdown(stage.id, stage.title, activeRef.projectId, projName, [promptTask], EXPORT_STATUS_ORDER, ds, refMap);
-    },
-    [promptTask, activeRef, stage, projects],
-  );
 
   // Insert a stored attachment into the task body (image → <img>, other → file-chip).
   const handleInsertAttachment = useCallback((att: TaskAttachment) => {
@@ -2551,7 +2522,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       onTaskCtxMenu={setTaskCtxMenu}
       onNewLabel={() => { labelTargetRef.current = focusedTaskId; setEditingLabel(null); setShowLabelModal(true); }}
       onEditLabel={(lbl) => { setEditingLabel(lbl); setShowLabelModal(true); }}
-      onTarget={handleTargetTask}
       tab={detailTab}
       onTabChange={setDetailTab}
       resolvedContent={resolvedTaskContent}
@@ -2749,18 +2719,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
           reloadLabels();
           reload();
         }}
-      />
-
-      {/* Per-task Prompt Templates — level-2 generate hook, scoped to one task. */}
-      <PromptTemplatesModal
-        open={taskExportOpen}
-        onClose={() => setTaskExportOpen(false)}
-        title={(promptTask?.title || "Task").trim() || "Task"}
-        templates={[STAGE_TASK_TEMPLATE]}
-        generate={generateTaskPrompt}
-        builtins={buildStandardPromptBuiltins({ appletId: "@rightplace/task", appletName: "Task", projectId: activeRef?.projectId, resourceId: activeRef?.stageId })}
-        availableSkills={STAGE_PROMPT_SKILLS}
-        availableTools={STAGE_PROMPT_TOOLS}
       />
 
       <ContextMenu state={taskCtxMenu} onClose={() => setTaskCtxMenu(null)} />

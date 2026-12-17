@@ -5,12 +5,12 @@ import { useBoundStageApi } from "../../compat/useBoundStageApi";
 // `detailEditorContent` (title textarea, status + labels row, timestamps,
 // Details/Comment/Log/Attachments tabs) so the same editor renders in the
 // page's docked overlays and popup AND the Tasks widget's modal. Page-only
-// affordances (dock switcher menu, Target button, editor view-state) are
+// affordances (dock switcher menu, editor view-state) are
 // optional props; everything else is required.
 
 import type { ComponentProps, ReactNode } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { X, Target, Calendar, Clock, Circle, Plus, Pencil } from "lucide-react";
+import { X, Circle, Plus, Pencil } from "lucide-react";
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
@@ -102,11 +102,12 @@ function TaskLabelDropdown({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="comp-task-label-dropdown__trigger flex items-center justify-center w-4 h-4 opacity-60 hover:opacity-100 transition-opacity"
-          title="Assign labels"
+          className="comp-task-label-dropdown__trigger"
+          title="Add label"
+          aria-label="Add label"
           onClick={(e) => e.stopPropagation()}
         >
-          <Plus size={10} />
+          <Plus size={12} />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -152,6 +153,10 @@ function TaskLabelDropdown({
   );
 }
 
+function formatDateTime(sec: number): string {
+  return new Date(sec * 1000).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 // ── TaskDetailEditor ────────────────────────────────────────────────
 
 type TipTapProps = ComponentProps<typeof TipTapEditor>;
@@ -174,8 +179,6 @@ export interface TaskDetailEditorProps {
   onTaskCtxMenu: (state: ContextMenuState) => void;
   onNewLabel: () => void;
   onEditLabel: (label: Label) => void;
-  /** Target-context button when provided (host-tree only). */
-  onTarget?: () => void;
   tab: string;
   onTabChange: (tab: string) => void;
   resolvedContent: string;
@@ -208,7 +211,6 @@ export default function TaskDetailEditor({
   onTaskCtxMenu,
   onNewLabel,
   onEditLabel,
-  onTarget,
   tab,
   onTabChange,
   resolvedContent,
@@ -259,7 +261,7 @@ export default function TaskDetailEditor({
             </div>
           )}
         </div>
-        <div className="comp-task-detail-editor__status-labels flex items-center gap-1 flex-wrap min-h-6">
+        <div className="comp-task-detail-editor__meta">
           <Select
             value={task.status}
             onValueChange={async (value) => {
@@ -267,7 +269,7 @@ export default function TaskDetailEditor({
               reload();
             }}
           >
-            <SelectTrigger size="sm" className="comp-task-detail-editor__status-trigger h-6 px-2 py-0 min-w-0 w-auto gap-1 border-foreground/10 bg-transparent mr-1">
+            <SelectTrigger size="sm" className="comp-task-detail-editor__status-trigger">
               <SelectValue />
             </SelectTrigger>
             <SelectContent size="sm">
@@ -291,7 +293,7 @@ export default function TaskDetailEditor({
               return (
                 <span
                   key={lid}
-                  className="comp-task-detail-editor__assigned-label inline-flex items-center px-1.5 h-6 text-[10px] font-medium rounded-sm cursor-default select-none"
+                  className="comp-task-detail-editor__assigned-label"
                   style={{
                     backgroundColor: lbl.color + "25",
                     color: labelTextColor(lbl.color),
@@ -334,27 +336,17 @@ export default function TaskDetailEditor({
               onNewLabel={onNewLabel}
               onEditLabel={onEditLabel}
             />
+          {task.createdAt ? (
+            <span
+              className="comp-task-detail-editor__timestamp"
+              title={`Created ${formatDateTime(task.createdAt)}${task.updatedAt ? `\nUpdated ${formatDateTime(task.updatedAt)}` : ""}`}
+            >
+              {task.updatedAt && task.updatedAt !== task.createdAt
+                ? `Updated ${relativeTime(task.updatedAt)}`
+                : `Created ${relativeTime(task.createdAt)}`}
+            </span>
+          ) : null}
         </div>
-        {(task.createdAt || task.updatedAt) && (
-          <div className="comp-task-detail-editor__timestamps flex items-center gap-4 pb-1 text-[11px] text-muted-foreground opacity-70">
-            {task.createdAt && (
-              <span className="inline-flex items-center gap-1"><Calendar size={9} className="shrink-0" />{new Date(task.createdAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
-            )}
-            {task.updatedAt && task.updatedAt !== task.createdAt && (
-              <span className="inline-flex items-center gap-1"><Clock size={9} className="shrink-0" />{relativeTime(task.updatedAt)}</span>
-            )}
-            {onTarget && (
-              <button
-                type="button"
-                className="comp-task-detail-editor__target-btn inline-flex items-center justify-center shrink-0 cursor-pointer ml-auto opacity-50 hover:opacity-100 hover:text-blue-500"
-                title="Target context for this task"
-                onClick={onTarget}
-              >
-                <Target size={12} />
-              </button>
-            )}
-          </div>
-        )}
       </div>
       {/* ── Tabbed content (Details + embedded resource tabs) ── */}
       <Tabs value={tab} onValueChange={onTabChange} className="comp-task-detail-editor__tabs flex-1 flex flex-col min-h-0">
