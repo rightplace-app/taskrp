@@ -24,6 +24,7 @@ import type { Resource } from "../host-stubs/use-resource.js";
 import type { AppletCtx, Workspace } from "@rightplace/applet-sdk/v2";
 import { importDrop, openStageFile, stageFileUrl } from "../host.js";
 import LabelModal from "./stages/LabelModal";
+import LabelsSettings from "./stages/LabelsSettings";
 import TaskDetailEditor, { labelTextColor, relativeTime } from "./stages/TaskDetailEditor";
 import CommentPanel from "./stages/CommentPanel";
 import LogPanel from "./stages/LogPanel";
@@ -41,6 +42,7 @@ import { countTasks } from "../table/buildRows";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
 import "./stages/kanban.css";
+import "./stages/todo-list.css";
 import { TaskSkeleton, viewModeKey } from "./stages/TaskSkeleton";
 import { applyKanbanMove, type KanbanPendingMove } from "./stages/kanbanMove";
 import { HISTORY_APPLIED_EVENT, redoHistory, undoHistory } from "../compat/taskHistory";
@@ -1220,7 +1222,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   return (
     <DndContext sensors={listDndSensors} collisionDetection={closestCenter} onDragEnd={handleListDragEnd}>
     <div
-      className="stage-todo absolute inset-0 overflow-y-auto pt-3 pb-4 px-4 flex flex-col gap-1"
+      className="stage-todo absolute inset-0 overflow-y-auto"
       onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
     >
       {TODO_STATUS_ORDER.map((status) => {
@@ -1233,15 +1235,17 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
           <div key={status} className="stage-todo__group">
             <button
               type="button"
-              className="stage-todo__group-header flex items-center gap-1.5 w-full px-3 py-1.5 rounded text-left bg-foreground/[0.04] hover:bg-foreground/[0.06]"
+              className="stage-todo__group-header"
+              aria-expanded={isOpen}
               onClick={() => toggleSection(status)}
             >
-              <ChevronRight size={14} className={`shrink-0 opacity-70 ${isOpen ? "rotate-90" : ""}`} />
-              <span className="stage-todo__group-label opacity-70">{TODO_STATUS_LABEL[status]}</span>
-              <span className="stage-todo__group-count opacity-70 ml-auto tabular-nums text-[10px] bg-foreground/[0.06] rounded px-1 py-px">{items.length}</span>
+              <ChevronRight size={14} className={`stage-todo__group-chevron${isOpen ? " is-open" : ""}`} />
+              <Icon size={14} className={`stage-todo__group-icon shrink-0 ${cls}`} />
+              <span className="stage-todo__group-label">{TODO_STATUS_LABEL[status]}</span>
+              <span className="stage-todo__group-count">{items.length}</span>
             </button>
             {isOpen && (
-              <div className="stage-todo__group-items flex flex-col">
+              <div className="stage-todo__group-items">
                 {items.map(({ task, parentTitle, parentId, ancestors, depth, numberPrefix }, idx) => {
                   const rootId = ancestors.length > 0 ? ancestors[0].id : task.id;
                   const prevRootId = idx > 0
@@ -1254,8 +1258,8 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
                   const hideBreadcrumb = depth > 0 && parentId != null && items.slice(0, idx).some((it) => it.task.id === parentId);
                   return (
                     <div key={task.id}>
-                      {showParentDivider && <div className="stage-todo__group-divider mx-3 border-t border-border" />}
-                      {showChildDotted && <div className="stage-todo__child-divider mx-3 border-t border-dashed border-border/50" style={{ marginLeft: `${12 + depth * 20}px` }} />}
+                      {showParentDivider && <div className="stage-todo__group-divider" />}
+                      {showChildDotted && <div className="stage-todo__child-divider" style={{ marginLeft: `${12 + depth * 20}px` }} />}
                       <TodoItem
                     task={task}
                     parentTitle={parentTitle}
@@ -2630,6 +2634,14 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     reloadLabels();
   }, [activeRef?.projectId]);
 
+  // Labels edited in the Task settings (another frame) reach the board here.
+  useEffect(() => {
+    return ctx.views?.on("stage-settings-changed", (data) => {
+      const detail = data as { resourceId?: string; labels?: boolean } | null;
+      if (detail && detail.resourceId === ctx.resourceId && detail.labels) void reloadLabels();
+    });
+  }, [ctx, ctx.resourceId, reloadLabels]);
+
   // Load resources — for default (global) tasks load from all projects, otherwise from active project
   useEffect(() => {
     if (!activeRef) {
@@ -3222,9 +3234,10 @@ interface StageSettingsSectionProps {
   onDeleted: () => void;
   labelDisplayMode: "dots" | "badges";
   onLabelDisplayModeChange: (mode: "dots" | "badges") => void;
+  onLabelsChanged: () => void;
 }
 
-export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDeleted, labelDisplayMode, onLabelDisplayModeChange }: StageSettingsSectionProps) {
+export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDeleted, labelDisplayMode, onLabelDisplayModeChange, onLabelsChanged }: StageSettingsSectionProps) {
   const { updateStageUnified, deleteStageUnified } = useBoundStageApi();
   const [title, setTitle] = useState(stage.title);
   const [description, setDescription] = useState(stage.description || "");
@@ -3285,53 +3298,26 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
     }
   }, [projectId, stageId, stage.title, confirm, onDeleted]);
 
-  const createdDate = new Date(stage.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
-  const updatedDate = new Date(stage.updatedAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  // The board stores seconds; a Date takes milliseconds.
+  const toDate = (value: number) => new Date(value < 1e12 ? value * 1000 : value);
+  const dateOptions: Intl.DateTimeFormatOptions = { year: "numeric", month: "long", day: "numeric" };
+  const createdDate = toDate(stage.createdAt).toLocaleDateString(undefined, dateOptions);
+  const updatedDate = toDate(stage.updatedAt).toLocaleDateString(undefined, dateOptions);
 
   return (
-    <div className="comp-stage-settings space-y-6">
-      {/* Overview */}
-      <div className="comp-stage-settings__overview rounded-lg border border-border bg-card p-4 space-y-3">
-        <h4 className="comp-stage-settings__section-title text-xs font-medium opacity-70">
-          Overview
-        </h4>
-        <div className="comp-stage-settings__overview-grid grid grid-cols-2 gap-3">
-          <div className="comp-stage-settings__overview-item space-y-0.5">
-            <span className="comp-stage-settings__overview-label text-xs text-muted-foreground">Created</span>
-            <p className="comp-stage-settings__overview-value">{createdDate}</p>
-          </div>
-          <div className="comp-stage-settings__overview-item space-y-0.5">
-            <span className="comp-stage-settings__overview-label text-xs text-muted-foreground">Last updated</span>
-            <p className="comp-stage-settings__overview-value">{updatedDate}</p>
-          </div>
-          <div className="comp-stage-settings__overview-item space-y-0.5">
-            <span className="comp-stage-settings__overview-label text-xs text-muted-foreground">Tasks</span>
-            <p className="comp-stage-settings__overview-value">{stage.tasks.length}</p>
-          </div>
-          <div className="comp-stage-settings__overview-item space-y-0.5">
-            <span className="comp-stage-settings__overview-label text-xs text-muted-foreground">Slug</span>
-            <p className="comp-stage-settings__overview-value opacity-70">{stage.slug}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* General settings */}
-      <div className="comp-stage-settings__general rounded-lg border border-border bg-card p-4 space-y-4">
-        <h4 className="comp-stage-settings__section-title text-xs font-medium opacity-70">
-          General
-        </h4>
-
-        <div className="comp-stage-settings__field space-y-1.5">
-          <label className="comp-stage-settings__label text-xs text-muted-foreground">Name</label>
+    <div className="comp-stage-settings">
+      <section className="comp-stage-settings__section comp-stage-settings__general">
+        <h3 className="comp-stage-settings__heading">General</h3>
+        <div className="comp-stage-settings__field">
+          <label className="comp-stage-settings__label">Board name</label>
           <Input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Board name"
           />
         </div>
-
-        <div className="comp-stage-settings__field space-y-1.5">
-          <label className="comp-stage-settings__label text-xs text-muted-foreground">Description</label>
+        <div className="comp-stage-settings__field">
+          <label className="comp-stage-settings__label">Description</label>
           <TextareaAutosize
             className="comp-stage-settings__textarea flex w-full rounded-md border border-input bg-background px-3 py-2 ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 resize-none"
             value={description}
@@ -3345,33 +3331,30 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
             spellCheck={false}
           />
         </div>
-
-        {error && (
-          <p className="comp-stage-settings__error rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        {success && (
-          <p className="comp-stage-settings__success rounded-md bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
-            Settings saved.
-          </p>
-        )}
-
-        <div className="flex justify-end">
+        {error && <p className="comp-stage-settings__error" role="alert">{error}</p>}
+        {success && <p className="comp-stage-settings__success" role="status">Settings saved.</p>}
+        <div className="comp-stage-settings__actions">
           <Button size="sm" disabled={!isDirty || !title.trim() || saving} onClick={handleSave}>
             {saving ? <Loader2 size={13} className="animate-spin" /> : null}
             {saving ? "Saving..." : "Save"}
           </Button>
         </div>
-      </div>
+        <dl className="comp-stage-settings__facts">
+          <div className="comp-stage-settings__fact"><dt>Created</dt><dd>{createdDate}</dd></div>
+          <div className="comp-stage-settings__fact"><dt>Last updated</dt><dd>{updatedDate}</dd></div>
+          <div className="comp-stage-settings__fact"><dt>Tasks</dt><dd>{countTasks(stage.tasks)}</dd></div>
+        </dl>
+      </section>
 
-      {/* Display */}
-      <div className="comp-stage-settings__display rounded-lg border border-border bg-card p-4 space-y-4">
-        <h4 className="comp-stage-settings__section-title text-xs font-medium opacity-70">
-          Display
-        </h4>
-        <div className="comp-stage-settings__field space-y-1.5">
-          <label className="comp-stage-settings__label text-xs text-muted-foreground">Label style</label>
+      <section className="comp-stage-settings__section comp-stage-settings__labels">
+        <h3 className="comp-stage-settings__heading">Labels</h3>
+        <LabelsSettings projectId={projectId} onChanged={onLabelsChanged} />
+      </section>
+
+      <section className="comp-stage-settings__section comp-stage-settings__display">
+        <h3 className="comp-stage-settings__heading">Display</h3>
+        <div className="comp-stage-settings__field">
+          <label className="comp-stage-settings__label">Label style</label>
           <Select value={labelDisplayMode} onValueChange={(v) => onLabelDisplayModeChange(v as "dots" | "badges")}>
             <SelectTrigger className="comp-stage-settings__select w-48">
               <SelectValue />
@@ -3382,16 +3365,11 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
             </SelectContent>
           </Select>
         </div>
-      </div>
+      </section>
 
-      {/* Danger zone */}
-      <div className="comp-stage-settings__danger rounded-lg border border-destructive/20 p-4 space-y-3">
-        <div>
-          <p className="comp-stage-settings__danger-title text-xs font-semibold text-destructive">Danger Zone</p>
-          <p className="comp-stage-settings__danger-desc text-xs opacity-70 mt-0.5">
-            Permanently delete this board and all its tasks.
-          </p>
-        </div>
+      <section className="comp-stage-settings__section comp-stage-settings__danger">
+        <h3 className="comp-stage-settings__heading comp-stage-settings__heading--danger">Danger zone</h3>
+        <p className="comp-stage-settings__hint">Permanently delete this board and all its tasks.</p>
         <Button
           variant="outline"
           size="sm"
@@ -3402,7 +3380,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
           {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
           {deleting ? "Deleting..." : "Delete board"}
         </Button>
-      </div>
+      </section>
     </div>
   );
 }

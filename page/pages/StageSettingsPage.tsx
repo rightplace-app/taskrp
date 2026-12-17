@@ -1,5 +1,5 @@
-// The Task settings, shown in the resource settings screen (the "Settings" section the host mounts
-// from this applet's manifest tabs). They are the same StageSettingsSection the narrow "Task settings"
+// The Task settings: the "Board" section of the resource settings screen, which the host mounts
+// full height from this applet's manifest tabs (`board`, mountApplet). They are the same StageSettingsSection the narrow "Task settings"
 // modal showed, with the same data calls and the same storage:
 //   - name and description: `@rightplace/task.update`; delete: `@rightplace/task.delete`
 //   - label style: applet UI state `rp:labelDisplay:<stageId>:resource:<resourceId>`
@@ -9,6 +9,7 @@ import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { StageSettingsSection } from "./StagesPage";
+import "./stages/stage-settings.css";
 
 type LabelMode = "dots" | "badges";
 type Stage = Awaited<ReturnType<ReturnType<typeof useBoundStageApi>["loadStageUnified"]>>;
@@ -68,6 +69,10 @@ export default function StageSettingsPage() {
     announce("stage-settings-deleted", {});
   }, [announce]);
 
+  const onLabelsChanged = useCallback(() => {
+    announce("stage-settings-changed", { labels: true });
+  }, [announce]);
+
   const onLabelDisplayModeChange = useCallback((mode: LabelMode) => {
     setLabelDisplayModeRaw(mode);
     if (labelKey) void setAppletUiState<string>(ctx, labelKey, mode);
@@ -78,8 +83,8 @@ export default function StageSettingsPage() {
   if (deleted) return <div className="comp-stage-settings-page__deleted" role="status">This Task was deleted.</div>;
   if (!stageId || !stage) return <div className="comp-stage-settings-page__loading" role="status">Loading Task…</div>;
   return (
-    <div className="comp-stage-settings-page absolute inset-0 overflow-y-auto bg-background px-6 py-4">
-      <div className="comp-stage-settings-page__content mx-auto max-w-3xl">
+    <div className="comp-stage-settings-page">
+      <div className="comp-stage-settings-page__content">
         <StageSettingsSection
           projectId={projectId}
           stageId={stageId}
@@ -88,6 +93,7 @@ export default function StageSettingsPage() {
           onDeleted={onDeleted}
           labelDisplayMode={labelDisplayMode}
           onLabelDisplayModeChange={onLabelDisplayModeChange}
+          onLabelsChanged={onLabelsChanged}
         />
       </div>
     </div>

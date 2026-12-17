@@ -38,7 +38,11 @@
       "id": "agent"
     },
     {
-      "id": "settings",
+      "id": "settings"
+    },
+    {
+      "id": "board",
+      "label": "Board",
       "mountApplet": true
     }
   ],

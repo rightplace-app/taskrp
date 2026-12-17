@@ -76,16 +76,16 @@ async function renderPage(ctx: ReturnType<typeof fakeCtx>) {
 }
 
 describe("Task settings in the resource settings screen", () => {
-  it("declares the Settings section in the manifest like the other applets that mount their settings", () => {
+  it("declares its own Board section (full height in the settings window), keeping the host's Settings", () => {
     const manifest = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../applet.json"), "utf8"));
-    expect(manifest.tabs).toEqual([{ id: "content", label: "Browse" }, { id: "agent" }, { id: "settings", mountApplet: true }]);
+    expect(manifest.tabs).toEqual([{ id: "content", label: "Browse" }, { id: "agent" }, { id: "settings" }, { id: "board", label: "Board", mountApplet: true }]);
   });
 
   it("keeps the board as the main view: the host renders only tabs[0] in the resource view and honours a declared tabs[] verbatim, so it must be content", () => {
     const manifest = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../applet.json"), "utf8"));
     expect(manifest.tabs[0]).toEqual({ id: "content", label: "Browse" });
-    // Agent stays reachable (resource settings modal) and Settings mounts the applet's own body.
-    expect(manifest.tabs.map((tab: { id: string }) => tab.id)).toEqual(["content", "agent", "settings"]);
+    // Agent and the host's Settings stay reachable; Board mounts the applet's own settings body.
+    expect(manifest.tabs.map((tab: { id: string }) => tab.id)).toEqual(["content", "agent", "settings", "board"]);
   });
 
   it("loads the board through the same methods the modal used and shows the settings", async () => {

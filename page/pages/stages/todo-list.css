@@ -1,0 +1,65 @@
+/* List view (TodoListView). Plain CSS: the iframe tier may not carry arbitrary Tailwind. */
+.stage-todo {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px 20px 24px;
+}
+
+.stage-todo__group {
+  display: flex;
+  flex-direction: column;
+}
+
+.stage-todo__group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px 6px 4px;
+  margin-bottom: 2px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklch, var(--foreground), transparent 90%);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+}
+
+.stage-todo__group-chevron {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.stage-todo__group-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.stage-todo__group-label {
+  font-weight: 600;
+}
+
+.stage-todo__group-count {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-todo__group-header:hover {
+  background: color-mix(in oklch, var(--foreground), transparent 96%);
+}
+
+.stage-todo__group-items {
+  display: flex;
+  flex-direction: column;
+}
+
+.stage-todo__group-divider {
+  margin: 0 12px;
+  border-top: 1px solid color-mix(in oklch, var(--foreground), transparent 94%);
+}
+
+.stage-todo__child-divider {
+  margin-right: 12px;
+  border-top: 1px dashed color-mix(in oklch, var(--foreground), transparent 92%);
+}

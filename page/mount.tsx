@@ -38,7 +38,7 @@ export function mount(container: HTMLElement, ctx: MountCtxLike): MountReturn {
   setFrameCtx(ctx);
   // The host owns the generic settings shell; Task supplies its Settings body (manifest tabs).
   if (ctx.tabPath === "agent" || ctx.tabPath === "automate") return { unmount: () => {} };
-  const content = ctx.tabPath === "settings" ? createElement(StageSettingsPage) : createElement(StageResource, { ctx });
+  const content = ctx.tabPath === "board" || ctx.tabPath === "settings" ? createElement(StageSettingsPage) : createElement(StageResource, { ctx });
   const root: Root = createRoot(container);
   root.render(createElement(Provider, null, createElement(ConfirmProvider, null, createElement(AppletCtxProvider, { value: ctx, children: content }))));
   return { unmount: async () => { root.unmount(); await flushAppletUiState(ctx); } };

@@ -1,0 +1,173 @@
+/* Task settings (StageSettingsPage / StageSettingsSection): flat sections, no cards,
+   so the page reads as part of the host's settings window. */
+.comp-stage-settings-page {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  background: var(--background);
+}
+
+.comp-stage-settings-page__content {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+}
+
+.comp-stage-settings {
+  display: flex;
+  flex-direction: column;
+}
+
+.comp-stage-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 0;
+  border-top: 1px solid color-mix(in oklch, var(--foreground), transparent 90%);
+}
+
+.comp-stage-settings__section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.comp-stage-settings__heading {
+  margin: 0;
+  font-weight: 600;
+}
+
+.comp-stage-settings__heading--danger {
+  color: var(--destructive);
+}
+
+.comp-stage-settings__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.comp-stage-settings__label,
+.comp-stage-settings__hint {
+  color: var(--muted-foreground);
+}
+
+.comp-stage-settings__hint {
+  margin: -6px 0 0;
+}
+
+.comp-stage-settings__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.comp-stage-settings__error,
+.comp-stage-settings__success {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.comp-stage-settings__error {
+  color: var(--destructive);
+  background: color-mix(in oklch, var(--destructive), transparent 90%);
+}
+
+.comp-stage-settings__success {
+  color: oklch(0.6 0.15 155);
+  background: color-mix(in oklch, oklch(0.6 0.15 155), transparent 90%);
+}
+
+.comp-stage-settings__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.comp-stage-settings__fact {
+  display: flex;
+  gap: 6px;
+}
+
+.comp-stage-settings__fact dd {
+  margin: 0;
+  color: var(--foreground);
+}
+
+.comp-stage-settings__delete-btn {
+  align-self: flex-start;
+}
+
+/* Labels */
+.comp-stage-labels-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.comp-stage-labels-settings__list {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comp-stage-labels-settings__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
+}
+
+.comp-stage-labels-settings__item:hover {
+  background: color-mix(in oklch, var(--foreground), transparent 96%);
+}
+
+.comp-stage-labels-settings__dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+}
+
+.comp-stage-labels-settings__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comp-stage-labels-settings__edit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.comp-stage-labels-settings__edit:hover {
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--foreground), transparent 92%);
+}
+
+.comp-stage-labels-settings__empty,
+.comp-stage-labels-settings__error {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.comp-stage-labels-settings__error {
+  color: var(--destructive);
+}
