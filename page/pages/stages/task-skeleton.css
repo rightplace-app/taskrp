@@ -1,0 +1,49 @@
+/* Loading placeholder shaped like the Table, List or Board the board opens in. */
+.comp-task-skeleton { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--background); }
+
+.comp-task-skeleton__bar,
+.comp-task-skeleton__dot,
+.comp-task-skeleton__box {
+  display: inline-block; flex: none; border-radius: 4px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--foreground) 7%, transparent) 0%,
+    color-mix(in srgb, var(--foreground) 12%, transparent) 50%,
+    color-mix(in srgb, var(--foreground) 7%, transparent) 100%);
+  background-size: 200% 100%;
+  animation: comp-task-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.comp-task-skeleton__bar { height: 10px; }
+.comp-task-skeleton__bar--small { height: 8px; }
+.comp-task-skeleton__bar--field { height: 24px; border-radius: 6px; }
+.comp-task-skeleton__bar--end { margin-left: auto; }
+.comp-task-skeleton__dot { width: 12px; height: 12px; border-radius: 50%; }
+.comp-task-skeleton__box { width: 13px; height: 13px; border-radius: 3px; }
+@keyframes comp-task-skeleton-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .comp-task-skeleton__bar, .comp-task-skeleton__dot, .comp-task-skeleton__box { animation: none; }
+}
+
+.comp-task-skeleton__toolbar { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+
+/* Table */
+.comp-task-skeleton__table { flex: 1; min-height: 0; margin-top: 12px; border-top: 1px solid var(--border); }
+.comp-task-skeleton__table-row { display: flex; align-items: stretch; height: 32px; border-bottom: 1px solid var(--border); }
+.comp-task-skeleton__table-row--head { background: color-mix(in srgb, var(--foreground) 3%, transparent); }
+.comp-task-skeleton__cell { display: flex; align-items: center; gap: 6px; padding: 0 12px; border-right: 1px solid var(--border); }
+.comp-task-skeleton__cell--check { justify-content: center; width: 32px; padding: 0; }
+.comp-task-skeleton__cell--title { width: 380px; padding-left: 32px; }
+.comp-task-skeleton__cell--status { width: 150px; }
+.comp-task-skeleton__cell--labels { width: 240px; }
+.comp-task-skeleton__cell--updated { width: 130px; }
+
+/* List */
+.comp-task-skeleton__list { flex: 1; min-height: 0; padding: 12px 16px; }
+.comp-task-skeleton__list-section + .comp-task-skeleton__list-section { margin-top: 16px; }
+.comp-task-skeleton__list-heading { display: flex; align-items: center; gap: 8px; height: 28px; }
+.comp-task-skeleton__list-row { display: flex; align-items: center; gap: 10px; height: 32px; padding-left: 8px; }
+
+/* Board */
+.comp-task-skeleton__board { display: flex; flex: 1; gap: 8px; min-height: 0; padding: 12px 12px 8px; overflow: hidden; }
+.comp-task-skeleton__column { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 275px; padding: 0 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--foreground) 2%, transparent); }
+.comp-task-skeleton__column-head { display: flex; align-items: center; gap: 8px; height: var(--toolbar-height); padding: 0 6px; }
+.comp-task-skeleton__card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); }

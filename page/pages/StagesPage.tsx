@@ -41,6 +41,7 @@ import { countTasks } from "../table/buildRows";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
 import "./stages/kanban.css";
+import { TaskSkeleton, viewModeKey } from "./stages/TaskSkeleton";
 import { applyKanbanMove, type KanbanPendingMove } from "./stages/kanbanMove";
 import { HISTORY_APPLIED_EVENT, redoHistory, undoHistory } from "../compat/taskHistory";
 import { OpenTaskButton } from "../table/OpenTaskButton";
@@ -2131,7 +2132,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     const taskId = focusedTaskIdRef.current;
     if (taskId) void setAppletUiState<string>(ctx, scopedKey(TASK_TAB_PREFIX + taskId), tab);
   }, [ctx]);
-  const [savedViewMode, setStageViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, `rp:stageViewMode:${ctx.resourceId}`, "table");
+  const [savedViewMode, setStageViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, viewModeKey(ctx.resourceId), "table");
   // The Table is the default. A saved "todo" is the old List view's name and default value, so it counts as no choice (resolveViewMode); List is stored as "list".
   const stageViewMode = resolveViewMode(savedViewMode);
   const pendingContentSaveRef = useRef<(() => void) | null>(null);
@@ -2729,7 +2730,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       {dropError && <div className="page-stages__drop-error" role="alert">{dropError}</div>}
       {activityError && <div className="page-stages__activity-error" role="alert">{activityError}</div>}
       {!hasStageLoaded ? (
-        <div className="page-stages__loading" role={loadError ? "alert" : "status"}>{loadError || "Loading Task…"}</div>
+        loadError
+          ? <div className="page-stages__loading" role="alert">{loadError}</div>
+          : <TaskSkeleton mode={stageViewMode} />
       ) : (
         /* Stage editor — tab layout matching resource detail page */
         <Tabs value={activeTab} onValueChange={setActiveTab} className="page-stages__editor flex flex-col flex-1 overflow-hidden">

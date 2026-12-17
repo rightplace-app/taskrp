@@ -8,6 +8,7 @@ import StagesPage from "./pages/StagesPage";
 import { setTaskCtx } from "./host.js";
 import { setFrameCtx } from "./host-stubs/frame-ctx.js";
 import StageSettingsPage from "./pages/StageSettingsPage";
+import { TaskSkeleton, useStoredViewMode } from "./pages/stages/TaskSkeleton";
 
 export interface MountReturn { unmount: () => void | Promise<void> }
 interface MountCtxLike extends AppletCtx { tabPath?: string }
@@ -15,6 +16,8 @@ interface MountCtxLike extends AppletCtx { tabPath?: string }
 function StageResource({ ctx }: { ctx: MountCtxLike }) {
   const [stageId, setStageId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Read the stored view while the board starts, so the placeholder has its shape.
+  const viewMode = useStoredViewMode(ctx as unknown as Parameters<typeof useStoredViewMode>[0]);
   useEffect(() => {
     let current = true;
     if (!ctx.resourceId) { setError("Task applet is unavailable."); return; }
@@ -26,7 +29,7 @@ function StageResource({ ctx }: { ctx: MountCtxLike }) {
     return () => { current = false; };
   }, [ctx]);
   if (error) return <div className="comp-stage-applet__error" role="alert">{error}</div>;
-  if (!stageId) return <div className="comp-stage-applet__loading">Loading Task…</div>;
+  if (!stageId) return <TaskSkeleton mode={viewMode} />;
   return <StagesPage stageId={stageId} />;
 }
 
