@@ -1534,7 +1534,7 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
   return (
     <div
       ref={setNodeRef}
-      className={`stage-kanban__column flex flex-col min-w-[220px] flex-1 rounded-lg ${isOver ? "bg-foreground/[0.06]" : "bg-foreground/[0.02]"}`}
+      className={`stage-kanban__column flex flex-col flex-1 rounded-lg ${isOver ? "bg-foreground/[0.06]" : "bg-foreground/[0.02]"}`}
     >
       <div
         className="stage-kanban__column-header flex items-center gap-1.5 px-3 shrink-0"
