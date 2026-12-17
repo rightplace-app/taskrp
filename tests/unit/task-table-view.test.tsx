@@ -92,7 +92,7 @@ async function show(over: Partial<Omit<Parameters<typeof TaskTableView>[0], "gro
   await act(async () => {
     root.render(
       <Page tasks={tree} allTasks={tree} filtering={false} focusedTaskId={null} labels={labels} labelsMap={{ l1: labels[0] }}
-        statuses={statuses} store={store} promptTarget={null} {...handlers} {...over} />,
+        statuses={statuses} store={store} {...handlers} {...over} />,
     );
   });
 }

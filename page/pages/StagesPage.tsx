@@ -1,7 +1,7 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
-import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, Target, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
 import { STAGE_TASK_TEMPLATE, STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter } from "@dnd-kit/core";
@@ -353,25 +353,6 @@ function useAttachmentCount(taskId: string): number {
   return useContext(AttachmentCountContext).get(taskId) ?? 0;
 }
 
-// ── "Get context" wiring — the stage board provides an opener so any task
-// card's context menu can add a top "Get context" item (opens the item-scope
-// Prompt Templates modal) without prop-threading. See the context-menu
-// pattern skill.
-const StagePromptTargetContext = createContext<((taskId: string) => void) | null>(null);
-function useStagePromptTarget() { return useContext(StagePromptTargetContext); }
-/** Build the shared top-of-menu "Get context" entries (item + separator), or
- *  [] when no opener is provided. */
-function getContextMenuItems(
-  open: ((taskId: string) => void) | null,
-  taskId: string,
-): ContextMenuItem[] {
-  if (!open) return [];
-  return [
-    { label: "Get context", icon: Target, onAction: () => open(taskId) },
-    { label: "", separator: true, onAction: () => {} },
-  ];
-}
-
 /** Paperclip indicator — shown when a task has >=1 attachment (same icon as the email applet). */
 function AttachmentBadge({ taskId }: { taskId: string }) {
   const count = useAttachmentCount(taskId);
@@ -677,7 +658,6 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
   const [localTitle, setLocalTitle] = useState(task.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isDone = task.status === "done";
-  const promptTarget = useStagePromptTarget();
   // Drag-to-reorder: grip handle is the draggable, the whole row is the drop
   // target (distinct id namespaces so the two registrations don't collide).
   const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({ id: `todo-${task.id}`, data: { taskId: task.id } });
@@ -738,7 +718,6 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
           x: e.clientX,
           y: e.clientY,
           items: [
-            ...getContextMenuItems(promptTarget, task.id),
             {
               label: taskIsDone ? "Mark as Todo" : "Mark as Done",
               icon: taskIsDone ? Circle : CheckCircle2,
@@ -1338,7 +1317,6 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
     id: `kanban-${task.id}`,
     data: { taskId: task.id },
   });
-  const promptTarget = useStagePromptTarget();
   // Also a drop target so a dragged card can be dropped onto this one to
   // reorder relative to it (distinct id namespace avoids colliding with the
   // draggable registration above).
@@ -1370,7 +1348,6 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           x: e.clientX,
           y: e.clientY,
           items: [
-            ...getContextMenuItems(promptTarget, task.id),
             {
               label: taskIsDone ? "Mark as Todo" : "Mark as Done",
               icon: taskIsDone ? Circle : CheckCircle2,
@@ -2411,13 +2388,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setTaskExportOpen(true);
   }, [focusedTaskId]);
 
-  // Opener provided to task cards so their context-menu "Get context" item
-  // opens the item-scope modal for the right-clicked task.
-  const openTaskPrompt = useCallback((taskId: string) => {
-    setPromptTaskId(taskId);
-    setTaskExportOpen(true);
-  }, []);
-
   const promptTask = useMemo(
     () => (promptTaskId && stage ? findTaskById(stage.tasks, promptTaskId) : null),
     [promptTaskId, stage],
@@ -2604,7 +2574,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   ) : null;
 
   return (
-    <StagePromptTargetContext.Provider value={openTaskPrompt}>
+    <>
     <CommentSummaryContext.Provider value={commentSummaryMap}>
     <AttachmentCountContext.Provider value={attachmentCountMap}>
     <div className="page-stages flex flex-col h-full bg-background">
@@ -2706,7 +2676,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       statuses={TABLE_STATUSES}
                       liveTitleMap={liveTitleMap}
                       store={taskStore}
-                      promptTarget={openTaskPrompt}
                       onFocus={selectTask}
                       onUnfocus={closeDetail}
                       onOpen={openTask}
@@ -2811,7 +2780,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     </div>
     </AttachmentCountContext.Provider>
     </CommentSummaryContext.Provider>
-    </StagePromptTargetContext.Provider>
+    </>
   );
 }
 

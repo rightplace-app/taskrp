@@ -39,8 +39,6 @@ interface Props {
   statuses: StatusVisual[];
   liveTitleMap?: Record<string, string>;
   store: TaskStore;
-  /** Opens the "Get context" prompt for a task (null when the host offers none). */
-  promptTarget: ((taskId: string) => void) | null;
   onFocus(taskId: string): void;
   onUnfocus(): void;
   /** Opens the task detail; a row click only selects. */
@@ -66,7 +64,7 @@ function StatusIcon({ visual }: { visual?: StatusVisual }) {
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
 export function TaskTableView(props: Props) {
-  const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store, promptTarget } = props;
+  const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store } = props;
   const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
@@ -142,7 +140,6 @@ export function TaskTableView(props: Props) {
     onContextMenu({
       x, y,
       items: [
-        ...(promptTarget ? [{ label: "Get context", onAction: () => promptTarget(taskId) } as ContextMenuItem, separator] : []),
         {
           label: isDone ? "Mark as Todo" : "Mark as Done",
           icon: (isDone ? todoVisual : doneVisual)?.Icon as ContextMenuItem["icon"],
@@ -174,6 +171,7 @@ export function TaskTableView(props: Props) {
             { label: "Add label…", icon: Plus, onAction: () => { onFocus(taskId); onNewLabel?.(); } },
           ],
         },
+        separator,
         { label: "Add task below", icon: Plus, onAction: () => addTask(parentOf.get(taskId) ?? null, taskId) },
         { label: "Add subtask", icon: Plus, onAction: () => addTask(taskId) },
         // Only a root task has a group of its own; a subtask follows its root.
@@ -193,7 +191,7 @@ export function TaskTableView(props: Props) {
         { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, parentOf, statusByValue, statuses, labels, promptTarget, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, groupStore, groupsState, allTasks, refreshGroups]);
+  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, groupStore, groupsState, allTasks, refreshGroups]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.
