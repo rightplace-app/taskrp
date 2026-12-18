@@ -1,3 +1,4 @@
+import { withFirstSyncRetry } from "./compat/syncRetry";
 import { createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Provider } from "jotai";
@@ -21,7 +22,7 @@ function StageResource({ ctx }: { ctx: MountCtxLike }) {
   useEffect(() => {
     let current = true;
     if (!ctx.resourceId) { setError("Task applet is unavailable."); return; }
-    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId: ctx.resourceId }).then((result) => {
+    void withFirstSyncRetry(() => ctx.methods["@rightplace/task.bootstrap"]({ resourceId: ctx.resourceId })).then((result) => {
       const stage = result as { id?: string };
       if (current && stage.id) setStageId(stage.id);
       else if (current) setError("Task initialization returned no board ID.");

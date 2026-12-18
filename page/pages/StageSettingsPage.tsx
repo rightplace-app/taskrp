@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
+import { withFirstSyncRetry } from "../compat/syncRetry";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { StageSettingsSection } from "./StagesPage";
 import "./stages/stage-settings.css";
@@ -29,7 +30,7 @@ export default function StageSettingsPage() {
   useEffect(() => {
     let current = true;
     if (!resourceId) { setError("Task applet is unavailable."); return; }
-    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId }).then((result) => {
+    void withFirstSyncRetry(() => ctx.methods["@rightplace/task.bootstrap"]({ resourceId })).then((result) => {
       const board = result as { id?: string };
       if (current && board.id) setStageId(board.id);
       else if (current) setError("Task initialization returned no board ID.");

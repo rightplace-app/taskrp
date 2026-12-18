@@ -2404,6 +2404,9 @@
             "activity",
             "attachments"
           ],
+          "exclude": [
+            "read_marks"
+          ],
           "policies": {
             "board": {
               "identity": "natural-key",
@@ -2446,6 +2449,7 @@
         "scope": "resource",
         "filename": "device.db",
         "schemaEpoch": 1,
+        "deviceOnly": true,
         "tables": {
           "include": [],
           "policies": {}

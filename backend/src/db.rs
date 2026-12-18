@@ -68,11 +68,13 @@ pub fn commit(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, action: &str) -> Res
 
 /// Saves the writes. `notice` is the app notification (shown as a toast); routine task edits
 /// pass None: they happen on every keystroke and the task's own Log already records them.
-pub fn commit_with(ctx: &Ctx, entry: &Bound, mut writes: Vec<Value>, notice: Option<&str>) -> Res<()> {
+pub fn commit_with(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, notice: Option<&str>) -> Res<()> {
     if writes.is_empty() {
         return Ok(());
     }
-    writes.push(stmt("UPDATE board SET version=version+1, updated_at=?", json!([now_sec()])));
+    // The board row changes only when the board itself does (`save_with`): a
+    // counter bumped on every commit would make two devices editing different
+    // tasks always conflict on it once the board syncs.
     batch(ctx, writes)?;
     let rid = entry.resource_id();
     if let Some(action) = notice {
@@ -198,12 +200,13 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
         .any(|k| old[*k] != next[*k])
     {
         writes.push(stmt(
-            "UPDATE board SET title=?,description=?,canvas=?,archived=?",
+            "UPDATE board SET title=?,description=?,canvas=?,archived=?,version=version+1,updated_at=?",
             json!([
                 next["title"],
                 next["description"],
                 next["canvasJson"],
-                next["archived"] == true
+                next["archived"] == true,
+                now_sec()
             ]),
         ));
     }
