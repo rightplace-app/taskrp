@@ -65,7 +65,9 @@
     "projects:read",
     "places:read",
     "fs:local:read",
-    "fs:local:write"
+    "fs:local:write",
+    "resource_sync:read",
+    "resource_sync:manage"
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
@@ -2402,9 +2404,6 @@
             "activity",
             "attachments"
           ],
-          "exclude": [
-            "read_marks"
-          ],
           "policies": {
             "board": {
               "identity": "natural-key",
@@ -2439,6 +2438,17 @@
               "merge": "field-lww-preserve-loser"
             }
           }
+        }
+      },
+      {
+        "id": "device",
+        "engine": "sqlite",
+        "scope": "resource",
+        "filename": "device.db",
+        "schemaEpoch": 1,
+        "tables": {
+          "include": [],
+          "policies": {}
         }
       }
     ]

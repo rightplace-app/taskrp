@@ -17,16 +17,49 @@ pub fn stmt(sql: &str, params: Value) -> Value {
     json!({"sql":sql,"params":params})
 }
 
-pub fn query(ctx: &Ctx, sql: &str, params: Value) -> Res<Vec<Value>> {
-    match ctx.op("resourceDb.query", json!({"database":"tasks","sql":sql,"params":params}))? {
+/// The board's database: synced between the account's devices when the
+/// Resource's sync is on.
+const BOARD_DB: &str = "tasks";
+/// This device's own state (comment read marks): declared with no synced
+/// tables, so it never leaves the device and never reaches collaborators.
+const DEVICE_DB: &str = "device";
+const DEVICE_SCHEMA: &str = "CREATE TABLE read_marks (task_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL);";
+
+fn query_in(ctx: &Ctx, database: &str, sql: &str, params: Value) -> Res<Vec<Value>> {
+    match ctx.op("resourceDb.query", json!({"database":database,"sql":sql,"params":params}))? {
         Value::Array(rows) => Ok(rows),
         _ => fail("task_query_invalid"),
     }
 }
 
-fn batch(ctx: &Ctx, statements: Vec<Value>) -> Res<()> {
-    ctx.op("resourceDb.batch", json!({"database":"tasks","statements":statements}))?;
+fn batch_in(ctx: &Ctx, database: &str, statements: Vec<Value>) -> Res<()> {
+    ctx.op("resourceDb.batch", json!({"database":database,"statements":statements}))?;
     Ok(())
+}
+
+pub fn query(ctx: &Ctx, sql: &str, params: Value) -> Res<Vec<Value>> {
+    query_in(ctx, BOARD_DB, sql, params)
+}
+
+fn batch(ctx: &Ctx, statements: Vec<Value>) -> Res<()> {
+    batch_in(ctx, BOARD_DB, statements)
+}
+
+/// Read marks of `task_ids` on this device, as `{taskId: readAt}`.
+pub fn read_marks(ctx: &Ctx, task_ids: &[String]) -> Res<Value> {
+    let rows = query_in(
+        ctx,
+        DEVICE_DB,
+        "SELECT task_id, read_at FROM read_marks WHERE task_id IN (SELECT value FROM json_each(?))",
+        json!([json!(task_ids).to_string()]),
+    )?;
+    let mut marks = serde_json::Map::new();
+    for row in rows {
+        if let Some(id) = row["task_id"].as_str() {
+            marks.insert(id.to_owned(), row["read_at"].clone());
+        }
+    }
+    Ok(Value::Object(marks))
 }
 
 pub fn commit(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, action: &str) -> Res<()> {
@@ -60,8 +93,9 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         let entry = resolve_bound_stage(ctx, rid)?;
         ctx.op(
             "resourceDb.migrate",
-            json!({"database":"tasks","migrations":[{"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION}]}),
+            json!({"database":BOARD_DB,"migrations":[{"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION}]}),
         )?;
+        ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         if query(ctx, "SELECT id FROM board", json!([]))?.is_empty() {
             let title = entry.resource["name"].as_str().unwrap_or("Tasks");
             let slug = crate::globals::slug(&json!(title))?;
@@ -173,8 +207,13 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
             ]),
         ));
     }
+    let removed: Vec<Value> = before
+        .keys()
+        .filter(|id| !after.contains_key(**id))
+        .map(|id| stmt("DELETE FROM read_marks WHERE task_id=?", json!([id])))
+        .collect();
     for id in before.keys().filter(|id| !after.contains_key(**id)) {
-        for table in ["task_links", "comments", "activity", "attachments", "read_marks"] {
+        for table in ["task_links", "comments", "activity", "attachments"] {
             writes.push(stmt(&format!("DELETE FROM {table} WHERE task_id=?"), json!([id])));
         }
         writes.push(stmt("DELETE FROM tasks WHERE id=?", json!([id])));
@@ -210,7 +249,12 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
             }
         }
     }
-    commit_with(ctx, entry, writes, notice)
+    commit_with(ctx, entry, writes, notice)?;
+    // Read marks are this device's own; dropped after the board change committed.
+    if !removed.is_empty() {
+        batch_in(ctx, DEVICE_DB, removed)?;
+    }
+    Ok(())
 }
 
 pub fn aux(ctx: &Ctx, task_id: &str) -> Res<Value> {
@@ -226,7 +270,7 @@ pub fn aux(ctx: &Ctx, task_id: &str) -> Res<Value> {
         )?;
         out[key] = Value::Array(rows.iter().map(|r| decode(&r["record"])).collect::<Res<_>>()?);
     }
-    if let Some(row) = query(ctx, "SELECT read_at FROM read_marks WHERE task_id=?", json!([task_id]))?.first() {
+    if let Some(row) = query_in(ctx, DEVICE_DB, "SELECT read_at FROM read_marks WHERE task_id=?", json!([task_id]))?.first() {
         out["readAt"] = row["read_at"].clone();
     }
     Ok(out)
@@ -255,7 +299,7 @@ pub fn mutate_task_aux(ctx: &Ctx, rid: &str, task_id: &str, mutate: impl FnOnce(
             }
         }
         if old["readAt"] != next["readAt"] {
-            batch(ctx,vec![stmt("INSERT INTO read_marks(task_id,read_at) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET read_at=excluded.read_at",json!([task_id,next["readAt"]]))])?;
+            batch_in(ctx,DEVICE_DB,vec![stmt("INSERT INTO read_marks(task_id,read_at) VALUES(?,?) ON CONFLICT(task_id) DO UPDATE SET read_at=excluded.read_at",json!([task_id,next["readAt"]]))])?;
         }
         // Comments, log entries and attachments are the task's own record: no app notification.
         commit_with(ctx, entry, writes, None)?;

@@ -21,10 +21,10 @@ fn args(values: &Value) -> Vec<Sql> {
 }
 
 fn sql(conn: &mut Connection, op: &str, p: &Value, interrupt: bool) -> rusqlite::Result<Value> {
-    assert_eq!(p["database"], "tasks");
+    assert!(p["database"] == "tasks" || p["database"] == "device");
     match op {
         "resourceDb.migrate" => {
-            if conn.query_row("SELECT count(*) FROM sqlite_master WHERE name=?1", ["board"], |r| {
+            if conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table'", [], |r| {
                 r.get::<_, i64>(0)
             })? == 0
             {
@@ -95,8 +95,9 @@ fn board_survives_reopen_and_group_rollback() {
         "resource.getConfig" => Ok(Value::Null),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
         "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        // Each declared database is its own file, as Core keeps them.
         _ => sql(
-            &mut Connection::open(&file).unwrap(),
+            &mut Connection::open(if p["database"] == "device" { file.with_extension("device.db") } else { file.clone() }).unwrap(),
             op,
             &p,
             op == "resourceDb.batch" && interrupt.replace(false),
@@ -170,7 +171,7 @@ fn board_survives_reopen_and_group_rollback() {
     });
     call("deleteTask", json!({"resourceId":"R1","taskId":"root"})).unwrap();
     let db = Connection::open(&path).unwrap();
-    for table in ["tasks", "comments", "activity", "attachments", "read_marks", "task_links"] {
+    for table in ["tasks", "comments", "activity", "attachments", "task_links"] {
         assert_eq!(
             db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0))
                 .unwrap(),
@@ -178,6 +179,10 @@ fn board_survives_reopen_and_group_rollback() {
         );
     }
     drop(db);
+    let device = Connection::open(path.with_extension("device.db")).unwrap();
+    assert_eq!(device.query_row("SELECT count(*) FROM read_marks", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    drop(device);
+    std::fs::remove_file(path.with_extension("device.db")).unwrap();
     std::fs::remove_file(path).unwrap();
 }
 

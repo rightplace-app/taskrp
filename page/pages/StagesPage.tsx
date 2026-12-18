@@ -2634,6 +2634,18 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     reloadLabels();
   }, [activeRef?.projectId]);
 
+  // Another device's changes to this board (Resource sync): read the board and labels again.
+  useEffect(() => {
+    const sync = (ctx.sdk as { resourceSync?: { onChanged?: (cb: () => void) => Promise<() => void> } } | undefined)?.resourceSync;
+    let stop: (() => void) | undefined;
+    let live = true;
+    void sync?.onChanged?.(() => {
+      void reload();
+      void reloadLabels();
+    })?.then((off) => { if (live) stop = off; else off(); }).catch(() => {});
+    return () => { live = false; stop?.(); };
+  }, [ctx, reload, reloadLabels]);
+
   // Labels edited in the Task settings (another frame) reach the board here.
   useEffect(() => {
     return ctx.views?.on("stage-settings-changed", (data) => {

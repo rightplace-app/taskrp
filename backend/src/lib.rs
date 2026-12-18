@@ -928,16 +928,18 @@ fn comment_summaries(ctx: &Ctx, params: Value) -> R {
     let task_ids = str_list(&o, "taskIds")?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
+        // Read marks live in this device's own database; they come in as a JSON map.
+        let marks = db::read_marks(ctx, &task_ids)?;
         let rows = query(
             ctx,
             "SELECT t.id AS taskId, count(c.id) AS total,
-        sum(CASE WHEN json_extract(c.record,'$.createdAt') > coalesce(m.read_at,0)
+        sum(CASE WHEN json_extract(c.record,'$.createdAt') > coalesce(json_extract(?2, '$.' || json_quote(t.id)),0)
             AND json_extract(c.record,'$.authorKind') IS NOT 'user' THEN 1 ELSE 0 END) AS unread,
         max(json_extract(c.record,'$.createdAt')) AS lastCommentAt
-        FROM json_each(?) j JOIN tasks t ON t.id=j.value
-        LEFT JOIN comments c ON c.task_id=t.id LEFT JOIN read_marks m ON m.task_id=t.id
+        FROM json_each(?1) j JOIN tasks t ON t.id=j.value
+        LEFT JOIN comments c ON c.task_id=t.id
         GROUP BY j.key ORDER BY j.key",
-            json!([json!(task_ids).to_string()]),
+            json!([json!(task_ids).to_string(), marks.to_string()]),
         )?;
         if rows.len() != task_ids.len() {
             return fail("task_not_found_on_stage");
