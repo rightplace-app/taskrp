@@ -23,7 +23,7 @@
   "color": "#64748b",
   "category": "Operations",
   "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
-  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group.",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group.",
   "maturity": "stable",
   "systemApplet": false,
   "resourceTypes": [
@@ -94,7 +94,11 @@
       "@rightplace/task.addGroup",
       "@rightplace/task.updateGroup",
       "@rightplace/task.moveTaskToGroup",
-      "@rightplace/task.deleteGroup"
+      "@rightplace/task.deleteGroup",
+      "@rightplace/task.addGroupFolder",
+      "@rightplace/task.updateGroupFolder",
+      "@rightplace/task.deleteGroupFolder",
+      "@rightplace/task.moveGroupToFolder"
     ],
     "browserIsolatedMethods": [
       "@rightplace/task.health",
@@ -131,7 +135,11 @@
       "@rightplace/task.addGroup",
       "@rightplace/task.updateGroup",
       "@rightplace/task.moveTaskToGroup",
-      "@rightplace/task.deleteGroup"
+      "@rightplace/task.deleteGroup",
+      "@rightplace/task.addGroupFolder",
+      "@rightplace/task.updateGroupFolder",
+      "@rightplace/task.deleteGroupFolder",
+      "@rightplace/task.moveGroupToFolder"
     ]
   },
   "providers": [
@@ -1929,7 +1937,7 @@
       "category": "groups",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "List custom groups, the built-in Tasks group (null once it is gone) and root task assignments.",
+      "description": "List custom groups, the built-in Tasks group (null once it is gone), root task assignments, and the folders that organize groups in the sidebar (folders in display order; placement maps a group id to its folder id, absent = top level).",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -1973,6 +1981,23 @@
               "minLength": 1
             }
           },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "title": { "type": "string", "minLength": 1 },
+                "parentId": { "type": ["string", "null"] }
+              },
+              "required": ["id", "title", "parentId"],
+              "additionalProperties": false
+            }
+          },
+          "placement": {
+            "type": "object",
+            "additionalProperties": { "type": "string", "minLength": 1 }
+          },
           "defaultGroup": {
               "anyOf": [
                 {
@@ -2002,7 +2027,9 @@
         "required": [
           "groups",
           "assignment",
-          "defaultGroup"
+          "defaultGroup",
+          "folders",
+          "placement"
         ],
         "additionalProperties": false
       },
@@ -2153,6 +2180,203 @@
       ]
     },
     {
+      "name": "@rightplace/task.addGroupFolder",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Create a folder that organizes groups in the sidebar. parentId nests it in another folder; null or absent is the top level. A folder holds groups and folders, never tasks.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "parentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "parentId"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.updateGroupFolder",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Rename a folder (title) and/or move it: parentId is the folder it goes into (null = top level) and beforeId the sibling folder it goes before (null or absent = after the last). A folder cannot go into itself or a folder inside it (folder_cycle).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "folderId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "parentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "beforeId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "folderId",
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.deleteGroupFolder",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Remove a folder only: the folders and groups it holds move up to its parent, where it was. No group and no task is deleted.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "folderId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "folderId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.moveGroupToFolder",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "File a group in a folder, or at the top level with folderId null. Use tasks for the built-in group. Tasks are not affected.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "groupId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "folderId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "groupId",
+          "folderId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.deleteGroup",
       "category": "groups",
       "permission": "stage:delete",
@@ -2217,7 +2441,11 @@
     "@rightplace/task.addGroup",
     "@rightplace/task.updateGroup",
     "@rightplace/task.moveTaskToGroup",
-    "@rightplace/task.deleteGroup"
+    "@rightplace/task.deleteGroup",
+    "@rightplace/task.addGroupFolder",
+    "@rightplace/task.updateGroupFolder",
+    "@rightplace/task.deleteGroupFolder",
+    "@rightplace/task.moveGroupToFolder"
   ],
   "toolVersion": "2026-05-08-200000",
   "events": {
@@ -2407,6 +2635,8 @@
             "board",
             "tasks",
             "groups",
+            "group_folders",
+            "group_placement",
             "task_links",
             "labels",
             "comments",
@@ -2426,6 +2656,14 @@
               "merge": "field-lww-preserve-loser"
             },
             "groups": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "group_folders": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "group_placement": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

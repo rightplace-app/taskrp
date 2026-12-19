@@ -188,6 +188,47 @@ fn board_survives_reopen_and_group_rollback() {
     let groups = call("listGroups", json!({})).unwrap();
     assert_eq!(groups["defaultGroup"], Value::Null);
     assert_eq!(groups["assignment"], json!({"root":"h","loose":"h","child":"h"}));
+    // Folders hold groups and folders. Removing one lifts what it holds; nothing else goes.
+    for id in ["fa", "fb", "fa1"] {
+        uuid(id);
+        let parent = if id == "fa1" { json!("fa") } else { Value::Null };
+        call("addGroupFolder", json!({"input":{"title":id.to_uppercase(),"parentId":parent}})).unwrap();
+    }
+    assert!(call("addGroupFolder", json!({"input":{"title":"X","parentId":"missing"}})).is_err());
+    call("moveGroupToFolder", json!({"groupId":"h","folderId":"fa1"})).unwrap();
+    call("moveGroupToFolder", json!({"groupId":"i","folderId":"fa"})).unwrap();
+    call("moveGroupToFolder", json!({"groupId":"tasks","folderId":"fb"})).unwrap();
+    assert!(call("moveGroupToFolder", json!({"groupId":"missing","folderId":"fa"})).is_err());
+    assert!(call("moveGroupToFolder", json!({"groupId":"h","folderId":"missing"})).is_err());
+    assert!(call("moveGroupToFolder", json!({"groupId":"h"})).is_err());
+    assert!(call("updateGroupFolder", json!({"folderId":"fa","input":{"parentId":"fa1"}})).is_err());
+    assert!(call("updateGroupFolder", json!({"folderId":"fa","input":{"parentId":"fa"}})).is_err());
+    assert!(call("updateGroupFolder", json!({"folderId":"fa","input":{}})).is_err());
+    call("updateGroupFolder", json!({"folderId":"fb","input":{"title":"Later","parentId":null,"beforeId":"fa"}})).unwrap();
+    let groups = call("listGroups", json!({})).unwrap();
+    assert_eq!(
+        groups["folders"],
+        json!([{"id":"fb","title":"Later","parentId":null},{"id":"fa","title":"FA","parentId":null},{"id":"fa1","title":"FA1","parentId":"fa"}])
+    );
+    assert_eq!(groups["placement"], json!({"h":"fa1","i":"fa","tasks":"fb"}));
+    call("updateGroupFolder", json!({"folderId":"fb","input":{"parentId":"fa","beforeId":"fa1"}})).unwrap();
+    call("deleteGroupFolder", json!({"folderId":"fa"})).unwrap();
+    assert!(call("deleteGroupFolder", json!({"folderId":"fa"})).is_err());
+    let groups = call("listGroups", json!({})).unwrap();
+    assert_eq!(
+        groups["folders"],
+        json!([{"id":"fb","title":"Later","parentId":null},{"id":"fa1","title":"FA1","parentId":null}])
+    );
+    assert_eq!(groups["placement"], json!({"h":"fa1","tasks":"fb"}));
+    call("moveGroupToFolder", json!({"groupId":"tasks","folderId":null})).unwrap();
+    // A parent chain that loops (two devices nesting each into the other) still reads.
+    Connection::open(&path).unwrap().execute_batch(
+        "UPDATE group_folders SET parent_id='fa1' WHERE id='fb'; UPDATE group_folders SET parent_id='fb' WHERE id='fa1';",
+    ).unwrap();
+    let looped = call("listGroups", json!({})).unwrap();
+    assert!(looped["folders"].as_array().unwrap().iter().any(|f| f["parentId"].is_null()));
+    call("updateGroupFolder", json!({"folderId":"fb","input":{"parentId":null}})).unwrap();
+    call("deleteGroupFolder", json!({"folderId":"fb"})).unwrap();
     // A deleted group hands its tasks to another group; the last one to Tasks.
     call("deleteGroup", json!({"groupId":"h"})).unwrap();
     assert_eq!(call("listGroups", json!({})).unwrap()["assignment"], json!({"root":"i","loose":"i","child":"i"}));
@@ -195,6 +236,7 @@ fn board_survives_reopen_and_group_rollback() {
     let groups = call("listGroups", json!({})).unwrap();
     assert_eq!(groups["defaultGroup"]["id"], "tasks");
     assert_eq!(groups["assignment"], json!({}));
+    assert_eq!(groups["placement"], json!({}));
     for id in ["child", "loose"] {
         call("deleteTask", json!({"resourceId":"R1","taskId":id})).unwrap();
     }

@@ -1,7 +1,9 @@
 //! Task operations use the bound Resource database. Only attachment bytes use project files.
 mod db;
+mod folders;
 mod groups;
 use db::{mutate_task_aux, query, stmt};
+use folders::{add_group_folder, delete_group_folder, move_group_to_folder, update_group_folder};
 use groups::{add_group, delete_group, list_groups, move_task_to_group, update_group};
 mod bound;
 mod globals;
@@ -31,6 +33,10 @@ rp_applet_guest::methods! {
     updateGroup => update_group,
     deleteGroup => delete_group,
     moveTaskToGroup => move_task_to_group,
+    addGroupFolder => add_group_folder,
+    updateGroupFolder => update_group_folder,
+    deleteGroupFolder => delete_group_folder,
+    moveGroupToFolder => move_group_to_folder,
     update => update,
     delete => delete_stage,
     getStage => get_stage,

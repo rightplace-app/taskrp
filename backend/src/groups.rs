@@ -44,11 +44,12 @@ pub fn list_groups(ctx: &Ctx, params: Value) -> R {
             None => json!({"id":"tasks","title":"Tasks"}),
             Some(_) => Value::Null,
         };
-        Ok(json!({"groups":groups,"assignment":assignment,"defaultGroup":default}))
+        let (folders, placement) = folders::listed(ctx)?;
+        Ok(json!({"groups":groups,"assignment":assignment,"defaultGroup":default,"folders":folders,"placement":placement}))
     })?)
 }
 
-fn title(o: &Obj) -> Result<String, MethodError> {
+pub fn title(o: &Obj) -> Result<String, MethodError> {
     let name = req_str(&req_obj(o, "input")?, "title")?.trim().to_owned();
     if name.is_empty() || name.encode_utf16().count() > 80 {
         return Err(params_invalid());
@@ -103,6 +104,7 @@ fn change(ctx: &Ctx, params: Value, delete: bool) -> R {
                     json!([home_group(ctx, Some(&id))?, now_sec(), id]),
                 ),
                 stmt("DELETE FROM groups WHERE id=?", json!([id])),
+                stmt("DELETE FROM group_placement WHERE group_id=?", json!([id])),
             ],
         };
         db::commit(

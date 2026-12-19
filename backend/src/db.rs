@@ -95,7 +95,8 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         let entry = resolve_bound_stage(ctx, rid)?;
         ctx.op(
             "resourceDb.migrate",
-            json!({"database":BOARD_DB,"migrations":[{"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION}]}),
+            json!({"database":BOARD_DB,"migrations":[
+                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         carry_read_marks(ctx)?;
