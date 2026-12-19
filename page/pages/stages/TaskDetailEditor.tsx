@@ -194,6 +194,8 @@ export interface TaskDetailEditorProps {
   logVersion: number;
   onInsertAttachment: (att: TaskAttachment) => void;
   onAttachmentsChange?: () => void;
+  /** Above the title: where the task is (its group and parent tasks). */
+  breadcrumb?: ReactNode;
 }
 
 export default function TaskDetailEditor({
@@ -226,11 +228,13 @@ export default function TaskDetailEditor({
   logVersion,
   onInsertAttachment,
   onAttachmentsChange,
+  breadcrumb,
 }: TaskDetailEditorProps) {
   const { updateTaskUnified } = useBoundStageApi();
   return (
     <>
       <div className="comp-task-detail-editor__header px-3 py-2 shrink-0 space-y-2">
+        {breadcrumb}
         <div className="comp-task-detail-editor__title-row flex items-start gap-1">
           <TextareaAutosize
             className="comp-task-detail-editor__title flex-1 min-w-0 w-full bg-transparent border-none outline-none font-medium resize-none placeholder:text-muted-foreground"

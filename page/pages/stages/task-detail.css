@@ -110,3 +110,10 @@
   background: var(--background);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
 }
+
+/* Details: the task's group and parent tasks above the title; each part opens that place. */
+.comp-task-detail-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.comp-task-detail-breadcrumb__part { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.comp-task-detail-breadcrumb__sep { flex: none; opacity: .6; }
+.comp-task-detail-breadcrumb__crumb { max-width: 240px; padding: 0 4px; overflow: hidden; border-radius: 4px; color: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.comp-task-detail-breadcrumb__crumb:hover { background: var(--accent); color: var(--foreground); }

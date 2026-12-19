@@ -26,6 +26,7 @@ import { importDrop, openStageFile, stageFileUrl } from "../host.js";
 import LabelModal from "./stages/LabelModal";
 import LabelsSettings from "./stages/LabelsSettings";
 import TaskDetailEditor, { labelTextColor, relativeTime } from "./stages/TaskDetailEditor";
+import { detailTrail, TaskDetailBreadcrumb } from "./stages/TaskDetailBreadcrumb";
 import CommentPanel from "./stages/CommentPanel";
 import LogPanel from "./stages/LogPanel";
 import AttachmentPanel from "./stages/AttachmentPanel";
@@ -2748,8 +2749,22 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const resourceCount = ownResources.length + inheritedResources.length;
   const placesCount = focusedTask?.places?.length ?? 0;
 
+  const detailTrailOf = useMemo(
+    () => (focusedTaskId && stage ? detailTrail(stage.tasks, focusedTaskId, taskGroups.groupsState) : null),
+    [focusedTaskId, stage, taskGroups.groupsState],
+  );
+  // The group crumb shows that group with this task still open and selected there.
+  const showTaskInGroup = useCallback((groupId: string, taskId: string) => {
+    void setAppletUiState<string | null>(ctx, scopedKey(groupScopedKey(`rp:stageFocused:${stageId}`, groupId)), taskId);
+    void setAppletUiState<string | null>(ctx, groupScopedKey(`rp:stageSelected:${ctx.resourceId}`, groupId), taskId);
+    taskGroups.select(groupId);
+  }, [ctx, scopedKey, stageId, taskGroups]);
+
   const detailEditorContent = focusedTask && activeRef ? (
     <TaskDetailEditor
+      breadcrumb={detailTrailOf && (
+        <TaskDetailBreadcrumb trail={detailTrailOf} onGroup={(groupId) => showTaskInGroup(groupId, focusedTask.id)} onTask={openTask} />
+      )}
       task={focusedTask}
       projectId={activeRef.projectId}
       stageId={activeRef.stageId}
