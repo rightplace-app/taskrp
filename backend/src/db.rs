@@ -6,6 +6,14 @@ use std::collections::{BTreeMap, HashMap};
 const SCHEMA: &str = include_str!("schema.sql");
 /// 002: a task can be archived. Additive: older builds ignore the column.
 pub const ARCHIVE_MIGRATION: &str = "ALTER TABLE tasks ADD COLUMN archived_at INTEGER;";
+/// 004: ticket numbers. Each task gets a board-wide number; a number a task had to give up after
+/// sync (two devices numbered at once) stays findable as an alias. The board's ticket prefix
+/// ("TASK" in TASK-12) is a board setting. Additive: older builds ignore them.
+pub const NUMBERS_MIGRATION: &str = "ALTER TABLE tasks ADD COLUMN number INTEGER;\
+ALTER TABLE board ADD COLUMN ticket_prefix TEXT;\
+CREATE TABLE task_number_aliases (task_id TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY(task_id, number));";
+/// The next free ticket number: above every number in use or kept as an alias.
+const NEXT_NUMBER: &str = "(SELECT COALESCE(MAX(n),0)+1 FROM (SELECT number AS n FROM tasks UNION ALL SELECT number FROM task_number_aliases))";
 const LINKS: [&str; 4] = ["labels", "resources", "places", "tabs"];
 const AUX: [(&str, &str, &str); 3] = [
     ("comments", "comments", "id"),
@@ -96,7 +104,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         ctx.op(
             "resourceDb.migrate",
             json!({"database":BOARD_DB,"migrations":[
-                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION}]}),
+                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         carry_read_marks(ctx)?;
@@ -107,8 +115,46 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
             batch(ctx,vec![stmt("INSERT INTO board (id,title,slug,description,archived,version,created_at,updated_at) VALUES (?,?,?,?,0,1,?,?)",
                 json!([rid,title,slug,entry.config.get("description"),now,now]))])?;
         }
+        number_tasks(ctx)?;
         run(&entry)
     })
+}
+
+/// Gives every task a ticket number and repairs duplicates. Two synced devices can number new
+/// tasks at the same time: the earlier-created task keeps a shared number, each later one moves
+/// to the next free number and keeps the old one as an alias. Tasks with no number yet (made
+/// before numbers existed) are numbered oldest first. The order depends only on the board's data,
+/// so devices that see the same rows write the same numbers.
+pub fn number_tasks(ctx: &Ctx) -> Res<()> {
+    let shared = query(
+        ctx,
+        "SELECT id, number FROM tasks WHERE number IN (SELECT number FROM tasks WHERE number IS NOT NULL GROUP BY number HAVING COUNT(*)>1) ORDER BY number, created_at, id",
+        json!([]),
+    )?;
+    let missing = query(ctx, "SELECT id FROM tasks WHERE number IS NULL ORDER BY created_at, id", json!([]))?;
+    if shared.is_empty() && missing.is_empty() {
+        return Ok(());
+    }
+    let mut next = query(ctx, &format!("SELECT {NEXT_NUMBER} AS next"), json!([]))?
+        .pop()
+        .and_then(|row| row["next"].as_i64())
+        .unwrap_or(1);
+    let mut writes = Vec::new();
+    let mut kept = std::collections::HashSet::new();
+    for row in &shared {
+        let number = row["number"].as_i64().unwrap_or_default();
+        if kept.insert(number) {
+            continue;
+        }
+        writes.push(stmt("INSERT OR IGNORE INTO task_number_aliases(task_id,number) VALUES(?,?)", json!([row["id"], number])));
+        writes.push(stmt("UPDATE tasks SET number=? WHERE id=?", json!([next, row["id"]])));
+        next += 1;
+    }
+    for row in &missing {
+        writes.push(stmt("UPDATE tasks SET number=? WHERE id=?", json!([next, row["id"]])));
+        next += 1;
+    }
+    batch(ctx, writes)
 }
 
 /// Up to 0.9.2 the read marks lived in the board's database. They move once to
@@ -132,10 +178,17 @@ fn decode(value: &Value) -> Res<Value> {
 }
 
 pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
-    let mut board=query(ctx,"SELECT id,title,slug,description,canvas AS canvasJson,archived,version,created_at AS createdAt,updated_at AS updatedAt FROM board WHERE id=?",json!([entry.resource_id()]))?
+    let mut board=query(ctx,"SELECT id,title,slug,description,canvas AS canvasJson,archived,version,created_at AS createdAt,updated_at AS updatedAt,ticket_prefix AS ticketPrefix FROM board WHERE id=?",json!([entry.resource_id()]))?
         .pop().ok_or_else(||E::Msg("task_board_missing".into()))?;
     board["archived"] = json!(board["archived"] == 1);
-    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id FROM tasks ORDER BY rank,id",json!([]))?;
+    if board["ticketPrefix"].is_null() {
+        board.as_object_mut().unwrap().remove("ticketPrefix");
+    }
+    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number FROM tasks ORDER BY rank,id",json!([]))?;
+    let mut aliases: HashMap<String, Vec<Value>> = HashMap::new();
+    for row in query(ctx, "SELECT task_id, number FROM task_number_aliases ORDER BY task_id, number", json!([]))? {
+        aliases.entry(to_js_string(&row["task_id"])).or_default().push(row["number"].clone());
+    }
     let mut tasks = HashMap::new();
     let mut children: HashMap<String, Vec<String>> = HashMap::new();
     for mut row in rows {
@@ -148,9 +201,15 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
         let fields = row.as_object_mut().unwrap();
         fields.remove("parent_id");
         fields.remove("group_id");
-        // Only an archived task carries archivedAt.
+        // Only an archived task carries archivedAt; only a numbered one its number.
         if fields.get("archivedAt").is_some_and(Value::is_null) {
             fields.remove("archivedAt");
+        }
+        if fields.get("number").is_some_and(Value::is_null) {
+            fields.remove("number");
+        }
+        if let Some(old) = aliases.remove(&id) {
+            fields.insert("numberAliases".into(), Value::Array(old));
         }
         for key in LINKS {
             row[key] = json!([]);
@@ -221,17 +280,18 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
     rows(&old["tasks"], None, &mut before);
     rows(&next["tasks"], None, &mut after);
     let mut writes = Vec::new();
-    if ["title", "description", "canvasJson", "archived"]
+    if ["title", "description", "canvasJson", "archived", "ticketPrefix"]
         .iter()
         .any(|k| old[*k] != next[*k])
     {
         writes.push(stmt(
-            "UPDATE board SET title=?,description=?,canvas=?,archived=?,version=version+1,updated_at=?",
+            "UPDATE board SET title=?,description=?,canvas=?,archived=?,ticket_prefix=?,version=version+1,updated_at=?",
             json!([
                 next["title"],
                 next["description"],
                 next["canvasJson"],
                 next["archived"] == true,
+                next.get("ticketPrefix").cloned().unwrap_or(Value::Null),
                 now_sec()
             ]),
         ));
@@ -262,6 +322,10 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
             };
             writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at",
                 json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null)])));
+            // A new task takes the next ticket number in the same commit.
+            if prev.is_none() {
+                writes.push(stmt(&format!("UPDATE tasks SET number={NEXT_NUMBER} WHERE id=? AND number IS NULL"), json!([id])));
+            }
         }
         for key in LINKS {
             if prior[key] == t[key] {

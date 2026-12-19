@@ -576,6 +576,14 @@ fn update(ctx: &Ctx, params: Value) -> R {
     if let Some(b) = opt_bool(&input, "archived")? {
         patch.insert("archived".into(), json!(b));
     }
+    // The ticket prefix ("TASK" in TASK-12): letters, digits, "-" or "_", up to 12; empty clears it.
+    if let Some(prefix) = opt_str(&input, "ticketPrefix")? {
+        let prefix = prefix.trim().to_string();
+        if prefix.chars().count() > 12 || !prefix.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
+            return Err(fail::<()>("ticket_prefix_invalid").unwrap_err().into());
+        }
+        patch.insert("ticketPrefix".into(), if prefix.is_empty() { Value::Null } else { json!(prefix) });
+    }
     let rid = bound_resource(ctx, &o)?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
@@ -586,6 +594,7 @@ fn update(ctx: &Ctx, params: Value) -> R {
                     "title" => format!("renamed to \"{}\"", v.as_str().unwrap_or_default()),
                     "description" => "description updated".to_string(),
                     "canvasJson" => "canvas updated".to_string(),
+                    "ticketPrefix" => "ticket prefix changed".to_string(),
                     _ => if v == true { "archived" } else { "restored from archive" }.to_string(),
                 });
             }

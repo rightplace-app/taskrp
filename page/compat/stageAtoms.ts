@@ -60,6 +60,10 @@ export interface Task {
   children: Task[];
   /** Set while the task is archived (seconds). */
   archivedAt?: number;
+  /** The board-wide ticket number ("TASK-12"); set by the board. */
+  number?: number;
+  /** Numbers this task gave up after two devices numbered at once; they still refer to it. */
+  numberAliases?: number[];
 }
 
 export interface Label {
@@ -84,6 +88,8 @@ export interface Stage {
   tasks: Task[];
   canvasJson?: string;
   archived?: boolean;
+  /** Ticket number prefix ("TASK" in TASK-12); none shows "#12". */
+  ticketPrefix?: string;
 }
 
 export interface StageSummary {
@@ -128,6 +134,8 @@ export interface UpdateStageInput {
   description?: string;
   canvasJson?: string;
   archived?: boolean;
+  /** Empty clears it. */
+  ticketPrefix?: string;
 }
 
 export interface MoveTaskInput {

@@ -117,3 +117,7 @@
 .comp-task-detail-breadcrumb__sep { flex: none; opacity: .6; }
 .comp-task-detail-breadcrumb__crumb { max-width: 240px; padding: 0 4px; overflow: hidden; border-radius: 4px; color: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .comp-task-detail-breadcrumb__crumb:hover { background: var(--accent); color: var(--foreground); }
+
+/* Details: the ticket number ("TASK-12") before the status; a click copies it. */
+.comp-task-detail-editor__ticket-id { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted-foreground); font-family: var(--font-mono, ui-monospace, monospace); line-height: 20px; cursor: pointer; }
+.comp-task-detail-editor__ticket-id:hover { color: var(--foreground); background: var(--accent); }

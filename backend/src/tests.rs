@@ -319,3 +319,68 @@ fn read_marks_from_0_9_2_move_once_to_the_device_database() {
     std::fs::remove_file(path.with_extension("device.db")).unwrap();
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn ticket_numbers_are_assigned_and_repaired_after_sync() {
+    let path = std::env::temp_dir().join(format!(
+        "task-numbers-{}-{}.db",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let file = path.clone();
+    set_op_handler(move |op, p| match op {
+        "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "resource.getConfig" => Ok(Value::Null),
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        _ => sql(
+            &mut Connection::open(if p["database"] == "device" { file.with_extension("device.db") } else { file.clone() }).unwrap(),
+            op,
+            &p,
+            false,
+        )
+        .map_err(|e| ("failed".into(), e.to_string())),
+    });
+    TEST_NOW.with(|n| n.set(1700000000000));
+    let uuid = |id: &str| TEST_UUID.with(|x| *x.borrow_mut() = id.into());
+    call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    for id in ["a", "b", "c"] {
+        uuid(id);
+        call("addTask", json!({"input":{"title":id}})).unwrap();
+    }
+    uuid("a1");
+    call("addTask", json!({"input":{"title":"sub","parentId":"a"}})).unwrap();
+    let numbers = |board: &Value| -> Vec<(String, Value, Value)> {
+        let mut out = Vec::new();
+        fn walk(tasks: &Value, out: &mut Vec<(String, Value, Value)>) {
+            for t in tasks.as_array().unwrap() {
+                out.push((t["id"].as_str().unwrap().to_string(), t["number"].clone(), t.get("numberAliases").cloned().unwrap_or(Value::Null)));
+                walk(&t["children"], out);
+            }
+        }
+        walk(&board["tasks"], &mut out);
+        out.sort_by(|x, y| x.0.cmp(&y.0));
+        out
+    };
+    let board = call("getStage", json!({})).unwrap();
+    assert_eq!(numbers(&board), vec![
+        ("a".into(), json!(1), Value::Null), ("a1".into(), json!(4), Value::Null),
+        ("b".into(), json!(2), Value::Null), ("c".into(), json!(3), Value::Null),
+    ]);
+    // Another device numbered "c" at the same time as "b": after sync both hold 2.
+    Connection::open(&path).unwrap().execute("UPDATE tasks SET number=2 WHERE id='c'", []).unwrap();
+    let board = call("getStage", json!({})).unwrap();
+    assert_eq!(numbers(&board), vec![
+        ("a".into(), json!(1), Value::Null), ("a1".into(), json!(4), Value::Null),
+        ("b".into(), json!(2), Value::Null), ("c".into(), json!(5), json!([2])),
+    ]);
+    // A task from before numbers existed gets the next number; the prefix is a board setting.
+    Connection::open(&path).unwrap().execute("UPDATE tasks SET number=NULL WHERE id='b'", []).unwrap();
+    call("update", json!({"input":{"ticketPrefix":"TASK"}})).unwrap();
+    let board = call("getStage", json!({})).unwrap();
+    assert_eq!(board["ticketPrefix"], "TASK");
+    assert_eq!(numbers(&board)[2], ("b".into(), json!(6), Value::Null));
+    assert!(call("update", json!({"input":{"ticketPrefix":"no spaces"}})).is_err());
+    call("update", json!({"input":{"ticketPrefix":""}})).unwrap();
+    assert!(call("getStage", json!({})).unwrap().get("ticketPrefix").is_none());
+}

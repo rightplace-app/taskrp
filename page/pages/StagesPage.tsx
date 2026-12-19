@@ -58,6 +58,7 @@ import { isTextEditingTarget, hasSelectionModifier, TaskSelectionContext, TASK_I
 import { confirmTasksDelete } from "../table/confirmDelete";
 import { groupScopedKey, useViewScroll } from "../table/groupViewState";
 import { TaskSearchBar, useTaskSearch } from "../table/TaskSearchBar";
+import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -135,10 +136,12 @@ function filterTasks(
   query: string,
   labelIds: string[],
   statuses: string[],
+  ticketPrefix?: string,
 ): Task[] {
   return tasks.reduce<Task[]>((acc, task) => {
-    const filteredChildren = filterTasks(task.children, query, labelIds, statuses);
-    const matchesQuery = !query || task.title.toLowerCase().includes(query.toLowerCase());
+    const filteredChildren = filterTasks(task.children, query, labelIds, statuses, ticketPrefix);
+    // A ticket reference ("TASK-12", "#12") finds that ticket.
+    const matchesQuery = !query || task.title.toLowerCase().includes(query.toLowerCase()) || matchesTicket(task, query, ticketPrefix);
     const matchesLabels = labelIds.length === 0 || labelIds.some((id) => (task.labels ?? []).includes(id));
     const matchesStatus = statuses.length === 0 || statuses.includes(task.status);
     const selfMatches = matchesQuery && matchesLabels && matchesStatus;
@@ -2227,7 +2230,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Filtered tasks based on search + label + status filters
   const filteredTasks = useMemo(() => {
     if (!stage || !hasActiveFilters) return stage?.tasks ?? [];
-    return filterTasks(stage.tasks, searchQuery, filterLabels, filterStatuses);
+    return filterTasks(stage.tasks, searchQuery, filterLabels, filterStatuses, stage.ticketPrefix);
   }, [stage, searchQuery, filterLabels, filterStatuses, hasActiveFilters]);
 
   const hasStageLoaded = !!stage && !!activeRef;
@@ -2783,6 +2786,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       breadcrumb={detailTrailOf && (
         <TaskDetailBreadcrumb trail={detailTrailOf} onGroup={(groupId) => showTaskInGroup(groupId, focusedTask.id)} onTask={openTask} />
       )}
+      ticketId={ticketLabel(stage?.ticketPrefix, focusedTask.number)}
+      onCopyTicketId={() => {
+        const label = ticketLabel(stage?.ticketPrefix, focusedTask.number);
+        if (label) void Promise.resolve(ctx.sdk.clipboard?.write(label)).catch(() => {});
+      }}
       task={focusedTask}
       projectId={activeRef.projectId}
       stageId={activeRef.stageId}
@@ -2936,6 +2944,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       initialScroll={viewScroll.tableSpot}
                       onScrollChange={viewScroll.onTableScroll}
                       statusSections={splitByStatus ? TODO_STATUS_ORDER : null}
+                      ticketPrefix={stage?.ticketPrefix}
                       groups={taskGroups}
                       selection={selection}
                       onCountChange={setTableCount}
@@ -3354,6 +3363,8 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
   const { updateStageUnified, deleteStageUnified } = useBoundStageApi();
   const [title, setTitle] = useState(stage.title);
   const [description, setDescription] = useState(stage.description || "");
+  const [ticketPrefix, setTicketPrefix] = useState(stage.ticketPrefix || "");
+  const prefixRef = useRef(stage.ticketPrefix || "");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -3367,9 +3378,12 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
     titleRef.current = stage.title;
     setDescription(stage.description || "");
     descRef.current = stage.description || "";
-  }, [stage.title, stage.description]);
+    setTicketPrefix(stage.ticketPrefix || "");
+    prefixRef.current = stage.ticketPrefix || "";
+  }, [stage.title, stage.description, stage.ticketPrefix]);
 
-  const isDirty = title.trim() !== titleRef.current || description.trim() !== descRef.current;
+  const prefixValid = /^[\p{L}\p{N}_-]{0,12}$/u.test(ticketPrefix.trim());
+  const isDirty = title.trim() !== titleRef.current || description.trim() !== descRef.current || ticketPrefix.trim() !== prefixRef.current;
 
   const handleSave = useCallback(async () => {
     const trimmedTitle = title.trim();
@@ -3381,9 +3395,11 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
       await updateStageUnified(projectId, stageId, {
         title: trimmedTitle,
         description: description.trim(),
+        ticketPrefix: ticketPrefix.trim(),
       });
       titleRef.current = trimmedTitle;
       descRef.current = description.trim();
+      prefixRef.current = ticketPrefix.trim();
       setSuccess(true);
       onUpdate();
     } catch (err) {
@@ -3391,7 +3407,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
     } finally {
       setSaving(false);
     }
-  }, [projectId, stageId, title, description, onUpdate]);
+  }, [projectId, stageId, title, description, ticketPrefix, onUpdate]);
 
   const handleDelete = useCallback(async () => {
     const ok = await confirm({
@@ -3444,10 +3460,31 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
             spellCheck={false}
           />
         </div>
+        <div className="comp-stage-settings__field">
+          <label className="comp-stage-settings__label" htmlFor="comp-stage-settings-ticket-prefix">Ticket prefix</label>
+          <Input
+            id="comp-stage-settings-ticket-prefix"
+            className="comp-stage-settings__ticket-prefix w-48"
+            value={ticketPrefix}
+            onChange={(e) => setTicketPrefix(e.target.value.toUpperCase())}
+            placeholder="TASK"
+            maxLength={12}
+            aria-invalid={!prefixValid}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+          <p className="comp-stage-settings__hint">
+            {prefixValid
+              ? `Tickets read ${ticketLabel(ticketPrefix.trim(), 12)}. Letters, digits, - or _.`
+              : "Use letters, digits, - or _ (up to 12)."}
+          </p>
+        </div>
         {error && <p className="comp-stage-settings__error" role="alert">{error}</p>}
         {success && <p className="comp-stage-settings__success" role="status">Settings saved.</p>}
         <div className="comp-stage-settings__actions">
-          <Button size="sm" disabled={!isDirty || !title.trim() || saving} onClick={handleSave}>
+          <Button size="sm" disabled={!isDirty || !title.trim() || !prefixValid || saving} onClick={handleSave}>
             {saving ? <Loader2 size={13} className="animate-spin" /> : null}
             {saving ? "Saving..." : "Save"}
           </Button>

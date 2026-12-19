@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import type { ScrollSpot } from "./groupViewState";
+import { ticketLabel } from "../lib/ticketNumber";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
@@ -34,6 +35,8 @@ interface Props {
   /** Where this group's Table was scrolled to (read before the Table mounts). */
   initialScroll?: ScrollSpot;
   onScrollChange?: (top: number, left: number) => void;
+  /** Ticket number prefix of the board ("TASK" in TASK-12). */
+  ticketPrefix?: string;
   /** Show one section per status, in this order (null: all statuses together). */
   statusSections?: readonly Task["status"][] | null;
   tasks: Task[];
@@ -78,7 +81,7 @@ function CancelEdit({ onCancel }: { onCancel: () => void }) {
 
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store } = props;
-  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection, initialScroll, onScrollChange, statusSections } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection, initialScroll, onScrollChange, statusSections, ticketPrefix } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
   // null until a view was saved: SmartTable then takes the stored list when it arrives.
@@ -320,8 +323,12 @@ export function TaskTableView(props: Props) {
         </span>
       ),
     },
+    {
+      id: "number", header: "No.", accessorFn: (row) => row.number ?? null, width: 96, filterable: false, editable: false,
+      cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__number">{ticketLabel(ticketPrefix, row.number)}</span>,
+    },
     { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask]);
+  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask, ticketPrefix]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
   // A task row anywhere in it, the checkbox column included (its cell has no data-row-key).

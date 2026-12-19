@@ -196,6 +196,9 @@ export interface TaskDetailEditorProps {
   onAttachmentsChange?: () => void;
   /** Above the title: where the task is (its group and parent tasks). */
   breadcrumb?: ReactNode;
+  /** The ticket number to talk about the task ("TASK-12"); a click copies it. */
+  ticketId?: string | null;
+  onCopyTicketId?: () => void;
 }
 
 export default function TaskDetailEditor({
@@ -229,6 +232,8 @@ export default function TaskDetailEditor({
   onInsertAttachment,
   onAttachmentsChange,
   breadcrumb,
+  ticketId,
+  onCopyTicketId,
 }: TaskDetailEditorProps) {
   const { updateTaskUnified } = useBoundStageApi();
   return (
@@ -266,6 +271,11 @@ export default function TaskDetailEditor({
           )}
         </div>
         <div className="comp-task-detail-editor__meta">
+          {ticketId && (
+            <button type="button" className="comp-task-detail-editor__ticket-id" title="Copy ticket number" onClick={onCopyTicketId}>
+              {ticketId}
+            </button>
+          )}
           <Select
             value={task.status}
             onValueChange={async (value) => {

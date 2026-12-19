@@ -346,7 +346,7 @@
       "category": "stages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Update Stage metadata.",
+      "description": "Update the board: title, description, archived, and the ticket number prefix (ticketPrefix).",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -368,6 +368,10 @@
               },
               "archived": {
                 "type": "boolean"
+              },
+              "ticketPrefix": {
+                "type": "string",
+                "description": "Ticket number prefix, e.g. TASK for TASK-12: letters, digits, - or _, up to 12. Empty clears it."
               }
             },
             "additionalProperties": false
@@ -457,7 +461,7 @@
       "category": "stages",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "Read this Stage resource's durable board.",
+      "description": "Read this Stage resource's durable board. Each task has a ticket `number` (shown as <ticketPrefix>-<number>, or #<number> without a prefix); `numberAliases` lists numbers it gave up after two devices numbered at once, which still refer to it.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
