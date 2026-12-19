@@ -1,0 +1,19 @@
+/* The task search: a raised field at the top of the task views, above the first row. */
+.comp-task-search {
+  position: relative;
+  z-index: 25;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  width: min(560px, calc(100% - 32px));
+  margin: 8px auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+}
+.comp-task-search__field { flex: 1; min-width: 0; }
+.comp-task-search__input { height: 32px; font-size: inherit; }
+.comp-task-search__close { flex: none; }

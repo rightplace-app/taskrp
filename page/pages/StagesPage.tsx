@@ -55,6 +55,7 @@ import { TaskSelectionBar } from "../table/TaskSelectionBar";
 import { isTextEditingTarget, hasSelectionModifier, TaskSelectionContext, TASK_ITEM_TYPE, useIsTaskSelected, useTaskSelection, type SelectionModifiers } from "../table/taskSelection";
 import { confirmTasksDelete } from "../table/confirmDelete";
 import { groupScopedKey, useViewScroll } from "../table/groupViewState";
+import { TaskSearchBar, useTaskSearch } from "../table/TaskSearchBar";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -444,7 +445,9 @@ const TABLE_STATUSES: StatusVisual[] = STATUS_OPTIONS.map((option) => ({
 
 interface StageToolbarProps {
   searchQuery: string;
-  onSearchChange: (q: string) => void;
+  /** The floating search field is open. */
+  searchOpen: boolean;
+  onSearchToggle: () => void;
   filterLabels: string[];
   onFilterLabelsChange: (ids: string[]) => void;
   filterStatuses: string[];
@@ -461,7 +464,8 @@ interface StageToolbarProps {
 
 function StageToolbar({
   searchQuery,
-  onSearchChange,
+  searchOpen,
+  onSearchToggle,
   filterLabels,
   onFilterLabelsChange,
   filterStatuses,
@@ -478,20 +482,17 @@ function StageToolbar({
     <div
       className="comp-stage-toolbar relative shrink-0 z-20 flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-background/80 backdrop-blur-sm"
     >
-      {/* Search */}
-      <div className="comp-stage-toolbar__search relative flex items-center">
-        <Search size={12} className="absolute left-2 opacity-40 pointer-events-none" />
-        <input
-          className="comp-stage-toolbar__search-input h-7 w-44 pl-6 pr-2 bg-foreground/[0.04] border border-border/40 rounded-sm outline-none focus:border-ring placeholder:text-muted-foreground"
-          placeholder="Search tasks..."
-          value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-        />
-      </div>
+      {/* Search: opens the floating search field over the task views (also Cmd/Ctrl+F) */}
+      <button
+        type="button"
+        aria-pressed={searchOpen}
+        title={`Search tasks (${navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+"}F)`}
+        className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__search-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${searchOpen || searchQuery ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
+        onClick={onSearchToggle}
+      >
+        <Search size={11} className="opacity-50" />
+        {searchQuery ? <span className="comp-stage-toolbar__search-query max-w-40 truncate">{searchQuery}</span> : "Search"}
+      </button>
 
       {/* Label filter */}
       <DropdownMenu>
@@ -705,7 +706,10 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
 
   const prevFocusedRef = useRef(false);
   useLayoutEffect(() => {
-    if (isFocused && !prevFocusedRef.current && inputRef.current) {
+    // A field outside the list (the search field) keeps the focus.
+    const active = document.activeElement;
+    const typingElsewhere = isTextEditingTarget(active) && !active?.closest(".stage-todo");
+    if (isFocused && !prevFocusedRef.current && inputRef.current && !typingElsewhere) {
       inputRef.current.focus();
       const len = inputRef.current.value.length;
       inputRef.current.setSelectionRange(len, len);
@@ -2153,6 +2157,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [projectPlaces, setProjectPlaces] = useState<Workspace[]>([]);
   // Search and filters are remembered per Task.
   const { searchQuery, setSearchQuery, filterLabels, setFilterLabels, filterStatuses, setFilterStatuses, hasActiveFilters, clear: clearFilters } = useTaskFilters(ctx);
+  const taskSearch = useTaskSearch(searchQuery, setSearchQuery);
   const LABEL_DISPLAY_KEY = activeRef ? scopedKey(`rp:labelDisplay:${activeRef.stageId}`) : null;
   const [labelDisplayMode, setLabelDisplayModeRaw] = useState<"dots" | "badges">("dots");
   const setLabelDisplayMode = useCallback((mode: "dots" | "badges") => {
@@ -2842,7 +2847,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   {/* Toolbar — spans the views and the docked detail, which sit below it */}
                   <StageToolbar
                     searchQuery={searchQuery}
-                    onSearchChange={setSearchQuery}
+                    searchOpen={taskSearch.open}
+                    onSearchToggle={taskSearch.toggle}
                     filterLabels={filterLabels}
                     onFilterLabelsChange={setFilterLabels}
                     filterStatuses={filterStatuses}
@@ -2855,6 +2861,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     splitByStatus={stageViewMode === "kanban" ? null : splitByStatus}
                     onSplitByStatusChange={setSplitByStatus}
                   />
+              {taskSearch.open && (
+                <TaskSearchBar query={searchQuery} onQueryChange={setSearchQuery} onClose={taskSearch.close} focusRequest={taskSearch.focusRequest} />
+              )}
               <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
                 {taskGroups.rail}
