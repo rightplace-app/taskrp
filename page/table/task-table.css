@@ -63,3 +63,4 @@
 .comp-task-table__section { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .comp-task-table__section-count { color: var(--muted-foreground); font-weight: 400; }
 .comp-task-table__context { flex: 0 1 auto; min-width: 0; max-width: 45%; margin-right: 4px; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-table__row--section td:first-child input[type="checkbox"] { visibility: hidden; }
