@@ -12,18 +12,18 @@
 .comp-task-detail-editor--left {
   order: -1;
   max-width: 80%;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--header-border, var(--border));
 }
 
 .comp-task-detail-editor--right {
   max-width: 80%;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--header-border, var(--border));
 }
 
 .comp-task-detail-editor--bottom {
   flex-direction: column;
   max-height: 80%;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--header-border, var(--border));
 }
 
 .comp-task-detail-editor__actions {
