@@ -4,11 +4,12 @@ export const groupStrings = {
   newGroupTitle: "New group",
   rename: "Rename",
   deleteGroup: "Delete group",
+  copyContext: "Copy context",
   moveToGroup: "Move to group",
   renameLabel: (title: string) => `Rename group ${title}`,
   deleteConfirm: {
     title: (title: string) => `Delete group “${title}”?`,
-    body: "Its tasks move to Tasks. No task is deleted.",
+    body: (target: string) => `Its tasks move to “${target}”. No task is deleted.`,
     confirm: "Delete group",
     cancel: "Cancel",
   },

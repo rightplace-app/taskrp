@@ -1,13 +1,14 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Archive, Layers, Rows3 } from "lucide-react";
+import { Archive, Copy, Layers, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
+import { useCopyContext } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, countTasks, DEFAULT_GROUP } from "./buildRows";
-import { countInGroup, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState } from "./groups";
+import { countInGroup, deletionTarget, EMPTY_GROUPS, listGroups, tasksInGroup, type GroupsState } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
@@ -42,6 +43,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
   const navPanel = useRef<HTMLElement>(null);
   const confirm = useConfirm();
+  const { copyGroup } = useCopyContext();
   const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
@@ -65,11 +67,10 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   // Counts leave archived tasks out; Archive counts the archived tasks with their subtasks.
   const activeTasks = useMemo(() => withoutArchived(allTasks), [allTasks]);
   const groupItems = useMemo<RailItem[]>(() => [
-    { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, editable: false, view: true },
-    { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, editable: false, view: true },
+    { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
+    { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
     ...listGroups(groupsState).map((entry) => ({
       id: entry.id, label: entry.title, count: countInGroup(activeTasks, entry.id, groupsState), Icon: Rows3,
-      editable: entry.id !== DEFAULT_GROUP.id,
     })),
   ], [allTasks, activeTasks, groupsState]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
@@ -98,10 +99,11 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
 
   const removeGroup = useCallback(async (groupId: string) => {
     const target = groupItems.find((item) => item.id === groupId);
-    if (!groupStore || !target) return;
+    const moveTo = deletionTarget(groupsState, groupId);
+    if (!groupStore || !target || !moveTo) return;
     const ok = await confirm({
       title: groupStrings.deleteConfirm.title(target.label),
-      description: groupStrings.deleteConfirm.body,
+      description: groupStrings.deleteConfirm.body(moveTo.title),
       confirmLabel: groupStrings.deleteConfirm.confirm,
       cancelLabel: groupStrings.deleteConfirm.cancel,
       variant: "warning",
@@ -110,13 +112,17 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     await groupStore.deleteGroup(groupId);
     if (savedGroup === groupId) setSavedGroup(ALL_TASKS);
     await refreshGroups();
-  }, [groupStore, groupItems, confirm, savedGroup, setSavedGroup, refreshGroups]);
+  }, [groupStore, groupItems, groupsState, confirm, savedGroup, setSavedGroup, refreshGroups]);
 
   const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
-    { label: groupStrings.rename, onAction: () => setRenamingId(groupId) },
-    separator,
-    { label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) },
-  ], [removeGroup]);
+    { label: groupStrings.copyContext, icon: Copy, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
+    ...(groupId !== DEFAULT_GROUP.id || deletionTarget(groupsState, groupId) ? [separator] : []),
+    ...(groupId !== DEFAULT_GROUP.id ? [{ label: groupStrings.rename, onAction: () => setRenamingId(groupId) }] : []),
+    // The only group stays.
+    ...(deletionTarget(groupsState, groupId)
+      ? [{ label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) }]
+      : []),
+  ], [removeGroup, copyGroup, groupItems, groupsState]);
 
   const openGroupMenu = useCallback((groupId: string, event: MouseEvent) => {
     onContextMenu({ x: event.clientX, y: event.clientY, items: groupMenuItems(groupId) });
@@ -138,7 +144,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();
       else if (action.type === "rename") commitRename(action.id, action.name);
       else if (action.type === "editCancel") setRenamingId(null);
-      else if (action.type === "contextMenu" && groupStore && groupItems.some((item) => item.id === action.id && item.editable)) {
+      else if (action.type === "contextMenu" && groupStore && groupItems.some((item) => item.id === action.id && !item.view)) {
         host.presentMenu(action.token, groupMenuItems(action.id as string));
       }
     },

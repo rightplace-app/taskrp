@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
-import { Archive, ArchiveRestore, ChevronRight, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronRight, Copy, Plus } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
@@ -14,6 +14,7 @@ import { confirmTaskDelete } from "./confirmDelete";
 import { isArchived } from "./archive";
 import { listGroups } from "./groups";
 import { groupStrings } from "./groupStrings";
+import { useCopyContext } from "../compat/copyContext";
 import { OpenTaskButton } from "./OpenTaskButton";
 import { RestoreTaskButton } from "./RestoreTaskButton";
 import type { TaskStore } from "./TaskStore";
@@ -72,6 +73,7 @@ export function TaskTableView(props: Props) {
   const [savedViews, setSavedViews] = useAppletUiState<TableView[] | null>(ctx, `rp:stageTableViews:${ctx.resourceId}`, null);
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
   const confirm = useConfirm();
+  const { copyTask } = useCopyContext();
   const { groupStore, groupsState, refreshGroups, setGroupError, groupFor, inGroup } = groups;
   const statusByValue = useMemo(() => new Map(statuses.map((status) => [status.value, status])), [statuses]);
 
@@ -140,6 +142,8 @@ export function TaskTableView(props: Props) {
     onContextMenu({
       x, y,
       items: [
+        { label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask(task) },
+        separator,
         {
           label: isDone ? "Mark as Todo" : "Mark as Done",
           icon: (isDone ? todoVisual : doneVisual)?.Icon as ContextMenuItem["icon"],
@@ -191,7 +195,7 @@ export function TaskTableView(props: Props) {
         { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, groupStore, groupsState, allTasks, refreshGroups]);
+  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, refreshGroups]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.

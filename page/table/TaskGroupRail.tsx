@@ -8,8 +8,6 @@ export interface RailItem {
   label: string;
   count: number;
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
-  /** A user group: it can be renamed and deleted. "All tasks" and the default group cannot. */
-  editable: boolean;
   /** "All tasks" and "Archive": shown above the Groups heading. */
   view?: boolean;
 }
@@ -54,7 +52,7 @@ function RenameInput({ initial, onCommit, onCancel }: { initial: string; onCommi
   );
 }
 
-/** The group list of the Task table: All tasks, the default group and the user's groups, with the group actions when offered. */
+/** The group list of the Task table: All tasks, the default group while it exists and the user's groups, with the group actions when offered. */
 export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
   return (
     <>
@@ -63,7 +61,7 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
           {index === items.findIndex((entry) => !entry.view) && <h2 className="comp-task-table__group-heading">Groups</h2>}
           <button type="button" className="comp-task-table__list" aria-current={selected === item.id ? "page" : undefined}
             onClick={() => onSelect(item.id)}
-            onContextMenu={actions && item.editable ? (event) => { event.preventDefault(); actions.onMenu(item.id, event); } : undefined}
+            onContextMenu={actions && !item.view ? (event) => { event.preventDefault(); actions.onMenu(item.id, event); } : undefined}
             data-rp-id={`group:${item.id}`} data-rp-type="stage.group" data-rp-label={item.label}>
             <span className="comp-task-table__nav-icon"><item.Icon aria-hidden={true} /></span>
             {actions?.renamingId === item.id

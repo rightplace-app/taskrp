@@ -39,6 +39,8 @@ const EMPTY_TASKS: Task[] = [];
 import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { countTasks } from "../table/buildRows";
+import { groupStrings } from "../table/groupStrings";
+import { useCopyContext } from "../compat/copyContext";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
 import "./stages/kanban.css";
@@ -661,6 +663,7 @@ interface TodoItemProps {
 function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix, isFocused, isHighlighted, labelsMap, labels, onFocus, onContextMenu, onTitleChange, onKeyDown, onHighlight, highlightIds, projectId, stageId, onReload, hideBreadcrumb, labelDisplayMode = "dots", onOpen, liveTitle, onNewLabel }: TodoItemProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
+  const { copyTask } = useCopyContext();
   const [localTitle, setLocalTitle] = useState(task.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isDone = task.status === "done";
@@ -724,6 +727,8 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
           x: e.clientX,
           y: e.clientY,
           items: [
+            { label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask(task) },
+            { label: "", separator: true, onAction: () => {} },
             {
               label: taskIsDone ? "Mark as Todo" : "Mark as Done",
               icon: taskIsDone ? Circle : CheckCircle2,
@@ -1328,6 +1333,7 @@ interface KanbanCardProps {
 function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode = "dots", isFocused, isHighlighted, onHighlight, onOpen, liveTitle, onNewLabel, dropPlace, onEnter }: KanbanCardProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
+  const { copyTask } = useCopyContext();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `kanban-${task.id}`,
     data: { taskId: task.id },
@@ -1362,6 +1368,8 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           x: e.clientX,
           y: e.clientY,
           items: [
+            { label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask(task) },
+            { label: "", separator: true, onAction: () => {} },
             {
               label: taskIsDone ? "Mark as Todo" : "Mark as Done",
               icon: taskIsDone ? Circle : CheckCircle2,

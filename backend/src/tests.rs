@@ -117,7 +117,7 @@ fn board_survives_reopen_and_group_rollback() {
     call("addTask", json!({"input":{"title":"Collect","parentId":"root"}})).unwrap();
     assert!(call("moveTask", json!({"input":{"taskId":"root","newParentId":"child"}})).is_err());
     assert!(call("moveTaskToGroup", json!({"taskId":"child","groupId":"tasks"})).is_err());
-    assert!(call("deleteGroup", json!({"groupId":"tasks"})).is_err());
+    assert!(call("updateGroup", json!({"groupId":"tasks","input":{"title":"Mine"}})).is_err());
     assert!(call("addTask", json!({"input":{"title":"Invalid","groupId":"missing"}})).is_err());
     uuid("label");
     call("createLabel", json!({"name":"Due","color":"red"})).unwrap();
@@ -169,6 +169,35 @@ fn board_survives_reopen_and_group_rollback() {
         tasks[0]["groupId"] = Value::Null;
         tasks
     });
+    // The built-in group is the only one and stays; with another group it can go.
+    assert_eq!(call("listGroups", json!({})).unwrap()["defaultGroup"]["id"], "tasks");
+    assert!(call("deleteGroup", json!({"groupId":"tasks"})).is_err());
+    uuid("h");
+    call("addGroup", json!({"input":{"title":"Home"}})).unwrap();
+    uuid("i");
+    call("addGroup", json!({"input":{"title":"Inbox"}})).unwrap();
+    assert_eq!(call("listGroups", json!({})).unwrap()["defaultGroup"]["id"], "tasks");
+    call("deleteGroup", json!({"groupId":"tasks"})).unwrap();
+    let groups = call("listGroups", json!({})).unwrap();
+    assert_eq!(groups["defaultGroup"], Value::Null);
+    assert_eq!(groups["assignment"], json!({"root":"h"}));
+    // A new root task and a subtask that becomes one do not bring it back.
+    uuid("loose");
+    assert_eq!(call("addTask", json!({"input":{"title":"Loose"}})).unwrap()["groupId"], "h");
+    call("moveTask", json!({"input":{"taskId":"child"}})).unwrap();
+    let groups = call("listGroups", json!({})).unwrap();
+    assert_eq!(groups["defaultGroup"], Value::Null);
+    assert_eq!(groups["assignment"], json!({"root":"h","loose":"h","child":"h"}));
+    // A deleted group hands its tasks to another group; the last one to Tasks.
+    call("deleteGroup", json!({"groupId":"h"})).unwrap();
+    assert_eq!(call("listGroups", json!({})).unwrap()["assignment"], json!({"root":"i","loose":"i","child":"i"}));
+    call("deleteGroup", json!({"groupId":"i"})).unwrap();
+    let groups = call("listGroups", json!({})).unwrap();
+    assert_eq!(groups["defaultGroup"]["id"], "tasks");
+    assert_eq!(groups["assignment"], json!({}));
+    for id in ["child", "loose"] {
+        call("deleteTask", json!({"resourceId":"R1","taskId":id})).unwrap();
+    }
     call("deleteTask", json!({"resourceId":"R1","taskId":"root"})).unwrap();
     let db = Connection::open(&path).unwrap();
     for table in ["tasks", "comments", "activity", "attachments", "task_links"] {

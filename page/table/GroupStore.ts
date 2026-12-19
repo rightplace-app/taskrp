@@ -5,7 +5,7 @@ export interface GroupStore {
   /** Adds a group with a new id; an empty title is refused (resolves to null). */
   addGroup(title: string): Promise<TaskGroup | null>;
   renameGroup(groupId: string, title: string): Promise<void>;
-  /** Moves the group's tasks to the default group, then removes the group. Never deletes a task. */
+  /** Moves the group's tasks to another group (`deletionTarget`), then removes the group. Never deletes a task. */
   deleteGroup(groupId: string): Promise<void>;
   /** Puts a ROOT task in a group; a subtask follows its root and is refused. */
   moveTaskToGroup(taskId: string, groupId: string): Promise<void>;

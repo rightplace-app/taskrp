@@ -68,10 +68,11 @@ describe("memory group store", () => {
     expect((await s.load()).assignment).toEqual({});
   });
 
-  it("deleting the default group or an unknown group does nothing", async () => {
+  it("the only group and an unknown group are not deleted", async () => {
     const s = store();
-    await s.addGroup("Design");
     await s.deleteGroup(DEFAULT_GROUP.id);
+    expect((await s.load()).defaultGroup).toBeUndefined();
+    await s.addGroup("Design");
     await s.deleteGroup("missing");
     expect((await s.load()).groups).toEqual([{ id: "g1", title: "Design" }]);
   });

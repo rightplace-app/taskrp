@@ -1,5 +1,25 @@
 //! The built-in Tasks group is represented by a null group_id on root tasks.
+//! It exists while it holds a task or while there is no other group; deleting
+//! it moves its tasks to the first group, and nothing is stored about it.
 use super::*;
+
+/// Root tasks in the built-in group: no group, or one that is gone.
+const UNGROUPED: &str = "parent_id IS NULL AND (group_id IS NULL OR group_id NOT IN (SELECT id FROM groups))";
+
+/// Where a root task without a chosen group goes: `None` is the built-in
+/// group, else the first group once the built-in one is gone. `except` is a
+/// group about to be deleted.
+pub fn home_group(ctx: &Ctx, except: Option<&str>) -> Res<Option<String>> {
+    if !query(ctx, &format!("SELECT id FROM tasks WHERE {UNGROUPED} LIMIT 1"), json!([]))?.is_empty() {
+        return Ok(None);
+    }
+    first_group(ctx, except)
+}
+
+fn first_group(ctx: &Ctx, except: Option<&str>) -> Res<Option<String>> {
+    let rows = query(ctx, "SELECT id FROM groups WHERE id IS NOT ? ORDER BY rank,id LIMIT 1", json!([except]))?;
+    Ok(rows.first().and_then(|row| row["id"].as_str()).map(str::to_owned))
+}
 
 pub fn require_group(ctx: &Ctx, id: &str) -> Res<()> {
     if id != "tasks" && query(ctx, "SELECT id FROM groups WHERE id=?", json!([id]))?.is_empty() {
@@ -20,7 +40,11 @@ pub fn list_groups(ctx: &Ctx, params: Value) -> R {
         )? {
             assignment.insert(to_js_string(&row["id"]), row["group_id"].clone());
         }
-        Ok(json!({"groups":groups,"assignment":assignment,"defaultGroup":{"id":"tasks","title":"Tasks"}}))
+        let default = match home_group(ctx, None)? {
+            None => json!({"id":"tasks","title":"Tasks"}),
+            Some(_) => Value::Null,
+        };
+        Ok(json!({"groups":groups,"assignment":assignment,"defaultGroup":default}))
     })?)
 }
 
@@ -55,22 +79,32 @@ fn change(ctx: &Ctx, params: Value, delete: bool) -> R {
     let o = object(&params)?;
     let rid = bound_resource(ctx, &o)?;
     let id = req_str(&o, "groupId")?;
-    if id == "tasks" || id == "all" {
+    if id == "all" || (id == "tasks" && !delete) {
         return Err(E::Fail("fixed_group".into(), None).into());
     }
-    let writes = if delete {
-        vec![
-            stmt(
-                "UPDATE tasks SET group_id=NULL,updated_at=? WHERE group_id=?",
-                json!([now_sec(), id]),
-            ),
-            stmt("DELETE FROM groups WHERE id=?", json!([id])),
-        ]
-    } else {
-        vec![stmt("UPDATE groups SET title=? WHERE id=?", json!([title(&o)?, id]))]
-    };
+    let name = if delete { None } else { Some(title(&o)?) };
     db::locked(ctx, &rid, |entry| {
         require_group(ctx, &id)?;
+        let writes = match &name {
+            Some(name) => vec![stmt("UPDATE groups SET title=? WHERE id=?", json!([name, id]))],
+            None if id == "tasks" => {
+                // The only group stays.
+                let Some(target) = first_group(ctx, None)? else {
+                    return fail("fixed_group");
+                };
+                vec![stmt(
+                    &format!("UPDATE tasks SET group_id=?,updated_at=? WHERE {UNGROUPED}"),
+                    json!([target, now_sec()]),
+                )]
+            }
+            None => vec![
+                stmt(
+                    "UPDATE tasks SET group_id=?,updated_at=? WHERE group_id=?",
+                    json!([home_group(ctx, Some(&id))?, now_sec(), id]),
+                ),
+                stmt("DELETE FROM groups WHERE id=?", json!([id])),
+            ],
+        };
         db::commit(
             ctx,
             entry,

@@ -4,7 +4,8 @@
 //   - A task belongs to exactly one group: a ROOT task through `assignment`, a subtask through its root.
 //   - A root task with no assignment, or one that points at a group that no longer exists, is in the default
 //     group ("Tasks"). That read rule is what makes deleting a group safe: nothing is ever deleted.
-//   - The default group is fixed: it cannot be renamed, deleted or added.
+//   - The default group cannot be renamed or added. It exists while it holds a task or while there is no other
+//     group (the backend says so in `defaultGroup`); deleting it moves its tasks to the first group.
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, DEFAULT_GROUP } from "./buildRows";
 
@@ -15,6 +16,8 @@ export interface GroupsState {
   groups: TaskGroup[];
   /** root task id -> group id; a missing entry means the default group. */
   assignment: Record<string, string>;
+  /** `null`: the default group is gone (it holds no task and there are other groups). */
+  defaultGroup?: TaskGroup | null;
 }
 
 export const EMPTY_GROUPS: GroupsState = { groups: [], assignment: {} };
@@ -24,9 +27,17 @@ export const MAX_MOVES_PER_ROUND = 100;
 
 const exists = (state: GroupsState, id: string) => state.groups.some((group) => group.id === id);
 
-/** The default group first, then the user's groups in their order. */
+const defaultGone = (state: GroupsState) => state.defaultGroup === null && state.groups.length > 0;
+
+/** The default group first while it exists, then the user's groups in their order. */
 export function listGroups(state: GroupsState): TaskGroup[] {
-  return [{ id: DEFAULT_GROUP.id, title: DEFAULT_GROUP.name }, ...state.groups];
+  return defaultGone(state) ? state.groups : [{ id: DEFAULT_GROUP.id, title: DEFAULT_GROUP.name }, ...state.groups];
+}
+
+/** The group that takes the tasks of a deleted group; null when the group is the only one and stays. */
+export function deletionTarget(state: GroupsState, groupId: string): TaskGroup | null {
+  return listGroups(state).find((group) => group.id !== groupId)
+    ?? (groupId === DEFAULT_GROUP.id ? null : { id: DEFAULT_GROUP.id, title: DEFAULT_GROUP.name });
 }
 
 /** The group of a root task by the read rule. */
@@ -62,18 +73,22 @@ export function renameGroup(state: GroupsState, id: string, title: string): Grou
   return { ...state, groups: state.groups.map((group) => (group.id === id ? { ...group, title: name } : group)) };
 }
 
-/** The root tasks a deleted group hands to the default group. */
+/** The root tasks a deleted group hands over. */
 export function tasksOfGroup(state: GroupsState, groupId: string): string[] {
   return Object.keys(state.assignment).filter((taskId) => state.assignment[taskId] === groupId);
 }
 
-/** Moves the tasks of a group to the default group, then removes the group. The task ids are returned for the store's rounds. */
+/** Moves the tasks of a user group to its deletion target, then removes the group. The task ids are returned for the store's rounds. */
 export function deleteGroup(state: GroupsState, groupId: string): { state: GroupsState; moved: string[] } {
   if (groupId === DEFAULT_GROUP.id || !exists(state, groupId)) return { state, moved: [] };
   const moved = tasksOfGroup(state, groupId);
   const assignment = { ...state.assignment };
-  for (const taskId of moved) delete assignment[taskId];
-  return { state: { groups: state.groups.filter((group) => group.id !== groupId), assignment }, moved };
+  const target = deletionTarget(state, groupId);
+  for (const taskId of moved) {
+    if (target && target.id !== DEFAULT_GROUP.id) assignment[taskId] = target.id;
+    else delete assignment[taskId];
+  }
+  return { state: { ...state, groups: state.groups.filter((group) => group.id !== groupId), assignment }, moved };
 }
 
 /** Task ids in rounds of at most `size` updates. */

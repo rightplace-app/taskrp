@@ -412,9 +412,14 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
         if group.is_some() && parent_id.is_some() {
             return fail("subtask_inherits_group");
         }
-        if let Some(g) = &group {
-            groups::require_group(ctx, g)?;
-        }
+        let group = match group {
+            Some(g) => {
+                groups::require_group(ctx, &g)?;
+                Some(g)
+            }
+            None if parent_id.as_deref().is_some_and(|p| !p.is_empty()) => None,
+            None => groups::home_group(ctx, None)?,
+        };
         let task = json!({
             "id": new_uuid(), "groupId":group, "title": title, "status": "todo", "labels": [], "resources": [], "places": [], "tabs": [],
             "createdAt": now, "updatedAt": now, "children": [],
@@ -509,9 +514,13 @@ fn move_task(ctx: &Ctx, params: Value) -> R {
                 );
             }
         }
-        let Some(moved) = extract(&mut tasks, &task_id) else {
+        let Some(mut moved) = extract(&mut tasks, &task_id) else {
             return fail_with("task_not_found", json!({ "taskId": task_id }));
         };
+        // A subtask that becomes a root task has no group of its own yet.
+        if parent.is_none() && moved["groupId"].is_null() {
+            moved["groupId"] = json!(groups::home_group(ctx, None)?);
+        }
         match parent {
             Some(parent) => {
                 if !insert_child(&mut tasks, parent, after_id.as_deref(), before_id.as_deref(), moved) {

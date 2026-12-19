@@ -234,7 +234,7 @@ describe("Task table view", () => {
     expect(event.defaultPrevented).toBe(true);
     const state = handlers.onContextMenu.mock.calls[0][0] as { x: number; y: number; items: Array<{ label: string; danger?: boolean; onAction: () => unknown; children?: Array<{ label: string; checked?: boolean }> }> };
     expect([state.x, state.y]).toEqual([10, 20]);
-    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Mark as Todo", "Status", "Label", "Add task below", "Add subtask", "Archive", "Delete"]);
+    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Copy context", "Mark as Todo", "Status", "Label", "Add task below", "Add subtask", "Archive", "Delete"]);
     expect(state.items.find((item) => item.label === "Label")?.children?.find((item) => item.label === "Urgent")?.checked).toBe(true);
     await act(async () => { await state.items.find((item) => item.label === "Delete")!.onAction(); });
     expect(store.deleteTask).toHaveBeenCalledWith("b");
@@ -405,10 +405,10 @@ describe("group actions (only when the store offers groups)", () => {
     expect(rowIds()).toEqual(["b"]);
     await act(async () => { host.querySelector('[data-rp-id="group:g1"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 3, clientY: 4 })); });
     const items = menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]);
-    expect(items.filter((item) => item.label).map((item) => item.label)).toEqual(["Rename", "Delete group"]);
+    expect(items.filter((item) => item.label).map((item) => item.label)).toEqual(["Copy context", "Rename", "Delete group"]);
     await act(async () => { await items.find((item) => item.label === "Delete group")!.onAction(); });
     expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({
-      title: "Delete group “Design”?", description: "Its tasks move to Tasks. No task is deleted.", confirmLabel: "Delete group", cancelLabel: "Cancel",
+      title: "Delete group “Design”?", description: "Its tasks move to “Tasks”. No task is deleted.", confirmLabel: "Delete group", cancelLabel: "Cancel",
     }));
     expect(groupStore.state().groups).toEqual([]);
     expect(listNames()).toEqual(["All tasks", "Archive", "Tasks"]);
@@ -428,11 +428,26 @@ describe("group actions (only when the store offers groups)", () => {
     expect(groupStore.state().groups).toHaveLength(1);
   });
 
-  it("the default group and All tasks have no group menu", async () => {
+  it("the only group offers Copy context alone; All tasks has no menu", async () => {
     await show();
     await act(async () => { host.querySelector('[data-rp-id="group:tasks"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     await act(async () => { host.querySelector('[data-rp-id="group:all"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-    expect(handlers.onContextMenu).not.toHaveBeenCalled();
+    expect(handlers.onContextMenu).toHaveBeenCalledTimes(1);
+    expect(menuOf(handlers.onContextMenu.mock.calls[0][0]).map((item) => item.label)).toEqual(["Copy context"]);
+  });
+
+  it("Tasks can be deleted when there is another group: its tasks move there and it leaves the list", async () => {
+    await groupStore.addGroup("Design");
+    await show();
+    await act(async () => { host.querySelector('[data-rp-id="group:tasks"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const items = menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]);
+    expect(items.filter((item) => item.label).map((item) => item.label)).toEqual(["Copy context", "Delete group"]);
+    await act(async () => { await items.find((item) => item.label === "Delete group")!.onAction(); });
+    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete group “Tasks”?", description: "Its tasks move to “Design”. No task is deleted." }));
+    expect(listNames()).toEqual(["All tasks", "Archive", "Design"]);
+    expect(counts()).toEqual(["4", "0", "4"]);
+    expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
+    expect(store.deleteTask).not.toHaveBeenCalled();
   });
 
   it("group actions never write the board file: no task is added, updated or deleted", async () => {

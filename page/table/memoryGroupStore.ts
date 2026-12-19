@@ -1,6 +1,6 @@
 import type { Task } from "../compat/stageAtoms";
 import type { GroupStore } from "./GroupStore";
-import { addGroup, deleteGroup, EMPTY_GROUPS, inRounds, moveTaskToGroup, renameGroup, type GroupsState } from "./groups";
+import { addGroup, deleteGroup, deletionTarget, EMPTY_GROUPS, groupIdOfRoot, inRounds, moveTaskToGroup, renameGroup, type GroupsState } from "./groups";
 
 /**
  * A `GroupStore` that keeps its state in memory only. It runs the same rules as any real store and is used by tests;
@@ -26,13 +26,17 @@ export function createMemoryGroupStore(
     },
     async renameGroup(groupId, title) { state = renameGroup(state, groupId, title); },
     async deleteGroup(groupId) {
-      const { moved } = deleteGroup(state, groupId);
+      const target = deletionTarget(state, groupId);
+      if (!target) return;
+      const moved = groupId === "tasks"
+        ? getTasks().filter((task) => groupIdOfRoot(state, task.id) === groupId).map((task) => task.id)
+        : deleteGroup(state, groupId).moved;
       // The tasks move first, in rounds; only then is the group removed.
       for (const round of inRounds(moved)) {
-        for (const taskId of round) state = moveTaskToGroup(state, getTasks(), taskId, "tasks");
+        for (const taskId of round) state = moveTaskToGroup(state, getTasks(), taskId, target.id);
         rounds.push([round.length]);
       }
-      state = deleteGroup(state, groupId).state;
+      state = groupId === "tasks" ? { ...state, defaultGroup: null } : deleteGroup(state, groupId).state;
     },
     async moveTaskToGroup(taskId, groupId) { state = moveTaskToGroup(state, getTasks(), taskId, groupId); },
   };
