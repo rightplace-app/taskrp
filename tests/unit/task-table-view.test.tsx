@@ -146,6 +146,9 @@ describe("Task table view", () => {
     expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["All tasks", "Archive", "Tasks"]);
     expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent)).toEqual(["4", "0", "4"]);
     expect(lists[0].getAttribute("aria-current")).toBe("page");
+    // A group shows done of all as a ring beside its count; the views do not.
+    expect(lists.map((el) => el.querySelector(".comp-task-table__progress")?.getAttribute("aria-valuenow") ?? null)).toEqual([null, null, "1"]);
+    expect(lists[2].querySelector(".comp-task-table__progress title")?.textContent).toBe("1 of 4 done (25%)");
   });
 
   it("files a group in a folder from the app sidebar and shows folders as headings in the rail", async () => {

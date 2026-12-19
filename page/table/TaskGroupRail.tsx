@@ -7,6 +7,8 @@ export interface RailItem {
   id: string;
   label: string;
   count: number;
+  /** Done tasks among `count` (groups only): drawn as a ring beside the count. */
+  done?: number;
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
   /** "All tasks" and "Archive": shown above the Groups heading. */
   view?: boolean;
@@ -56,6 +58,20 @@ function RenameInput({ initial, onCommit, onCancel }: { initial: string; onCommi
   );
 }
 
+/** The ring the app's sidebar draws for an item's `progress`, for the in-page rail. */
+function ProgressRing({ value, max }: { value: number; max: number }) {
+  const radius = 4.5;
+  const length = 2 * Math.PI * radius;
+  const share = Math.min(Math.max(value, 0), max) / max;
+  return (
+    <svg className="comp-task-table__progress" viewBox="0 0 12 12" width={12} height={12} role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>
+      <title>{groupStrings.progress(value, max)}</title>
+      <circle cx="6" cy="6" r={radius} fill="none" stroke="currentColor" strokeWidth="2" opacity="0.2" />
+      {share > 0 && <circle cx="6" cy="6" r={radius} fill="none" stroke="currentColor" strokeWidth="2" opacity="0.7" strokeDasharray={`${length * share} ${length}`} transform="rotate(-90 6 6)" />}
+    </svg>
+  );
+}
+
 /** The group list of the Task table: All tasks, the default group while it exists and the user's groups, with the group actions when offered. */
 export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
   return (
@@ -77,6 +93,7 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
             {actions?.renamingId === item.id
               ? <RenameInput initial={item.label} onCommit={(title) => actions.onRenameCommit(item.id, title)} onCancel={actions.onRenameCancel} />
               : <span className="comp-task-table__list-name">{item.label}</span>}
+            {item.done !== undefined && item.count > 0 && <ProgressRing value={item.done} max={item.count} />}
             <span className="comp-task-table__count">{item.count}</span>
           </button>
           )}

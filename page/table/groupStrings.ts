@@ -7,6 +7,7 @@ export const groupStrings = {
   deleteGroup: "Delete group",
   copyContext: "Copy context",
   moveToGroup: "Move to group",
+  progress: (done: number, total: number) => `${done} of ${total} done (${Math.round((done / total) * 100)}%)`,
   renameLabel: (title: string) => `Rename group ${title}`,
   deleteConfirm: {
     title: (title: string) => `Delete group “${title}”?`,

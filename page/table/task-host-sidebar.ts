@@ -15,7 +15,7 @@ export const GROUP_FOLDERS_KEY = "groups";
 
 export interface GroupSidebarInput {
   /** "All tasks" and "Archive" first, then the default group and the user's groups. */
-  items: readonly { id: string; label: string; count: number }[];
+  items: readonly { id: string; label: string; count: number; done?: number }[];
   selected: string;
   /** Whether the store offers groups. */
   canAdd: boolean;
@@ -31,6 +31,8 @@ const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => ({
   label: item.label,
   icon: item.id === ALL_TASKS ? "Layers" : item.id === ARCHIVE ? "Archive" : "Rows3",
   trailing: String(item.count),
+  // Done of all, as a ring beside the count (a host without "itemProgress" ignores it).
+  ...(item.done !== undefined && item.count > 0 ? { progress: { value: item.done, max: item.count } } : {}),
 });
 
 /** The groups (not the views) as sidebar rows, in their own order: what the folders organize. */
