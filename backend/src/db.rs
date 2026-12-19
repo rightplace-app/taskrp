@@ -196,8 +196,16 @@ fn rows<'a>(tasks: &'a Value, parent: Option<&'a str>, out: &mut BTreeMap<&'a st
     }
 }
 
-pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
-    save_with(ctx, entry, old, next, Some("Task board updated"))
+/// `save` with an app notification saying what happened (`what`): the title is
+/// the board's link followed by `what`, so a click opens the board.
+pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, what: &str) -> Res<()> {
+    let board = entry.resource["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Tasks");
+    let title = format!(
+        "<applink id=\"rightplace://app/resource/{}\">{}</applink>: {what}",
+        entry.resource_id(),
+        board
+    );
+    save_with(ctx, entry, old, next, Some(&title))
 }
 
 /// `save` for routine task edits: no app notification (see `commit_with`).

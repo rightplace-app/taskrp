@@ -544,12 +544,14 @@ fn delete_task(ctx: &Ctx, params: Value) -> R {
     with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
         let mut tasks = take_tasks(&mut stage);
-        if extract(&mut tasks, &task_id).is_none() {
+        let Some(removed) = extract(&mut tasks, &task_id) else {
             return fail_with("task_not_found", json!({ "taskId": task_id }));
-        }
+        };
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now_sec());
-        db::save(ctx, entry, &original, &stage)?;
+        let title = removed["title"].as_str().unwrap_or_default();
+        let what = format!("task \"{}\" deleted", title);
+        db::save(ctx, entry, &original, &stage, &what)?;
         Ok(())
     })?;
     Ok(Value::Null)
@@ -571,11 +573,21 @@ fn update(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
+        let mut changes = Vec::new();
         for (k, v) in patch {
+            if stage[&k] != v {
+                changes.push(match k.as_str() {
+                    "title" => format!("renamed to \"{}\"", v.as_str().unwrap_or_default()),
+                    "description" => "description updated".to_string(),
+                    "canvasJson" => "canvas updated".to_string(),
+                    _ => if v == true { "archived" } else { "restored from archive" }.to_string(),
+                });
+            }
             stage[&k] = v;
         }
         stage["updatedAt"] = json!(now_sec());
-        db::save(ctx, entry, &original, &stage)?;
+        let what = if changes.is_empty() { "board settings saved".to_string() } else { changes.join(", ") };
+        db::save(ctx, entry, &original, &stage, &what)?;
         Ok(())
     })?;
     Ok(Value::Null)
