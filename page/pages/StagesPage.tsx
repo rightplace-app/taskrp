@@ -835,7 +835,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
           ))}
         </span>
       )}
-      <div className="stage-todo__item-title-row flex items-center gap-1.5">
+      <div className="stage-todo__item-title-row flex items-start gap-1.5">
         <span
           ref={setDragRef}
           {...attributes}
