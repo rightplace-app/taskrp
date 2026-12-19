@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
-/** The cell's own padding (dropped while editing) and the indentation per level, as the title cell draws them. */
-const CELL_PADDING = 12;
+/** The cell's own padding (dropped while editing; Tailwind px-3, so in rem, not 12px) and the indentation per level, as the title cell draws them. */
+const CELL_PADDING = "0.75rem";
 const DEPTH_INDENT = 20;
 
 interface Props {
@@ -29,7 +29,7 @@ export function TitleCellEditor({ value, depth, onChange, onCommit, onCancel }: 
   };
   // Same layout as the title it replaces (indent, chevron space, text), so the text does not move.
   return (
-    <span className="comp-task-table__title-cell comp-task-table__title-editor-cell" style={{ paddingLeft: CELL_PADDING + depth * DEPTH_INDENT, paddingRight: CELL_PADDING }}>
+    <span className="comp-task-table__title-cell comp-task-table__title-editor-cell" style={{ paddingLeft: `calc(${CELL_PADDING} + ${depth * DEPTH_INDENT}px)`, paddingRight: CELL_PADDING }}>
     <span className="comp-task-table__toggle-space" aria-hidden="true" />
     <input
       ref={input}
