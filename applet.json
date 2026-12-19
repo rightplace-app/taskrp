@@ -494,6 +494,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "priority": {
+                "type": "string",
+                "enum": ["urgent", "high", "medium", "low", "none"]
+              },
               "title": {
                 "type": "string"
               },
@@ -544,6 +548,13 @@
           "input": {
             "type": "object",
             "properties": {
+              "priority": {
+                "type": "string",
+                "enum": ["urgent", "high", "medium", "low", "none"]
+              },
+              "outcome": {
+                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+              },
               "title": {
                 "type": "string"
               },
@@ -2411,6 +2422,799 @@
         "kind:action",
         "safety:destructive"
       ]
+    },
+    {
+      "name": "@rightplace/task.addRelation",
+      "category": "relations",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Link two tickets (or two groups with scope \"group\"). kind \"blocks\": `to` starts only after `from` is finished; with `when` (outcome option ids of `from`) only if `from` ended with one of them. \"related\": informational. \"duplicate\": `from` duplicates `to` and is canceled. Refuses a blocks edge that closes a cycle (relation_cycle). Adding an existing edge returns its id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "task",
+              "group"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "blocks",
+              "related",
+              "duplicate"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.removeRelation",
+      "category": "relations",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Remove a relation by its id.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "relationId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "relationId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.setRelationCondition",
+      "category": "relations",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Set or clear (null) the outcome condition of a ticket blocks edge.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "relationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "relationId",
+          "when"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.listRelations",
+      "category": "relations",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List relations: all, those touching a ticket (taskId), or those touching a group (groupId).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "groupId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.setOutcomeOptions",
+      "category": "relations",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Replace a ticket's outcome options; a ticket with options is a decision and needs one of them when it is set to done. Kept ids keep the conditions that use them.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "taskId",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.createPipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Create a draft pipeline from tickets (taskIds) and/or every ticket of groups (groupIds). Steps are proposed in relation order, ties by priority. A ticket can be in only one pipeline that is not canceled (task_in_pipeline).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "taskIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "groupIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.updatePipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Rename a draft pipeline or set its steps (stepTaskIds: the full new order).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "stepTaskIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.startPipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Start a draft pipeline.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.pausePipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Pause a running pipeline.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.resumePipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Resume a paused pipeline.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.cancelPipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Cancel a pipeline; its unfinished steps are canceled and their tickets can join another pipeline.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.listPipelines",
+      "category": "pipelines",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "List the board's pipelines with state, step counts and the current step.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.getPipeline",
+      "category": "pipelines",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "A pipeline with its steps (state, attempt, runner, progress, readiness; skipped and stalled are derived) and its latest events.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.nextStep",
+      "category": "pipelines",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "What to do now in a running pipeline: the running step, else the first pending step whose ticket is ready, else done or what it waits on.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.startStep",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Start a pending step whose ticket is ready; the ticket goes in progress. Pass author (your product name) and authorKind.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId",
+          "stepId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.reportStep",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Report progress on the running step (shown live under the step). Call at each meaningful point, at least every few minutes; a step without an update for 10 minutes shows as stalled.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId",
+          "stepId",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.passStep",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Pass the running step; its ticket is done. A decision ticket needs outcome (one of its option ids).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId",
+          "stepId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.failStep",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Fail the running step and go back: the steps from backToStepId up to this one return to pending with one more attempt, their done tickets reopen.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "backToStepId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId",
+          "stepId",
+          "backToStepId",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
     }
   ],
   "tools": [
@@ -2449,7 +3253,25 @@
     "@rightplace/task.addGroupFolder",
     "@rightplace/task.updateGroupFolder",
     "@rightplace/task.deleteGroupFolder",
-    "@rightplace/task.moveGroupToFolder"
+    "@rightplace/task.moveGroupToFolder",
+    "@rightplace/task.addRelation",
+    "@rightplace/task.removeRelation",
+    "@rightplace/task.setRelationCondition",
+    "@rightplace/task.listRelations",
+    "@rightplace/task.setOutcomeOptions",
+    "@rightplace/task.createPipeline",
+    "@rightplace/task.updatePipeline",
+    "@rightplace/task.startPipeline",
+    "@rightplace/task.pausePipeline",
+    "@rightplace/task.resumePipeline",
+    "@rightplace/task.cancelPipeline",
+    "@rightplace/task.listPipelines",
+    "@rightplace/task.getPipeline",
+    "@rightplace/task.nextStep",
+    "@rightplace/task.startStep",
+    "@rightplace/task.reportStep",
+    "@rightplace/task.passStep",
+    "@rightplace/task.failStep"
   ],
   "toolVersion": "2026-05-08-200000",
   "events": {
@@ -2645,12 +3467,37 @@
             "labels",
             "comments",
             "activity",
-            "attachments"
+            "attachments",
+            "task_relations",
+            "task_outcome_options",
+            "pipelines",
+            "pipeline_steps",
+            "pipeline_events"
           ],
           "exclude": [
             "read_marks"
           ],
           "policies": {
+            "task_relations": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "task_outcome_options": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "pipelines": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "pipeline_steps": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "pipeline_events": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
             "board": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"

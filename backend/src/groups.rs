@@ -105,6 +105,7 @@ fn change(ctx: &Ctx, params: Value, delete: bool) -> R {
                 ),
                 stmt("DELETE FROM groups WHERE id=?", json!([id])),
                 stmt("DELETE FROM group_placement WHERE group_id=?", json!([id])),
+                stmt("DELETE FROM task_relations WHERE scope='group' AND (from_id=? OR to_id=?)", json!([id, id])),
             ],
         };
         db::commit(

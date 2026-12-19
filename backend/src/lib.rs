@@ -11,6 +11,13 @@ use globals::{bootstrap, create, list_summaries};
 mod graph;
 mod js;
 mod model;
+mod pipelines;
+mod relations;
+use pipelines::{
+    cancel_pipeline, create_pipeline, fail_step, get_pipeline, list_pipelines, next_step, pass_step, pause_pipeline, report_step,
+    resume_pipeline, start_pipeline, start_step, update_pipeline,
+};
+use relations::{add_relation, list_relations, remove_relation, set_outcome_options, set_relation_condition};
 
 use bound::{
     details, empty_task_aux, exists, fail, fail_with, notify_stage_updated, read_task_aux, resolve_bound_stage, resolve_path,
@@ -68,6 +75,24 @@ rp_applet_guest::methods! {
     createLabel => create_label,
     updateLabel => update_label,
     deleteLabel => delete_label,
+    addRelation => add_relation,
+    removeRelation => remove_relation,
+    setRelationCondition => set_relation_condition,
+    listRelations => list_relations,
+    setOutcomeOptions => set_outcome_options,
+    createPipeline => create_pipeline,
+    updatePipeline => update_pipeline,
+    startPipeline => start_pipeline,
+    pausePipeline => pause_pipeline,
+    resumePipeline => resume_pipeline,
+    cancelPipeline => cancel_pipeline,
+    listPipelines => list_pipelines,
+    getPipeline => get_pipeline,
+    nextStep => next_step,
+    startStep => start_step,
+    reportStep => report_step,
+    passStep => pass_step,
+    failStep => fail_step,
 }
 
 type R = Result<Value, MethodError>;
@@ -169,6 +194,16 @@ fn opt_enum(o: &Obj, key: &str, allowed: &[&str]) -> Result<Option<String>, Meth
     match opt_str(o, key)? {
         Some(v) if !allowed.contains(&v.as_str()) => Err(params_invalid()),
         other => Ok(other),
+    }
+}
+
+/// `priority`: `Some(None)` clears it (`none`), `Some(Some(p))` sets it.
+fn priority_param(o: &Obj) -> Result<Option<Option<String>>, MethodError> {
+    match opt_str(o, "priority")? {
+        None => Ok(None),
+        Some(p) if p == "none" => Ok(Some(None)),
+        Some(p) if relations::PRIORITIES.contains(&p.as_str()) => Ok(Some(Some(p))),
+        Some(_) => Err(params_invalid()),
     }
 }
 
@@ -400,7 +435,10 @@ fn get_stage(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let rid = bound_resource(ctx, &o)?;
-    Ok(read_board(ctx, &rid)?.1)
+    Ok(with_bound_stage(ctx, &rid, |_, mut board| {
+        relations::decorate(ctx, &mut board)?;
+        Ok(board)
+    })?)
 }
 
 fn add_task(ctx: &Ctx, params: Value) -> R {
@@ -410,6 +448,7 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
     let title = req_str(&input, "title")?;
     let parent_id = opt_str(&input, "parentId")?;
     let after_id = opt_str(&input, "afterId")?;
+    let priority = priority_param(&input)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
@@ -430,6 +469,10 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
             "id": new_uuid(), "groupId":group, "title": title, "status": "todo", "labels": [], "resources": [], "places": [], "tabs": [],
             "createdAt": now, "updatedAt": now, "children": [],
         });
+        let mut task = task;
+        if let Some(Some(p)) = &priority {
+            task["priority"] = json!(p);
+        }
         let mut tasks = take_tasks(&mut stage);
         match parent_id.as_deref().filter(|p| !p.is_empty()) {
             Some(parent) => {
@@ -461,6 +504,15 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
     if input.contains_key("labels") {
         patch.insert("labels".into(), json!(str_list(&input, "labels")?));
     }
+    if let Some(priority) = priority_param(&input)? {
+        patch.insert("priority".into(), priority.map_or(Value::Null, |p| json!(p)));
+    }
+    let requested_outcome = match input.get("outcome") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        Some(_) => return Err(params_invalid()),
+    };
     // Archiving stamps the time; restoring clears it.
     if let Some(archived) = opt_bool(&input, "archived")? {
         patch.insert("archivedAt".into(), if archived { json!(now_sec()) } else { Value::Null });
@@ -481,9 +533,26 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         let Some(task) = find_task(&mut tasks, &task_id) else {
             return fail_with("task_not_found", json!({ "taskId": task_id }));
         };
+        let stored_outcome = task["outcome"].as_str().map(str::to_owned);
+        let stored_status = task["status"].as_str().unwrap_or_default().to_owned();
         for (k, v) in patch {
             task[&k] = v;
         }
+        // Outcome rules (plan W2): a decision ticket is done only with one of its options.
+        // Checked only when the status changes or an outcome is passed, so an edit of another field
+        // never fails on options added after the ticket was done.
+        let status = task["status"].as_str().unwrap_or_default().to_owned();
+        let outcome = if status != stored_status || requested_outcome.is_some() {
+            relations::resolve_outcome(
+                &relations::load_options(ctx, &task_id)?,
+                &status,
+                stored_outcome.as_deref(),
+                requested_outcome.as_ref().map(|r| r.as_deref()),
+            )?
+        } else {
+            stored_outcome.clone()
+        };
+        task["outcome"] = outcome.map_or(Value::Null, |o| json!(o));
         let at = now_sec();
         task["updatedAt"] = json!(at);
         stage["tasks"] = Value::Array(tasks);
@@ -1146,3 +1215,5 @@ fn extract_knowledge(ctx: &Ctx, params: Value) -> R {
 mod tests;
 #[cfg(test)]
 mod tests_globals;
+#[cfg(test)]
+mod tests_relations;

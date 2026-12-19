@@ -104,7 +104,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         ctx.op(
             "resourceDb.migrate",
             json!({"database":BOARD_DB,"migrations":[
-                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION}]}),
+                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         carry_read_marks(ctx)?;
@@ -184,7 +184,8 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
     if board["ticketPrefix"].is_null() {
         board.as_object_mut().unwrap().remove("ticketPrefix");
     }
-    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number FROM tasks ORDER BY rank,id",json!([]))?;
+    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number,priority,outcome FROM tasks ORDER BY rank,id",json!([]))?;
+    let mut options = crate::relations::all_options(ctx)?;
     let mut aliases: HashMap<String, Vec<Value>> = HashMap::new();
     for row in query(ctx, "SELECT task_id, number FROM task_number_aliases ORDER BY task_id, number", json!([]))? {
         aliases.entry(to_js_string(&row["task_id"])).or_default().push(row["number"].clone());
@@ -207,6 +208,15 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
         }
         if fields.get("number").is_some_and(Value::is_null) {
             fields.remove("number");
+        }
+        // Only a prioritized task carries priority; only a decided one its outcome.
+        for key in ["priority", "outcome"] {
+            if fields.get(key).is_some_and(Value::is_null) {
+                fields.remove(key);
+            }
+        }
+        if let Some(list) = options.remove(&id) {
+            fields.insert("outcomeOptions".into(), Value::Array(list));
         }
         if let Some(old) = aliases.remove(&id) {
             fields.insert("numberAliases".into(), Value::Array(old));
@@ -280,6 +290,11 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
     rows(&old["tasks"], None, &mut before);
     rows(&next["tasks"], None, &mut after);
     let mut writes = Vec::new();
+    // A ticket that is a step of a running or paused pipeline cannot be deleted.
+    let held = crate::pipelines::tasks_in_running_pipelines(ctx)?;
+    if let Some(id) = before.keys().find(|id| !after.contains_key(**id) && held.iter().any(|h| h == **id)) {
+        return fail_with("task_in_running_pipeline", json!({"taskId": id}));
+    }
     if ["title", "description", "canvasJson", "archived", "ticketPrefix"]
         .iter()
         .any(|k| old[*k] != next[*k])
@@ -302,16 +317,17 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
         .map(|id| stmt("DELETE FROM read_marks WHERE task_id=?", json!([id])))
         .collect();
     for id in before.keys().filter(|id| !after.contains_key(**id)) {
-        for table in ["task_links", "comments", "activity", "attachments"] {
+        for table in ["task_links", "comments", "activity", "attachments", "task_outcome_options"] {
             writes.push(stmt(&format!("DELETE FROM {table} WHERE task_id=?"), json!([id])));
         }
+        writes.push(stmt("DELETE FROM task_relations WHERE scope='task' AND (from_id=? OR to_id=?)", json!([id, id])));
         writes.push(stmt("DELETE FROM tasks WHERE id=?", json!([id])));
     }
     for (id, (parent, rank, t)) in after {
         let prev = before.get(id);
         let prior = prev.map_or(&Value::Null, |x| x.2);
         if prev.is_none_or(|(p, i, _)| *p != parent || *i != rank)
-            || ["title", "status", "content", "groupId", "updatedAt", "archivedAt"]
+            || ["title", "status", "content", "groupId", "updatedAt", "archivedAt", "priority", "outcome"]
                 .iter()
                 .any(|k| prior[*k] != t[*k])
         {
@@ -320,8 +336,8 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
             } else {
                 None
             };
-            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at",
-                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null)])));
+            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at,priority,outcome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at,priority=excluded.priority,outcome=excluded.outcome",
+                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null),t.get("priority").cloned().unwrap_or(Value::Null),t.get("outcome").cloned().unwrap_or(Value::Null)])));
             // A new task takes the next ticket number in the same commit.
             if prev.is_none() {
                 writes.push(stmt(&format!("UPDATE tasks SET number={NEXT_NUMBER} WHERE id=? AND number IS NULL"), json!([id])));

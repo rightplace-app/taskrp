@@ -20,7 +20,7 @@ fn args(values: &Value) -> Vec<Sql> {
         .collect()
 }
 
-fn sql(conn: &mut Connection, op: &str, p: &Value, interrupt: bool) -> rusqlite::Result<Value> {
+pub(crate) fn sql(conn: &mut Connection, op: &str, p: &Value, interrupt: bool) -> rusqlite::Result<Value> {
     assert!(p["database"] == "tasks" || p["database"] == "device");
     match op {
         "resourceDb.migrate" => {
@@ -69,7 +69,7 @@ fn sql(conn: &mut Connection, op: &str, p: &Value, interrupt: bool) -> rusqlite:
     Ok(Value::Null)
 }
 
-fn call(verb: &str, params: Value) -> R {
+pub(crate) fn call(verb: &str, params: Value) -> R {
     let ctx = Ctx {
         applet_id: APPLET_ID.into(),
         resource_id: Some("R1".into()),
