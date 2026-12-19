@@ -7,7 +7,7 @@ import type { ScrollSpot } from "./groupViewState";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
-import { buildRows, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, type TaskRow } from "./buildRows";
+import { buildRows, buildStatusSections, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, isSectionRow, type TaskRow } from "./buildRows";
 import { DraftTaskInput } from "./DraftTaskInput";
 import { LabelCellEditor } from "./LabelCellEditor";
 import { TitleCellEditor } from "./TitleCellEditor";
@@ -34,6 +34,8 @@ interface Props {
   /** Where this group's Table was scrolled to (read before the Table mounts). */
   initialScroll?: ScrollSpot;
   onScrollChange?: (top: number, left: number) => void;
+  /** Show one section per status, in this order (null: all statuses together). */
+  statusSections?: readonly Task["status"][] | null;
   tasks: Task[];
   allTasks: Task[];
   /** A search or label/status filter is active: collapsed rows stay open so every match shows. */
@@ -68,9 +70,15 @@ function StatusIcon({ visual }: { visual?: StatusVisual }) {
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
+/** A status section's header is not edited: close the editor the table opened. */
+function CancelEdit({ onCancel }: { onCancel: () => void }) {
+  useEffect(() => { onCancel(); }, [onCancel]);
+  return null;
+}
+
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store } = props;
-  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection, initialScroll, onScrollChange } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection, initialScroll, onScrollChange, statusSections } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
   // null until a view was saved: SmartTable then takes the stored list when it arrives.
@@ -98,10 +106,14 @@ export function TaskTableView(props: Props) {
   // The task being typed in the empty row: its own row stays hidden until typing ends.
   const [draftTaskId, setDraftTaskId] = useState<string | null>(null);
   const rows = useMemo(() => {
-    const built = buildRows(groupTasks, collapsed, filtering, (task) => liveTitleMap?.[task.id] ?? task.title)
+    const titleOf = (task: Task) => liveTitleMap?.[task.id] ?? task.title;
+    // Sections only while the table itself does not sort, filter or search: those work on single rows.
+    const built = (statusSections && !tableNarrowed
+      ? buildStatusSections(groupTasks, collapsed, statusSections, filtering, titleOf)
+      : buildRows(groupTasks, collapsed, filtering, titleOf))
       .filter((row) => row.id !== draftTaskId);
     return tableNarrowed || filtering || groups.archive ? built : [...built, draftRow()];
-  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed, groups.archive]);
+  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed, groups.archive, statusSections]);
   const [taskById, parentOf] = useMemo(() => {
     const map = new Map<string, Task>();
     const parents = new Map<string, string>();
@@ -232,10 +244,16 @@ export function TaskTableView(props: Props) {
     {
       id: "title", header: "Title", accessorKey: "title", width: 380, editable: true, editType: "text",
       // The editor starts where the title text starts: past the indentation and the chevron space.
-      renderEditor: ({ value, row, onChange, onCommit, onCancel }) => (
+      renderEditor: ({ value, row, onChange, onCommit, onCancel }) => row.section ? <CancelEdit onCancel={onCancel} /> : (
         <TitleCellEditor value={value} depth={row.depth} onChange={onChange} onCommit={onCommit} onCancel={onCancel} />
       ),
-      cell: ({ row }) => row.draft ? (
+      cell: ({ row }) => row.section ? (
+        <span className="comp-task-table__section">
+          <StatusIcon visual={statusByValue.get(row.section.status)} />
+          <span className="comp-task-table__section-label">{statusByValue.get(row.section.status)?.label ?? row.section.status}</span>
+          <span className="comp-task-table__section-count">{row.section.count}</span>
+        </span>
+      ) : row.draft ? (
         <span className="comp-task-table__title-cell comp-task-table__title-cell--draft">
           <span className="comp-task-table__toggle-space" aria-hidden="true" />
           <DraftTaskInput create={createDraft} rename={renameDraft} onDraftChange={draftChanged} onError={(error) => setGroupError(String(error))} />
@@ -248,6 +266,7 @@ export function TaskTableView(props: Props) {
               <ChevronRight size={12} className={row.expanded ? "comp-task-table__chevron--open" : undefined} />
             </button>
           ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
+          {row.context && <span className="comp-task-table__context" title={row.context}>{row.context} /</span>}
           <span className={"comp-task-table__title" + (row.status === "done" ? " comp-task-table__title--done" : "")}>{row.title || "Untitled"}</span>
           {typeof taskById.get(row.id)?.archivedAt === "number" && <RestoreTaskButton onRestore={() => restoreTask(row.id)} />}
           <OpenTaskButton taskId={row.id} onOpen={onOpen} />
@@ -260,7 +279,7 @@ export function TaskTableView(props: Props) {
       // The whole cell opens the status menu; it is not a table edit.
       editable: false,
       cell: ({ row }) => {
-        if (row.draft) return null;
+        if (row.draft || row.section) return null;
         const visual = statusByValue.get(row.status);
         return (
           <DropdownMenu>
@@ -301,7 +320,7 @@ export function TaskTableView(props: Props) {
         </span>
       ),
     },
-    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
+    { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
   ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
@@ -311,7 +330,7 @@ export function TaskTableView(props: Props) {
   const selectedKeys = useMemo(() => [...(selection?.ids ?? [])], [selection?.ids]);
   const replaceSelection = selection?.replace;
   const selectionChanged = useCallback((keys: Set<string>) => {
-    replaceSelection?.(new Set([...keys].filter((key) => key !== DRAFT_ROW_ID)));
+    replaceSelection?.(new Set([...keys].filter((key) => key !== DRAFT_ROW_ID && !isSectionRow(key))));
   }, [replaceSelection]);
 
   return (
@@ -331,6 +350,7 @@ export function TaskTableView(props: Props) {
           if (selection && hasSelectionModifier(event)) return;
           if (!(event.target instanceof Element) || event.target.closest("button,input,a,[role=button]")) return;
           const key = rowKeyOf(event);
+          if (key && isSectionRow(key)) return;
           if (key) onFocus(key); else if (event.target === event.currentTarget) onUnfocus();
         }}
         onContextMenuCapture={(event) => {
@@ -349,10 +369,10 @@ export function TaskTableView(props: Props) {
             onCellEdit={(rowKey, columnId, value) => void editCell(rowKey, columnId, value)}
             filterable onFilterChange={setTableFilters} onSortChange={setTableSort} onSearchChange={setTableSearch}
             selectable={!!selection} selectedKeys={selection ? selectedKeys : undefined} onSelectionChange={selection ? selectionChanged : undefined}
-            rowClassName={(row) => (row.draft ? "comp-task-table__row--draft"
+            rowClassName={(row) => (row.section ? "comp-task-table__row--section" : row.draft ? "comp-task-table__row--draft"
               : selection?.ids.has(row.id) ? "comp-task-table__row--selected"
               : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
-            rowAnchor={(row) => (row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title })}
+            rowAnchor={(row) => (row.section ? { type: "stage.task-section", label: statusByValue.get(row.section.status)?.label ?? row.section.status } : row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title })}
             emptyMessage={filtering ? "No tasks match." : "No tasks yet."}
             initialScrollTop={initialScroll?.top} initialScrollLeft={initialScroll?.left} onScrollChange={onScrollChange}
           />

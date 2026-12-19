@@ -1,7 +1,7 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
-import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip, ArrowUp } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
@@ -453,6 +453,9 @@ interface StageToolbarProps {
   onClear: () => void;
   viewMode: TaskViewMode;
   onViewModeChange: (mode: TaskViewMode) => void;
+  /** Table and List: one section per status (true) or every status together; null hides the toggle. */
+  splitByStatus: boolean | null;
+  onSplitByStatusChange: (split: boolean) => void;
 }
 
 function StageToolbar({
@@ -467,6 +470,8 @@ function StageToolbar({
   onClear,
   viewMode,
   onViewModeChange,
+  splitByStatus,
+  onSplitByStatusChange,
 }: StageToolbarProps) {
   return (
     <div
@@ -583,8 +588,22 @@ function StageToolbar({
         </button>
       )}
 
+      {/* Status sections toggle (Table and List) */}
+      {splitByStatus !== null && (
+        <button
+          type="button"
+          aria-pressed={splitByStatus}
+          title={splitByStatus ? "Show all statuses together" : "Split into a section per status"}
+          className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__status-split ml-auto flex items-center gap-1.5 h-7 px-2 text-xs border border-border/40 rounded-sm transition-colors ${splitByStatus ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
+          onClick={() => onSplitByStatusChange(!splitByStatus)}
+        >
+          <Rows3 size={11} className="opacity-50" />
+          By status
+        </button>
+      )}
+
       {/* View mode toggle — right side */}
-      <div className="comp-stage-toolbar__view-toggle ml-auto flex rounded-md bg-foreground/[0.05] p-0.5 gap-0.5">
+      <div className={`comp-stage-toolbar__view-toggle ${splitByStatus !== null ? "" : "ml-auto "}flex rounded-md bg-foreground/[0.05] p-0.5 gap-0.5`}>
         <button
           type="button"
           onClick={() => onViewModeChange("table")}
@@ -1021,21 +1040,28 @@ interface TodoListViewProps {
   onOpen: (id: string) => void;
   liveTitleMap?: Record<string, string>;
   onNewLabel?: () => void;
+  /** One section per status (the List's default), or every status together in one list. */
+  splitByStatus?: boolean;
 }
 
-function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel }: TodoListViewProps) {
+/** The List's single section when every status shows together. */
+const ALL_STATUSES_SECTION = "all";
+
+function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, splitByStatus = true }: TodoListViewProps) {
   const { updateTaskUnified, addTaskUnified, deleteTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
   const todoCtx = useAppletCtx();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
+  const sections: string[] = splitByStatus ? TODO_STATUS_ORDER : [ALL_STATUSES_SECTION];
   const grouped = useMemo(() => {
     const map = new Map<string, FlatTask[]>();
+    if (!splitByStatus) { map.set(ALL_STATUSES_SECTION, flat); return map; }
     for (const status of TODO_STATUS_ORDER) map.set(status, []);
     for (const entry of flat) {
       const group = map.get(entry.task.status);
       if (group) group.push(entry);
     }
     return map;
-  }, [flat]);
+  }, [flat, splitByStatus]);
 
   const [highlightIds, setHighlightIds] = useState<Set<string> | null>(null);
   const handleHighlight = useCallback((ids: Set<string> | null) => setHighlightIds(ids), []);
@@ -1051,13 +1077,13 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   // Flat visible order for keyboard navigation (respects collapsed sections)
   const visibleOrder = useMemo(() => {
     const order: string[] = [];
-    for (const status of TODO_STATUS_ORDER) {
-      if (collapsed.has(status)) continue;
+    for (const status of sections) {
+      if (splitByStatus && collapsed.has(status)) continue;
       const items = grouped.get(status);
       if (items) for (const entry of items) order.push(entry.task.id);
     }
     return order;
-  }, [grouped, collapsed]);
+  }, [grouped, collapsed, splitByStatus]);
 
   const handleItemKeyDown = useCallback(async (e: React.KeyboardEvent, taskId: string) => {
     if (e.key === "Escape") {
@@ -1193,7 +1219,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
     const dropAfter = overIdx > 0 && siblings[overIdx - 1].id === taskId;
     const cur = findTaskById(tasks, taskId);
     await historyGroup(async () => {
-      if (cur && overStatus && cur.status !== overStatus) {
+      if (splitByStatus && cur && overStatus && cur.status !== overStatus) {
         await updateTaskUnified(projectId, stageId, taskId, { status: overStatus });
       }
       await moveTaskUnified(projectId, stageId, dropAfter
@@ -1201,7 +1227,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
         : { taskId, newParentId: overParent?.id ?? null, beforeId: overTaskId });
     });
     onReload();
-  }, [tasks, projectId, stageId, onReload, historyGroup]);
+  }, [tasks, projectId, stageId, onReload, historyGroup, splitByStatus]);
 
   if (flat.length === 0) {
     return (
@@ -1232,15 +1258,15 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
       className="stage-todo absolute inset-0 overflow-y-auto"
       onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
     >
-      {TODO_STATUS_ORDER.map((status) => {
+      {sections.map((status) => {
         const items = grouped.get(status);
         if (!items || items.length === 0) return null;
         const Icon = STATUS_ICON[status] ?? Circle;
         const cls = STATUS_COLOR[status] ?? "opacity-70";
-        const isOpen = !collapsed.has(status);
+        const isOpen = !splitByStatus || !collapsed.has(status);
         return (
           <div key={status} className="stage-todo__group">
-            <button
+            {splitByStatus && <button
               type="button"
               className="stage-todo__group-header"
               aria-expanded={isOpen}
@@ -1250,7 +1276,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
               <Icon size={14} className={`stage-todo__group-icon shrink-0 ${cls}`} />
               <span className="stage-todo__group-label">{TODO_STATUS_LABEL[status]}</span>
               <span className="stage-todo__group-count">{items.length}</span>
-            </button>
+            </button>}
             {isOpen && (
               <div className="stage-todo__group-items">
                 {items.map(({ task, parentTitle, parentId, ancestors, depth, numberPrefix }, idx) => {
@@ -2155,6 +2181,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [groupViewMode, setGroupViewMode] = useAppletUiState<TaskViewMode | null>(ctx, groupScopedKey(viewModeKey(ctx.resourceId), viewGroup), null);
   // The Table is the default. A saved "todo" is the old List view's name and default value, so it counts as no choice (resolveViewMode); List is stored as "list".
   const stageViewMode = resolveViewMode(groupViewMode ?? savedViewMode);
+  // Table and List: one section per status or all together, per group and view. The List splits by default, the Table not.
+  const [splitByStatus, setSplitByStatus] = useAppletUiState<boolean>(ctx, `${groupScopedKey(`rp:stageStatusSplit:${ctx.resourceId}`, viewGroup)}:${resolveViewMode(groupViewMode ?? savedViewMode)}`, resolveViewMode(groupViewMode ?? savedViewMode) === "list");
   const setStageViewMode = useCallback((mode: TaskViewMode) => {
     setGroupViewMode(mode);
     setBoardViewMode(mode);
@@ -2809,6 +2837,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     onClear={clearFilters}
                     viewMode={stageViewMode}
                     onViewModeChange={setStageViewMode}
+                    splitByStatus={stageViewMode === "kanban" ? null : splitByStatus}
+                    onSplitByStatusChange={setSplitByStatus}
                   />
               <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
@@ -2861,12 +2891,14 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onOpen={openTask}
                       liveTitleMap={liveTitleMap}
                       onNewLabel={openNewLabelModal}
+                      splitByStatus={splitByStatus}
                     />
                   ) : (
                     <TaskTableView
                       key={`table:${viewGroup}`}
                       initialScroll={viewScroll.tableSpot}
                       onScrollChange={viewScroll.onTableScroll}
+                      statusSections={splitByStatus ? TODO_STATUS_ORDER : null}
                       groups={taskGroups}
                       selection={selection}
                       onCountChange={setTableCount}

@@ -57,3 +57,9 @@
 .comp-task-label-editor__check { display: inline-grid; width: 14px; place-items: center; }
 .comp-task-label-editor__name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-label-editor__empty { padding: 6px 8px; color: var(--muted-foreground); }
+
+/* Table split by status: a section header row per status, and the parent path of a subtask whose parent is in another section. */
+.comp-task-table__row--section td { background-color: color-mix(in srgb, var(--foreground) 3%, var(--card)); }
+.comp-task-table__section { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.comp-task-table__section-count { color: var(--muted-foreground); font-weight: 400; }
+.comp-task-table__context { flex: 0 1 auto; min-width: 0; max-width: 45%; margin-right: 4px; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }

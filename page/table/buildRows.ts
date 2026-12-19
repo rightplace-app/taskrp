@@ -12,6 +12,10 @@ export interface TaskRow {
   expanded: boolean;
   /** The empty last row where typing starts a new task. */
   draft?: boolean;
+  /** A status section's header row (Table split by status): the section's status and task count. */
+  section?: { status: Task["status"]; count: number };
+  /** In a status section, the path of a subtask whose parent is in another section ("1 Parent / 1.2 Child"). */
+  context?: string;
 }
 
 export const DRAFT_ROW_ID = "__new-task__";
@@ -60,4 +64,59 @@ export function buildRows(
 /** Every task of the tree, subtasks included. */
 export function countTasks(tasks: readonly Task[]): number {
   return tasks.reduce((sum, task) => sum + 1 + countTasks(task.children), 0);
+}
+
+export const SECTION_ROW_PREFIX = "__status-section__:";
+export const isSectionRow = (rowId: string) => rowId.startsWith(SECTION_ROW_PREFIX);
+
+/**
+ * The rows split into one section per status, in `order`: a header row, then the tasks of that status in tree
+ * order. A subtask whose parent is in another section starts at the left and names its parents in `context`.
+ * A collapsed task hides its descendants in every section (unless `forceExpand`). Empty sections are left out.
+ */
+export function buildStatusSections(
+  tasks: readonly Task[],
+  collapsed: ReadonlySet<string>,
+  order: readonly Task["status"][],
+  forceExpand = false,
+  titleOf: (task: Task) => string = (task) => task.title,
+): TaskRow[] {
+  const bySection = new Map<Task["status"], TaskRow[]>(order.map((status) => [status, []]));
+  // depthIn: the depth a task got in its own section, so a child in the same section indents under it.
+  const depthIn = new Map<string, number>();
+  const walk = (list: readonly Task[], parent: Task | null, path: string[]) => {
+    for (const task of list) {
+      const section = bySection.get(task.status);
+      const hasChildren = task.children.length > 0;
+      const expanded = hasChildren && (forceExpand || !collapsed.has(task.id));
+      const sameSection = parent !== null && parent.status === task.status && depthIn.has(parent.id);
+      const depth = sameSection ? depthIn.get(parent!.id)! + 1 : 0;
+      depthIn.set(task.id, depth);
+      section?.push({
+        id: task.id,
+        title: titleOf(task),
+        status: task.status,
+        labels: task.labels ?? [],
+        updatedAt: task.updatedAt,
+        parentId: parent?.id ?? null,
+        depth,
+        hasChildren,
+        expanded,
+        ...(parent && !sameSection ? { context: path.join(" / ") } : {}),
+      });
+      if (expanded) walk(task.children, task, [...path, titleOf(task) || "Untitled"]);
+    }
+  };
+  walk(tasks, null, []);
+  const rows: TaskRow[] = [];
+  for (const status of order) {
+    const items = bySection.get(status)!;
+    if (items.length === 0) continue;
+    rows.push({
+      id: SECTION_ROW_PREFIX + status, title: "", status, labels: [], updatedAt: 0, parentId: null, depth: 0,
+      hasChildren: false, expanded: false, section: { status, count: items.length },
+    });
+    rows.push(...items);
+  }
+  return rows;
 }
