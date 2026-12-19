@@ -66,6 +66,11 @@ export function countTasks(tasks: readonly Task[]): number {
   return tasks.reduce((sum, task) => sum + 1 + countTasks(task.children), 0);
 }
 
+/** Tasks with status done, subtasks included (counted like `countTasks`). */
+export function countDone(tasks: readonly Task[]): number {
+  return tasks.reduce((sum, task) => sum + (task.status === "done" ? 1 : 0) + countDone(task.children), 0);
+}
+
 export const SECTION_ROW_PREFIX = "__status-section__:";
 export const isSectionRow = (rowId: string) => rowId.startsWith(SECTION_ROW_PREFIX);
 

@@ -39,7 +39,9 @@ import { confirmTaskDelete } from "../table/confirmDelete";
 const EMPTY_TASKS: Task[] = [];
 import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
-import { countTasks } from "../table/buildRows";
+import { ALL_TASKS, countDone, countTasks } from "../table/buildRows";
+import { listGroups } from "../table/groups";
+import { ARCHIVE } from "../table/archive";
 import { groupStrings } from "../table/groupStrings";
 import { useCopyContext } from "../compat/copyContext";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
@@ -2235,12 +2237,22 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [tableCount, setTableCount] = useState<number | null>(null);
   const groupTasks = useMemo(() => taskGroups.inGroup(filteredTasks), [taskGroups, filteredTasks]);
   const shownCount = stageViewMode === "table" && tableCount !== null ? tableCount : countTasks(groupTasks);
+  const doneCount = useMemo(() => countDone(groupTasks), [groupTasks]);
   useEffect(() => {
     const workspaces = ctx.sdk?.workspaces;
     if (!hasStageLoaded || !workspaces?.setFooter) return;
     const text = `${shownCount} ${shownCount === 1 ? "task" : "tasks"}`;
-    void Promise.resolve(workspaces.setFooter({ items: [{ text }] })).catch(() => {});
-  }, [ctx, hasStageLoaded, shownCount]);
+    const label = taskGroups.group === ALL_TASKS ? "All tasks"
+      : taskGroups.group === ARCHIVE ? "Archive"
+      : listGroups(taskGroups.groupsState).find((entry) => entry.id === taskGroups.group)?.title;
+    const items: { text: string; title?: string; tone?: "muted"; progress?: { value: number; max: number } }[] = [{ text }];
+    // `progress` is plain data: a host without the bar ignores it and still shows "M/N done".
+    if (shownCount > 0) {
+      const percent = Math.round((doneCount / shownCount) * 100);
+      items.push({ text: `${doneCount}/${shownCount} done`, title: `${doneCount} of ${shownCount} done (${percent}%)`, tone: "muted", progress: { value: doneCount, max: shownCount } });
+    }
+    void Promise.resolve(workspaces.setFooter({ ...(label ? { label } : {}), items })).catch(() => {});
+  }, [ctx, hasStageLoaded, shownCount, doneCount, taskGroups.group, taskGroups.groupsState]);
   useEffect(() => () => { void Promise.resolve(ctx.sdk?.workspaces?.setFooter?.(null)).catch(() => {}); }, [ctx]);
 
   // Container size tracking
