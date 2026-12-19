@@ -1,6 +1,7 @@
 // The group list of the Task table as a model for the app's left sidebar
 // (`ctx.sdk.workspaces.setSidebar`). Pure: the state and every action stay in TaskTableView.
-import type { SidebarFoldersResult, SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
+import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
+import type { SidebarFoldersResult } from "../compat/sidebarFolders";
 import { ALL_TASKS } from "./buildRows";
 import { ARCHIVE } from "./archive";
 import { groupStrings } from "./groupStrings";

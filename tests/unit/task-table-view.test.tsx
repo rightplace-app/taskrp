@@ -22,11 +22,9 @@ vi.mock("@rightplace/ui", async (original) => ({
   ),
 }));
 
-vi.mock("@rightplace/applet-sdk/v2", async (importOriginal) => {
+vi.mock("@rightplace/applet-sdk/v2", async () => {
   const React = await import("react");
   return {
-    // The folder rules are the real ones; only the host plumbing is replaced.
-    ...(await importOriginal<typeof import("@rightplace/applet-sdk/v2")>()),
     useSidebarHost: (options: { onAction: (action: never, host: never) => void }) => { ui.sidebar = options; return { hostSidebar: ui.hostSidebar }; },
     useAppletUiState: <T,>(_ctx: unknown, key: string, initial: T) => {
       const [value, setValue] = React.useState<T>(() => (ui.values.has(key) ? (ui.values.get(key) as T) : initial));

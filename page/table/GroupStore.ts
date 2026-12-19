@@ -1,4 +1,4 @@
-import type { SidebarFolderChange } from "@rightplace/applet-sdk/v2";
+import type { SidebarFolderChange } from "../compat/sidebarFolders";
 import type { GroupsState, TaskGroup } from "./groups";
 
 export interface GroupStore {

@@ -1,4 +1,4 @@
-import { applySidebarFolderChange, sidebarFoldersIn } from "@rightplace/applet-sdk/v2";
+import { applySidebarFolderChange, sidebarFoldersIn } from "../compat/sidebarFolders";
 import type { Task } from "../compat/stageAtoms";
 import type { GroupStore } from "./GroupStore";
 import { addGroup, deleteGroup, deletionTarget, EMPTY_GROUPS, groupIdOfRoot, inRounds, folderStateOf, moveTaskToGroup, renameGroup, type GroupsState } from "./groups";

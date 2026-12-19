@@ -6,7 +6,7 @@
 //     group ("Tasks"). That read rule is what makes deleting a group safe: nothing is ever deleted.
 //   - The default group cannot be renamed or added. It exists while it holds a task or while there is no other
 //     group (the backend says so in `defaultGroup`); deleting it moves its tasks to the first group.
-import type { SidebarFolderState } from "@rightplace/applet-sdk/v2";
+import type { SidebarFolderState } from "../compat/sidebarFolders";
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, DEFAULT_GROUP } from "./buildRows";
 

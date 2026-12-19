@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Archive, Copy, Folder, Layers, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
-import { buildSidebarFolderTree, useAppletUiState, useSidebarFolders, useSidebarHost, type SidebarFolderChange, type SidebarFolderNode } from "@rightplace/applet-sdk/v2";
+import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
+import { buildSidebarFolderTree, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useCopyContext } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
