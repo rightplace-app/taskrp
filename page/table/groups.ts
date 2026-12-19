@@ -6,6 +6,7 @@
 //     group ("Tasks"). That read rule is what makes deleting a group safe: nothing is ever deleted.
 //   - The default group cannot be renamed or added. It exists while it holds a task or while there is no other
 //     group (the backend says so in `defaultGroup`); deleting it moves its tasks to the first group.
+import type { SidebarFolderState } from "@rightplace/applet-sdk/v2";
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, DEFAULT_GROUP } from "./buildRows";
 
@@ -18,6 +19,19 @@ export interface GroupsState {
   assignment: Record<string, string>;
   /** `null`: the default group is gone (it holds no task and there are other groups). */
   defaultGroup?: TaskGroup | null;
+  /** The folders that organize the groups in the sidebar, in display order. A folder never holds a task. */
+  folders?: { id: string; title: string; parentId: string | null }[];
+  /** group id -> folder id; a missing entry means the top level. */
+  placement?: Record<string, string>;
+}
+
+/** The folders of the groups as the sidebar's folder tree. The stored order is the display order. */
+export function folderStateOf(state: GroupsState): SidebarFolderState {
+  return {
+    folders: (state.folders ?? []).map((folder) => ({ id: folder.id, name: folder.title, parentId: folder.parentId })),
+    placement: state.placement ?? {},
+    folderOrder: {},
+  };
 }
 
 export const EMPTY_GROUPS: GroupsState = { groups: [], assignment: {} };

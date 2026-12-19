@@ -1,6 +1,7 @@
 // Copy of the group actions in the Task table's left list (shown only when the store offers groups).
 export const groupStrings = {
   addGroup: "Add group",
+  newFolder: "New Folder",
   newGroupTitle: "New group",
   rename: "Rename",
   deleteGroup: "Delete group",

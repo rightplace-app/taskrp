@@ -22,9 +22,11 @@ vi.mock("@rightplace/ui", async (original) => ({
   ),
 }));
 
-vi.mock("@rightplace/applet-sdk/v2", async () => {
+vi.mock("@rightplace/applet-sdk/v2", async (importOriginal) => {
   const React = await import("react");
   return {
+    // The folder rules are the real ones; only the host plumbing is replaced.
+    ...(await importOriginal<typeof import("@rightplace/applet-sdk/v2")>()),
     useSidebarHost: (options: { onAction: (action: never, host: never) => void }) => { ui.sidebar = options; return { hostSidebar: ui.hostSidebar }; },
     useAppletUiState: <T,>(_ctx: unknown, key: string, initial: T) => {
       const [value, setValue] = React.useState<T>(() => (ui.values.has(key) ? (ui.values.get(key) as T) : initial));
@@ -146,6 +148,22 @@ describe("Task table view", () => {
     expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["All tasks", "Archive", "Tasks"]);
     expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent)).toEqual(["4", "0", "4"]);
     expect(lists[0].getAttribute("aria-current")).toBe("page");
+  });
+
+  it("files a group in a folder from the app sidebar and shows folders as headings in the rail", async () => {
+    const changeFolders = vi.fn(async () => {});
+    const groupStore = {
+      ...createMemoryGroupStore(() => tree, { groups: [{ id: "g1", title: "Later" }], assignment: {}, folders: [{ id: "f1", title: "Work", parentId: null }], placement: { g1: "f1" } }),
+      changeFolders,
+    };
+    await show({ store: { ...store, groups: groupStore } });
+    expect(Array.from(host.querySelectorAll(".comp-task-table__folder, .comp-task-table__list")).map((el) => el.querySelector(".comp-task-table__list-name")?.textContent))
+      .toEqual(["All tasks", "Archive", "Work", "Later", "Tasks"]);
+    await act(async () => { ui.sidebar!.onAction({ type: "drop", blockId: "task-groups", targetId: "rp-folder:f1", ids: ["tasks"] } as never, {} as never); });
+    expect(changeFolders).toHaveBeenCalledWith({ type: "moveItems", ids: ["tasks"], folderId: "f1" });
+    // A folder is never the selected group.
+    await act(async () => { ui.sidebar!.onAction({ type: "select", blockId: "task-groups", id: "rp-folder:f1" } as never, {} as never); });
+    expect(ui.writes.some(([, value]) => value === "rp-folder:f1")).toBe(false);
   });
 
   it("hides the in-page rail while the app sidebar shows the groups, and follows its selection", async () => {

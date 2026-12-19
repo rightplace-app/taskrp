@@ -76,4 +76,18 @@ describe("memory group store", () => {
     await s.deleteGroup("missing");
     expect((await s.load()).groups).toEqual([{ id: "g1", title: "Design" }]);
   });
+
+  it("keeps folders of groups; removing a folder lifts what it holds and touches no group", async () => {
+    const s = store();
+    await s.addGroup("Design");
+    await s.changeFolders({ type: "createFolder", name: "Work", parentId: null });
+    await s.changeFolders({ type: "createFolder", name: "Inner", parentId: "g2" });
+    await s.changeFolders({ type: "moveItems", ids: ["g1"], folderId: "g3" });
+    expect((await s.load()).folders).toEqual([{ id: "g2", title: "Work", parentId: null }, { id: "g3", title: "Inner", parentId: "g2" }]);
+    await s.changeFolders({ type: "ungroupFolder", id: "g3" });
+    const state = await s.load();
+    expect(state.folders).toEqual([{ id: "g2", title: "Work", parentId: null }]);
+    expect(state.placement).toEqual({ g1: "g2" });
+    expect(state.groups).toEqual([{ id: "g1", title: "Design" }]);
+  });
 });

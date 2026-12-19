@@ -1,6 +1,7 @@
+import { applySidebarFolderChange, sidebarFoldersIn } from "@rightplace/applet-sdk/v2";
 import type { Task } from "../compat/stageAtoms";
 import type { GroupStore } from "./GroupStore";
-import { addGroup, deleteGroup, deletionTarget, EMPTY_GROUPS, groupIdOfRoot, inRounds, moveTaskToGroup, renameGroup, type GroupsState } from "./groups";
+import { addGroup, deleteGroup, deletionTarget, EMPTY_GROUPS, groupIdOfRoot, inRounds, folderStateOf, moveTaskToGroup, renameGroup, type GroupsState } from "./groups";
 
 /**
  * A `GroupStore` that keeps its state in memory only. It runs the same rules as any real store and is used by tests;
@@ -39,5 +40,12 @@ export function createMemoryGroupStore(
       state = groupId === "tasks" ? { ...state, defaultGroup: null } : deleteGroup(state, groupId).state;
     },
     async moveTaskToGroup(taskId, groupId) { state = moveTaskToGroup(state, getTasks(), taskId, groupId); },
+    async changeFolders(change) {
+      const next = applySidebarFolderChange(folderStateOf(state), change, newId());
+      // Stored as the backend returns them: every folder after its earlier siblings.
+      const ordered = (parentId: string | null): NonNullable<GroupsState["folders"]> =>
+        sidebarFoldersIn(next, parentId).flatMap((folder) => [{ id: folder.id, title: folder.name, parentId }, ...ordered(folder.id)]);
+      state = { ...state, folders: ordered(null), placement: next.placement };
+    },
   };
 }

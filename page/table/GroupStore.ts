@@ -1,3 +1,4 @@
+import type { SidebarFolderChange } from "@rightplace/applet-sdk/v2";
 import type { GroupsState, TaskGroup } from "./groups";
 
 export interface GroupStore {
@@ -9,4 +10,6 @@ export interface GroupStore {
   deleteGroup(groupId: string): Promise<void>;
   /** Puts a ROOT task in a group; a subtask follows its root and is refused. */
   moveTaskToGroup(taskId: string, groupId: string): Promise<void>;
+  /** One change to the folders that organize the groups (`moveItems` files groups). Never changes a group or a task. */
+  changeFolders(change: SidebarFolderChange): Promise<void>;
 }

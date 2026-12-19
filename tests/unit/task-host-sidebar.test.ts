@@ -26,4 +26,17 @@ describe("buildGroupSidebarModel", () => {
     expect(model.body[1]).not.toHaveProperty("actions");
     expect(model.notice).toEqual({ text: "boom", tone: "attention" });
   });
+
+  it("draws the Groups tree with its folders and offers New Folder beside Add group", () => {
+    const tree = [{ id: "rp-folder:f", label: "Work", kind: "group" as const, children: [{ id: "g1", label: "Later" }] }, { id: "default", label: "Tasks" }];
+    const model = buildGroupSidebarModel({
+      items, selected: "g1", canAdd: true, renamingId: null, error: null,
+      folders: { block: { items: tree, draggable: true, reorderable: false, folders: { rememberExpanded: "groups" } }, editing: { blockId: GROUPS_BLOCK, kind: "create", parentId: "", itemKind: "group" } },
+    });
+    expect(model.body[1]).toMatchObject({
+      actions: [{ id: "add-folder", icon: "FolderPlus" }, { id: "add-group" }],
+      content: { id: GROUPS_BLOCK, selected: ["g1"], items: tree, draggable: true, folders: { rememberExpanded: "groups" } },
+    });
+    expect(model.editing).toEqual({ blockId: GROUPS_BLOCK, kind: "create", parentId: "", itemKind: "group" });
+  });
 });

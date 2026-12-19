@@ -10,6 +10,10 @@ export interface RailItem {
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
   /** "All tasks" and "Archive": shown above the Groups heading. */
   view?: boolean;
+  /** A folder of groups: a heading over the groups it holds, not a row to select. */
+  folder?: boolean;
+  /** How many folders the row is inside. */
+  depth?: number;
 }
 
 interface Props {
@@ -59,7 +63,13 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
       {items.map((item, index) => (
         <div key={item.id}>
           {index === items.findIndex((entry) => !entry.view) && <h2 className="comp-task-table__group-heading">Groups</h2>}
-          <button type="button" className="comp-task-table__list" aria-current={selected === item.id ? "page" : undefined}
+          {item.folder ? (
+            <div className="comp-task-table__folder" style={{ paddingLeft: 5 + (item.depth ?? 0) * 14 }} data-rp-id={item.id} data-rp-type="stage.group-folder" data-rp-label={item.label}>
+              <span className="comp-task-table__nav-icon"><item.Icon aria-hidden={true} /></span>
+              <span className="comp-task-table__list-name">{item.label}</span>
+            </div>
+          ) : (
+          <button type="button" className="comp-task-table__list" style={item.depth ? { paddingLeft: 5 + item.depth * 14 } : undefined} aria-current={selected === item.id ? "page" : undefined}
             onClick={() => onSelect(item.id)}
             onContextMenu={actions && !item.view ? (event) => { event.preventDefault(); actions.onMenu(item.id, event); } : undefined}
             data-rp-id={`group:${item.id}`} data-rp-type="stage.group" data-rp-label={item.label}>
@@ -69,6 +79,7 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
               : <span className="comp-task-table__list-name">{item.label}</span>}
             <span className="comp-task-table__count">{item.count}</span>
           </button>
+          )}
         </div>
       ))}
       {actions && (
