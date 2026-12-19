@@ -590,7 +590,9 @@ fn delete_stage(ctx: &Ctx, params: Value) -> R {
         .iter()
         .map(|table| stmt(&format!("DELETE FROM {table}"), json!([])))
         .collect();
-        db::commit(ctx, entry, writes, "Task board cleared")
+        db::commit(ctx, entry, writes, "Task board cleared")?;
+        // This device's read marks go with the board.
+        db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM read_marks", json!([]))])
     })?;
     Ok(Value::Null)
 }

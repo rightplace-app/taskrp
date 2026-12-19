@@ -1,4 +1,3 @@
-import { withFirstSyncRetry } from "./syncRetry";
 import { useMemo } from "react";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { historyGroup, pushHistory } from "./taskHistory";
@@ -11,7 +10,7 @@ export function useBoundStageApi() {
     const resourceId = ctx.resourceId;
     const call = <T,>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
       if (!resourceId) return Promise.reject(new Error("stage_resource_required"));
-      return withFirstSyncRetry(() => ctx.methods[`@rightplace/task.${name}`]({ resourceId, ...args }) as Promise<T>);
+      return ctx.methods[`@rightplace/task.${name}`]({ resourceId, ...args }) as Promise<T>;
     };
     const findTask = (tasks: Task[], id: string): Task | undefined => {
       for (const task of tasks) {

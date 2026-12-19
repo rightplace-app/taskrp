@@ -22,7 +22,7 @@ pub fn stmt(sql: &str, params: Value) -> Value {
 const BOARD_DB: &str = "tasks";
 /// This device's own state (comment read marks): declared with no synced
 /// tables, so it never leaves the device and never reaches collaborators.
-const DEVICE_DB: &str = "device";
+pub const DEVICE_DB: &str = "device";
 const DEVICE_SCHEMA: &str = "CREATE TABLE read_marks (task_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL);";
 
 fn query_in(ctx: &Ctx, database: &str, sql: &str, params: Value) -> Res<Vec<Value>> {
@@ -32,7 +32,7 @@ fn query_in(ctx: &Ctx, database: &str, sql: &str, params: Value) -> Res<Vec<Valu
     }
 }
 
-fn batch_in(ctx: &Ctx, database: &str, statements: Vec<Value>) -> Res<()> {
+pub fn batch_in(ctx: &Ctx, database: &str, statements: Vec<Value>) -> Res<()> {
     ctx.op("resourceDb.batch", json!({"database":database,"statements":statements}))?;
     Ok(())
 }
@@ -98,6 +98,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
             json!({"database":BOARD_DB,"migrations":[{"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
+        carry_read_marks(ctx)?;
         if query(ctx, "SELECT id FROM board", json!([]))?.is_empty() {
             let title = entry.resource["name"].as_str().unwrap_or("Tasks");
             let slug = crate::globals::slug(&json!(title))?;
@@ -107,6 +108,22 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         }
         run(&entry)
     })
+}
+
+/// Up to 0.9.2 the read marks lived in the board's database. They move once to
+/// this device's database: copied first (an existing mark wins), then removed
+/// from the board's. A stop between the two steps copies again harmlessly.
+fn carry_read_marks(ctx: &Ctx) -> Res<()> {
+    let old = query(ctx, "SELECT task_id, read_at FROM read_marks", json!([]))?;
+    if old.is_empty() {
+        return Ok(());
+    }
+    let copies = old
+        .iter()
+        .map(|row| stmt("INSERT INTO read_marks(task_id,read_at) VALUES(?,?) ON CONFLICT(task_id) DO NOTHING", json!([row["task_id"], row["read_at"]])))
+        .collect();
+    batch_in(ctx, DEVICE_DB, copies)?;
+    batch(ctx, vec![stmt("DELETE FROM read_marks", json!([]))])
 }
 
 fn decode(value: &Value) -> Res<Value> {

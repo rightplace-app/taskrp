@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
-import { withFirstSyncRetry } from "../compat/syncRetry";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { StageSettingsSection } from "./StagesPage";
 import "./stages/stage-settings.css";
@@ -30,7 +29,7 @@ export default function StageSettingsPage() {
   useEffect(() => {
     let current = true;
     if (!resourceId) { setError("Task applet is unavailable."); return; }
-    void withFirstSyncRetry(() => ctx.methods["@rightplace/task.bootstrap"]({ resourceId })).then((result) => {
+    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId }).then((result) => {
       const board = result as { id?: string };
       if (current && board.id) setStageId(board.id);
       else if (current) setError("Task initialization returned no board ID.");
@@ -47,6 +46,18 @@ export default function StageSettingsPage() {
     if (!stageId) return;
     void reload().catch((cause) => setError(String(cause)));
   }, [stageId, reload]);
+
+  // Another device's changes to this board (Resource sync): read it again, so a
+  // save from this form never writes back a name or description already replaced.
+  useEffect(() => {
+    const sync = (ctx.sdk as { resourceSync?: { onChanged?: (cb: () => void) => Promise<() => void> } } | undefined)?.resourceSync;
+    let stop: (() => void) | undefined;
+    let live = true;
+    void sync?.onChanged?.(() => {
+      void reload().catch(() => {});
+    })?.then((off) => { if (live) stop = off; else off(); }).catch(() => {});
+    return () => { live = false; stop?.(); };
+  }, [ctx, reload]);
 
   useEffect(() => {
     if (!labelKey) return;

@@ -199,3 +199,52 @@ fn insert_placed_puts_a_task_before_a_sibling_or_after_one() {
     super::insert_placed(&mut tasks, None, None, json!({"id":"last"}));
     assert_eq!(ids(&tasks).last().unwrap(), "last");
 }
+
+#[test]
+fn read_marks_from_0_9_2_move_once_to_the_device_database() {
+    let path = std::env::temp_dir().join(format!(
+        "task-marks-{}-{}.db",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let file = path.clone();
+    set_op_handler(move |op, p| match op {
+        "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "resource.getConfig" => Ok(Value::Null),
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        _ => sql(
+            &mut Connection::open(if p["database"] == "device" { file.with_extension("device.db") } else { file.clone() }).unwrap(),
+            op,
+            &p,
+            false,
+        )
+        .map_err(|e| ("failed".into(), e.to_string())),
+    });
+    TEST_NOW.with(|n| n.set(1700000000000));
+    call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    // A 0.9.2 board kept its marks in the board's database.
+    let board = Connection::open(&path).unwrap();
+    board.execute("INSERT INTO read_marks(task_id,read_at) VALUES('t1',10),('t2',20)", []).unwrap();
+    drop(board);
+    // A mark this device already has wins over the old one.
+    let device = Connection::open(path.with_extension("device.db")).unwrap();
+    device.execute("INSERT INTO read_marks(task_id,read_at) VALUES('t2',99)", []).unwrap();
+    drop(device);
+    call("getStage", json!({})).unwrap();
+    let board = Connection::open(&path).unwrap();
+    assert_eq!(board.query_row("SELECT count(*) FROM read_marks", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    drop(board);
+    let device = Connection::open(path.with_extension("device.db")).unwrap();
+    let marks: Vec<(String, i64)> = device
+        .prepare("SELECT task_id, read_at FROM read_marks ORDER BY task_id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(marks, vec![("t1".to_owned(), 10), ("t2".to_owned(), 99)]);
+    drop(device);
+    std::fs::remove_file(path.with_extension("device.db")).unwrap();
+    std::fs::remove_file(path).unwrap();
+}
