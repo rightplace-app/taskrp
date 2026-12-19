@@ -27,6 +27,7 @@ import LabelModal from "./stages/LabelModal";
 import LabelsSettings from "./stages/LabelsSettings";
 import TaskDetailEditor, { labelTextColor, relativeTime } from "./stages/TaskDetailEditor";
 import { detailTrail, TaskDetailBreadcrumb } from "./stages/TaskDetailBreadcrumb";
+import { useLiveMarkdownKit } from "./stages/TaskContentEditor";
 import CommentPanel from "./stages/CommentPanel";
 import LogPanel from "./stages/LogPanel";
 import AttachmentPanel from "./stages/AttachmentPanel";
@@ -2569,6 +2570,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   // Exact display URL to saved relative path for editor serialization.
   const editorImagePaths = useRef(new Map<string, string>());
+  // The Live Markdown editor from the UI kit (as in Docs); null on an older Core UI.
+  const markdownKit = useLiveMarkdownKit();
 
   // ── Image handling for TipTapEditor (task detail) ──
   const handleEditorImage = useCallback(async (file: File): Promise<string | null> => {
@@ -2636,11 +2639,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const handleInsertAttachment = useCallback((att: TaskAttachment) => {
     if (!focusedTaskId || !activeRef) return;
     const current = focusedTask?.content || "";
+    if (markdownKit) {
+      const line = att.mime.startsWith("image/") ? `![${att.name}](${att.relPath})` : `[${att.name}](${att.relPath})`;
+      void updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, { content: current ? `${current.trimEnd()}\n\n${line}` : line }).then(reload);
+      return;
+    }
     const block = att.mime.startsWith("image/")
       ? `<img src="${att.relPath}" alt="${att.name}">`
       : `<div data-file-block data-rel-path="${att.relPath}" data-name="${att.name}" data-size="${att.size}" data-mime="${att.mime}"></div>`;
     void updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, { content: current + block }).then(reload);
-  }, [focusedTaskId, activeRef, focusedTask?.content, reload]);
+  }, [focusedTaskId, activeRef, focusedTask?.content, reload, markdownKit]);
 
   const unresolveImageSrc = useCallback((src: string): string => {
     const relativePath = editorImagePaths.current.get(src);
@@ -2786,6 +2794,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       breadcrumb={detailTrailOf && (
         <TaskDetailBreadcrumb trail={detailTrailOf} onGroup={(groupId) => showTaskInGroup(groupId, focusedTask.id)} onTask={openTask} />
       )}
+      contentEditor={{
+        kit: markdownKit,
+        stateId: `rp:taskLive:${ctx.resourceId}:${focusedTask.id}`,
+        onChange: handleContentChange,
+        onImage: handleEditorImage,
+        fileUrl: stageFileUrl,
+        rememberImage: (url, relPath) => { editorImagePaths.current.set(url, relPath); },
+        unresolveImageSrc,
+        onNativeDrop: handleEditorNativeDrop,
+      }}
       ticketId={ticketLabel(stage?.ticketPrefix, focusedTask.number)}
       onCopyTicketId={() => {
         const label = ticketLabel(stage?.ticketPrefix, focusedTask.number);

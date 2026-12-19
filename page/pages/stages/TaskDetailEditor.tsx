@@ -18,6 +18,7 @@ import {
   type ContextMenuState,
 } from "@rightplace/ui";
 import TipTapEditor, { type EditorViewState } from "../../compat/TipTapEditor.js";
+import { TaskContentEditor, type TaskContentEditorProps } from "./TaskContentEditor";
 import { type Task, type Label } from "../../compat/stageAtoms.js";
 import { STATUS_OPTIONS, STATUS_ICON, STATUS_COLOR } from "./statusMeta";
 import CommentPanel from "./CommentPanel";
@@ -199,6 +200,8 @@ export interface TaskDetailEditorProps {
   /** The ticket number to talk about the task ("TASK-12"); a click copies it. */
   ticketId?: string | null;
   onCopyTicketId?: () => void;
+  /** The Live Markdown editor (as in Docs) when the UI kit serves it; the previous editor otherwise. */
+  contentEditor?: Omit<TaskContentEditorProps, "fallback" | "taskId" | "content">;
 }
 
 export default function TaskDetailEditor({
@@ -234,6 +237,7 @@ export default function TaskDetailEditor({
   breadcrumb,
   ticketId,
   onCopyTicketId,
+  contentEditor,
 }: TaskDetailEditorProps) {
   const { updateTaskUnified } = useBoundStageApi();
   return (
@@ -373,6 +377,26 @@ export default function TaskDetailEditor({
         <div className="flex-1 min-h-0 relative">
           {/* Details tab — TipTap editor */}
           <TabsContent value="details" className={DETAIL_TAB_CONTENT_CLASS} forceMount>
+            {contentEditor ? (
+              <TaskContentEditor {...contentEditor} taskId={task.id} content={task.content ?? ""} fallback={
+              <TipTapEditor
+                key={task.id}
+                content={resolvedContent}
+                placeholder="Write task details..."
+                onChange={onContentChange}
+                className="flex-1 min-h-0"
+                onImagePaste={onImage}
+                onImageDrop={onImage}
+                onNativeDrop={onNativeDrop}
+                onFileDrop={onFileDrop}
+                unresolveImageSrc={unresolveImageSrc}
+                enableFiles
+                openFile={openFile}
+                initialViewState={initialViewState}
+                onViewStateChange={onViewStateChange}
+              />
+              } />
+            ) : (
             <TipTapEditor
               key={task.id}
               content={resolvedContent}
@@ -389,6 +413,7 @@ export default function TaskDetailEditor({
               initialViewState={initialViewState}
               onViewStateChange={onViewStateChange}
             />
+            )}
           </TabsContent>
           {/* Comment tab — Linear-style threaded comments on the task */}
           <TabsContent value="comment" className={DETAIL_TAB_CONTENT_CLASS}>

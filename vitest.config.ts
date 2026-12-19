@@ -3,7 +3,7 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: { server: { deps: { inline: [/@tanstack/, /file-navigator/] } } },
+  test: { server: { deps: { inline: [/@tanstack/, /file-navigator/, /@radix-ui/, /@tiptap/, /markdown-editor/] } } },
   resolve: {
     dedupe: ["react", "react-dom"],
     alias: {

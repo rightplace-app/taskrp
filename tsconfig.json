@@ -16,6 +16,7 @@
       "react-dom": ["./node_modules/@types/react-dom"],
       "react-dom/*": ["./node_modules/@types/react-dom/*"],
       "@/lib/utils": ["../../rightplace-project/packages/smart-table/src/lib/utils.ts"],
+      "@rightplace/markdown-editor": ["./page/types/markdown-editor.d.ts"],
       "@rightplace/applet-host-compat/*": ["./node_modules/@rightplace/applet-host-compat/src/*"],
       "@shared/*": ["./shared/*"],
       "@/components/resource/NameEnvironmentRow": ["./node_modules/@rightplace/applet-host-compat/src/forms/NameEnvironmentRow"],
