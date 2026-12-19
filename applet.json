@@ -2604,7 +2604,7 @@
     {
       "id": "manage-task-groups",
       "title": "Manage Task groups",
-      "description": "Create a group, rename it, list its members or move a task to a group on a Task board.",
+      "description": "Create a group, rename it, list its members, move a task to a group or organize groups in folders on a Task board.",
       "path": "skills/manage-task-groups.md",
       "requires": [
         {
