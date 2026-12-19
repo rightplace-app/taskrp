@@ -230,7 +230,7 @@ function TaskResourceDropdown({
         <DropdownMenuSeparator />
 
         {filtered.length === 0 ? (
-          <div className="comp-task-resource-dropdown__empty px-2 py-2 text-xs text-muted-foreground opacity-70">
+          <div className="comp-task-resource-dropdown__empty px-2 py-2 text-muted-foreground opacity-70">
             {resources.length === 0 ? "No applets" : "No matches"}
           </div>
         ) : (
@@ -247,7 +247,7 @@ function TaskResourceDropdown({
                     checked={isAssigned}
                     onCheckedChange={() => handleToggle(res, isAssigned)}
                     onSelect={(e) => e.preventDefault()}
-                    className="comp-task-resource-dropdown__item text-xs"
+                    className="comp-task-resource-dropdown__item"
                   >
                     <span className="comp-task-resource-dropdown__item-inner flex items-center gap-1.5">
                       <ResourceIcon resourceType={res.resourceType} size={12} />
@@ -313,7 +313,7 @@ function TaskPlaceDropdown({
         onKeyDown={(e) => e.stopPropagation()}
       >
         {places.length === 0 ? (
-          <div className="px-2 py-2 text-xs text-muted-foreground opacity-70">No places</div>
+          <div className="px-2 py-2 text-muted-foreground opacity-70">No places</div>
         ) : (
           places.map((place) => {
             const isAssigned = assignedPaths.has(place.id);
@@ -323,7 +323,7 @@ function TaskPlaceDropdown({
                 checked={isAssigned}
                 onCheckedChange={() => handleToggle(place.id, isAssigned)}
                 onSelect={(e) => e.preventDefault()}
-                className="comp-task-place-dropdown__item text-xs"
+                className="comp-task-place-dropdown__item"
               >
                 {place.title}
               </DropdownMenuCheckboxItem>
@@ -482,7 +482,7 @@ function StageToolbar({
       <div className="comp-stage-toolbar__search relative flex items-center">
         <Search size={12} className="absolute left-2 opacity-40 pointer-events-none" />
         <input
-          className="comp-stage-toolbar__search-input h-7 w-44 pl-6 pr-2 text-xs bg-foreground/[0.04] border border-border/40 rounded-sm outline-none focus:border-ring placeholder:text-muted-foreground"
+          className="comp-stage-toolbar__search-input h-7 w-44 pl-6 pr-2 bg-foreground/[0.04] border border-border/40 rounded-sm outline-none focus:border-ring placeholder:text-muted-foreground"
           placeholder="Search tasks..."
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
@@ -498,7 +498,7 @@ function StageToolbar({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 text-xs border border-border/40 rounded-sm transition-colors ${filterLabels.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
+            className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterLabels.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
           >
             <Tag size={11} className="opacity-50" />
             Labels
@@ -511,7 +511,7 @@ function StageToolbar({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="comp-stage-toolbar__label-filter w-48">
           {labels.length === 0 ? (
-            <div className="px-2 py-2 text-xs text-muted-foreground opacity-50">No labels yet</div>
+            <div className="px-2 py-2 text-muted-foreground opacity-50">No labels yet</div>
           ) : (
             labels.map((lbl) => {
               const isActive = filterLabels.includes(lbl.id);
@@ -525,7 +525,7 @@ function StageToolbar({
                     );
                   }}
                   onSelect={(e) => e.preventDefault()}
-                  className="text-xs"
+                 
                 >
                   <span className="w-2.5 h-2.5 rounded-full shrink-0 mr-1.5" style={{ backgroundColor: lbl.color }} />
                   {lbl.name}
@@ -541,7 +541,7 @@ function StageToolbar({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 text-xs border border-border/40 rounded-sm transition-colors ${filterStatuses.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
+            className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterStatuses.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
           >
             <CircleDot size={11} className="opacity-50" />
             Status
@@ -567,7 +567,7 @@ function StageToolbar({
                   );
                 }}
                 onSelect={(e) => e.preventDefault()}
-                className="text-xs"
+               
               >
                 <Icon size={12} className={`shrink-0 mr-1.5 ${cls}`} />
                 {opt.label}
@@ -581,7 +581,7 @@ function StageToolbar({
       {hasActiveFilters && (
         <button
           type="button"
-          className="comp-stage-toolbar__clear flex items-center gap-1 h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+          className="comp-stage-toolbar__clear flex items-center gap-1 h-7 px-2 text-muted-foreground hover:text-foreground"
           onClick={onClear}
         >
           <X size={11} />
@@ -595,7 +595,7 @@ function StageToolbar({
           type="button"
           aria-pressed={splitByStatus}
           title={splitByStatus ? "Show all statuses together" : "Split into a section per status"}
-          className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__status-split ml-auto flex items-center gap-1.5 h-7 px-2 text-xs border border-border/40 rounded-sm transition-colors ${splitByStatus ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
+          className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__status-split ml-auto flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${splitByStatus ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
           onClick={() => onSplitByStatusChange(!splitByStatus)}
         >
           <Rows3 size={11} className="opacity-50" />
@@ -608,7 +608,7 @@ function StageToolbar({
         <button
           type="button"
           onClick={() => onViewModeChange("table")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium truncate whitespace-nowrap ${
+          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
             viewMode === "table"
               ? "bg-background shadow-sm text-foreground"
               : "text-foreground/40 hover:text-foreground/60"
@@ -620,7 +620,7 @@ function StageToolbar({
         <button
           type="button"
           onClick={() => onViewModeChange("list")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium truncate whitespace-nowrap ${
+          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
             viewMode === "list"
               ? "bg-background shadow-sm text-foreground"
               : "text-foreground/40 hover:text-foreground/60"
@@ -632,7 +632,7 @@ function StageToolbar({
         <button
           type="button"
           onClick={() => onViewModeChange("kanban")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium truncate whitespace-nowrap ${
+          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
             viewMode === "kanban"
               ? "bg-background shadow-sm text-foreground"
               : "text-foreground/40 hover:text-foreground/60"
@@ -822,7 +822,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
       }}
     >
       {ancestors.length > 0 && !hideBreadcrumb && (
-        <span className="stage-todo__item-parent text-muted-foreground opacity-70 text-[11px]">
+        <span className="stage-todo__item-parent text-muted-foreground opacity-70">
           {ancestors.map((a, i) => (
             <span key={a.id}>
               {i > 0 && <span className="stage-todo__item-parent-sep"> / </span>}
@@ -868,7 +868,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
                         onCheckedChange={() => {
                           updateTaskUnified(projectId, stageId, task.id, { status: opt.value }).then(() => onReload());
                         }}
-                        className="text-xs"
+                       
                       >
                         <OptIcon size={12} className={optCls} />
                         <span className="ml-1.5">{opt.label}</span>
@@ -1471,7 +1471,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
       }}
     >
       {ancestors.length > 0 && (
-        <div className="stage-kanban__card-breadcrumb text-muted-foreground opacity-70 text-[11px] break-words mb-0.5">
+        <div className="stage-kanban__card-breadcrumb text-muted-foreground opacity-70 break-words mb-0.5">
           {ancestors.map((a, i) => (
             <span key={a.id}>
               {i > 0 && <span className="stage-kanban__card-breadcrumb-sep"> / </span>}

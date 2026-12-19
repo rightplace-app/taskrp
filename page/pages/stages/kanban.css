@@ -27,7 +27,7 @@
 .stage-kanban__card-enter {
   display: flex; align-items: center; gap: 6px; width: calc(100% + 20px); margin: 6px -10px -6px; padding: 5px 10px;
   border: 0; border-top: 1px solid var(--border); border-radius: 0 0 4px 4px; background: color-mix(in srgb, var(--foreground) 3%, transparent);
-  color: var(--foreground); font-size: 12px; font-weight: 500; text-align: left; cursor: pointer;
+  color: var(--foreground); font-weight: 500; text-align: left; cursor: pointer;
 }
 .stage-kanban__card-enter:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
 .stage-kanban__card-enter-icon { flex: none; color: var(--muted-foreground); }

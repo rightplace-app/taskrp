@@ -73,7 +73,7 @@
 /* Header meta row: status, labels, add-label and the last change, on one quiet line. */
 .comp-task-detail-editor__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
 .comp-task-detail-editor__header .comp-task-detail-editor__meta .comp-task-detail-editor__status-trigger {
-  height: 26px; width: auto; min-width: 0; gap: 6px; padding: 0 8px; margin-right: 2px; font-size: 13px;
+  height: 26px; width: auto; min-width: 0; gap: 6px; padding: 0 8px; margin-right: 2px;
   border-color: transparent; background: transparent; box-shadow: none;
 }
 .comp-task-detail-editor__header .comp-task-detail-editor__meta .comp-task-detail-editor__status-trigger:hover,
@@ -93,7 +93,7 @@
   opacity: 1; color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 .comp-task-detail-editor__timestamp {
-  margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; cursor: default;
+  margin-left: auto; padding-left: 8px; color: var(--muted-foreground); white-space: nowrap; cursor: default;
 }
 
 /* Title reads as the heading of the detail. */
@@ -112,7 +112,7 @@
 }
 
 /* Details: the task's group and parent tasks above the title; each part opens that place. */
-.comp-task-detail-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.comp-task-detail-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; line-height: 18px; color: var(--muted-foreground); }
 .comp-task-detail-breadcrumb__part { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .comp-task-detail-breadcrumb__sep { flex: none; opacity: .6; }
 .comp-task-detail-breadcrumb__crumb { max-width: 240px; padding: 0 4px; overflow: hidden; border-radius: 4px; color: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }

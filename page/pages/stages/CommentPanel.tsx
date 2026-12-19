@@ -127,7 +127,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange }: C
         ) : comments.length === 0 ? (
           <div className="comp-task-comments__empty flex flex-col items-center justify-center gap-1.5 py-8 text-muted-foreground opacity-60">
             <MessageSquare size={20} className="opacity-50" />
-            <span className="text-xs">No comments yet</span>
+            <span>No comments yet</span>
           </div>
         ) : (
           comments.map((c) => (

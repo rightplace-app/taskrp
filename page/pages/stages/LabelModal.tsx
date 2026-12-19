@@ -69,7 +69,7 @@ export default function LabelModal({ open, label, onClose, onSave, onDelete }: L
         </Modal.Header>
         <Modal.Body className="space-y-3">
           <div>
-            <label className="comp-label-modal__label text-xs text-muted-foreground mb-1.5 block">
+            <label className="comp-label-modal__label text-muted-foreground mb-1.5 block">
               Name
             </label>
             <Input
@@ -80,7 +80,7 @@ export default function LabelModal({ open, label, onClose, onSave, onDelete }: L
             />
           </div>
           <div>
-            <label className="comp-label-modal__label text-xs text-muted-foreground mb-1.5 block">
+            <label className="comp-label-modal__label text-muted-foreground mb-1.5 block">
               Color
             </label>
             <ColorPresetPicker colors={COLOR_PRESETS} value={color} onChange={setColor} />
@@ -91,7 +91,7 @@ export default function LabelModal({ open, label, onClose, onSave, onDelete }: L
               {!confirmDelete ? (
                 <button
                   type="button"
-                  className="comp-label-modal__delete-btn flex items-center gap-1.5 text-xs text-destructive opacity-70 hover:opacity-100 transition-opacity"
+                  className="comp-label-modal__delete-btn flex items-center gap-1.5 text-destructive opacity-70 hover:opacity-100 transition-opacity"
                   onClick={() => setConfirmDelete(true)}
                   disabled={deleting || saving}
                 >

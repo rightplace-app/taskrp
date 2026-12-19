@@ -81,7 +81,7 @@ export default function LogPanel({ taskId, refreshSignal }: LogPanelProps) {
         ) : entries.length === 0 ? (
           <div className="comp-task-log__empty flex flex-col items-center justify-center gap-1.5 py-8 text-muted-foreground opacity-60">
             <History size={20} className="opacity-50" />
-            <span className="text-xs">No activity yet</span>
+            <span>No activity yet</span>
           </div>
         ) : (
           <ol className="comp-task-log__timeline">

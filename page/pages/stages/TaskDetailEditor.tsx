@@ -124,7 +124,7 @@ function TaskLabelDropdown({
               checked={isAssigned}
               onCheckedChange={() => handleToggle(lbl.id, isAssigned)}
               onSelect={(e) => e.preventDefault()}
-              className="comp-task-label-dropdown__item group text-xs"
+              className="comp-task-label-dropdown__item group"
             >
               <span className="w-2.5 h-2.5 rounded-full shrink-0 mr-1.5" style={{ backgroundColor: lbl.color }} />
               <span className="flex-1 truncate">{lbl.name}</span>
@@ -142,7 +142,7 @@ function TaskLabelDropdown({
         {labels.length > 0 && <DropdownMenuSeparator />}
         <button
           type="button"
-          className="comp-task-label-dropdown__new-btn flex items-center gap-1.5 w-full px-2 py-1.5 text-xs hover:bg-accent rounded-sm"
+          className="comp-task-label-dropdown__new-btn flex items-center gap-1.5 w-full px-2 py-1.5 hover:bg-accent rounded-sm"
           onClick={onNewLabel}
         >
           <Plus size={11} className="opacity-50" />
