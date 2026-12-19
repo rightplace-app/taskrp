@@ -2,7 +2,7 @@ import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
 import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
-import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
+import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm, SegmentedToggle } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
 import TextareaAutosize from "react-textarea-autosize";
@@ -487,7 +487,7 @@ function StageToolbar({
         type="button"
         aria-pressed={searchOpen}
         title={`Search tasks (${navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+"}F)`}
-        className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__search-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${searchOpen || searchQuery ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
+        className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__search-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm ${searchOpen || searchQuery ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
         onClick={onSearchToggle}
       >
         <Search size={11} className="opacity-50" />
@@ -592,16 +592,17 @@ function StageToolbar({
 
       {/* Status sections toggle (Table and List) */}
       {splitByStatus !== null && (
-        <button
-          type="button"
-          aria-pressed={splitByStatus}
-          title={splitByStatus ? "Show all statuses together" : "Split into a section per status"}
-          className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__status-split ml-auto flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${splitByStatus ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
-          onClick={() => onSplitByStatusChange(!splitByStatus)}
-        >
-          <Rows3 size={11} className="opacity-50" />
-          By status
-        </button>
+        <SegmentedToggle
+          size="md"
+          className="comp-stage-toolbar__status-split ml-auto"
+          aria-label="Statuses"
+          value={splitByStatus ? "split" : "all"}
+          onChange={(value) => onSplitByStatusChange(value === "split")}
+          options={[
+            { value: "all", label: "All", title: "Show all statuses together" },
+            { value: "split", label: "By status", title: "A section per status" },
+          ]}
+        />
       )}
 
       {/* View mode toggle — right side */}

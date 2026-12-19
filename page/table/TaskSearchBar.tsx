@@ -1,8 +1,10 @@
-// Task search: a floating field over the top of the task views. The toolbar's Search button or
-// Cmd/Ctrl+F opens it; Cmd/Ctrl+F again, Escape or its close button closes it and clears the search.
+// Task search: a field at the top of the task views. The toolbar's Search button or Cmd/Ctrl+F
+// opens it; Cmd/Ctrl+F again, Escape or its close button closes it and clears the search.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Button, SearchInput } from "@rightplace/ui";
+import { useAppletVisibility } from "@rightplace/applet-sdk/v2";
+import { useAppletCtx } from "../compat/appletCtx.js";
 import "./task-search.css";
 
 /** The search field's open state; it starts open when a stored search is active. */
@@ -15,9 +17,24 @@ export function useTaskSearch(query: string, setQuery: (query: string) => void) 
   const close = useCallback(() => { setOpenRaw(false); setQuery(""); }, [setQuery]);
   const toggle = useCallback(() => { if (open) close(); else show(); }, [open, close, show]);
 
-  // Cmd/Ctrl+F toggles the search from anywhere on the board (a List title field included),
-  // except inside the task detail, whose editor has its own find.
+  // Cmd/Ctrl+F toggles the search while this board is the visible page. In the app the Edit > Find
+  // menu takes the key and sends the "find" command (as Docs listens to it); the keydown listener is
+  // the fallback for hosts without that menu. Inside the task detail the editor's own find wins.
+  const ctx = useAppletCtx();
+  const visibility = useAppletVisibility();
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
   useEffect(() => {
+    if (visibility !== "visible") return;
+    const commands = (ctx.sdk as { commands?: { on?: (name: string, cb: () => void) => (() => void) | void } } | undefined)?.commands;
+    const off = commands?.on?.("find", () => {
+      if (document.activeElement?.closest(".comp-task-detail-editor")) return;
+      toggleRef.current();
+    });
+    return () => { if (typeof off === "function") off(); };
+  }, [ctx, visibility]);
+  useEffect(() => {
+    if (visibility !== "visible") return;
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
       if (event.target instanceof Element && event.target.closest(".comp-task-detail-editor")) return;
@@ -27,7 +44,7 @@ export function useTaskSearch(query: string, setQuery: (query: string) => void) 
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
-  }, [toggle]);
+  }, [toggle, visibility]);
 
   return { open, show, close, toggle, focusRequest };
 }
