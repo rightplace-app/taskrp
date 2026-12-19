@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, ChevronRight, Copy, Plus } from "lucide-react"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import type { ScrollSpot } from "./groupViewState";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
@@ -30,6 +31,9 @@ export interface StatusVisual {
 }
 
 interface Props {
+  /** Where this group's Table was scrolled to (read before the Table mounts). */
+  initialScroll?: ScrollSpot;
+  onScrollChange?: (top: number, left: number) => void;
   tasks: Task[];
   allTasks: Task[];
   /** A search or label/status filter is active: collapsed rows stay open so every match shows. */
@@ -66,7 +70,7 @@ const separator: ContextMenuItem = { label: "", separator: true, onAction: () =>
 
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store } = props;
-  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection, initialScroll, onScrollChange } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
   // null until a view was saved: SmartTable then takes the stored list when it arrives.
@@ -350,6 +354,7 @@ export function TaskTableView(props: Props) {
               : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
             rowAnchor={(row) => (row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title })}
             emptyMessage={filtering ? "No tasks match." : "No tasks yet."}
+            initialScrollTop={initialScroll?.top} initialScrollLeft={initialScroll?.left} onScrollChange={onScrollChange}
           />
         </div>
       </section>

@@ -1,7 +1,7 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
-import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip, ArrowUp } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
@@ -53,6 +53,7 @@ import { RestoreTaskButton } from "../table/RestoreTaskButton";
 import { TaskSelectionBar } from "../table/TaskSelectionBar";
 import { isTextEditingTarget, hasSelectionModifier, TaskSelectionContext, TASK_ITEM_TYPE, useIsTaskSelected, useTaskSelection, type SelectionModifiers } from "../table/taskSelection";
 import { confirmTasksDelete } from "../table/confirmDelete";
+import { groupScopedKey, useViewScroll } from "../table/groupViewState";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -1227,6 +1228,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   return (
     <DndContext sensors={listDndSensors} collisionDetection={closestCenter} onDragEnd={handleListDragEnd}>
     <div
+      data-scroll-key="list"
       className="stage-todo absolute inset-0 overflow-y-auto"
       onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
     >
@@ -1592,7 +1594,7 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
           </button>
         )}
       </div>
-      <div data-kanban-body={status} className="stage-kanban__column-body flex-1 overflow-y-auto px-1.5 pb-2 flex flex-col gap-1">
+      <div data-kanban-body={status} data-scroll-key={`kanban:${status}`} className="stage-kanban__column-body flex-1 overflow-y-auto px-1.5 pb-2 flex flex-col gap-1">
         {cards.length === 0 ? (
           <div className="stage-kanban__column-empty flex items-center justify-center py-6 text-muted-foreground opacity-70">
             No tasks
@@ -1924,6 +1926,7 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
         <div
           ref={boardRef}
           className="stage-kanban"
+          data-scroll-key="kanban"
           onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
         >
           {columnOrder.map((status) => (
@@ -2061,13 +2064,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu);
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
-  const [focusedTaskId, setFocusedTaskId] = useAppletUiState<string | null>(ctx, scopedKey(`rp:stageFocused:${stageId}`), null);
+  // Each group keeps its own open task, selection, Board place, view and scroll (groupViewState).
+  const viewGroup = taskGroups.group;
+  const [focusedTaskId, setFocusedTaskId] = useAppletUiState<string | null>(ctx, scopedKey(groupScopedKey(`rp:stageFocused:${stageId}`, viewGroup)), null);
   // The Board's place in the task tree: ids from a top-level task down to the one whose subtasks it shows.
-  const [boardPath, setBoardPath] = useAppletUiState<string[]>(ctx, scopedKey(`rp:stageBoardPath:${stageId}`), []);
+  const [boardPath, setBoardPath] = useAppletUiState<string[]>(ctx, scopedKey(groupScopedKey(`rp:stageBoardPath:${stageId}`, viewGroup)), []);
   const [popupOpen, setPopupOpen] = useState(false);
   // focusedTaskId is the task shown in the detail; this is the one highlighted in the views.
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useAppletUiState<string | null>(ctx, groupScopedKey(`rp:stageSelected:${ctx.resourceId}`, viewGroup), null);
   const selectedTaskIdRef = useRef<string | null>(null);
+  useEffect(() => { selectedTaskIdRef.current = selectedTaskId; }, [selectedTaskId]);
   // The task "Add label…" assigns the new label to.
   const labelTargetRef = useRef<string | null>(null);
   const focusedTaskIdRef = useRef<string | null>(null);
@@ -2144,9 +2150,15 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     const taskId = focusedTaskIdRef.current;
     if (taskId) void setAppletUiState<string>(ctx, scopedKey(TASK_TAB_PREFIX + taskId), tab);
   }, [ctx]);
-  const [savedViewMode, setStageViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, viewModeKey(ctx.resourceId), "table");
+  const [savedViewMode, setBoardViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, viewModeKey(ctx.resourceId), "table");
+  // A group with no view of its own opens in the board's last choice (also what the loading skeleton shows).
+  const [groupViewMode, setGroupViewMode] = useAppletUiState<TaskViewMode | null>(ctx, groupScopedKey(viewModeKey(ctx.resourceId), viewGroup), null);
   // The Table is the default. A saved "todo" is the old List view's name and default value, so it counts as no choice (resolveViewMode); List is stored as "list".
-  const stageViewMode = resolveViewMode(savedViewMode);
+  const stageViewMode = resolveViewMode(groupViewMode ?? savedViewMode);
+  const setStageViewMode = useCallback((mode: TaskViewMode) => {
+    setGroupViewMode(mode);
+    setBoardViewMode(mode);
+  }, [setGroupViewMode, setBoardViewMode]);
   const pendingContentSaveRef = useRef<(() => void) | null>(null);
   const contentSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -2258,6 +2270,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Cmd/Ctrl/Shift-click adds to the multi-selection instead; a plain click ends it.
   const selection = useTaskSelection(selectedTaskId ?? focusedTaskId);
   const { click: selectionClick, clear: clearSelection } = selection;
+  // Scroll places of this group's view; the view mounts once they are read, so it opens where it was.
+  const viewScroll = useViewScroll(ctx, `${groupScopedKey(`rp:stageScroll:${ctx.resourceId}`, viewGroup)}:${stageViewMode}`, selection.rootRef);
   const selectTask = useCallback((id: string, mods?: SelectionModifiers) => {
     if (hasSelectionModifier(mods)) {
       selectionClick(id, mods!);
@@ -2806,8 +2820,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
-                  {stageViewMode === "kanban" ? (
+                  {!viewScroll.ready ? null : stageViewMode === "kanban" ? (
                     <KanbanView
+                      key={`kanban:${viewGroup}`}
                       tasks={groupTasks}
                       newTaskGroup={taskGroups.groupFor}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
@@ -2829,6 +2844,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     />
                   ) : stageViewMode === "list" ? (
                     <TodoListView
+                      key={`list:${viewGroup}`}
                       tasks={groupTasks}
                       newTaskGroup={taskGroups.groupFor}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
@@ -2848,6 +2864,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     />
                   ) : (
                     <TaskTableView
+                      key={`table:${viewGroup}`}
+                      initialScroll={viewScroll.tableSpot}
+                      onScrollChange={viewScroll.onTableScroll}
                       groups={taskGroups}
                       selection={selection}
                       onCountChange={setTableCount}
@@ -2867,6 +2886,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onNewLabel={openNewLabelModal}
                       onContextMenu={setTaskCtxMenu}
                     />
+                  )}
+                  {viewScroll.scrolledDown && (
+                    <Button variant="outline" size="icon-lg" className="stage-task-views__back-to-top" aria-label="Back to top" title="Back to top" onClick={viewScroll.backToTop}>
+                      <ArrowUp />
+                    </Button>
                   )}
                 </div>
                 </TaskSelectionContext.Provider>

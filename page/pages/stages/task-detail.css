@@ -99,3 +99,14 @@
 /* Title reads as the heading of the detail. */
 .comp-task-detail-editor__header .comp-task-detail-editor__title { font-size: 16px; font-weight: 600; line-height: 1.4; }
 .comp-task-detail-editor__header .comp-task-detail-editor__status-trigger svg { width: 14px; height: 14px; }
+
+/* "Back to top" over the task views (Table, List, Board) once a view is scrolled down. */
+.stage-task-views__back-to-top {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  border-radius: 9999px;
+  background: var(--background);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+}

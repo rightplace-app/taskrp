@@ -33,6 +33,8 @@ export interface TaskGroups {
   setGroupError(error: string | null): void;
   /** The in-page group rail when the host sidebar is not available; null otherwise. */
   rail: ReactNode;
+  /** Show a group (a group id, ALL_TASKS or ARCHIVE). */
+  select(group: string): void;
 }
 
 export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void): TaskGroups {
@@ -162,5 +164,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     </nav>
   );
 
-  return { group, archive: group === ARCHIVE, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail };
+  return { group, archive: group === ARCHIVE, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail, select: setSavedGroup };
 }
