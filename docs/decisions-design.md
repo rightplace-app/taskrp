@@ -359,13 +359,16 @@ view with that card scrolled into view and highlighted for 2 s.
 Below 640 px the card is full width with 12 px padding, options and fields stack, image tiles go
 to one column, and the Answer bar sticks to the card's bottom while the form scrolls.
 
-## 11. Work breakdown (proposed, after the owner's decisions)
+## 11. Work breakdown (tickets on the owner's board)
+
+Subtasks of #263 in "[개발] Task applet" (label new feature, todo), ordered by `blocks` relations.
+Each ticket carries its Goal / Files / Do / Done when.
 
 ```
-DEC0 Mockup review (owner) ─────────────────────────────▶ DEC4
-DEC1 Table + ask/get/list/cancel/edit ─▶ DEC2 answer + outcome + Log ─▶ DEC3 pipeline link (waiting, pass, cancel)
-                                     └▶ DEC4 Decisions view + sidebar count ─▶ DEC5 ticket section + Feed lines
-                                     └▶ DEC6 skill ask-decision + Layer 1 wait recipe
-DEC7 Core: agentConnections.post + backend notification with target (CORE UI/Core REQUEST to HQ)
-DEC8 Verify in app: agent asks → card → answer → agent continues; pipeline decision step end to end
+DEC1 #265 table + ask/get/list/cancel/edit ─▶ DEC2 #266 answer + outcome + Log ─┬▶ DEC3 #267 pipeline link ────────────┐
+                                                                               ├▶ DEC4 #268 view + count ─▶ DEC5 #269 ┼▶ DEC8 #272 verify in app
+                                                                               └▶ DEC6 #270 skill + wait recipe ──────┘
+DEC7 #271 Core: agentConnections.post + notification with open target (independent; CORE UI REQUEST to HQ)
 ```
+
+The mockup (`docs/mockups/decisions-mockup.html`) is the reference for DEC4 and DEC5.
