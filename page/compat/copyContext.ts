@@ -37,7 +37,7 @@ export function taskContext(board: Board, task: { id: string; title: string }): 
   return request(board, "task.item", "task", task.id, task.title.trim() || "Untitled", [
     "A task on a RightPlace Task board.",
     `Read it: ${run("getStage", { resourceId })} and find the task ${task.id} in the tree (its content is its description, its children are its subtasks).`,
-    `The same read gives its priority, the board's relations (what it waits on, what waits on it) and readiness[${JSON.stringify(task.id)}] (ready, blocked or skipped); skill manage-task-relations.`,
+    `The same read gives its priority, the board's relations (what it waits on, what waits on it) and readiness[${JSON.stringify(task.id)}] (ready, waiting or skipped; the stored value for waiting is "blocked"); skill manage-task-relations.`,
     `Its comments: ${run("listComments", { resourceId, taskId: task.id })}`,
     `Change it only when asked: @rightplace/task.updateTask with {"resourceId":"${resourceId}","taskId":"${task.id}","input":{...}}.`,
   ].join("\n"));

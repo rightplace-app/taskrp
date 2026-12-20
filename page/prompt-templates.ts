@@ -16,7 +16,7 @@ export const STAGE_PROMPT_SKILLS: PromptTemplateSkillRef[] = [
   { id: "read-stage-tasks", title: "Read Tasks on a Board", description: "List and inspect a board's tasks." },
   { id: "update-task", title: "Update or Rename a Task", description: "Change a task's title, status, or fields." },
   { id: "compose-stage-workflow", title: "Compose a Task Workflow", description: "Scaffold a board/workflow of tasks." },
-  { id: "manage-task-relations", title: "Manage ticket relations, decisions and priority", description: "Blocks, conditional blocks, related, duplicate; decisions and priority." },
+  { id: "manage-task-relations", title: "Manage ticket relations, decisions and priority", description: "Unlocks / waits for (also conditional), related, duplicate; decisions and priority." },
   { id: "run-task-pipeline", title: "Make and run a pipeline of tickets", description: "Create a pipeline from tickets or groups and run it step by step." },
 ]
 

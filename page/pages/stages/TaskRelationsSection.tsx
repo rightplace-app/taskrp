@@ -24,8 +24,8 @@ type AddKind = "blocks" | "blocked-by" | "related" | "duplicate";
 // Menu order: Related to first (owner, 2026-12-19).
 const ADD_LABEL: Record<AddKind, string> = {
   "related": "Related to…",
-  "blocks": "Blocks…",
-  "blocked-by": "Blocked by…",
+  "blocks": "Unlocks…",
+  "blocked-by": "Waits for…",
   "duplicate": "Duplicate of…",
 };
 
@@ -113,7 +113,8 @@ export function TaskRelationsSection({ task, stage, pipelines, ticketOf, onOpenT
     const when = relation.when?.length
       ? ` when “${relation.when.map((id) => byId.get(relation.from)?.outcomeOptions?.find((option) => option.id === id)?.label ?? id).join(" / ")}”`
       : "";
-    return outgoing ? { Icon: ArrowRight, text: `Blocks${when}`, other } : { Icon: ArrowLeft, text: `Blocked by${when}`, other };
+    // Order, not trouble (owner, 2026-12-19): "Unlocks" and "Waits for", never "Blocks"/"Blocked by".
+    return outgoing ? { Icon: ArrowRight, text: `Unlocks${when}`, other } : { Icon: ArrowLeft, text: `Waits for${when}`, other };
   };
 
   const exclude = useMemo(() => new Set([task.id]), [task.id]);
@@ -124,10 +125,10 @@ export function TaskRelationsSection({ task, stage, pipelines, ticketOf, onOpenT
       {readiness && readiness.state !== "ready" && (
         <div className={`comp-task-relations__readiness comp-task-relations__readiness--${readiness.state}`}>
           {readiness.state === "cycle"
-            ? "Waits on a loop of tickets: remove one of the lines."
+            ? "Waits for a loop of tickets: remove one of the lines."
             : readiness.state === "skipped"
               ? <>Skipped: {readiness.reasons.filter((reason) => reason.edge === "dead").map((reason) => label(reason.sourceId)).join(", ")} went another way.</>
-              : <>Waiting on {readiness.reasons.map((reason, index) => (
+              : <>Waits for {readiness.reasons.map((reason, index) => (
                   <span key={reason.relationId}>{index > 0 ? ", " : ""}<button type="button" className="comp-task-relations__link" onClick={() => onOpenTask(reason.sourceId)}>{label(reason.sourceId)}</button></span>
                 ))}</>}
         </div>

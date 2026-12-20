@@ -60,7 +60,7 @@ interface RelationEdgeData extends Record<string, unknown> {
   markers: string;
 }
 
-const READINESS_LABEL: Record<string, string> = { ready: "Ready", blocked: "Blocked", skipped: "Skipped", cycle: "Cycle" };
+const READINESS_LABEL: Record<string, string> = { ready: "Ready", blocked: "Waiting", skipped: "Skipped", cycle: "Cycle" };
 
 function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -115,7 +115,7 @@ function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string |
   else if (node.status === "canceled") parts.push("canceled");
   else if (node.readiness === "skipped" || mark?.state === "skipped") parts.push("skipped");
   else if (node.readiness === "cycle") parts.push("waits in a loop");
-  else if (node.waitsOn) parts.push(`waits on ${node.waitsOn}`);
+  else if (node.waitsOn) parts.push(`waits for ${node.waitsOn}`);
   if (node.parentTitle) parts.push(`sub-task of ${typeof node.parentNumber === "number" && ticketOfNumber ? ticketOfNumber(node.parentNumber) : node.parentTitle}`);
   if (node.hiddenChildren > 0) parts.push(`${node.hiddenChildren} sub`);
   if (node.outside) parts.push("other group");
@@ -243,7 +243,7 @@ function Markers({ id }: { id: string }) {
 function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   if (text.includes("relation_cycle")) return "That line would make a loop: the tickets would wait on each other.";
-  if (text.includes("relation_self")) return "A ticket cannot block itself.";
+  if (text.includes("relation_self")) return "A ticket cannot wait for itself.";
   if (text.includes("fixed_group")) return "Lines between groups need two groups you made.";
   if (text.includes("relation_condition_invalid")) return "Only a decision ticket's own options can be a condition.";
   return text;

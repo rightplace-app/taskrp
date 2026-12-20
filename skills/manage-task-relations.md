@@ -8,6 +8,11 @@ carries `relations[]` (`id`, `scope`, `kind`, `from`, `to`, `when`) and
 
 ## Relations
 
+Words for people: the board says **Unlocks** for `from` of a `blocks`
+relation and **Waits for** for its `to`, and shows the readiness state
+`blocked` as **Waiting**. Use those words with the user; the stored values
+stay `blocks` and `blocked`.
+
 `kind` is one of:
 
 | kind | meaning | effect |
