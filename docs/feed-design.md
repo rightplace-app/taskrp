@@ -44,10 +44,15 @@ One reverse-chronological stream of **items**. An item is one of:
 |---|---|---|
 | `comment` | a `comments` row | actor, "commented on" ticket, the body (markdown, clamped to 4 lines, "Show more") and "edited" when `updatedAt > createdAt` |
 | `log` | an `activity` row | actor, the entry's `message` ("changed status to Review"), ticket |
-| `pipeline` | a `pipeline_events` row, **except `progress`** | actor, the event in words ("passed step 3 of Release 0.4", "sent it back to step 2: tests fail"), the step's ticket when the event has one, else the pipeline |
+| `pipeline` | a `pipeline_events` row, including `progress` reports (see below) | actor, the event in words ("passed step 3 of Release 0.4", "sent it back to step 2: tests fail"), the step's ticket when the event has one, else the pipeline |
 
-Not shown: `progress` pipeline events (an agent reports one every few minutes; the step's live
-progress already shows in the sidebar, Graph and pipeline panel), attachments, read marks.
+Not shown: attachments, read marks.
+
+**Progress reports** (`reportStep`, every few minutes while a step runs) are all in the Feed, but
+by default a step shows only its **latest** report: the step's progress row updates in place
+("Claude Code · Release 0.4 step 3 · Running tests (12/40)") and the older reports of that step
+fold under it ("12 earlier reports ▸"). The **Progress** kind filter shows every report as its own
+row. Scrolling down keeps loading older items, folded the same way.
 `appendLog` entries with `action: "comment"` (old builds wrote these next to a comment) are left
 out because the comment itself is the item.
 
@@ -82,7 +87,8 @@ detail panel does today (the card's existing comment badge is unchanged).
 
 A toolbar above the list (height `var(--toolbar-height)`, rule 15):
 
-- **Kind**: segmented `All` · `Comments` · `Changes` · `Pipelines`.
+- **Kind**: segmented `All` · `Comments` · `Changes` · `Pipelines` · `Progress` (Progress shows
+  every progress report unfolded; Pipelines shows the other pipeline events).
 - **Group**: a dropdown of the board's groups (default all).
 - **Who**: a dropdown of the actors seen in the loaded items plus "People" / "Agents" (default
   all).
@@ -102,6 +108,16 @@ state like the table's other view settings (no new stored format).
 - Highlight = the row's selected background for 2 s, no transition (rule 12).
 - An archived ticket opens the same way, marked Archived; a deleted ticket's items are gone with it.
 
+### Replying to a comment in the Feed
+
+A comment item has a **Reply** button under its body. It opens a small editor in the row (the
+same comment editor as the detail panel's Comment tab); sending it calls the existing `addComment`
+on that ticket as the person (`"author":"You","authorKind":"user"`). Comments have no threads, so
+a reply is a new comment on the ticket (shown at the top of the Feed and in the ticket's Comment
+tab); the editor starts with a quote line `> <author>: <first line of the comment>` the person may
+keep or delete. Escape or Cancel closes it; an unsent draft is kept while the Feed stays open.
+Log, pipeline and progress items have no reply.
+
 ## 3. Data: one new read method, no new board format
 
 ### `listFeed` (`:read`)
@@ -111,11 +127,11 @@ state like the table's other view settings (no new stored format).
 { "resourceId": "...",
   "before": { "at": 1766130000000, "id": "..." },   // keyset cursor; absent = newest
   "limit": 50,                                       // default 50, max 200
-  "kinds": ["comment", "log", "pipeline"],           // absent = all
+  "kinds": ["comment", "log", "pipeline", "progress"],           // absent = all
   "groupIds": ["..."], "taskIds": ["..."],           // absent = all
   "actor": { "kind": "agent" } | { "name": "Claude Code" } }
 // result
-{ "items": [ { "kind": "comment" | "log" | "pipeline", "id": "...", "at": 0,
+{ "items": [ { "kind": "comment" | "log" | "pipeline" | "progress", "id": "...", "at": 0,
                "taskId": "..." | null,
                "task": { "number": 41, "key": "TASK-41", "title": "...", "groupId": "...", "status": "review", "archived": false } | null,
                "actor": { "kind": "agent", "name": "Claude Code" },
@@ -130,7 +146,8 @@ One SQL query over the existing tables, `UNION ALL` of the three sources, each p
 
 - comments: `json_extract(record,'$.createdAt')`;
 - activity: `json_extract(record,'$.createdAt')`, `action IS NOT 'comment'`;
-- pipeline_events: `json_extract(record,'$.at')`, `kind != 'progress'`, `LEFT JOIN pipeline_steps`
+- pipeline_events: `json_extract(record,'$.at')` (kind `pipeline`, or `progress` for
+  `kind = 'progress'`, so the kind filter separates them), `LEFT JOIN pipeline_steps`
   on `(pipeline_id, step_id = json_extract(record,'$.stepId'))` for the ticket;
 
 then `LEFT JOIN tasks` for number, title, group, status, archived (filters on group and ticket
@@ -150,8 +167,8 @@ page read is over 50 ms is an index proposed (an additive migration, owner appro
 ### Sync
 
 Comments, activity, tasks and pipeline tables are already in the synced board database, so items
-from other devices appear in the Feed after their sync lands. The Feed writes nothing at all, so it
-cannot add to sync conflicts. A synced change refreshes the
+from other devices appear in the Feed after their sync lands. The Feed's only write is a comment
+reply, through the existing `addComment`, so it adds no new kind of sync change. A synced change refreshes the
 open Feed the same way it refreshes the open table today (whatever re-reads the board re-reads the
 Feed: same subscription).
 
@@ -224,8 +241,9 @@ comment; comment only for a meaningful result or a blocker (skill `manage-task-a
 ```markdown
    After `passStep` or `failStep`, post one result comment on the step's ticket when the step
    produced a meaningful result (skill `manage-task-activity`): what came out (for `failStep`,
-   the reason and what the rerun will change). A blocker gets a Blocked comment. `reportStep` messages are live status only; they do not appear in
-   the Feed.
+   the reason and what the rerun will change). A blocker gets a Blocked comment.
+   `reportStep` messages are live status; the Feed shows them folded to the latest per step, so
+   they never replace a result comment.
 ```
 
 ### 5.4 New skill section: reading the Feed
@@ -264,7 +282,7 @@ detail panel works as from the table).
 - Rows use `@rightplace/ui` primitives (rule 5) and the same avatar/agent mark the Log panel uses
   (`actorLabel`, agent mark for `kind: "agent"`, "(through the app)" for `via: "ui"`).
 - BEM classes on every element (rule 6): `comp-task-feed`, `__toolbar`, `__list`, `__day`,
-  `__row`, `__row--burst`, `__row--pipeline`, `__actor`, `__verb`, `__ticket`,
+  `__row`, `__row--burst`, `__row--pipeline`, `__row--progress`, `__reply`, `__reply-editor`, `__actor`, `__verb`, `__ticket`,
   `__time`, `__body`, `__new-pill`, `__empty`.
 - Default text size (rule 10); secondary text (time, verb) at `opacity-70` minimum (rule 11);
   hover and selection backgrounds change instantly, no transition (rule 12); no monospace, ticket
@@ -281,7 +299,7 @@ detail panel works as from the table).
 1. Backend: `listFeed` in a new `backend/src/feed.rs`; manifest entry in `applet.json`
    (`listFeed` `:read`); tests in
    `backend/src/tests_feed.rs` (three sources merged and ordered, keyset paging without gaps or
-   repeats at equal times, filters, progress excluded).
+   repeats at equal times, filters, progress items separable by kind).
 2. Pipelines write the ticket Log entry for the status changes they make, with
    the step's actor (`actor::entry`), in the same commit.
 3. Page: sidebar item, `FeedView`, bursts and day headers, filters, open-at-entry in the
@@ -294,7 +312,11 @@ detail panel works as from the table).
 
 - **Read state**: none. The Feed is a timeline like social media; no seen mark, no unread dot, no
   "New" divider, no count in the sidebar. (No new stored format results from the Feed.)
-- **Pipeline events**: in the Feed (without the frequent `progress` reports).
+- **Pipeline events**: in the Feed, progress reports included: all are kept, the latest per step
+  shows by default, the Progress filter shows them all; scrolling loads older items.
+- **Bursts**: fold same actor + same ticket within 10 minutes (comments stay visible).
+- **Reply**: comment items can be replied to from the Feed (a new comment on that ticket).
+- **Click**: opens the ticket's detail panel next to the Feed.
 - **Index**: none in v1 (explained in Performance); proposed only if measurement shows it is needed.
 - **Pipeline status changes write the ticket Log**: yes (implementation step 2).
 - **Agent comments**: only meaningful results and blockers (section 5.1).
