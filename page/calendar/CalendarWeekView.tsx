@@ -3,7 +3,7 @@
 // "All day" column. A click on an entry opens its detail; a click on a day selects that day.
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Flag } from "lucide-react";
-import { dayNumber, todayString } from "../compat/gantt/dates";
+import { dayNumber, todayString } from "@rightplace/gantt";
 import type { Task } from "../compat/stageAtoms";
 import { ticketLabel } from "../lib/ticketNumber";
 import { layoutWeek, type CalendarEntry } from "./calendarModel";

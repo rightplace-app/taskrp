@@ -5,8 +5,7 @@ import { useCallback, useMemo } from "react";
 import { SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
-// Temporary copy until the installed Core UI kit serves "@rightplace/gantt" (see page/compat/gantt).
-import { Gantt, addDays, dayNumber, presetRange, timeAbs, todayString, zoomOf, type GanttRange, type GanttTime, type GanttZoom } from "../compat/gantt";
+import { Gantt, addDays, dayNumber, presetRange, timeAbs, todayString, zoomOf, type GanttRange, type GanttTime, type GanttZoom } from "@rightplace/gantt";
 import type { Task, TaskRelation, UpdateTaskInput } from "../compat/stageAtoms";
 import { scheduleOf } from "../lib/taskDates";
 import { ticketLabel } from "../lib/ticketNumber";

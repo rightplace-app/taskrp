@@ -9,7 +9,7 @@ import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { CalendarWeekView } from "./CalendarWeekView";
 import type { Task, UpdateTaskInput } from "../compat/stageAtoms";
-import { addDays, dayNumber, todayString } from "../compat/gantt/dates";
+import { addDays, dayNumber, todayString } from "@rightplace/gantt";
 import { datePatch, isOverdue, localeWeekStart, shiftDates } from "../lib/taskDates";
 import { ticketLabel } from "../lib/ticketNumber";
 import { calendarEntries, entriesOn, flattenTasks, layoutMonth, shiftMonth, weekStartOf, type CalendarEntry } from "./calendarModel";

@@ -1,7 +1,7 @@
 // The Calendar view's month layout (Calendar parent design, 2026-12-19): whole weeks from the
 // locale's first day; "on" and "due" tasks are one-day chips, ranges are bars across days that
 // wrap at the end of a week. Pure, so it is tested without a page.
-import { addDays, dayNumber, minutesOf } from "../compat/gantt/dates";
+import { addDays, dayNumber, minutesOf } from "@rightplace/gantt";
 import { scheduleOf, type ScheduleKind } from "../lib/taskDates";
 import type { Task } from "../compat/stageAtoms";
 

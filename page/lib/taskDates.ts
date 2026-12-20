@@ -1,6 +1,6 @@
 // A task's schedule from its start and due (owner decision D-C1, 2026-12-19). The meaning is
 // computed, never stored: only a start = "on" that day; only a due = a deadline; both = a range.
-import { addDays, dayNumber, todayString } from "../compat/gantt/dates";
+import { addDays, dayNumber, todayString } from "@rightplace/gantt";
 import type { Task } from "../compat/stageAtoms";
 
 export type ScheduleKind = "on" | "due" | "range" | "none";

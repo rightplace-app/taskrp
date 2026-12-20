@@ -3,10 +3,9 @@
 // dates of its own gets a summary from its earliest to its latest dated descendant (computed,
 // never stored). `blocks` relations are arrows; a B that starts before its blocker A is due is a
 // conflict (no automatic rescheduling).
-import type { GanttItem, GanttLink, GanttRow, GanttTone } from "../compat/gantt";
+import { todayString, type GanttItem, type GanttLink, type GanttRow, type GanttTone } from "@rightplace/gantt";
 import type { Task, TaskRelation } from "../compat/stageAtoms";
 import { isOverdue, scheduleOf } from "../lib/taskDates";
-import { todayString } from "../compat/gantt/dates";
 
 export interface GanttModelInput {
   tasks: Task[];

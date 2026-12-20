@@ -96,6 +96,9 @@ importers:
       '@rightplace/applet-sdk':
         specifier: link:../../rightplace-project/apps/rightplace-applet-sdk
         version: link:../../rightplace-project/apps/rightplace-applet-sdk
+      '@rightplace/gantt':
+        specifier: link:../../rightplace-project/packages/gantt
+        version: link:../../rightplace-project/packages/gantt
       '@rightplace/markdown-editor':
         specifier: link:../../rightplace-project/packages/markdown-editor
         version: link:../../rightplace-project/packages/markdown-editor
