@@ -8,6 +8,8 @@ import { FeedRow } from "./FeedRow";
 import { byDay, ticketKey } from "./feedText";
 import { groupFeed, type FeedEntry } from "./groupFeed";
 import { useFeed } from "./useFeed";
+import { FeedReply, replyQuote } from "./FeedReply";
+import { addComment } from "../lib/taskActivity";
 import "./feed.css";
 
 export interface FeedViewProps {
@@ -57,6 +59,20 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
     return next;
   }), []);
 
+  // Replies (F8): which comment's editor is open, and the unsent drafts while the Feed is open.
+  const [replyOpen, setReplyOpen] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const startReply = useCallback((item: FeedItem) => {
+    setReplyOpen(item.id);
+    setDrafts((all) => all[item.id] !== undefined ? all : { ...all, [item.id]: replyQuote(item.actor.name, item.comment?.body ?? "") });
+  }, []);
+  const sendReply = useCallback(async (item: FeedItem, text: string) => {
+    if (!item.taskId) return;
+    await addComment(ctx, { taskId: item.taskId, body: text });
+    setReplyOpen(null);
+    setDrafts(({ [item.id]: _sent, ...rest }) => rest);
+  }, [ctx]);
+
   const renderEntry = ({ item, folded }: FeedEntry) => (
     <div key={item.id} className="comp-task-feed__entry">
       <FeedRow
@@ -64,6 +80,17 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
         ticketPrefix={ticketPrefix}
         selected={selected === item.id}
         onOpen={open}
+        actions={item.kind === "comment" && item.taskId ? (
+          <button type="button" className="comp-task-feed__action" aria-expanded={replyOpen === item.id} onClick={() => startReply(item)}>Reply</button>
+        ) : undefined}
+        after={replyOpen === item.id ? (
+          <FeedReply
+            draft={drafts[item.id] ?? ""}
+            onDraftChange={(text) => setDrafts((all) => ({ ...all, [item.id]: text }))}
+            onSend={(text) => sendReply(item, text)}
+            onCancel={() => setReplyOpen(null)}
+          />
+        ) : undefined}
         fold={folded.length > 0 ? (
           <button
             type="button"

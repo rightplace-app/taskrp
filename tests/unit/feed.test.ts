@@ -58,3 +58,12 @@ describe("Feed filters", () => {
     expect(hasFilters({ ...EMPTY_FEED_TOOLBAR, who: "user" })).toBe(true);
   });
 });
+
+import { replyQuote } from "../../page/feed/FeedReply";
+
+describe("Feed reply", () => {
+  it("starts with a quote line of the comment's first line, without markdown marks", () => {
+    expect(replyQuote("Claude Code", "\n**Result** — `listFeed` works\n- more")).toBe("> Claude Code: Result — listFeed works\n\n");
+    expect(replyQuote("Ryan", "x".repeat(200)).length).toBeLessThan(140);
+  });
+});

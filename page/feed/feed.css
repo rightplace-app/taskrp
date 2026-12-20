@@ -57,3 +57,8 @@
 
 /* A comment or Log entry of the detail panel opened from the Feed (F7): highlighted for 2 s. */
 .comp-task-entry--focused { background: color-mix(in srgb, var(--primary) 14%, transparent); border-radius: 6px; }
+.comp-task-feed__action { padding: 2px 8px; margin-left: -8px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-feed__action:hover, .comp-task-feed__action[aria-expanded="true"] { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+.comp-task-feed__reply-editor { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.comp-task-feed__reply-bar { display: flex; justify-content: flex-end; gap: 6px; }
+.comp-task-feed__reply-error { color: var(--destructive); }
