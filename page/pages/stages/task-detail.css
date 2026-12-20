@@ -48,6 +48,13 @@
 .comp-task-detail-editor__tab-panel { position: absolute; inset: 0; display: flex; flex-direction: column; margin: 0; }
 .comp-task-detail-editor__tab-panel[data-state="inactive"],
 .comp-task-detail-editor__tab-panel[hidden] { display: none; }
+/* The Live editor scrolls inside itself, so it needs the tab's height: without it the editor grows
+   to its content and the tab panel cuts the rest off (nothing scrolls). */
+.comp-task-content-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.comp-task-content-editor__live { flex: 1; min-height: 0; }
+/* The kit's toolbar carries flex-1 for a horizontal toolbar row (Docs portals it there); here it sits
+   in the editor's column, where flex-1 would take half the height from the text. */
+.comp-task-content-editor .comp-docs-live-toolbar { flex: none; }
 
 /* Log: a timeline grouped by day */
 .comp-task-log__timeline, .comp-task-log__entries { list-style: none; margin: 0; padding: 0; }
