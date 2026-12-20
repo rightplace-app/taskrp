@@ -1,0 +1,642 @@
+//! Decisions (docs/decisions-design.md, owner decisions 2026-12-19): an agent asks the person a
+//! question on a ticket and waits; the person answers in the Decisions view or the ticket. One row
+//! per decision in the synced `decisions(task_id, id, record)` table (migration 010); every change
+//! also writes the ticket's Log (`decision_asked`, `decision_edited`, `decision_answered`,
+//! `decision_canceled`). `expired` is worked out on read and never needs a background job.
+use super::*;
+use bound::Bound;
+
+/// 010: decisions. Additive: older builds ignore the table.
+pub const DECISIONS_MIGRATION: &str = "CREATE TABLE decisions (task_id TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(task_id,id));";
+
+const KINDS: [&str; 4] = ["choice", "multi", "form", "text"];
+const FIELD_TYPES: [&str; 7] = ["text", "longtext", "number", "slider", "date", "toggle", "select"];
+const QUESTION_MAX: usize = 300;
+const DETAIL_MAX: usize = 4000;
+const LABEL_MAX: usize = 120;
+const OPTION_DETAIL_MAX: usize = 300;
+const HELP_MAX: usize = 200;
+const FIELDS_MAX: usize = 8;
+const ID_MAX: usize = 40;
+const DEDUPE_MAX: usize = 100;
+const REASON_MAX: usize = 500;
+pub const NOTE_MAX: usize = 2000;
+pub const TEXT_MAX: usize = 4000;
+pub const LINE_MAX: usize = 200;
+const IMAGE_MAX: usize = 4 * 1024 * 1024;
+const IMAGE_EXT: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
+const LIMIT_DEFAULT: i64 = 50;
+const LIMIT_MAX: i64 = 200;
+
+fn invalid(what: &str) -> MethodError {
+    E::Fail("decision_invalid".into(), Some(json!({ "field": what }))).into()
+}
+
+fn text_within(v: Option<&Value>, what: &str, max: usize, required: bool) -> Result<Option<String>, MethodError> {
+    match v {
+        None | Some(Value::Null) if !required => Ok(None),
+        Some(Value::String(s)) => {
+            let t = trim(s).to_owned();
+            if (required && t.is_empty()) || t.chars().count() > max {
+                return Err(invalid(what));
+            }
+            Ok(if t.is_empty() { None } else { Some(t) })
+        }
+        _ => Err(invalid(what)),
+    }
+}
+
+fn plain_id(v: Option<&Value>, what: &str) -> Result<Option<String>, MethodError> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s))
+            if !s.is_empty() && s.len() <= ID_MAX && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+        {
+            Ok(Some(s.clone()))
+        }
+        _ => Err(invalid(what)),
+    }
+}
+
+/// The actor of this call: Core's caller when it passes one, else the `author` / `authorKind`
+/// params (Core before caller identity).
+pub fn who(o: &Obj) -> Result<Value, MethodError> {
+    match rp_applet_guest::caller() {
+        Some(c) => {
+            let mut v = c.to_json();
+            if v["name"].as_str().unwrap_or_default().is_empty() {
+                v["name"] = actor::of(o)?["name"].clone();
+                if c.kind == "user" && v["name"] == "Agent" {
+                    v["name"] = json!("You");
+                }
+            }
+            Ok(v)
+        }
+        None => actor::of(o),
+    }
+}
+
+/// A person using the app with their own hands: not an agent, not an agent driving the UI.
+pub fn is_person(actor: &Value) -> bool {
+    actor["kind"] == "user" && actor["via"] != "ui"
+}
+
+fn same_actor(a: &Value, b: &Value) -> bool {
+    match (a["agent"]["conversation"].as_str(), b["agent"]["conversation"].as_str()) {
+        (Some(x), Some(y)) => x == y && a["agent"]["product"] == b["agent"]["product"],
+        _ => a["kind"] == b["kind"] && a["name"] == b["name"],
+    }
+}
+
+/// The record's state now: an open decision past `expiresAt` reads as expired.
+pub fn state_now(rec: &Value) -> String {
+    let state = rec["state"].as_str().unwrap_or("open");
+    if state == "open" && rec["expiresAt"].as_i64().is_some_and(|at| at <= now()) {
+        "expired".into()
+    } else {
+        state.into()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The question's schema
+
+/// `options` of a choice / multi decision: 2-4 `{id?, label, detail?, image?, recommended?}`.
+fn options_param(v: Option<&Value>) -> Result<Vec<Value>, MethodError> {
+    let Some(Value::Array(list)) = v else { return Err(invalid("options")) };
+    if !(2..=4).contains(&list.len()) {
+        return Err(invalid("options"));
+    }
+    let mut out = Vec::new();
+    for (i, item) in list.iter().enumerate() {
+        let Value::Object(op) = item else { return Err(invalid("options")) };
+        if op.keys().any(|k| !["id", "label", "detail", "image", "recommended"].contains(&k.as_str())) {
+            return Err(invalid("options"));
+        }
+        let id = plain_id(op.get("id"), "options.id")?.unwrap_or_else(|| format!("o{}", i + 1));
+        let label = text_within(op.get("label"), "options.label", LABEL_MAX, true)?.unwrap_or_default();
+        let detail = text_within(op.get("detail"), "options.detail", OPTION_DETAIL_MAX, false)?;
+        let recommended = match op.get("recommended") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            _ => return Err(invalid("options.recommended")),
+        };
+        if recommended && i != 0 {
+            return Err(invalid("options.recommended"));
+        }
+        let mut rec = json!({"id": id, "label": label, "detail": detail, "recommended": recommended});
+        if let Some(image) = op.get("image").filter(|v| !v.is_null()) {
+            rec["image"] = image.clone();
+        }
+        out.push(rec);
+    }
+    let mut ids: Vec<&str> = out.iter().map(|o| o["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.len() != out.len() {
+        return Err(invalid("options.id"));
+    }
+    Ok(out)
+}
+
+fn num(v: Option<&Value>, what: &str) -> Result<Option<f64>, MethodError> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(n.as_f64()),
+        _ => Err(invalid(what)),
+    }
+}
+
+/// `fields` of a form decision: 1-8 typed fields.
+fn fields_param(v: Option<&Value>) -> Result<Vec<Value>, MethodError> {
+    let Some(Value::Array(list)) = v else { return Err(invalid("fields")) };
+    if list.is_empty() || list.len() > FIELDS_MAX {
+        return Err(invalid("fields"));
+    }
+    let mut out = Vec::new();
+    for item in list {
+        let Value::Object(f) = item else { return Err(invalid("fields")) };
+        let allowed = ["id", "label", "type", "required", "default", "help", "min", "max", "step", "unit", "options", "placeholder"];
+        if f.keys().any(|k| !allowed.contains(&k.as_str())) {
+            return Err(invalid("fields"));
+        }
+        let id = plain_id(f.get("id"), "fields.id")?.ok_or_else(|| invalid("fields.id"))?;
+        let label = text_within(f.get("label"), "fields.label", LABEL_MAX, true)?;
+        let kind = match f.get("type").and_then(Value::as_str) {
+            Some(t) if FIELD_TYPES.contains(&t) => t.to_owned(),
+            _ => return Err(invalid("fields.type")),
+        };
+        let required = match f.get("required") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            _ => return Err(invalid("fields.required")),
+        };
+        let mut rec = json!({"id": id, "label": label, "type": kind, "required": required});
+        if let Some(help) = text_within(f.get("help"), "fields.help", HELP_MAX, false)? {
+            rec["help"] = json!(help);
+        }
+        if let Some(p) = text_within(f.get("placeholder"), "fields.placeholder", HELP_MAX, false)? {
+            rec["placeholder"] = json!(p);
+        }
+        match kind.as_str() {
+            "number" | "slider" => {
+                let (min, max, step) = (num(f.get("min"), "fields.min")?, num(f.get("max"), "fields.max")?, num(f.get("step"), "fields.step")?);
+                if kind == "slider" && (min.is_none() || max.is_none() || step.is_none()) {
+                    return Err(invalid("fields.min"));
+                }
+                if min.zip(max).is_some_and(|(a, b)| a > b) || step.is_some_and(|s| s <= 0.0) {
+                    return Err(invalid("fields.max"));
+                }
+                rec["min"] = json!(min);
+                rec["max"] = json!(max);
+                rec["step"] = json!(step);
+                if let Some(unit) = text_within(f.get("unit"), "fields.unit", 20, false)? {
+                    rec["unit"] = json!(unit);
+                }
+            }
+            "select" => {
+                let Some(Value::Array(opts)) = f.get("options") else { return Err(invalid("fields.options")) };
+                if !(2..=8).contains(&opts.len()) {
+                    return Err(invalid("fields.options"));
+                }
+                let mut list = Vec::new();
+                for o in opts {
+                    let Value::Object(o) = o else { return Err(invalid("fields.options")) };
+                    let id = plain_id(o.get("id"), "fields.options.id")?.ok_or_else(|| invalid("fields.options.id"))?;
+                    let label = text_within(o.get("label"), "fields.options.label", LABEL_MAX, true)?;
+                    list.push(json!({"id": id, "label": label}));
+                }
+                rec["options"] = Value::Array(list);
+            }
+            _ => {}
+        }
+        if let Some(d) = f.get("default").filter(|v| !v.is_null()) {
+            field_value(&rec, d).map_err(|_| invalid("fields.default"))?;
+            rec["default"] = d.clone();
+        }
+        out.push(rec);
+    }
+    let mut ids: Vec<&str> = out.iter().map(|f| f["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.len() != out.len() {
+        return Err(invalid("fields.id"));
+    }
+    Ok(out)
+}
+
+/// Whether `v` is a valid value of `field`.
+pub fn field_value(field: &Value, v: &Value) -> Result<(), ()> {
+    let within = |s: &str, max: usize| if s.chars().count() <= max { Ok(()) } else { Err(()) };
+    match (field["type"].as_str().unwrap_or_default(), v) {
+        ("text", Value::String(s)) => within(s, LINE_MAX),
+        ("longtext", Value::String(s)) => within(s, TEXT_MAX),
+        ("number" | "slider", Value::Number(n)) => {
+            let n = n.as_f64().ok_or(())?;
+            if field["min"].as_f64().is_some_and(|m| n < m) || field["max"].as_f64().is_some_and(|m| n > m) {
+                return Err(());
+            }
+            if let Some(step) = field["step"].as_f64() {
+                let base = field["min"].as_f64().unwrap_or(0.0);
+                let k = (n - base) / step;
+                if (k - k.round()).abs() > 1e-9 {
+                    return Err(());
+                }
+            }
+            Ok(())
+        }
+        ("date", Value::String(s)) => {
+            let b = s.as_bytes();
+            let ok = b.len() == 10
+                && b[4] == b'-'
+                && b[7] == b'-'
+                && s.chars().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+                && (1..=12).contains(&s[5..7].parse::<u32>().unwrap_or(0))
+                && (1..=31).contains(&s[8..10].parse::<u32>().unwrap_or(0));
+            if ok { Ok(()) } else { Err(()) }
+        }
+        ("toggle", Value::Bool(_)) => Ok(()),
+        ("select", Value::String(s)) => {
+            if field["options"].as_array().into_iter().flatten().any(|o| o["id"] == s.as_str()) { Ok(()) } else { Err(()) }
+        }
+        _ => Err(()),
+    }
+}
+
+/// The question part of `askDecision` / `editDecision` params, as stored. `outcome` holds the
+/// ticket's outcome options for `fromOutcome`.
+fn question(o: &Obj, kind: &str, outcome: Option<&[(String, String)]>) -> Result<Obj, MethodError> {
+    let mut q = Obj::new();
+    q.insert("question".into(), json!(text_within(o.get("question"), "question", QUESTION_MAX, true)?));
+    q.insert("detail".into(), json!(text_within(o.get("detail"), "detail", DETAIL_MAX, false)?));
+    match kind {
+        "choice" | "multi" => {
+            let options = match outcome {
+                Some(opts) => {
+                    if o.contains_key("options") || opts.len() < 2 {
+                        return Err(invalid("options"));
+                    }
+                    let first = plain_id(o.get("recommended"), "recommended")?;
+                    if first.as_ref().is_some_and(|f| !opts.iter().any(|(id, _)| id == f)) {
+                        return Err(invalid("recommended"));
+                    }
+                    let mut list: Vec<Value> = opts
+                        .iter()
+                        .map(|(id, label)| json!({"id": id, "label": label, "detail": null, "recommended": first.as_deref() == Some(id.as_str())}))
+                        .collect();
+                    list.sort_by_key(|x| !x["recommended"].as_bool().unwrap_or(false));
+                    list
+                }
+                None => options_param(o.get("options"))?,
+            };
+            let n = options.len() as f64 + 1.0; // Other counts as one
+            if kind == "multi" {
+                let min = num(o.get("min"), "min")?.unwrap_or(1.0);
+                let max = num(o.get("max"), "max")?.unwrap_or(n);
+                if min < 1.0 || max < min || max > n || min.fract() != 0.0 || max.fract() != 0.0 {
+                    return Err(invalid("max"));
+                }
+                q.insert("min".into(), json!(min as i64));
+                q.insert("max".into(), json!(max as i64));
+            } else if o.contains_key("min") || o.contains_key("max") {
+                return Err(invalid("min"));
+            }
+            q.insert("options".into(), Value::Array(options));
+        }
+        "form" => {
+            q.insert("fields".into(), Value::Array(fields_param(o.get("fields"))?));
+        }
+        _ => {
+            q.insert("placeholder".into(), json!(text_within(o.get("placeholder"), "placeholder", HELP_MAX, false)?));
+        }
+    }
+    if kind != "choice" && kind != "multi" && o.contains_key("options") {
+        return Err(invalid("options"));
+    }
+    if kind != "form" && o.contains_key("fields") {
+        return Err(invalid("fields"));
+    }
+    Ok(q)
+}
+
+/// Option images: a stage file (`files/…`) that exists, or `{name, data:[bytes]}` saved under
+/// `files/decisions/<id>/`. The record keeps only the relative path.
+fn store_images(ctx: &Ctx, entry: &Bound, id: &str, options: &mut Value) -> Res<()> {
+    let Some(list) = options.as_array_mut() else { return Ok(()) };
+    for op in list.iter_mut() {
+        let Some(image) = op.get("image").cloned() else { continue };
+        let folder = entry.folder()?;
+        let rel = match image {
+            Value::String(rel) => {
+                if !rel.starts_with("files/") || rel.contains('\\') || rel.split('/').any(|x| x == ".." || x == "." || x.is_empty()) {
+                    return fail_with("decision_invalid", json!({"field": "options.image"}));
+                }
+                if !exists(ctx, &resolve_path(ctx, &format!("{folder}/{rel}"))?)? {
+                    return fail_with("decision_image_missing", json!({"image": rel}));
+                }
+                rel
+            }
+            Value::Object(img) => {
+                let name = img.get("name").and_then(Value::as_str).unwrap_or_default();
+                let ext = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+                let clean = !name.is_empty()
+                    && name.len() <= 100
+                    && name.contains('.')
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+                    && !name.starts_with('.');
+                let Some(Value::Array(data)) = img.get("data") else { return fail_with("decision_invalid", json!({"field": "options.image"})) };
+                if !clean || !IMAGE_EXT.contains(&ext.as_str()) || data.is_empty() || data.len() > IMAGE_MAX {
+                    return fail_with("decision_invalid", json!({"field": "options.image"}));
+                }
+                let bytes: Vec<u8> = data
+                    .iter()
+                    .map(|v| v.as_u64().filter(|n| *n <= 255).map(|n| n as u8))
+                    .collect::<Option<_>>()
+                    .ok_or_else(|| E::Fail("decision_invalid".into(), Some(json!({"field": "options.image"}))))?;
+                let dir = resolve_path(ctx, &format!("{folder}/files/decisions/{id}"))?;
+                ctx.op("project.mkdir", json!({ "path": dir }))?;
+                let file = format!("{}-{name}", op["id"].as_str().unwrap_or("o"));
+                let path = resolve_path(ctx, &format!("{folder}/files/decisions/{id}/{file}"))?;
+                ctx.op("project.writeFileBase64", json!({ "path": path, "content": base64(&bytes) }))?;
+                format!("files/decisions/{id}/{file}")
+            }
+            _ => return fail_with("decision_invalid", json!({"field": "options.image"})),
+        };
+        op["image"] = json!(rel);
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Storage
+
+pub fn load(ctx: &Ctx, id: &str) -> Res<Value> {
+    let rows = query(ctx, "SELECT record FROM decisions WHERE id=?", json!([id]))?;
+    let Some(row) = rows.first() else { return fail_with("decision_not_found", json!({ "id": id })) };
+    Ok(serde_json::from_str(row["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null))
+}
+
+pub fn put(rec: &Value) -> Value {
+    db::stmt(
+        "INSERT INTO decisions(task_id,id,record) VALUES(?,?,?) ON CONFLICT(task_id,id) DO UPDATE SET record=excluded.record",
+        json!([rec["taskId"], rec["id"], rec.to_string()]),
+    )
+}
+
+pub fn log(task_id: &str, action: &str, message: String, who: &Value, decision_id: &str) -> Value {
+    let mut e = actor::entry(task_id, action, message, who);
+    e["meta"] = json!({ "decisionId": decision_id });
+    db::stmt("INSERT INTO activity(task_id,id,record) VALUES(?,?,?)", json!([task_id, e["id"], e.to_string()]))
+}
+
+/// The record as methods return it: `state` as of now, with the ticket.
+fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
+    let mut out = rec.clone();
+    out["state"] = json!(state_now(rec));
+    let task = query(ctx, "SELECT number,title,status FROM tasks WHERE id=?", json!([rec["taskId"]]))?;
+    out["task"] = task.first().map_or(Value::Null, |t| json!({"number": t["number"], "title": t["title"], "status": t["status"]}));
+    Ok(out)
+}
+
+/// The running pipeline step of a ticket, if it is one: `(pipeline_id, step_id)`.
+pub fn running_step_of(ctx: &Ctx, task_id: &str) -> Res<Option<(String, String)>> {
+    let rows = query(
+        ctx,
+        "SELECT s.pipeline_id,s.step_id FROM pipeline_steps s JOIN pipelines p ON p.id=s.pipeline_id \
+         WHERE s.task_id=? AND s.state='running' AND p.state IN ('running','paused') LIMIT 1",
+        json!([task_id]),
+    )?;
+    Ok(rows.first().map(|r| (to_js_string(&r["pipeline_id"]), to_js_string(&r["step_id"]))))
+}
+
+// ---------------------------------------------------------------------------
+// Methods
+
+/// `askDecision {taskId, kind, question, detail?, options?|fromOutcome, recommended?, min?, max?,
+/// fields?, placeholder?, expiresAt?, dedupeKey?}` → the decision.
+pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let task_id = req_str(&o, "taskId")?;
+    let kind = opt_enum(&o, "kind", &KINDS)?.ok_or_else(|| invalid("kind"))?;
+    let from_outcome = opt_bool(&o, "fromOutcome")?.unwrap_or(false);
+    if from_outcome && kind != "choice" {
+        return Err(invalid("fromOutcome"));
+    }
+    let expires_at = match o.get("expiresAt") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_i64() {
+            Some(at) if at > now() => Some(at),
+            _ => return Err(invalid("expiresAt")),
+        },
+    };
+    let dedupe = text_within(o.get("dedupeKey"), "dedupeKey", DEDUPE_MAX, false)?;
+    let asker = who(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        if query(ctx, "SELECT id FROM tasks WHERE id=?", json!([task_id]))?.is_empty() {
+            return fail_with("task_not_found", json!({ "taskId": task_id }));
+        }
+        let outcome = if from_outcome { Some(relations::load_options(ctx, &task_id)?) } else { None };
+        if from_outcome && outcome.as_ref().is_some_and(|o| o.len() < 2) {
+            return fail("decision_no_outcome_options");
+        }
+        let q = question(&o, &kind, outcome.as_deref()).map_err(E::Method)?;
+        if let Some(key) = &dedupe {
+            let rows = query(
+                ctx,
+                "SELECT record FROM decisions WHERE task_id=? AND json_extract(record,'$.dedupeKey')=? AND json_extract(record,'$.state')='open'",
+                json!([task_id, key]),
+            )?;
+            for row in rows {
+                let rec: Value = serde_json::from_str(row["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
+                if state_now(&rec) == "open" && same_actor(&rec["askedBy"], &asker) {
+                    return shaped(ctx, &rec);
+                }
+            }
+        }
+        let id = new_uuid();
+        let mut rec = json!({
+            "id": id, "taskId": task_id, "kind": kind, "fromOutcome": from_outcome,
+            "state": "open", "revision": 1, "askedBy": asker, "askedAt": now(), "editedAt": null,
+            "expiresAt": expires_at, "dedupeKey": dedupe, "pipelineId": null, "stepId": null,
+            "answer": null, "answeredBy": null, "answeredAt": null,
+            "canceledBy": null, "canceledAt": null, "cancelReason": null,
+        });
+        for (k, v) in q {
+            rec[&k] = v;
+        }
+        store_images(ctx, entry, &id, &mut rec["options"])?;
+        if let Some((pipeline, step)) = running_step_of(ctx, &task_id)? {
+            rec["pipelineId"] = json!(pipeline);
+            rec["stepId"] = json!(step);
+        }
+        let question = rec["question"].as_str().unwrap_or_default().to_owned();
+        let writes = vec![put(&rec), log(&task_id, "decision_asked", format!("asked: {question}"), &asker, &id)];
+        let notice = format!("{} asks: {question}", asker["name"].as_str().unwrap_or("Agent"));
+        db::commit_with(ctx, entry, writes, Some(&notice))?;
+        shaped(ctx, &rec)
+    })?)
+}
+
+/// `getDecision {id}` → the decision with its state as of now.
+pub fn get_decision(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |_| shaped(ctx, &load(ctx, &id)?))?)
+}
+
+/// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next}`. Open
+/// decisions oldest first, the others newest first; `state: "all"` lists open ones first.
+pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let state = opt_enum(&o, "state", &["open", "answered", "canceled", "expired", "closed", "all"])?.unwrap_or_else(|| "open".into());
+    let task = opt_str(&o, "taskId")?;
+    let pipeline = opt_str(&o, "pipelineId")?;
+    let mine = opt_bool(&o, "mine")?.unwrap_or(false);
+    let limit = match o.get("limit") {
+        None => LIMIT_DEFAULT,
+        Some(v) => v.as_i64().filter(|n| (1..=LIMIT_MAX).contains(n)).ok_or_else(params_invalid)?,
+    };
+    let offset = match o.get("offset") {
+        None | Some(Value::Null) => 0,
+        Some(v) => v.as_i64().filter(|n| *n >= 0).ok_or_else(params_invalid)?,
+    };
+    let me = if mine { Some(who(&o)?) } else { None };
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |_| {
+        let rows = query(
+            ctx,
+            "SELECT d.record FROM decisions d JOIN tasks t ON t.id=d.task_id \
+             WHERE (?1 IS NULL OR d.task_id=?1) AND (?2 IS NULL OR json_extract(d.record,'$.pipelineId')=?2)",
+            json!([task, pipeline]),
+        )?;
+        let mut items: Vec<Value> = rows
+            .iter()
+            .map(|r| serde_json::from_str::<Value>(r["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null))
+            .filter(|rec| {
+                let s = state_now(rec);
+                (match state.as_str() {
+                    "all" => true,
+                    "closed" => s != "open",
+                    st => s == st,
+                }) && me.as_ref().is_none_or(|m| same_actor(&rec["askedBy"], m))
+            })
+            .collect();
+        // Open first, oldest first; then closed, newest first.
+        let closed_at = |r: &Value| r["answeredAt"].as_i64().or(r["canceledAt"].as_i64()).or(r["expiresAt"].as_i64()).unwrap_or(0);
+        items.sort_by(|a, b| {
+            let (oa, ob) = (state_now(a) == "open", state_now(b) == "open");
+            ob.cmp(&oa).then_with(|| {
+                if oa {
+                    a["askedAt"].as_i64().cmp(&b["askedAt"].as_i64())
+                } else {
+                    closed_at(b).cmp(&closed_at(a))
+                }
+            })
+        });
+        let total = items.len() as i64;
+        let page: Vec<Value> = items.into_iter().skip(offset as usize).take(limit as usize).collect();
+        let next = if offset + limit < total { json!(offset + limit) } else { Value::Null };
+        let shaped_items = page.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
+        Ok(json!({"items": shaped_items, "next": next, "total": total}))
+    })?)
+}
+
+/// `cancelDecision {id, reason?}`: the asker or a person.
+pub fn cancel_decision(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let reason = text_within(o.get("reason"), "reason", REASON_MAX, false)?;
+    let me = who(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let mut rec = load(ctx, &id)?;
+        if state_now(&rec) != "open" {
+            return fail_with("decision_not_open", json!({"state": state_now(&rec)}));
+        }
+        if !is_person(&me) && !same_actor(&rec["askedBy"], &me) {
+            return fail("decision_not_yours");
+        }
+        let writes = cancel_writes(&mut rec, &me, reason.as_deref());
+        db::commit_with(ctx, entry, writes, None)?;
+        shaped(ctx, &rec)
+    })?)
+}
+
+/// Marks `rec` canceled and returns its writes (the row and the Log entry).
+pub fn cancel_writes(rec: &mut Value, who: &Value, reason: Option<&str>) -> Vec<Value> {
+    rec["state"] = json!("canceled");
+    rec["canceledBy"] = who.clone();
+    rec["canceledAt"] = json!(now());
+    rec["cancelReason"] = json!(reason);
+    let message = match reason {
+        Some(r) => format!("canceled the question: {r}"),
+        None => "canceled the question".into(),
+    };
+    let task = to_js_string(&rec["taskId"]);
+    vec![put(rec), log(&task, "decision_canceled", message, who, rec["id"].as_str().unwrap_or_default())]
+}
+
+/// `editDecision {id, question?, detail?, options?, min?, max?, fields?, placeholder?}`: the asker,
+/// while open. The kind stays; `revision` goes up so an answer to the old question is refused.
+pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let me = who(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let mut rec = load(ctx, &id)?;
+        if state_now(&rec) != "open" {
+            return fail_with("decision_not_open", json!({"state": state_now(&rec)}));
+        }
+        if !same_actor(&rec["askedBy"], &me) {
+            return fail("decision_not_yours");
+        }
+        // Unchanged parts keep their stored values: merge the params over the stored question.
+        let mut merged = Obj::new();
+        for key in ["question", "detail", "placeholder", "min", "max"] {
+            if let Some(v) = o.get(key).or_else(|| rec.get(key).filter(|v| !v.is_null())) {
+                merged.insert(key.into(), v.clone());
+            }
+        }
+        let kind = to_js_string(&rec["kind"]);
+        let from_outcome = rec["fromOutcome"] == true;
+        if from_outcome && o.contains_key("options") {
+            return Err(E::Method(invalid("options")));
+        }
+        if !from_outcome && (kind == "choice" || kind == "multi") {
+            merged.insert("options".into(), o.get("options").cloned().unwrap_or_else(|| rec["options"].clone()));
+        }
+        if kind == "form" {
+            merged.insert("fields".into(), o.get("fields").cloned().unwrap_or_else(|| rec["fields"].clone()));
+        }
+        let outcome = if from_outcome {
+            let first = rec["options"].as_array().and_then(|l| l.iter().find(|x| x["recommended"] == true)).map(|x| x["id"].clone());
+            if let Some(f) = first {
+                merged.insert("recommended".into(), f);
+            }
+            Some(relations::load_options(ctx, &to_js_string(&rec["taskId"]))?)
+        } else {
+            None
+        };
+        let q = question(&merged, &kind, outcome.as_deref()).map_err(E::Method)?;
+        for (k, v) in q {
+            rec[&k] = v;
+        }
+        if o.contains_key("options") {
+            store_images(ctx, entry, &id, &mut rec["options"])?;
+        }
+        rec["revision"] = json!(rec["revision"].as_i64().unwrap_or(1) + 1);
+        rec["editedAt"] = json!(now());
+        let task = to_js_string(&rec["taskId"]);
+        let writes = vec![put(&rec), log(&task, "decision_edited", format!("edited the question: {}", rec["question"].as_str().unwrap_or_default()), &me, &id)];
+        db::commit_with(ctx, entry, writes, None)?;
+        shaped(ctx, &rec)
+    })?)
+}

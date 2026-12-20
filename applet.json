@@ -118,6 +118,16 @@
       "@rightplace/task.appendLog",
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
+    "@rightplace/task.askDecision",
+    "@rightplace/task.getDecision",
+    "@rightplace/task.listDecisions",
+    "@rightplace/task.cancelDecision",
+    "@rightplace/task.editDecision",
+      "@rightplace/task.askDecision",
+      "@rightplace/task.getDecision",
+      "@rightplace/task.listDecisions",
+      "@rightplace/task.cancelDecision",
+      "@rightplace/task.editDecision",
       "@rightplace/task.reactComment",
       "@rightplace/task.markRead",
       "@rightplace/task.commentSummaries",
@@ -1557,6 +1567,507 @@
       "tags": [
         "kind:getter",
         "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.askDecision",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options, recommended first), multi (choose min..max), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision; wait for state != open with getDecision. A retry with the same dedupeKey returns the same open decision.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "choice",
+              "multi",
+              "form",
+              "text"
+            ]
+          },
+          "question": {
+            "type": "string",
+            "description": "One line, at most 300 characters."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Markdown: why it matters, what each choice costs (at most 4000)."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "recommended": {
+                  "type": "boolean"
+                },
+                "image": {
+                  "description": "A stage file path (files/…) or {name, data:[bytes]} (png/jpg/webp/gif, at most 4 MB)."
+                }
+              },
+              "required": [
+                "label"
+              ]
+            },
+            "description": "choice / multi: 2-4 options, the recommended one first with recommended: true. Other (free text) is always added for the person."
+          },
+          "min": {
+            "type": "integer"
+          },
+          "max": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "longtext",
+                    "number",
+                    "slider",
+                    "date",
+                    "toggle",
+                    "select"
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "default": {},
+                "help": {
+                  "type": "string"
+                },
+                "placeholder": {
+                  "type": "string"
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "step": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "type"
+              ]
+            },
+            "description": "form: 1-8 fields."
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "fromOutcome": {
+            "type": "boolean"
+          },
+          "recommended": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "ms; after it the decision is expired and cannot be answered."
+          },
+          "dedupeKey": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "taskId",
+          "kind",
+          "question"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The decision record: id, taskId, kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state (open|answered|canceled|expired), revision, askedBy, askedAt, expiresAt, pipelineId, stepId, answer, answeredBy, answeredAt, canceledBy, canceledAt, cancelReason, task."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.getDecision",
+      "category": "decisions",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "One decision with its state as of now (open, answered, canceled, expired) and, when answered, answer {optionIds, other, values, text, note}, answeredBy, answeredAt.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The decision record: id, taskId, kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state (open|answered|canceled|expired), revision, askedBy, askedAt, expiresAt, pipelineId, stepId, answer, answeredBy, answeredAt, canceledBy, canceledAt, cancelReason, task."
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.listDecisions",
+      "category": "decisions",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The board's decisions: open ones oldest first (default state open), the others newest first. Filter by state (open|answered|canceled|expired|closed|all), taskId, pipelineId, mine (asked by you). Page with offset = the previous result's next.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "answered",
+              "canceled",
+              "expired",
+              "closed",
+              "all"
+            ]
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "pipelineId": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array"
+          },
+          "next": {},
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.cancelDecision",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Withdraw an open decision that is no longer needed (the asker, or a person). The reason goes to the ticket's Log.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The decision record: id, taskId, kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state (open|answered|canceled|expired), revision, askedBy, askedAt, expiresAt, pipelineId, stepId, answer, answeredBy, answeredAt, canceledBy, canceledAt, cancelReason, task."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.editDecision",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Change an open decision you asked (question, detail, options, min, max, fields, placeholder; the kind stays). The revision goes up, so an answer to the old wording is refused and the person sees the new one.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string",
+            "description": "One line, at most 300 characters."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Markdown: why it matters, what each choice costs (at most 4000)."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "recommended": {
+                  "type": "boolean"
+                },
+                "image": {
+                  "description": "A stage file path (files/…) or {name, data:[bytes]} (png/jpg/webp/gif, at most 4 MB)."
+                }
+              },
+              "required": [
+                "label"
+              ]
+            },
+            "description": "choice / multi: 2-4 options, the recommended one first with recommended: true. Other (free text) is always added for the person."
+          },
+          "min": {
+            "type": "integer"
+          },
+          "max": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "longtext",
+                    "number",
+                    "slider",
+                    "date",
+                    "toggle",
+                    "select"
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "default": {},
+                "help": {
+                  "type": "string"
+                },
+                "placeholder": {
+                  "type": "string"
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "step": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "type"
+              ]
+            },
+            "description": "form: 1-8 fields."
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The decision record: id, taskId, kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state (open|answered|canceled|expired), revision, askedBy, askedAt, expiresAt, pipelineId, stepId, answer, answeredBy, answeredAt, canceledBy, canceledAt, cancelReason, task."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
       ]
     },
     {
@@ -4185,7 +4696,8 @@
             "task_outcome_options",
             "pipelines",
             "pipeline_steps",
-            "pipeline_events"
+            "pipeline_events",
+            "decisions"
           ],
           "exclude": [
             "read_marks"
@@ -4208,6 +4720,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "pipeline_events": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "decisions": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

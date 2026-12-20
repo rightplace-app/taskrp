@@ -107,7 +107,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         ctx.op(
             "resourceDb.migrate",
             json!({"database":BOARD_DB,"migrations":[
-                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION}]}),
+                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION},{"id":"010","sql":crate::decisions::DECISIONS_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         carry_read_marks(ctx)?;
@@ -332,7 +332,7 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
         .map(|id| stmt("DELETE FROM read_marks WHERE task_id=?", json!([id])))
         .collect();
     for id in before.keys().filter(|id| !after.contains_key(**id)) {
-        for table in ["task_links", "comments", "activity", "attachments", "task_outcome_options"] {
+        for table in ["task_links", "comments", "activity", "attachments", "task_outcome_options", "decisions"] {
             writes.push(stmt(&format!("DELETE FROM {table} WHERE task_id=?"), json!([id])));
         }
         writes.push(stmt("DELETE FROM task_relations WHERE scope='task' AND (from_id=? OR to_id=?)", json!([id, id])));

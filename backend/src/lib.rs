@@ -2,6 +2,8 @@
 mod dates;
 mod db;
 mod feed;
+mod decisions;
+use decisions::{ask_decision, cancel_decision, edit_decision, get_decision, list_decisions};
 mod reactions;
 use reactions::react_comment;
 use feed::list_feed;
@@ -110,6 +112,11 @@ rp_applet_guest::methods! {
     reportStep => report_step,
     passStep => pass_step,
     failStep => fail_step,
+    askDecision => ask_decision,
+    getDecision => get_decision,
+    listDecisions => list_decisions,
+    cancelDecision => cancel_decision,
+    editDecision => edit_decision,
 }
 
 type R = Result<Value, MethodError>;
@@ -1279,3 +1286,5 @@ mod tests_relations;
 mod tests_dates;
 #[cfg(test)]
 mod tests_feed;
+#[cfg(test)]
+mod tests_decisions;
