@@ -288,10 +288,12 @@ fn question(o: &Obj, kind: &str, outcome: Option<&[(String, String)]>) -> Result
                     if o.contains_key("options") || opts.len() < 2 {
                         return Err(invalid("options"));
                     }
-                    let first = plain_id(o.get("recommended"), "recommended")?;
-                    if first.as_ref().is_some_and(|f| !opts.iter().any(|(id, _)| id == f)) {
-                        return Err(invalid("recommended"));
-                    }
+                    // One of the ticket's own option ids (they are longer than an agent's ids).
+                    let first = match o.get("recommended") {
+                        None | Some(Value::Null) => None,
+                        Some(Value::String(f)) if opts.iter().any(|(id, _)| id == f) => Some(f.clone()),
+                        _ => return Err(invalid("recommended")),
+                    };
                     let mut list: Vec<Value> = opts
                         .iter()
                         .map(|(id, label)| json!({"id": id, "label": label, "detail": null, "recommended": first.as_deref() == Some(id.as_str())}))

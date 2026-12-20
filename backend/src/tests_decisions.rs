@@ -159,7 +159,10 @@ fn from_outcome_uses_the_tickets_options_with_the_recommended_first() {
     agent("c1");
     let no_options = call("askDecision", json!({"taskId": "T1", "kind": "choice", "question": "Q", "fromOutcome": true}));
     assert!(code(no_options).contains("decision_no_outcome_options"));
-    call("setOutcomeOptions", json!({"taskId": "T1", "options": [{"label": "Rust"}, {"label": "AssemblyScript"}]})).unwrap();
+    // Ids as the board makes them: "opt-<uuid>-<n>", over 40 characters.
+    call("setOutcomeOptions", json!({"taskId": "T1", "options": [
+        {"id": "opt-89732b9a-8e5d-4ed3-9965-1ccdb3613883-0", "label": "Rust"},
+        {"id": "opt-b8a69384-9ff4-4f56-aa20-c2fe836abe45-1", "label": "AssemblyScript"}]})).unwrap();
     let opts = call("getStage", json!({})).unwrap()["tasks"].as_array().unwrap().iter().find(|t| t["id"] == "T1").unwrap()["outcomeOptions"].clone();
     let second = opts[1]["id"].clone();
     let d = call("askDecision", json!({"taskId": "T1", "kind": "choice", "question": "Which?", "fromOutcome": true, "recommended": second})).unwrap();
