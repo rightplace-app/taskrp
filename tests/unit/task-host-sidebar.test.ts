@@ -12,7 +12,7 @@ describe("buildGroupSidebarModel", () => {
   it("lists All tasks, then the groups with counts and the selected one", () => {
     const model = buildGroupSidebarModel({ items, selected: "g1", canAdd: true, renamingId: null, error: null });
     expect(model.body[0]).toMatchObject({ id: VIEWS_BLOCK, selected: [], items: [{ id: ALL_TASKS, trailing: "3" }] });
-    expect(model.body[1]).toMatchObject({
+    expect(model.body[2]).toMatchObject({
       label: "Groups",
       actions: [{ id: "add-group" }],
       content: { id: GROUPS_BLOCK, selected: ["g1"], items: [{ id: "default", trailing: "1" }, { id: "g1", trailing: "2" }] },
@@ -20,10 +20,18 @@ describe("buildGroupSidebarModel", () => {
     expect(model.editing).toBeUndefined();
   });
 
+  it("puts a divider after the views and one before Groups, with Pipelines between when offered", () => {
+    const base = { items, selected: "g1", canAdd: true, renamingId: null, error: null };
+    expect(buildGroupSidebarModel(base).body.map((block) => block.type)).toEqual(["list", "divider", "section"]);
+    const withPipelines = buildGroupSidebarModel({ ...base, pipelines: { rows: [], selected: null, canAdd: true } });
+    expect(withPipelines.body.map((block) => block.type)).toEqual(["list", "divider", "section", "divider", "section"]);
+    expect(withPipelines.body.map((block) => ("label" in block ? block.label : block.type))).toEqual(["list", "divider", "Pipelines", "divider", "Groups"]);
+  });
+
   it("marks the inline rename and offers no add without a group store", () => {
     const model = buildGroupSidebarModel({ items, selected: ALL_TASKS, canAdd: false, renamingId: "g1", error: "boom" });
     expect(model.editing).toEqual({ blockId: GROUPS_BLOCK, kind: "rename", id: "g1" });
-    expect(model.body[1]).not.toHaveProperty("actions");
+    expect(model.body[2]).not.toHaveProperty("actions");
     expect(model.notice).toEqual({ text: "boom", tone: "attention" });
   });
 
@@ -33,7 +41,7 @@ describe("buildGroupSidebarModel", () => {
       items, selected: "g1", canAdd: true, renamingId: null, error: null,
       folders: { block: { items: tree, draggable: true, reorderable: false, folders: { rememberExpanded: "groups" } }, editing: { blockId: GROUPS_BLOCK, kind: "create", parentId: "", itemKind: "group" } },
     });
-    expect(model.body[1]).toMatchObject({
+    expect(model.body[2]).toMatchObject({
       actions: [{ id: "add-folder", icon: "FolderPlus" }, { id: "add-group" }],
       content: { id: GROUPS_BLOCK, selected: ["g1"], items: tree, draggable: true, folders: { rememberExpanded: "groups" } },
     });
@@ -47,7 +55,7 @@ describe("buildGroupSidebarModel", () => {
     });
     expect(model.body[0]).toMatchObject({ items: [{ id: ALL_TASKS, trailing: "3" }] });
     expect((model.body[0] as { items: object[] }).items[0]).not.toHaveProperty("iconProgress");
-    const groups = (model.body[1] as { content: { items: object[] } }).content.items;
+    const groups = (model.body[2] as { content: { items: object[] } }).content.items;
     expect(groups[0]).toMatchObject({ id: "g1", trailing: "1/4", iconProgress: { value: 1, max: 4 } });
     expect(groups[0]).not.toHaveProperty("progress");
     expect(groups[1]).toMatchObject({ id: "g2", trailing: "0/0" });
@@ -59,7 +67,7 @@ describe("buildGroupSidebarModel", () => {
       items: [{ id: "g1", label: "Mixed", count: 10, done: 3, review: 2, inProgress: 1 }, { id: "g2", label: "None", count: 4, done: 0 }],
       selected: "g1", canAdd: false, renamingId: null, error: null,
     });
-    const groups = (model.body[1] as { content: { items: object[] } }).content.items;
+    const groups = (model.body[2] as { content: { items: object[] } }).content.items;
     expect(groups[0]).toMatchObject({ iconProgress: { value: 3, max: 10, segments: [{ value: 3, tone: "success" }, { value: 2, tone: "warning" }, { value: 1, tone: "info" }] } });
     expect(groups[1]).not.toHaveProperty("iconProgress.segments");
   });

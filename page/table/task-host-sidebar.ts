@@ -107,6 +107,9 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
     ...(error ? { notice: { text: error, tone: "attention" } } : {}),
     body: [
       { type: "list", id: VIEWS_BLOCK, items: views.map(toItem), selected: isView(selected) ? [selected] : [] },
+      // Layout A: the views, then Pipelines and Groups as sections under thin dividers (a host
+      // without "blockDivider" drops the lines and keeps the sections).
+      { type: "divider", id: "task-divider-views" },
       ...(pipelines ? [{
         type: "section" as const,
         id: "task-pipelines-section",
@@ -119,7 +122,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           items: pipelines.rows.map(pipelineSidebarItem),
           selected: pipelines.selected ? [pipelines.selected] : [],
         },
-      }] : []),
+      }, { type: "divider" as const, id: "task-divider-pipelines" }] : []),
       {
         type: "section",
         id: "task-groups-section",
