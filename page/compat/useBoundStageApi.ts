@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { historyGroup, pushHistory } from "./taskHistory";
 import { askOutcome } from "../lib/outcomePrompt";
+import { askSubtasks } from "../lib/subtaskPrompt";
 import type { CreateTaskInput, Label, MoveTaskInput, OutcomeOption, RelationKind, Stage, Task, TaskPriority, UpdateLabelInput, UpdateStageInput, UpdateTaskInput } from "./stageAtoms";
 import type { Pipeline, PipelineSummary } from "../pipelines/pipelineTypes";
 
@@ -34,6 +35,8 @@ export function useBoundStageApi() {
     const logged = () => { window.dispatchEvent(new CustomEvent("stage-activity-written", { detail: { resourceId } })); };
     const taskInput = (input: CreateTaskInput) => ({ title: input.title, ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
     const moveInput = (input: MoveTaskInput) => ({ taskId: input.taskId, ...(input.newParentId ? { newParentId: input.newParentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}), ...(input.beforeId ? { beforeId: input.beforeId } : {}) });
+    /** Every task below `task`, depth first. */
+    const descendantsOf = (task: Task): Task[] => (task.children ?? []).flatMap((child) => [child, ...descendantsOf(child)]);
     const updateTask = async (projectId: string, stageId: string, taskId: string, input: UpdateTaskInput, remember: boolean): Promise<void> => {
       const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined || input.assignee !== undefined || DATE_KEYS.some((key) => input[key] !== undefined);
       const old = tracked ? findTask((await call<Stage>("getStage")).tasks, taskId) : undefined;
@@ -44,7 +47,31 @@ export function useBoundStageApi() {
         if (outcome === null) return;
         input = { ...input, outcome };
       }
+      // Closing (Done / Canceled) or archiving a parent asks whether its sub-tasks follow. Undo and
+      // redo (remember false) replay the recorded choice without asking again.
+      const followers: { id: string; before: UpdateTaskInput; after: UpdateTaskInput }[] = [];
+      if (old && remember) {
+        const closing = input.status === "done" || input.status === "canceled" ? input.status : null;
+        const archiving = input.archived === true && typeof old.archivedAt !== "number";
+        if ((closing && old.status !== closing) || archiving) {
+          const open = descendantsOf(old).filter((task) => closing
+            ? task.status !== closing && !(closing === "done" && (task.outcomeOptions?.length ?? 0) > 0)
+            : typeof task.archivedAt !== "number");
+          if (open.length > 0) {
+            const choice = await askSubtasks({ title: old.title, count: open.length, action: closing ?? "archive" });
+            if (choice === null) return;
+            if (choice === "all") {
+              for (const task of open) {
+                followers.push(closing
+                  ? { id: task.id, before: { status: task.status }, after: { status: closing } }
+                  : { id: task.id, before: { archived: false }, after: { archived: true } });
+              }
+            }
+          }
+        }
+      }
       await call<void>("updateTask", { taskId, input, ...you });
+      for (const follower of followers) await call<void>("updateTask", { taskId: follower.id, input: follower.after, ...you });
       if (tracked) logged();
       if (!remember || !old || !resourceId) return;
       // Undo puts back exactly the fields this change set.
@@ -68,8 +95,14 @@ export function useBoundStageApi() {
       if (input.archived !== undefined && wasArchived !== input.archived) { before.archived = wasArchived; after.archived = input.archived; }
       if (Object.keys(after).length === 0) return;
       pushHistory(resourceId, {
-        undo: () => updateTask(projectId, stageId, taskId, before, false),
-        redo: () => updateTask(projectId, stageId, taskId, after, false),
+        undo: async () => {
+          await updateTask(projectId, stageId, taskId, before, false);
+          for (const follower of followers) await updateTask(projectId, stageId, follower.id, follower.before, false);
+        },
+        redo: async () => {
+          await updateTask(projectId, stageId, taskId, after, false);
+          for (const follower of followers) await updateTask(projectId, stageId, follower.id, follower.after, false);
+        },
       });
     };
     /** Where a task sits now: its parent and its neighbouring sibling. */

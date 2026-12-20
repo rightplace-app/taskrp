@@ -71,6 +71,7 @@ import { pipelineTasks } from "../pipelines/pipelineTasks";
 import { PipelinePanel } from "../pipelines/PipelinePanel";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
 import { OutcomePicker } from "../pipelines/OutcomePicker";
+import { SubtaskPicker } from "../pipelines/SubtaskPicker";
 import { PipelineActionsContext, startPipelineItem, usePipelineActions, type PipelineActions } from "../pipelines/pipelineActions";
 import { stepCounts, stepIsStalled } from "../graph/pipelineOverlay";
 import { TaskRelationsSection } from "./stages/TaskRelationsSection";
@@ -3207,6 +3208,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
       <ContextMenu state={taskCtxMenu} onClose={() => setTaskCtxMenu(null)} />
       <OutcomePicker />
+      <SubtaskPicker />
       {pipelineSource && stage && (
         <CreatePipelineDialog
           source={pipelineSource}
