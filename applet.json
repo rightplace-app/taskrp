@@ -119,17 +119,11 @@
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
     "@rightplace/task.answerDecision",
-      "@rightplace/task.answerDecision",
     "@rightplace/task.askDecision",
     "@rightplace/task.getDecision",
     "@rightplace/task.listDecisions",
     "@rightplace/task.cancelDecision",
     "@rightplace/task.editDecision",
-      "@rightplace/task.askDecision",
-      "@rightplace/task.getDecision",
-      "@rightplace/task.listDecisions",
-      "@rightplace/task.cancelDecision",
-      "@rightplace/task.editDecision",
       "@rightplace/task.reactComment",
       "@rightplace/task.markRead",
       "@rightplace/task.commentSummaries",
@@ -220,7 +214,8 @@
       "label": "Groups"
     },
     { "id": "relations", "label": "Relations" },
-    { "id": "pipelines", "label": "Pipelines" }
+    { "id": "pipelines", "label": "Pipelines" },
+    { "id": "decisions", "label": "Decisions" }
   ],
   "methods": [
     {
@@ -4451,6 +4446,12 @@
     "@rightplace/task.appendLog",
     "@rightplace/task.listLog",
     "@rightplace/task.listFeed",
+    "@rightplace/task.askDecision",
+    "@rightplace/task.answerDecision",
+    "@rightplace/task.getDecision",
+    "@rightplace/task.listDecisions",
+    "@rightplace/task.cancelDecision",
+    "@rightplace/task.editDecision",
     "@rightplace/task.reactComment",
     "@rightplace/task.commentSummaries",
     "@rightplace/task.listAttachments",

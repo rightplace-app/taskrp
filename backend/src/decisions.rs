@@ -58,17 +58,25 @@ fn plain_id(v: Option<&Value>, what: &str) -> Result<Option<String>, MethodError
     }
 }
 
+/// Core's caller of this call (rightplace-project docs/proposals/2026-12-19-applet-method-caller-identity.md).
+/// The kit's guest crate that builds the Applet does not carry `caller()` yet, so the built Applet
+/// reads it only once it does; tests use the checkout's crate, which has it.
+#[cfg(test)]
+fn core_caller() -> Option<Value> {
+    rp_applet_guest::caller().map(|c| c.to_json())
+}
+#[cfg(not(test))]
+fn core_caller() -> Option<Value> {
+    None
+}
+
 /// The actor of this call: Core's caller when it passes one, else the `author` / `authorKind`
-/// params (Core before caller identity).
+/// params (as `actor::of`).
 pub fn who(o: &Obj) -> Result<Value, MethodError> {
-    match rp_applet_guest::caller() {
-        Some(c) => {
-            let mut v = c.to_json();
+    match core_caller() {
+        Some(mut v) => {
             if v["name"].as_str().unwrap_or_default().is_empty() {
-                v["name"] = actor::of(o)?["name"].clone();
-                if c.kind == "user" && v["name"] == "Agent" {
-                    v["name"] = json!("You");
-                }
+                v["name"] = if v["kind"] == "user" { json!("You") } else { actor::of(o)?["name"].clone() };
             }
             Ok(v)
         }

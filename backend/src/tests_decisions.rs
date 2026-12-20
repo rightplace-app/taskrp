@@ -404,3 +404,15 @@ fn an_expired_decision_cannot_be_answered() {
     person("page");
     assert!(code(answer("D1", 1, json!({"optionIds": ["o1"]}))).contains("decision_not_open"));
 }
+
+#[test]
+fn without_a_core_caller_the_author_params_decide() {
+    board();
+    uuid("D1");
+    call("askDecision", json!({"taskId": "T1", "kind": "text", "question": "Q?", "author": "Codex", "authorKind": "agent"})).unwrap();
+    let agent_answer = call("answerDecision", json!({"id": "D1", "revision": 1, "answer": {"text": "x"}, "author": "Codex", "authorKind": "agent"}));
+    assert!(code(agent_answer).contains("decision_person_only"));
+    let d = call("answerDecision", json!({"id": "D1", "revision": 1, "answer": {"text": "x"}, "author": "You", "authorKind": "user"})).unwrap();
+    assert_eq!(d["answeredBy"]["kind"], "user");
+    assert_eq!(d["askedBy"]["name"], "Codex");
+}
