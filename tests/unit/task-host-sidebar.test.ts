@@ -40,15 +40,17 @@ describe("buildGroupSidebarModel", () => {
     expect(model.editing).toEqual({ blockId: GROUPS_BLOCK, kind: "create", parentId: "", itemKind: "group" });
   });
 
-  it("sends done of all as a progress ring for a group that has tasks", () => {
+  it("draws done of all as the icon ring and shows done/total for a group", () => {
     const model = buildGroupSidebarModel({
       items: [{ id: ALL_TASKS, label: "All tasks", count: 3 }, { id: "g1", label: "Later", count: 4, done: 1 }, { id: "g2", label: "Empty", count: 0, done: 0 }],
       selected: ALL_TASKS, canAdd: false, renamingId: null, error: null,
     });
     expect(model.body[0]).toMatchObject({ items: [{ id: ALL_TASKS, trailing: "3" }] });
-    expect((model.body[0] as { items: object[] }).items[0]).not.toHaveProperty("progress");
+    expect((model.body[0] as { items: object[] }).items[0]).not.toHaveProperty("iconProgress");
     const groups = (model.body[1] as { content: { items: object[] } }).content.items;
-    expect(groups[0]).toMatchObject({ id: "g1", trailing: "4", progress: { value: 1, max: 4 } });
-    expect(groups[1]).not.toHaveProperty("progress");
+    expect(groups[0]).toMatchObject({ id: "g1", trailing: "1/4", iconProgress: { value: 1, max: 4 } });
+    expect(groups[0]).not.toHaveProperty("progress");
+    expect(groups[1]).toMatchObject({ id: "g2", trailing: "0/0" });
+    expect(groups[1]).not.toHaveProperty("iconProgress");
   });
 });

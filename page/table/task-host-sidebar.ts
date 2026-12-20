@@ -71,14 +71,21 @@ export interface GroupSidebarInput {
 }
 
 const isView = (id: string) => id === ALL_TASKS || id === ARCHIVE;
-const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => ({
-  id: item.id,
-  label: item.label,
-  icon: item.id === ALL_TASKS ? "Layers" : item.id === ARCHIVE ? "Archive" : "Rows3",
-  trailing: String(item.count),
-  // Done of all, as a ring beside the count (a host without "itemProgress" ignores it).
-  ...(item.done !== undefined && item.count > 0 ? { progress: { value: item.done, max: item.count } } : {}),
-});
+const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
+  if (isView(item.id)) {
+    return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
+  }
+  // A group: done of all as a ring in the icon slot and "done/total" on the right (a host without
+  // "itemIconProgress" ignores the ring and draws the icon).
+  const counted = item.done !== undefined;
+  return {
+    id: item.id,
+    label: item.label,
+    icon: "Rows3",
+    trailing: counted ? `${item.done}/${item.count}` : String(item.count),
+    ...(counted && item.count > 0 ? { iconProgress: { value: item.done as number, max: item.count } } : {}),
+  };
+};
 
 /** The groups (not the views) as sidebar rows, in their own order: what the folders organize. */
 export function groupSidebarItems(items: GroupSidebarInput["items"]): SidebarItem[] {
