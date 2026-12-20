@@ -118,6 +118,20 @@ tab); the editor starts with a quote line `> <author>: <first line of the commen
 keep or delete. Escape or Cancel closes it; an unsent draft is kept while the Feed stays open.
 Log, pipeline and progress items have no reply.
 
+### Reactions on comments
+
+Under a comment: the reactions given so far as chips (`👍 2`), then **React** (a small picker:
+👍 🎉 👀 ✅ ❤️). Clicking a chip toggles my own reaction. A reaction is **not** a Feed item; it
+only changes the counts on the comment's post (and in the ticket's Comment tab).
+
+Stored **in the comment's own record** (owner, 2026-12-19): `reactions: [{emoji, actor:{kind,name},
+at}]` in `comments.record`; no new table. A reaction does not change `updatedAt` (no "edited"
+mark). New `:write` method `reactComment {taskId, commentId, emoji, on}` through
+`mutate_task_aux`; one reaction per emoji per actor name. Sync: the comment row is the unit, so two
+devices reacting to the same comment at the same moment keep the later write (rare; accepted).
+`listFeed` and `listComments` return `reactions` grouped as `[{emoji, count, mine, names}]`
+(`mine` = by the person: `actor.kind == "user"` until Core passes the account).
+
 ## 3. Data: one new read method, no new board format
 
 ### `listFeed` (`:read`)
@@ -308,15 +322,19 @@ The Feed is built as a pipeline of tickets on the board: parent ticket "Feed" at
 `createPipeline` proposes this order. One step = one small commit (rules in `.git/rp-common-rules.md`).
 
 ```
+F0 Mockup review (owner) ───────────▶ F3
 F1 Pipeline Log ─▶ F2 listFeed ─▶ F3 Sidebar + shell ─▶ F4 Rows, paging, live ─┬▶ F5 Bursts + progress fold ─┐
                         │                                                    ├▶ F6 Filters ─────────────────┤
                         │                                                    ├▶ F7 Open at entry ───────────┤
-                        │                                                    └▶ F8 Reply ───────────────────┼▶ F10 Verify in app
+                        │                                                    ├▶ F8 Reply ───────────────────┤
+                        │                                                    └▶ F11 Reactions ──────────────┼▶ F10 Verify in app
                         └▶ F9 Skills ───────────────────────────────────────────────────────────────────────┘
 ```
 
-Steps F5-F8 only need F4 and touch different files (`groupFeed.ts`, `FeedToolbar.tsx`, the detail
-panels, `FeedReply.tsx`); `FeedRow.tsx` is shared, so they run one after another.
+Steps F5-F8 and F11 only need F4 and touch different files (`groupFeed.ts`, `FeedToolbar.tsx`, the detail
+panels, `FeedReply.tsx`, `FeedReactions.tsx`); `FeedRow.tsx` is shared, so they run one after another.
+F0 is the owner's review of the mockup, outside the pipeline: it blocks F3, so the pipeline waits
+there until the owner marks F0 done.
 
 ### Feed F1 · Pipelines write the ticket Log for their status changes
 
@@ -452,6 +470,30 @@ Priority high. After: F5, F6, F7, F8, F9.
 
 **Done when.** Every check above passes, recorded here with commit shas; status `review` for the owner's look.
 
+### Feed F0 · Owner review of the Feed mockup
+
+Priority high. After: -.
+
+**Goal.** The owner approves the look before the UI steps start.
+
+**Open.** `docs/mockups/feed-mockup.html` (https://github.com/rightplace-app/taskrp/blob/main/docs/mockups/feed-mockup.html; open the file from the repo in a browser).
+
+**Check.** Social timeline: posts with avatar, name, agent badge, ticket chip, time; comment body with React / Reply / Open; compact posts for single changes; folded bursts and earlier progress reports; pipeline posts with the step strip; detail panel next to the Feed on click; Feed first in the sidebar.
+
+**Done when.** The owner says OK (or lists changes; the mockup is updated first). Blocks F3.
+
+### Feed F11 · Reactions on comments
+
+Priority medium. After: F4.
+
+**Goal.** People and agents can react to a comment with 👍 🎉 👀 ✅ ❤️; the Feed and the Comment tab show the counts.
+
+**Files.** `backend/src/lib.rs` (new `react_comment`, method table), `applet.json` (`@rightplace/task.reactComment`, `:write`), `backend/src/feed.rs` and `list_comments`/`shape_comment` (grouped `reactions`), tests; page `page/feed/FeedReactions.tsx`, `page/feed/FeedRow.tsx`, `page/pages/stages/CommentPanel.tsx`, `page/lib/taskActivity.ts` (type).
+
+**Do.** Store `reactions: [{emoji, actor:{kind,name}, at}]` inside the comment record (no new table); `reactComment {taskId, commentId, emoji, on}` via `mutate_task_aux`, one per emoji per actor name, never touching `updatedAt`. Return `[{emoji, count, mine, names}]`. UI: chips under the comment (toggle mine), React picker, tooltip with names; no Feed item for a reaction. Skill `manage-task-activity`: agents may react ✅ to acknowledge instead of writing an "OK" comment.
+
+**Done when.** Tests: toggle on/off, one per actor per emoji, unknown emoji refused, `updatedAt` unchanged, grouped output. In the app: react from the Feed and from the Comment tab; both update live; an `rprp execute` reaction shows without reload.
+
 ## Decisions (owner, 2026-12-19)
 
 - **Read state**: none. The Feed is a timeline like social media; no seen mark, no unread dot, no
@@ -461,6 +503,9 @@ Priority high. After: F5, F6, F7, F8, F9.
 - **Bursts**: fold same actor + same ticket within 10 minutes (comments stay visible).
 - **Reply**: comment items can be replied to from the Feed (a new comment on that ticket).
 - **Click**: opens the ticket's detail panel next to the Feed.
+- **Look**: a social media timeline (mockup `docs/mockups/feed-mockup.html`); the owner reviews it
+  before the UI steps (ticket F0 blocks F3).
+- **Reactions**: on comments, stored in the comment record (`reactions` list), step F11.
 - **Index**: none in v1 (explained in Performance); proposed only if measurement shows it is needed.
 - **Pipeline status changes write the ticket Log**: yes (implementation step 2).
 - **Agent comments**: only meaningful results and blockers (section 5.1).
