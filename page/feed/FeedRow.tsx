@@ -1,0 +1,116 @@
+// One Feed item, as approved in docs/mockups/feed-mockup.html: a comment is a card (avatar, name,
+// time, the ticket, the body); a Log entry, pipeline event or progress report is one light line
+// with no panel and no actions.
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { actorLabel } from "../lib/taskActivity";
+import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import type { FeedItem } from "./feedApi";
+import { pipelineText, ticketKey, timeLabel } from "./feedText";
+
+export interface FeedRowProps {
+  item: FeedItem;
+  ticketPrefix?: string | null;
+  selected?: boolean;
+  onOpen: (item: FeedItem) => void;
+  /** At the end of a Log line: "+3" for folded entries (F5). */
+  fold?: ReactNode;
+  /** Under a comment's body: reactions and Reply (F8, F11). */
+  actions?: ReactNode;
+  /** Under a comment card: the reply editor (F8). */
+  after?: ReactNode;
+}
+
+function fullTime(at: number): string {
+  return new Date(at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
+}
+
+function ticketText(item: FeedItem, prefix?: string | null): string | null {
+  const key = ticketKey(prefix, item.task?.number);
+  if (!key) return null;
+  return item.task?.title ? `${key} ${item.task.title}` : key;
+}
+
+export function FeedRow(props: FeedRowProps) {
+  return props.item.kind === "comment" ? <CommentCard {...props} /> : <LogLine {...props} />;
+}
+
+function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: FeedRowProps) {
+  const name = actorLabel({ author: item.actor.name, actor: item.actor });
+  const agent = item.actor.kind === "agent";
+  const ticket = ticketText(item, ticketPrefix);
+  const body = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (el && !expanded) setClamped(el.scrollHeight > el.clientHeight + 1);
+  }, [item.comment?.body, expanded]);
+  return (
+    <article
+      className={`comp-task-feed__comment${selected ? " comp-task-feed__comment--selected" : ""}`}
+      data-rp-id={item.id}
+      data-rp-type="task.feed.comment"
+    >
+      <span
+        className={`comp-task-feed__avatar ${agent ? "comp-task-feed__avatar--agent" : ""}`}
+        aria-hidden="true"
+      >
+        {(name.trim()[0] ?? "?").toUpperCase()}
+      </span>
+      <div className="comp-task-feed__head">
+        <span className="comp-task-feed__actor">{name}</span>
+        {agent && <span className="comp-task-feed__muted">· agent</span>}
+        {item.comment?.edited && <span className="comp-task-feed__muted">· edited</span>}
+        <time className="comp-task-feed__time" dateTime={new Date(item.at).toISOString()} title={fullTime(item.at)}>{timeLabel(item.at)}</time>
+      </div>
+      {ticket && (
+        <button type="button" className="comp-task-feed__ticket comp-task-feed__ticket--line" title={ticket} onClick={() => onOpen(item)}>
+          {ticket}
+        </button>
+      )}
+      <div
+        ref={body}
+        className={`comp-task-feed__body${expanded ? "" : " comp-task-feed__body--clamp"}`}
+        dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(item.comment?.body ?? "") }}
+      />
+      {(clamped || expanded) && (
+        <button type="button" className="comp-task-feed__more" onClick={() => setExpanded((open) => !open)}>
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      )}
+      {actions && <div className="comp-task-feed__actions">{actions}</div>}
+      {after}
+    </article>
+  );
+}
+
+function LogLine({ item, ticketPrefix, selected, onOpen, fold }: FeedRowProps) {
+  const name = actorLabel({ author: item.actor.name, actor: item.actor });
+  const key = ticketKey(ticketPrefix, item.task?.number);
+  const what = item.kind === "log"
+    ? item.log?.action === "created" ? "created" : item.log?.message ?? ""
+    : pipelineText(item);
+  // "created TASK-12 Title"; other entries end with " · TASK-12 Title".
+  const sep = item.kind === "log" && item.log?.action === "created" ? " " : " · ";
+  const full = `${name} ${what}${key ? `${sep}${key}${item.task?.title ? ` ${item.task.title}` : ""}` : ""}`;
+  return (
+    <div
+      className={`comp-task-feed__log${selected ? " comp-task-feed__log--selected" : ""}`}
+      data-rp-id={item.id}
+      data-rp-type={`task.feed.${item.kind}`}
+      role="button"
+      tabIndex={0}
+      title={full}
+      onClick={() => onOpen(item)}
+      onKeyDown={(e) => { if (e.key === "Enter") onOpen(item); }}
+    >
+      <span className="comp-task-feed__log-mark" aria-hidden="true">{item.kind === "log" ? "•" : "›"}</span>
+      <span className="comp-task-feed__log-text">
+        <b>{name}</b> {what}
+        {key && <>{sep}<b>{key}</b>{item.task?.title ? ` ${item.task.title}` : ""}</>}
+      </span>
+      {fold}
+      <time className="comp-task-feed__time" dateTime={new Date(item.at).toISOString()} title={fullTime(item.at)}>{timeLabel(item.at)}</time>
+    </div>
+  );
+}

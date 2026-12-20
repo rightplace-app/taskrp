@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import type { FeedItem } from "../../page/feed/feedApi";
+import { byDay, dayLabel, pipelineText, ticketKey } from "../../page/feed/feedText";
+import { compareItems, mergeHead } from "../../page/feed/useFeed";
+
+const item = (id: string, at: number, extra: Partial<FeedItem> = {}): FeedItem => ({
+  kind: "log", id, at, taskId: "t", task: null, actor: { kind: "agent", name: "Claude Code" }, log: { action: "status", message: "m" }, ...extra,
+});
+
+describe("Feed merging", () => {
+  it("puts a fresh first page over the loaded items: new ones on top, deleted ones gone, older pages kept", () => {
+    const loaded = [item("d", 40), item("b", 35), item("c", 30), item("a", 10)];
+    // The head page now holds e (new) and d, c; b (inside the page's span) was deleted; a is older than the page and stays.
+    const merged = mergeHead(loaded, [item("e", 50), item("d", 40), item("c", 30)], false);
+    expect(merged.map((i) => i.id)).toEqual(["e", "d", "c", "a"]);
+  });
+
+  it("drops what a complete head no longer has, and orders equal times by id like the backend", () => {
+    expect(mergeHead([item("x", 1), item("y", 1)], [item("y", 1)], true).map((i) => i.id)).toEqual(["y"]);
+    expect([item("a", 5), item("b", 5), item("c", 6)].sort(compareItems).map((i) => i.id)).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("Feed words", () => {
+  const pipeline = (event: string, extra: Partial<NonNullable<FeedItem["pipeline"]>> = {}) => item("p", 1, {
+    kind: event === "progress" ? "progress" : "pipeline",
+    pipeline: { id: "p1", title: "Feed 구현", event, stepId: "s", stepRank: 2, message: null, reason: null, outcome: null, backTo: null, ...extra },
+  });
+
+  it("says what a pipeline did", () => {
+    expect(pipelineText(pipeline("step_passed"))).toBe("passed step 3 of Feed 구현");
+    expect(pipelineText(pipeline("progress", { message: "tests 3/9" }))).toBe("step 3 of Feed 구현 · tests 3/9");
+    expect(pipelineText(pipeline("went_back", { reason: "tests fail", backTo: "s1" }), () => "step 1")).toBe("sent step 3 of Feed 구현 back to step 1: tests fail");
+    expect(pipelineText(pipeline("started", { stepRank: null, stepId: null }))).toBe("started Feed 구현");
+  });
+
+  it("names tickets and days", () => {
+    expect(ticketKey("TASK", 12)).toBe("TASK-12");
+    expect(ticketKey(null, 12)).toBe("#12");
+    expect(ticketKey("TASK", null)).toBeNull();
+    const now = new Date(2026, 11, 19, 15).getTime();
+    expect(dayLabel(new Date(2026, 11, 19, 1).getTime(), now)).toBe("Today");
+    expect(dayLabel(new Date(2026, 11, 18, 23).getTime(), now)).toBe("Yesterday");
+    const days = byDay([item("a", new Date(2026, 11, 19, 9).getTime()), item("b", new Date(2026, 11, 19, 8).getTime()), item("c", new Date(2026, 11, 18, 9).getTime())], now);
+    expect(days.map((d) => [d.label, d.items.length])).toEqual([["Today", 2], ["Yesterday", 1]]);
+  });
+});
