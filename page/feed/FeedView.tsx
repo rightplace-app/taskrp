@@ -10,7 +10,7 @@ import { EMPTY_FEED_TOOLBAR, FeedToolbar, hasFilters, toFilters, type FeedToolba
 import { FeedRow } from "./FeedRow";
 import { ticketKey } from "./feedText";
 import { estimateRowHeight, feedRows, type FeedPlace } from "./feedRows";
-import { groupFeed, type FeedEntry } from "./groupFeed";
+import { groupFeed, sweepText, type FeedEntry } from "./groupFeed";
 import { useFeed } from "./useFeed";
 import { FeedReply, replyQuote } from "./FeedReply";
 import { FeedReactions, toggled } from "./FeedReactions";
@@ -95,13 +95,14 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
       .catch(() => setReacted(({ [item.id]: _failed, ...rest }) => rest));
   }, [ctx, reacted]);
 
-  const renderEntry = ({ item, folded }: FeedEntry) => (
+  const renderEntry = ({ item, folded, mode }: FeedEntry) => (
     <div key={item.id} className="comp-task-feed__entry">
       <FeedRow
         item={item}
         ticketPrefix={ticketPrefix}
         selected={selected === item.id}
         onOpen={open}
+        summary={mode === "sweep" ? sweepText({ item, folded, mode }) : undefined}
         actions={item.kind === "comment" && item.taskId ? (
           <>
             <FeedReactions reactions={reacted[item.id] ?? item.comment?.reactions ?? []} onToggle={(emoji, on) => react(item, emoji, on)} />

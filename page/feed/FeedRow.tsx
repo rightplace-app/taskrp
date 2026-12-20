@@ -13,6 +13,8 @@ export interface FeedRowProps {
   ticketPrefix?: string | null;
   selected?: boolean;
   onOpen: (item: FeedItem) => void;
+  /** Instead of the line's own words: a sweep's "set priority on 22 tickets" (no ticket then). */
+  summary?: string;
   /** At the end of a Log line: "+3" for folded entries (F5). */
   fold?: ReactNode;
   /** Under a comment's body: reactions and Reply (F8, F11). */
@@ -99,15 +101,15 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
   );
 }
 
-function LogLine({ item, ticketPrefix, selected, onOpen, fold }: FeedRowProps) {
+function LogLine({ item, ticketPrefix, selected, onOpen, fold, summary }: FeedRowProps) {
   const now = useNow();
   const name = actorLabel({ author: item.actor.name, actor: item.actor });
-  const key = ticketKey(ticketPrefix, item.task?.number);
+  const key = summary ? null : ticketKey(ticketPrefix, item.task?.number);
   // On the timeline an agent's line carries its app's icon instead of the dot.
   const logIcon = agentIconSvg(agentApp(item.actor));
-  const what = item.kind === "log"
+  const what = summary ?? (item.kind === "log"
     ? item.log?.action === "created" ? "created" : item.log?.message ?? ""
-    : pipelineText(item);
+    : pipelineText(item));
   // "created TASK-12 Title"; other entries end with " · TASK-12 Title".
   const sep = item.kind === "log" && item.log?.action === "created" ? " " : " · ";
   const full = `${name} ${what}${key ? `${sep}${key}${item.task?.title ? ` ${item.task.title}` : ""}` : ""}`;

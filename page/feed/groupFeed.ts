@@ -2,6 +2,9 @@
 // - a burst: Log entries and pipeline events by one actor on one ticket, each within 10 minutes of
 //   the previous one and with nobody else in between, show as their newest line with "+N";
 // - progress reports: one line per pipeline step, its newest report, the earlier ones under "+N";
+// - a sweep: one actor making the same kind of Log change (set priority, changed status, ...) on
+//   several tickets in a row, each within 10 minutes of the previous one, shows as one line
+//   "Claude Code set priority on 22 tickets" with "+21" (owner);
 // - comments are never folded and end a burst.
 // Later, when Core passes `actor.agent.conversation`, it joins the burst key.
 import type { FeedItem } from "./feedApi";
@@ -12,7 +15,29 @@ export interface FeedEntry {
   item: FeedItem;
   /** Older items folded under this one, newest first. */
   folded: FeedItem[];
+  /** "sweep": the same change on several tickets; the line then says what and on how many. */
+  mode?: "burst" | "sweep";
 }
+
+/** What a sweep did, without the actor: "set priority on 22 tickets". */
+export function sweepText(entry: FeedEntry): string {
+  const tickets = new Set([entry.item, ...entry.folded].map((item) => item.taskId)).size;
+  const verb = SWEEP_VERBS[entry.item.log?.action ?? ""] ?? entry.item.log?.message ?? "changed";
+  return `${verb} on ${tickets} tickets`;
+}
+
+const SWEEP_VERBS: Record<string, string> = {
+  status: "changed the status",
+  priority: "set priority",
+  label: "changed labels",
+  assignee: "changed the assignee",
+  title: "renamed",
+  archive: "archived or restored",
+  outcome: "decided",
+  created: "created tickets",
+};
+
+const sweepKey = (item: FeedItem) => item.kind === "log" ? item.log?.action ?? null : null;
 
 const stepKey = (item: FeedItem) => `${item.pipeline?.id ?? ""}:${item.pipeline?.stepId ?? item.id}`;
 
@@ -40,10 +65,20 @@ export function groupFeed(items: readonly FeedItem[], { foldProgress = true }: {
       continue;
     }
     const last: FeedItem | undefined = burst ? (burst.folded[burst.folded.length - 1] ?? burst.item) : undefined;
+    const near = !!burst && !!last && item.actor.name === burst.item.actor.name && last.at - item.at <= BURST_GAP_MS;
     if (
-      burst && last && item.taskId !== null && item.taskId === burst.item.taskId
-      && item.actor.name === burst.item.actor.name && last.at - item.at <= BURST_GAP_MS
+      burst && near && burst.mode !== "sweep" && item.taskId !== null && item.taskId === burst.item.taskId
     ) {
+      burst.mode = "burst";
+      burst.folded.push(item);
+      continue;
+    }
+    // The same kind of change on another ticket: a sweep (a burst of one ticket does not turn into one).
+    if (
+      burst && near && burst.mode !== "burst" && item.taskId !== null && item.taskId !== last!.taskId
+      && sweepKey(item) !== null && sweepKey(item) === sweepKey(burst.item)
+    ) {
+      burst.mode = "sweep";
       burst.folded.push(item);
       continue;
     }
