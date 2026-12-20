@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// The header's view switcher: icon buttons named by aria-label, the current view pressed, a click switches.
+// The header's view switcher: the current view shows its name, the others are icon buttons named by
+// aria-label; the current view is pressed and a click switches.
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -9,7 +10,7 @@ import { ViewModeSwitcher } from "../../page/table/ViewModeSwitcher";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("ViewModeSwitcher", () => {
-  it("shows icon-only buttons named by aria-label and switches on click", async () => {
+  it("shows the current view's icon and name, the others as icons named by aria-label, and switches on click", async () => {
     const onChange = vi.fn();
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -21,7 +22,7 @@ describe("ViewModeSwitcher", () => {
     const buttons = [...host.querySelectorAll("button")];
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Table", "List"]);
     expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
-    expect(buttons.map((b) => b.textContent)).toEqual(["", ""]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Table", ""]);
     expect(buttons.some((b) => b.hasAttribute("title"))).toBe(false);
     await act(async () => { buttons[1].click(); });
     expect(onChange).toHaveBeenCalledWith("list");

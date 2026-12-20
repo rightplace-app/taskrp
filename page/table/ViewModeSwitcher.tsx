@@ -1,6 +1,7 @@
-// The task views' switcher in the header: one icon button per view. Hovering a button shows the view's
-// name below it in the header tooltip the RightPlace window uses (HeaderTooltip from @rightplace/ui).
-// A Core UI without that export has no tooltip here; each button still carries its name as aria-label.
+// The task views' switcher in the header: one icon button per view; the current view also shows its name.
+// Hovering another view's button shows its name below it in the header tooltip the RightPlace window uses
+// (HeaderTooltip from @rightplace/ui). A Core UI without that export has no tooltip here; each button still
+// carries its name as aria-label.
 import type { ComponentType, ReactNode } from "react";
 import * as RPUI from "@rightplace/ui";
 
@@ -32,14 +33,18 @@ export function ViewModeSwitcher<Mode extends string>({ options, value, onChange
             aria-pressed={active}
             data-view-mode={mode}
             onClick={() => onChange(mode)}
-            className={`comp-stage-toolbar__view-btn flex items-center justify-center w-7 h-6 rounded ${
-              active ? "bg-background shadow-sm text-foreground" : "text-foreground/40 hover:text-foreground/60"
+            className={`comp-stage-toolbar__view-btn flex items-center justify-center gap-1 h-6 rounded ${
+              active ? "px-2 font-medium bg-background shadow-sm text-foreground" : "w-7 text-foreground/40 hover:text-foreground/60"
             }`}
           >
             <Icon size={14} className="shrink-0" />
+            {active && <span className="comp-stage-toolbar__view-label whitespace-nowrap">{label}</span>}
           </button>
         );
-        return HeaderTooltip ? <HeaderTooltip key={mode} label={label}>{button}</HeaderTooltip> : <span key={mode} className="inline-flex">{button}</span>;
+        // The current view shows its name already; the others name themselves in the tooltip.
+        return HeaderTooltip && !active
+          ? <HeaderTooltip key={mode} label={label}>{button}</HeaderTooltip>
+          : <span key={mode} className="inline-flex">{button}</span>;
       })}
     </div>
   );
