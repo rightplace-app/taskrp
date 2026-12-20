@@ -464,9 +464,13 @@ const TABLE_STATUSES: StatusVisual[] = STATUS_OPTIONS.map((option) => ({
 
 interface StageToolbarProps {
   searchQuery: string;
-  /** The floating search field is open. */
+  onSearchQueryChange: (query: string) => void;
+  /** The search field is open: it takes the place of the Search button. */
   searchOpen: boolean;
   onSearchToggle: () => void;
+  onSearchClose: () => void;
+  /** Changes each time the search field should take the focus. */
+  searchFocusRequest: number;
   filterLabels: string[];
   onFilterLabelsChange: (ids: string[]) => void;
   filterStatuses: string[];
@@ -483,8 +487,11 @@ interface StageToolbarProps {
 
 function StageToolbar({
   searchQuery,
+  onSearchQueryChange,
   searchOpen,
   onSearchToggle,
+  onSearchClose,
+  searchFocusRequest,
   filterLabels,
   onFilterLabelsChange,
   filterStatuses,
@@ -501,17 +508,20 @@ function StageToolbar({
     <div
       className="comp-stage-toolbar relative shrink-0 z-20 flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-background/80 backdrop-blur-sm"
     >
-      {/* Search: opens the floating search field over the task views (also Cmd/Ctrl+F) */}
-      <button
-        type="button"
-        aria-pressed={searchOpen}
-        title={`Search tasks (${navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+"}F)`}
-        className={`comp-stage-toolbar__filter-btn comp-stage-toolbar__search-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm ${searchOpen || searchQuery ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
-        onClick={onSearchToggle}
-      >
-        <Search size={11} className="opacity-50" />
-        {searchQuery ? <span className="comp-stage-toolbar__search-query max-w-40 truncate">{searchQuery}</span> : "Search"}
-      </button>
+      {/* Search: the button opens the search field in its place, at the left of this header (also Cmd/Ctrl+F) */}
+      {searchOpen ? (
+        <TaskSearchBar query={searchQuery} onQueryChange={onSearchQueryChange} onClose={onSearchClose} focusRequest={searchFocusRequest} />
+      ) : (
+        <button
+          type="button"
+          title={`Search tasks (${navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+"}F)`}
+          className="comp-stage-toolbar__filter-btn comp-stage-toolbar__search-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm bg-foreground/[0.04] hover:bg-foreground/[0.06]"
+          onClick={onSearchToggle}
+        >
+          <Search size={11} className="opacity-50" />
+          Search
+        </button>
+      )}
 
       {/* Label filter */}
       <DropdownMenu>
@@ -2979,8 +2989,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   {/* Toolbar — spans the views and the docked detail, which sit below it */}
                   <StageToolbar
                     searchQuery={searchQuery}
+                    onSearchQueryChange={setSearchQuery}
                     searchOpen={taskSearch.open}
                     onSearchToggle={taskSearch.toggle}
+                    onSearchClose={taskSearch.close}
+                    searchFocusRequest={taskSearch.focusRequest}
                     filterLabels={filterLabels}
                     onFilterLabelsChange={setFilterLabels}
                     filterStatuses={filterStatuses}
@@ -2993,9 +3006,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     splitByStatus={stageViewMode === "kanban" ? null : splitByStatus}
                     onSplitByStatusChange={setSplitByStatus}
                   />
-              {taskSearch.open && (
-                <TaskSearchBar query={searchQuery} onQueryChange={setSearchQuery} onClose={taskSearch.close} focusRequest={taskSearch.focusRequest} />
-              )}
               <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
                 {taskGroups.rail}

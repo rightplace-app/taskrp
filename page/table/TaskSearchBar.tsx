@@ -1,5 +1,6 @@
-// Task search: a field at the top of the task views. The toolbar's Search button or Cmd/Ctrl+F
-// opens it; Cmd/Ctrl+F again, Escape or its close button closes it and clears the search.
+// Task search: a field at the left of the task views' header, in the place of its Search button.
+// The button or Cmd/Ctrl+F opens and focuses it; Cmd/Ctrl+F again, Escape or its close button
+// closes it and clears the search.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Button, SearchInput } from "@rightplace/ui";
