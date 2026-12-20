@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import { Activity, Archive, Copy, Folder, Layers, Play, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
-import { buildSidebarFolderTree, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
+import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useCopyContext } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
@@ -54,6 +54,8 @@ export interface PipelineSidebar {
   menuItems(id: string): ContextMenuItem[];
   /** "Start pipeline" in a group's menu. */
   startFromGroup(groupId: string, title: string): void;
+  /** Rows were dragged before the row `beforeId` (null: to the end). Absent = the order cannot be changed. */
+  onReorder?(ids: string[], beforeId: string | null): void;
 }
 
 export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar): TaskGroups {
@@ -170,14 +172,39 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     if (!groupStore) return;
     void groupStore.changeFolders(change).then(refreshGroups).catch((error) => setGroupError(String(error)));
   }, [groupStore, refreshGroups]);
+  const hostFeatures = ctx.sdk?.workspaces?.capabilities?.sidebarFeatures;
   const folders = useSidebarFolders({
     blockId: GROUPS_BLOCK,
     state: folderState,
     items: sidebarGroups,
-    hostFeatures: ctx.sdk?.workspaces?.capabilities?.sidebarFeatures,
+    hostFeatures,
     rememberExpanded: GROUP_FOLDERS_KEY,
+    // Groups are reordered here (`reorderGroupRows`); the folders reorder through the hook.
+    reorderItems: !!groupStore && hostFeatures?.includes("treeReorder") === true,
     onChange: changeFolders,
   });
+  /**
+   * Group rows dragged to a new place in the tree: they join the folder of the place they were
+   * dropped in and stand before the row they were dropped on. Folders come first inside a
+   * folder, and the built-in group first of all, so a drop before one of those is the first
+   * place among the groups there.
+   */
+  const reorderGroupRows = useCallback((ids: string[], beforeRow: string | null, parentRow: string | null) => {
+    if (!groupStore) return;
+    const groups = groupsState.groups.map((entry) => entry.id);
+    const moved = ids.filter((id) => groups.includes(id));
+    if (moved.length === 0) return;
+    const folderId = parentRow && folders.isFolderRow(parentRow) ? parentRow.slice(SIDEBAR_FOLDER_ID_PREFIX.length) : null;
+    const inFolder = (id: string) => (folderState.placement[id] ?? null) === folderId;
+    const before = beforeRow && groups.includes(beforeRow) && !moved.includes(beforeRow)
+      ? beforeRow
+      : beforeRow === null ? null : groups.find((id) => inFolder(id) && !moved.includes(id)) ?? null;
+    const refile = moved.filter((id) => !inFolder(id));
+    void (async () => {
+      if (refile.length) await groupStore.changeFolders({ type: "moveItems", ids: refile, folderId });
+      await groupStore.reorderGroups(moved, before);
+    })().then(refreshGroups).catch((error) => setGroupError(String(error)));
+  }, [groupStore, groupsState.groups, folderState, folders, refreshGroups]);
 
   // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
   const sidebarModel = useMemo(
@@ -185,9 +212,9 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       // One selection in the sidebar: a shown pipeline takes it from the group.
       items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
-      ...(pipelines ? { pipelines: { rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd } } : {}),
+      ...(pipelines ? { pipelines: { rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true } } : {}),
     }),
-    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd],
+    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, hostFeatures],
   );
   const { hostSidebar } = useSidebarHost({
     ctx,
@@ -198,6 +225,12 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       if (pipelines && action.type === "sectionAction" && action.id === NEW_PIPELINE_ACTION) { pipelines.onNew(); return; }
       if (pipelines && action.type === "contextMenu" && action.blockId === PIPELINES_BLOCK) {
         if (action.id) host.presentMenu(action.token, pipelines.menuItems(action.id));
+        return;
+      }
+      if (pipelines?.onReorder && action.type === "reorder" && action.blockId === PIPELINES_BLOCK) { pipelines.onReorder(action.ids, action.beforeId); return; }
+      // Group rows; a drag of folders only is the hook's.
+      if (groupStore && action.type === "reorder" && action.blockId === GROUPS_BLOCK && action.ids.some((id) => !folders.isFolderRow(id))) {
+        reorderGroupRows(action.ids, action.beforeId, action.parentId ?? null);
         return;
       }
       if (groupStore && folders.handleAction(action, host)) return;

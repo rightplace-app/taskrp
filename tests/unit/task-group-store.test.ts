@@ -30,6 +30,19 @@ describe("memory group store", () => {
     expect(countInGroup(tree, "g1", state)).toBe(2);
   });
 
+  it("reorders groups before a group or to the end, and refuses unknown ones", async () => {
+    const s = store();
+    await s.addGroup("A"); await s.addGroup("B"); await s.addGroup("C");
+    const order = async () => (await s.load()).groups.map((group) => group.title);
+    await s.reorderGroups(["g3"], "g1");
+    expect(await order()).toEqual(["C", "A", "B"]);
+    await s.reorderGroups(["g3", "g1"], null);
+    expect(await order()).toEqual(["B", "C", "A"]);
+    await expect(s.reorderGroups(["nope"], null)).rejects.toThrow("group_not_found");
+    await expect(s.reorderGroups(["g1"], "nope")).rejects.toThrow("group_not_found");
+    expect(await order()).toEqual(["B", "C", "A"]);
+  });
+
   it("refuses an empty group title", async () => {
     const s = store();
     expect(await s.addGroup("   ")).toBeNull();

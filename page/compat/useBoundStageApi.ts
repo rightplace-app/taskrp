@@ -158,6 +158,7 @@ export function useBoundStageApi() {
       setPriority: (projectId: string, stageId: string, taskId: string, priority: TaskPriority | "none") => updateTask(projectId, stageId, taskId, { priority }, true),
       // ── Pipelines (plan W5) ──
       listPipelines: () => call<PipelineSummary[]>("listPipelines"),
+      reorderPipelines: (pipelineIds: string[], beforeId: string | null) => call<{ order: string[] }>("reorderPipelines", { pipelineIds, beforeId }),
       getPipeline: (pipelineId: string) => call<Pipeline>("getPipeline", { pipelineId }),
       createPipeline: (input: { title: string; taskIds?: string[]; groupIds?: string[] }) => call<Pipeline>("createPipeline", { ...input, ...you }),
       updatePipeline: (pipelineId: string, input: { title?: string; stepTaskIds?: string[] }) => call<Pipeline>("updatePipeline", { pipelineId, ...input }),

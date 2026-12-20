@@ -98,7 +98,9 @@
       "@rightplace/task.addGroupFolder",
       "@rightplace/task.updateGroupFolder",
       "@rightplace/task.deleteGroupFolder",
-      "@rightplace/task.moveGroupToFolder"
+      "@rightplace/task.moveGroupToFolder",
+      "@rightplace/task.reorderGroups",
+      "@rightplace/task.reorderPipelines"
     ],
     "browserIsolatedMethods": [
       "@rightplace/task.health",
@@ -141,7 +143,9 @@
       "@rightplace/task.addGroupFolder",
       "@rightplace/task.updateGroupFolder",
       "@rightplace/task.deleteGroupFolder",
-      "@rightplace/task.moveGroupToFolder"
+      "@rightplace/task.moveGroupToFolder",
+      "@rightplace/task.reorderGroups",
+      "@rightplace/task.reorderPipelines"
     ]
   },
   "providers": [
@@ -2765,6 +2769,118 @@
       ]
     },
     {
+      "name": "@rightplace/task.reorderGroups",
+      "category": "groups",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Change the order of the board's groups in the sidebar: the given groups move before the group beforeId, or to the end. The built-in group tasks cannot be moved or named. A group's folder does not change (moveGroupToFolder); inside a folder the groups show in this same order. Returns the new order.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "groupIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The groups to move, in the order they should stand."
+          },
+          "beforeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group they go before; null or absent puts them last."
+          }
+        },
+        "required": [
+          "groupIds"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.reorderPipelines",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Change the order of the board's pipelines in the sidebar: the given pipelines move before the pipeline beforeId, or to the end. Returns the new order.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The pipelines to move, in the order they should stand."
+          },
+          "beforeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The pipeline they go before; null or absent puts them last."
+          }
+        },
+        "required": [
+          "pipelineIds"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.deleteGroup",
       "category": "groups",
       "permission": "stage:delete",
@@ -3775,6 +3891,8 @@
     "@rightplace/task.updateGroupFolder",
     "@rightplace/task.deleteGroupFolder",
     "@rightplace/task.moveGroupToFolder",
+    "@rightplace/task.reorderGroups",
+    "@rightplace/task.reorderPipelines",
     "@rightplace/task.addRelation",
     "@rightplace/task.removeRelation",
     "@rightplace/task.setRelationCondition",

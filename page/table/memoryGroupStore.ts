@@ -40,6 +40,13 @@ export function createMemoryGroupStore(
       state = groupId === "tasks" ? { ...state, defaultGroup: null } : deleteGroup(state, groupId).state;
     },
     async moveTaskToGroup(taskId, groupId) { state = moveTaskToGroup(state, getTasks(), taskId, groupId); },
+    async reorderGroups(groupIds, beforeId) {
+      const rest = state.groups.filter((group) => !groupIds.includes(group.id));
+      const moved = groupIds.flatMap((id) => state.groups.filter((group) => group.id === id));
+      const at = beforeId === null ? rest.length : rest.findIndex((group) => group.id === beforeId);
+      if (moved.length !== groupIds.length || at < 0) throw new Error("group_not_found");
+      state = { ...state, groups: [...rest.slice(0, at), ...moved, ...rest.slice(at)] };
+    },
     async changeFolders(change) {
       const next = applySidebarFolderChange(folderStateOf(state), change, newId());
       // Stored as the backend returns them: every folder after its earlier siblings.

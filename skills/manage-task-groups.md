@@ -18,6 +18,15 @@ their root.
   built-in group's tasks to the first group and fails with `fixed_group` when
   there is no other group.
 
+## Order of groups
+
+`listGroups` returns the groups in sidebar order. Change it with
+`@rightplace/task.reorderGroups`: `{ "groupIds": ["<id>", ...], "beforeId": "<id>" }`
+moves those groups, in that order, before `beforeId`; leave `beforeId` out (or
+null) to put them last. The built-in group `tasks` has no place of its own and
+is refused. A group's folder does not change; inside a folder the groups show in
+the same order.
+
 ## Folders of groups
 
 Folders organize the groups in the sidebar. A folder holds groups and other

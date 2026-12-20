@@ -107,7 +107,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         ctx.op(
             "resourceDb.migrate",
             json!({"database":BOARD_DB,"migrations":[
-                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION}]}),
+                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         carry_read_marks(ctx)?;

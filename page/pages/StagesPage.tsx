@@ -2164,6 +2164,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       return pipelineRemovalItems(row, pipelineApi, confirmPipeline, () => { if (pipelines.selectedId === id) pipelines.select(null); void pipelines.refresh(); }, () => void pipelines.refresh());
     },
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
+    onReorder: (ids, beforeId) => { void pipelineApi.reorderPipelines(ids, beforeId).then(() => pipelines.refresh()).catch(() => void pipelines.refresh()); },
   }), [pipelineRows, pipelines]);
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
   /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */

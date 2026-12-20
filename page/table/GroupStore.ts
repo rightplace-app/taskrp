@@ -12,4 +12,6 @@ export interface GroupStore {
   moveTaskToGroup(taskId: string, groupId: string): Promise<void>;
   /** One change to the folders that organize the groups (`moveItems` files groups). Never changes a group or a task. */
   changeFolders(change: SidebarFolderChange): Promise<void>;
+  /** Moves the groups, in this order, before the group `beforeId` (null: to the end). Never the built-in group. */
+  reorderGroups(groupIds: string[], beforeId: string | null): Promise<void>;
 }

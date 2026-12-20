@@ -13,6 +13,7 @@ export function createGroupStore(ctx: AppletCtx): GroupStore {
     renameGroup: (groupId, title) => call<void>("updateGroup", { groupId, input: { title } }),
     deleteGroup: (groupId) => call<void>("deleteGroup", { groupId }),
     moveTaskToGroup: (taskId, groupId) => call<void>("moveTaskToGroup", { taskId, groupId }),
+    reorderGroups: async (groupIds, beforeId) => { await call("reorderGroups", { groupIds, beforeId }); },
     async changeFolders(change) {
       switch (change.type) {
         case "createFolder":

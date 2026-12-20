@@ -17,6 +17,8 @@ use globals::{bootstrap, create, list_summaries};
 mod graph;
 mod js;
 mod model;
+mod order;
+use order::{reorder_groups, reorder_pipelines};
 mod pipelines;
 mod relations;
 use pipelines::{
@@ -51,6 +53,8 @@ rp_applet_guest::methods! {
     updateGroupFolder => update_group_folder,
     deleteGroupFolder => delete_group_folder,
     moveGroupToFolder => move_group_to_folder,
+    reorderGroups => reorder_groups,
+    reorderPipelines => reorder_pipelines,
     update => update,
     delete => delete_stage,
     getStage => get_stage,

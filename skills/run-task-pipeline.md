@@ -87,3 +87,10 @@ Read the state any time with `@rightplace/task.getPipeline` (steps with
 <!-- pf-test: run the release pipeline -->
 <!-- pf-test: work through this group step by step -->
 <!-- pf-test: make a pipeline from these tickets -->
+
+## Order of pipelines
+
+`listPipelines` returns the pipelines in sidebar order: the placed ones first,
+then the rest oldest first. `@rightplace/task.reorderPipelines` with
+`{ "pipelineIds": ["<id>", ...], "beforeId": "<id>" }` moves them before
+`beforeId`, or to the end without it.

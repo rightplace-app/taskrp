@@ -427,7 +427,7 @@ pub fn list_pipelines(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
-        let rows = query(ctx, "SELECT id,title,state,created_at,started_at,ended_at,archived_at FROM pipelines ORDER BY created_at,id", json!([]))?;
+        let rows = query(ctx, &format!("SELECT id,title,state,created_at,started_at,ended_at,archived_at FROM pipelines ORDER BY {}", crate::order::PIPELINE_ORDER), json!([]))?;
         let mut out = Vec::new();
         for mut p in rows {
             let steps = steps_of(ctx, &to_js_string(&p["id"]))?;

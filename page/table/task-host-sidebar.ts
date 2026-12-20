@@ -63,7 +63,7 @@ export interface GroupSidebarInput {
   /** The Groups tree with its folders (`useSidebarFolders` over `groupSidebarItems`); absent = the groups as a flat list. */
   folders?: Pick<SidebarFoldersResult, "block" | "editing">;
   /** The board's Pipelines block, above the groups (owner, 2026-12-19) and never inside one; absent = not shown. */
-  pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean };
+  pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean; /** Rows can be dragged to a new place. */ reorderable?: boolean };
 }
 
 const isView = (id: string) => id === FEED || id === ALL_TASKS || id === ARCHIVE;
@@ -124,6 +124,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           id: PIPELINES_BLOCK,
           items: pipelines.rows.map(pipelineSidebarItem),
           selected: pipelines.selected ? [pipelines.selected] : [],
+          ...(pipelines.reorderable ? { reorderable: true } : {}),
         },
       }, { type: "divider" as const, id: "task-divider-pipelines" }] : []),
       {

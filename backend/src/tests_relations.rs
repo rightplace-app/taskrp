@@ -340,3 +340,50 @@ fn pipelines_archive_restore_and_delete_keep_tickets() {
     let titles: Vec<String> = stage()["tasks"].as_array().unwrap().iter().map(|t| to_js_string(&t["title"])).collect();
     assert_eq!(titles, vec!["a", "b"]);
 }
+
+#[test]
+fn groups_and_pipelines_are_reordered_and_the_order_is_kept() {
+    let _db = board();
+    let mut groups = Vec::new();
+    for (id, title) in [("g1", "One"), ("g2", "Two"), ("g3", "Three")] {
+        uuid(id);
+        groups.push(call("addGroup", json!({"input":{"title": title}})).unwrap()["id"].as_str().unwrap().to_owned());
+    }
+    let group_order = || -> Vec<String> { call("listGroups", json!({})).unwrap()["groups"].as_array().unwrap().iter().map(|g| to_js_string(&g["id"])).collect() };
+    assert_eq!(group_order(), ["g1", "g2", "g3"]);
+    assert_eq!(call("reorderGroups", json!({"groupIds":["g3"],"beforeId":"g1"})).unwrap()["order"], json!(["g3", "g1", "g2"]));
+    assert_eq!(group_order(), ["g3", "g1", "g2"]);
+    call("reorderGroups", json!({"groupIds":["g3","g1"]})).unwrap();
+    assert_eq!(group_order(), ["g2", "g3", "g1"]);
+    // The built-in group has no place of its own; unknown ids and a move before itself change nothing.
+    for bad in [json!({"groupIds":["tasks"]}), json!({"groupIds":["g1"],"beforeId":"tasks"}), json!({"groupIds":["g1"],"beforeId":"g1"}), json!({"groupIds":["nope"]}), json!({"groupIds":[]})] {
+        assert!(code(call("reorderGroups", bad)).contains("group_not_found"));
+    }
+    assert_eq!(group_order(), ["g2", "g3", "g1"]);
+    // A group filed in a folder keeps its folder; the order is the same list.
+    uuid("f1");
+    let folder = call("addGroupFolder", json!({"input":{"title":"Folder"}})).unwrap()["id"].as_str().unwrap().to_owned();
+    call("moveGroupToFolder", json!({"groupId":"g1","folderId": folder})).unwrap();
+    call("reorderGroups", json!({"groupIds":["g1"],"beforeId":"g2"})).unwrap();
+    assert_eq!(group_order(), ["g1", "g2", "g3"]);
+    assert_eq!(call("listGroups", json!({})).unwrap()["placement"]["g1"], json!(folder));
+
+    // Pipelines: listed oldest first until one is placed; a new one then comes last.
+    for id in ["a", "b", "c", "d"] {
+        add(id, json!({}));
+    }
+    let pipeline_order = || -> Vec<String> { call("listPipelines", json!({})).unwrap().as_array().unwrap().iter().map(|p| to_js_string(&p["id"])).collect() };
+    for (id, task) in [("p1", "a"), ("p2", "b"), ("p3", "c")] {
+        uuid(id);
+        call("createPipeline", json!({"title": id, "taskIds":[task]})).unwrap();
+    }
+    assert_eq!(pipeline_order(), ["p1", "p2", "p3"]);
+    assert_eq!(call("reorderPipelines", json!({"pipelineIds":["p3"],"beforeId":"p1"})).unwrap()["order"], json!(["p3", "p1", "p2"]));
+    assert_eq!(pipeline_order(), ["p3", "p1", "p2"]);
+    uuid("p4");
+    call("createPipeline", json!({"title":"p4","taskIds":["d"]})).unwrap();
+    assert_eq!(pipeline_order(), ["p3", "p1", "p2", "p4"]);
+    call("reorderPipelines", json!({"pipelineIds":["p4","p2"],"beforeId":"p3"})).unwrap();
+    assert_eq!(pipeline_order(), ["p4", "p2", "p3", "p1"]);
+    assert!(code(call("reorderPipelines", json!({"pipelineIds":["nope"]}))).contains("pipeline_not_found"));
+}
