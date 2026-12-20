@@ -2251,7 +2251,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setDetailDockRaw(mode);
     setPopupOpen(true);
   }, [setDetailDockRaw]);
-  const [detailTab, setDetailTabRaw] = useState("details");
+  const [detailTab, setDetailTabRaw] = useState("overview");
   const setDetailTab = useCallback((tab: string) => {
     setDetailTabRaw(tab);
     const taskId = focusedTaskIdRef.current;
@@ -2604,11 +2604,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   useEffect(() => {
     if (focusedTask?.id === prevTaskIdRef.current) return;
     prevTaskIdRef.current = focusedTask?.id;
-    if (!focusedTask?.id) { setDetailTabRaw("details"); return; }
+    if (!focusedTask?.id) { setDetailTabRaw("overview"); return; }
     const taskId = focusedTask.id;
     void readScoped<string>(TASK_TAB_PREFIX + taskId).then((saved) => {
-      // Tabs are now the fixed set details | comment | log | attachments.
-      setDetailTabRaw(saved === "comment" || saved === "log" || saved === "attachments" ? saved : "details");
+      // Tabs are the fixed set overview | details | comment | log | attachments; Overview opens first.
+      setDetailTabRaw(saved === "details" || saved === "comment" || saved === "log" || saved === "attachments" ? saved : "overview");
     });
     // Prefetch editor view state into in-memory cache for this task.
     void getTaskViewStateAsync(focusedTask.id);
@@ -2891,6 +2891,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
           onSelectPipeline={(id) => { pipelines.select(id); setStageViewMode("graph"); }}
         />
       ) : null}
+      onOpenTask={openTask}
+      ticketOf={(task) => ticketLabel(stage?.ticketPrefix, task.number)}
+      commentCount={commentSummaryMap.get(focusedTask.id)?.total ?? 0}
       ticketId={ticketLabel(stage?.ticketPrefix, focusedTask.number)}
       onCopyTicketId={() => {
         const label = ticketLabel(stage?.ticketPrefix, focusedTask.number);
