@@ -30,7 +30,7 @@ export interface PipelineEvent {
   id: string;
   /** Milliseconds. */
   at: number;
-  kind: "created" | "started" | "paused" | "resumed" | "canceled" | "step_started" | "progress" | "step_passed" | "went_back" | "done" | string;
+  kind: "created" | "started" | "paused" | "resumed" | "canceled" | "step_started" | "progress" | "step_passed" | "went_back" | "steps_changed" | "done" | string;
   author: string;
   authorKind: string;
   stepId?: string;

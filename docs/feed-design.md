@@ -14,7 +14,7 @@ social media timeline: there is **no read/unread tracking** and no unread count.
 |---|---|---|---|
 | Comments | `comments(task_id, id, record)`; record has `body`, `createdAt`, `updatedAt`, `author`, `authorKind`, `actor` | `addComment`, `editComment`, `deleteComment` (`backend/src/lib.rs` `add_comment`...) | `actor::of` |
 | Log | `activity(task_id, id, record)`; record has `action`, `message`, `meta`, `createdAt`, `actor` | the backend itself on `addTask` / `updateTask` (`actor::changes`: title, status, label, priority, outcome, archive, assignee; `dates::changes`), plus `appendLog` | `actor::of` |
-| Pipeline events | `pipeline_events(pipeline_id, id, record)`; record has `kind` (`created`, `started`, `paused`, `resumed`, `canceled`, `step_started`, `progress`, `step_passed`, `went_back`, `done`), `stepId`, `at`, `author`, `authorKind` | `backend/src/pipelines.rs` `event` / `event_at` | `author()` (same params) |
+| Pipeline events | `pipeline_events(pipeline_id, id, record)`; record has `kind` (`created`, `started`, `paused`, `resumed`, `canceled`, `step_started`, `progress`, `step_passed`, `went_back`, `steps_changed`, `done`), `stepId`, `at`, `author`, `authorKind` | `backend/src/pipelines.rs` `event` / `event_at` | `author()` (same params) |
 | Comment read marks | device DB `read_marks(task_id, read_at)` (never synced) | `markRead` | - |
 
 Facts that shape the design:

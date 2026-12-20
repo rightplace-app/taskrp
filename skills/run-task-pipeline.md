@@ -26,7 +26,7 @@ relations first (skill `manage-task-relations`): the order comes from them.
    other pipeline's title: tell the user).
 2. Show the user the proposed order (`steps[].title` by `rank`). Change it
    with `@rightplace/task.updatePipeline` `{"pipelineId":"…","stepTaskIds":[…all, in order…]}`
-   or rename with `"title"`; only while it is a draft (`pipeline_not_draft`).
+   or rename with `"title"`; while it is a draft or paused (`pipeline_not_editable`).
 3. `@rightplace/task.startPipeline` `{"pipelineId":"…"}`.
 
 ## Run it
@@ -72,6 +72,21 @@ The pipeline becomes `done` by itself when every step is passed, skipped or
 canceled. `pausePipeline`, `resumePipeline` and `cancelPipeline` take
 `{"pipelineId":"…"}`; cancel frees its tickets for another pipeline. Ask the
 user before canceling.
+
+## Fix a running pipeline
+
+To add, remove or reorder steps of a running pipeline, pause it, change it,
+then resume it:
+1. `pausePipeline` `{"pipelineId":"…"}`.
+2. `updatePipeline` `{"pipelineId":"…","stepTaskIds":[…every step, in order…]}`.
+   Only steps that have not started (`pending`) may be added, removed or
+   moved. Started steps (passed, running, failed, stalled, skipped) keep
+   their state and come first, in their current order; otherwise
+   `step_started` (with `taskId` and `reason`: `removed` or `moved`). A new
+   step starts pending, attempt 1; its ticket must be free
+   (`task_in_pipeline`). A removed step frees its ticket. The change is
+   recorded as a `steps_changed` event (Feed and the pipeline's events).
+3. `resumePipeline` `{"pipelineId":"…"}`; `nextStep` follows the new order.
 
 ## Archive or delete
 

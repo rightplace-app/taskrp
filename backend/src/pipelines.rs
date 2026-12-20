@@ -271,10 +271,12 @@ pub fn update_pipeline(ctx: &Ctx, params: Value) -> R {
         return Err(params_invalid());
     }
     let order = if o.contains_key("stepTaskIds") { Some(str_list(&o, "stepTaskIds")?) } else { None };
+    let who = author(&o)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |entry, board| {
         let p = pipeline_row(ctx, &id)?;
-        require_state(&p, &["draft"], "pipeline_not_draft")?;
+        // A draft, or a paused pipeline (owner, 2026-12-20: a running one is paused first, then fixed).
+        require_state(&p, &["draft", "paused"], "pipeline_not_editable")?;
         let mut writes = Vec::new();
         if let Some(title) = &title {
             writes.push(db::stmt("UPDATE pipelines SET title=? WHERE id=?", json!([title, id])));
@@ -296,17 +298,52 @@ pub fn update_pipeline(ctx: &Ctx, params: Value) -> R {
                 }
             }
             check_free(ctx, order, Some(&id))?;
-            for s in steps_of(ctx, &id)? {
-                let task = to_js_string(&s["task_id"]);
-                if !order.contains(&task) {
+            let existing = steps_of(ctx, &id)?;
+            check_started_kept(&started_steps(ctx, &board, &existing)?, order)?;
+            let before: Vec<String> = existing.iter().map(|s| to_js_string(&s["task_id"])).collect();
+            let removed: Vec<&String> = before.iter().filter(|t| !order.contains(t)).collect();
+            let added: Vec<&String> = order.iter().filter(|t| !before.contains(t)).collect();
+            for s in &existing {
+                if removed.contains(&&to_js_string(&s["task_id"])) {
+                    // Only a pending step gets here: removing it releases its ticket.
                     writes.push(db::stmt("DELETE FROM pipeline_steps WHERE pipeline_id=? AND step_id=?", json!([id, s["step_id"]])));
                 }
             }
             writes.extend(step_writes(&id, &board, order));
+            if before != *order {
+                writes.push(event(ctx, &id, record("steps_changed", &who, json!({"added": added, "removed": removed, "order": order})))?);
+            }
         }
         db::commit_with(ctx, entry, writes, None)?;
         shape(ctx, &board, &id)
     })?)
+}
+
+/// Task ids of the steps that have started (passed, running, failed, or skipped by the board), in
+/// step order. Only pending steps may be added, removed or moved.
+fn started_steps(ctx: &Ctx, board: &Value, steps: &[Value]) -> Res<Vec<String>> {
+    let ready = relations::readiness(&board["tasks"], &load_relations(ctx)?);
+    Ok(steps
+        .iter()
+        .filter(|s| {
+            let task = to_js_string(&s["task_id"]);
+            s["state"] != "pending" || ready.get(&task).is_some_and(|r| r["state"] == "skipped")
+        })
+        .map(|s| to_js_string(&s["task_id"]))
+        .collect())
+}
+
+/// The new order keeps every started step, in its order, before every pending step (`step_started`).
+fn check_started_kept(started: &[String], order: &[String]) -> Res<()> {
+    for (i, task) in started.iter().enumerate() {
+        if !order.contains(task) {
+            return fail_with("step_started", json!({"taskId": task, "reason": "removed"}));
+        }
+        if order.get(i) != Some(task) {
+            return fail_with("step_started", json!({"taskId": task, "reason": "moved"}));
+        }
+    }
+    Ok(())
 }
 
 /// `startPipeline`, `pausePipeline`, `resumePipeline`, `cancelPipeline`.

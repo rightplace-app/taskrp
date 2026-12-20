@@ -387,3 +387,73 @@ fn groups_and_pipelines_are_reordered_and_the_order_is_kept() {
     assert_eq!(pipeline_order(), ["p4", "p2", "p3", "p1"]);
     assert!(code(call("reorderPipelines", json!({"pipelineIds":["nope"]}))).contains("pipeline_not_found"));
 }
+
+fn step_ids(p: &Value) -> Vec<String> {
+    p["steps"].as_array().unwrap().iter().map(|s| to_js_string(&s["taskId"])).collect()
+}
+
+#[test]
+fn a_paused_pipeline_takes_new_and_reordered_pending_steps() {
+    let _db = board();
+    for id in ["a", "b", "c", "d", "e2", "f"] {
+        add(id, json!({}));
+    }
+    uuid("p1");
+    call("createPipeline", json!({"title":"Run","taskIds":["a","b","c"]})).unwrap();
+    uuid("p2");
+    call("createPipeline", json!({"title":"Other","taskIds":["f"]})).unwrap();
+    uuid("e");
+    // A draft is edited as before and the change is recorded.
+    let p = pipeline_call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","c","b"],"author":"Claude Code"}));
+    assert_eq!(step_ids(&p), ["a", "c", "b"]);
+    let last = p["events"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["kind"], "steps_changed");
+    assert_eq!(last["author"], "Claude Code");
+    pipeline_call("startPipeline", json!({"pipelineId":"p1"}));
+    pipeline_call("startStep", json!({"pipelineId":"p1","stepId":"a"}));
+    pipeline_call("passStep", json!({"pipelineId":"p1","stepId":"a"}));
+    pipeline_call("startStep", json!({"pipelineId":"p1","stepId":"c"}));
+    // Running: pause first.
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","c","b","d"]}))).contains("pipeline_not_editable"));
+    pipeline_call("pausePipeline", json!({"pipelineId":"p1"}));
+    // Started steps (a passed, c running) cannot be removed or moved, nor overtaken by a pending one.
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","b"]}))).contains("step_started"));
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["c","a","b"]}))).contains("step_started"));
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","d","c","b"]}))).contains("step_started"));
+    // A ticket held by another pipeline cannot be added.
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","c","f","b"]}))).contains("task_in_pipeline"));
+    // Add d and e2, drop b, keep the started steps first.
+    let p = pipeline_call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","c","e2","d"],"author":"Claude Code"}));
+    assert_eq!(step_ids(&p), ["a", "c", "e2", "d"]);
+    let by = |t: &str| p["steps"].as_array().unwrap().iter().find(|s| s["taskId"] == t).unwrap().clone();
+    assert_eq!(by("a")["state"], "passed", "a started step keeps its state");
+    assert_eq!(by("c")["storedState"], "running");
+    assert_eq!(by("d")["state"], "pending");
+    assert_eq!(by("d")["attempt"], 1);
+    let last = p["events"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["kind"], "steps_changed");
+    assert_eq!(last["added"], json!(["e2", "d"]));
+    assert_eq!(last["removed"], json!(["b"]));
+    assert_eq!(last["order"], json!(["a", "c", "e2", "d"]));
+    // The removed step released its ticket.
+    uuid("p3");
+    assert_eq!(step_ids(&pipeline_call("createPipeline", json!({"title":"Free","taskIds":["b"]}))), ["b"]);
+    uuid("e");
+    // Resume: the running step finishes, then the new order runs.
+    pipeline_call("resumePipeline", json!({"pipelineId":"p1"}));
+    pipeline_call("passStep", json!({"pipelineId":"p1","stepId":"c"}));
+    assert_eq!(pipeline_call("nextStep", json!({"pipelineId":"p1"}))["step"]["taskId"], "e2");
+}
+
+#[test]
+fn finished_pipelines_are_not_edited() {
+    let _db = board();
+    add("a", json!({}));
+    add("b", json!({}));
+    uuid("p1");
+    call("createPipeline", json!({"title":"Run","taskIds":["a"]})).unwrap();
+    uuid("e");
+    pipeline_call("cancelPipeline", json!({"pipelineId":"p1"}));
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","b"]}))).contains("pipeline_not_editable"));
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","title":"New"}))).contains("pipeline_not_editable"));
+}

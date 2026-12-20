@@ -45,6 +45,8 @@ export interface FeedItem {
     reason: string | null;
     outcome: string | null;
     backTo: string | null;
+    added?: string[] | null;
+    removed?: string[] | null;
   };
 }
 

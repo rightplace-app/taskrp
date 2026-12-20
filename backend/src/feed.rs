@@ -146,6 +146,7 @@ fn item(row: &Value) -> Res<Value> {
                 "id": row["pipeline_id"], "title": row["pipeline_title"], "event": record["kind"],
                 "stepId": record["stepId"], "stepRank": row["step_rank"],
                 "message": record["message"], "reason": record["reason"], "outcome": record["outcome"], "backTo": record["backTo"],
+                "added": record["added"], "removed": record["removed"],
             });
         }
     }
