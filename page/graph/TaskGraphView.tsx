@@ -421,8 +421,7 @@ function Graph(props: TaskGraphViewProps) {
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
         onConnect={onConnect}
-        onNodeClick={(_, node) => { if (node.id.startsWith("t:")) onSelect(node.id.slice(2)); }}
-        onNodeDoubleClick={(_, node) => { if (node.id.startsWith("t:")) onOpen(node.id.slice(2)); }}
+        onNodeClick={(_, node) => { if (node.id.startsWith("t:")) onOpen(node.id.slice(2)); }}
         onNodeContextMenu={nodeMenu}
         onEdgeClick={edgeMenu}
         onEdgeContextMenu={edgeMenu}
