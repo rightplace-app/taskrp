@@ -8,9 +8,8 @@ Stage tasks are mutated through the **stage applet method**, NOT the project-lev
 
 ```sh
 rprp call '@rightplace/task.updateTask' --args '{
-  "projectId": "<projectId>",
-  "stageId":   "<stageId>",
-  "taskId":    "<taskId>",
+  "resourceId": "<Task Resource id>",
+  "taskId":     "<taskId>",
   "input": { "title": "<new title>" }
 }'
 ```
@@ -20,24 +19,27 @@ rprp call '@rightplace/task.updateTask' --args '{
 | field      | type       | meaning                                        |
 |------------|------------|------------------------------------------------|
 | `title`    | string     | New task title (this is what "rename" sets).   |
-| `status`   | string     | Open-ended, e.g. `todo` / `in_progress` / `done`. |
+| `status`   | string     | `backlog` / `todo` / `in-progress` / `review` / `done` / `canceled`. |
 | `content`  | string     | TipTap HTML body for the card.                 |
 | `labels`   | string[]   | Replace the task's label set.                  |
+| `priority` | string     | `urgent` / `high` / `medium` / `low`, or `none` to clear it. |
+| `outcome`  | string     | A decision's chosen option id; required with `status: "done"` when the task has `outcomeOptions` (see `manage-task-relations`). |
 
 An empty `input` (`{}`) is rejected, not silently accepted.
 
 ## Steps
 
-1. **Resolve `projectId`.** User named the project ("test3") → `rprp project ls`. Otherwise → `rprp context project` (CWD-resolved). Never hardcode.
-2. **Resolve `stageId` + `taskId`.** Read the stage first (see the `read-stage-tasks` skill): `@rightplace/task.getStage { projectId, stageId }` returns `tasks[]` with `{ id, title, status }`. Match the task the user means by title.
+1. **Resolve the Task Resource.** The user's board is a Task Resource; use the `resourceId` the context gives (`rprp context`), or list the project's Resources. Never hardcode.
+2. **Resolve the Resource and `taskId`.** Read the board first (see the `read-stage-tasks` skill): `@rightplace/task.getStage { resourceId }` returns `tasks[]` with `{ id, title, status, priority? }`. Match the task the user means by title or ticket number.
 3. **Patch it.** Call `@rightplace/task.updateTask` with the nested `input` patch above. A successful call returns `null` (void).
 4. **Verify (optional but cheap).** Re-read with `getStage` and confirm the new `title` / `status`.
 
 ## Pitfalls — read before calling
 
 - **Use the applet name, not a guessed snake-case tool.** `rprp call rightplace_update_task` is the **project-level** task system (`@rightplace/core:*`), a *different* store — it will not find your stage task and returns "Task <id> not found". Always call `@rightplace/task.updateTask`.
-- **Fields go inside `input`.** `@rightplace/task.updateTask` takes `{ projectId, stageId, taskId, input: { title } }`. Putting `title` at the top level (a sibling of `taskId`) does nothing through the applet method.
-- **Reordering / reparenting is a different verb.** To move a task under another parent or change its order, use `@rightplace/task.moveTask { projectId, stageId, input: { taskId, newParentId?, afterId?, beforeId? } }` (`beforeId` places it right before that sibling; with neither, it goes last), not `updateTask`.
+- **Fields go inside `input`.** `@rightplace/task.updateTask` takes `{ resourceId, taskId, input: { title } }`. Putting `title` at the top level (a sibling of `taskId`) does nothing through the applet method.
+- **Reordering / reparenting is a different verb.** To move a task under another parent or change its order, use `@rightplace/task.moveTask { resourceId, input: { taskId, newParentId?, afterId?, beforeId? } }` (`beforeId` places it right before that sibling; with neither, it goes last), not `updateTask`.
+- **Canceled is finished.** A `canceled` task no longer holds up the tasks it blocks; marking a task a `duplicate` cancels it.
 - **Deleting** is `@rightplace/task.deleteTask` and ships `defaultEnabled: false` — get user opt-in first.
 
 <!-- pf-test: rename this task -->

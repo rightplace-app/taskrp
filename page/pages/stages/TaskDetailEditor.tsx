@@ -20,7 +20,7 @@ import {
 import TipTapEditor, { type EditorViewState } from "../../compat/TipTapEditor.js";
 import { TaskContentEditor, type TaskContentEditorProps } from "./TaskContentEditor";
 import { type Task, type Label } from "../../compat/stageAtoms.js";
-import { STATUS_OPTIONS, STATUS_ICON, STATUS_COLOR } from "./statusMeta";
+import { STATUS_OPTIONS, STATUS_ICON, STATUS_COLOR, PRIORITY_OPTIONS, PRIORITY_ICON, PRIORITY_CLASS } from "./statusMeta";
 import CommentPanel from "./CommentPanel";
 import LogPanel from "./LogPanel";
 import AttachmentPanel from "./AttachmentPanel";
@@ -202,6 +202,8 @@ export interface TaskDetailEditorProps {
   onCopyTicketId?: () => void;
   /** The Live Markdown editor (as in Docs) when the UI kit serves it; the previous editor otherwise. */
   contentEditor?: Omit<TaskContentEditorProps, "fallback" | "taskId" | "content">;
+  /** Below the status row: relations, decision options and the pipeline line (TaskRelationsSection). */
+  relationsSlot?: ReactNode;
 }
 
 export default function TaskDetailEditor({
@@ -238,6 +240,7 @@ export default function TaskDetailEditor({
   ticketId,
   onCopyTicketId,
   contentEditor,
+  relationsSlot,
 }: TaskDetailEditorProps) {
   const { updateTaskUnified } = useBoundStageApi();
   return (
@@ -305,6 +308,30 @@ export default function TaskDetailEditor({
               })}
             </SelectContent>
           </Select>
+          <Select
+            value={task.priority ?? "none"}
+            onValueChange={async (value) => {
+              await updateTaskUnified(projectId, stageId, task.id, { priority: value as NonNullable<Task["priority"]> | "none" });
+              reload();
+            }}
+          >
+            <SelectTrigger size="sm" className="comp-task-detail-editor__priority-trigger" aria-label="Priority">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent size="sm">
+              {PRIORITY_OPTIONS.map((opt) => {
+                const Icon = PRIORITY_ICON[opt.value] ?? Circle;
+                return (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    <span className="flex items-center gap-1.5">
+                      <Icon size={12} className={PRIORITY_CLASS[opt.value]} />
+                      {opt.label}
+                    </span>
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
             {(task.labels ?? []).map((lid) => {
               const lbl = labelsMap[lid];
               if (!lbl) return null;
@@ -365,6 +392,7 @@ export default function TaskDetailEditor({
             </span>
           ) : null}
         </div>
+        {relationsSlot}
       </div>
       {/* ── Tabbed content (Details + embedded resource tabs) ── */}
       <Tabs value={tab} onValueChange={onTabChange} className="comp-task-detail-editor__tabs flex-1 flex flex-col min-h-0">

@@ -1,7 +1,7 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Archive, Copy, Folder, Layers, Rows3 } from "lucide-react";
+import { Archive, Copy, Folder, Layers, Play, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
@@ -13,7 +13,7 @@ import { countInGroup, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups, 
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
-import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems } from "./task-host-sidebar";
+import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, PIPELINES_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import type { GroupStore } from "./GroupStore";
 
@@ -38,7 +38,20 @@ export interface TaskGroups {
   select(group: string): void;
 }
 
-export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void): TaskGroups {
+/** The Pipelines block of the sidebar: the rows and what its clicks do (the board page owns the pipelines). */
+export interface PipelineSidebar {
+  rows: readonly PipelineSidebarRow[];
+  selected: string | null;
+  canAdd: boolean;
+  onSelect(id: string): void;
+  onNew(): void;
+  /** The row's context menu items. */
+  menuItems(id: string): ContextMenuItem[];
+  /** "Start pipeline from this group" in a group's menu. */
+  startFromGroup(groupId: string, title: string): void;
+}
+
+export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar): TaskGroups {
   const ctx = useAppletCtx();
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
   const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
@@ -120,13 +133,14 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
 
   const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
     { label: groupStrings.copyContext, icon: Copy, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
+    ...(pipelines ? [{ label: "Start pipeline from this group", icon: Play, onAction: () => pipelines.startFromGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "Pipeline") }] : []),
     ...(groupId !== DEFAULT_GROUP.id || deletionTarget(groupsState, groupId) ? [separator] : []),
     ...(groupId !== DEFAULT_GROUP.id ? [{ label: groupStrings.rename, onAction: () => setRenamingId(groupId) }] : []),
     // The only group stays.
     ...(deletionTarget(groupsState, groupId)
       ? [{ label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) }]
       : []),
-  ], [removeGroup, copyGroup, groupItems, groupsState]);
+  ], [removeGroup, copyGroup, groupItems, groupsState, pipelines]);
 
   const openGroupMenu = useCallback((groupId: string, event: MouseEvent) => {
     onContextMenu({ x: event.clientX, y: event.clientY, items: groupMenuItems(groupId) });
@@ -156,14 +170,21 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     () => buildGroupSidebarModel({
       items: groupItems, selected: group, canAdd: !!groupStore, renamingId, error: groupError,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
+      ...(pipelines ? { pipelines: { rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd } } : {}),
     }),
-    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing],
+    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd],
   );
   const { hostSidebar } = useSidebarHost({
     ctx,
     model: sidebarModel,
     onAction: (action, host) => {
       // Folder rows, their menus, drops and inline edits.
+      if (pipelines && action.type === "select" && action.blockId === PIPELINES_BLOCK) { pipelines.onSelect(action.id); return; }
+      if (pipelines && action.type === "sectionAction" && action.id === NEW_PIPELINE_ACTION) { pipelines.onNew(); return; }
+      if (pipelines && action.type === "contextMenu" && action.blockId === PIPELINES_BLOCK) {
+        if (action.id) host.presentMenu(action.token, pipelines.menuItems(action.id));
+        return;
+      }
       if (groupStore && folders.handleAction(action, host)) return;
       if (action.type === "select") setSavedGroup(action.id);
       else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();

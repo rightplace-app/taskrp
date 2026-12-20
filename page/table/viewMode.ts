@@ -1,4 +1,4 @@
-export type TaskViewMode = "table" | "list" | "kanban";
+export type TaskViewMode = "table" | "list" | "kanban" | "graph";
 
 /**
  * The stored view of a board → the view to show. Table is the default.
@@ -9,5 +9,6 @@ export type TaskViewMode = "table" | "list" | "kanban";
 export function resolveViewMode(saved: string | null | undefined): TaskViewMode {
   if (saved === "kanban") return "kanban";
   if (saved === "list") return "list";
+  if (saved === "graph") return "graph";
   return "table";
 }

@@ -148,10 +148,13 @@ fn chosen(ctx: &Ctx, board: &Value, task_ids: &[String], group_ids: &[String]) -
     for g in group_ids {
         groups::require_group(ctx, g)?;
     }
+    // A task with no group, or with a group that is gone, is in the built-in group `tasks` (the read rule).
+    let existing: Vec<String> = query(ctx, "SELECT id FROM groups", json!([]))?.iter().map(|r| to_js_string(&r["id"])).collect();
+    let group_of = |n: &relations::Node| n.group.clone().filter(|g| existing.contains(g)).unwrap_or_else(|| "tasks".to_owned());
     Ok(nodes
         .iter()
         .filter(|n| !n.archived && !finished(&n.status))
-        .filter(|n| task_ids.contains(&n.id) || n.group.as_ref().is_some_and(|g| group_ids.contains(g)))
+        .filter(|n| task_ids.contains(&n.id) || group_ids.contains(&group_of(n)))
         .map(|n| n.id.clone())
         .collect())
 }

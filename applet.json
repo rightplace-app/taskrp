@@ -6,7 +6,7 @@
     "methodsEntry": "dist/methods.wasm"
   },
   "id": "@rightplace/task",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -3446,6 +3446,70 @@
         },
         {
           "method": "@rightplace/task.moveTaskToGroup"
+        }
+      ]
+    },
+    {
+      "id": "manage-task-relations",
+      "title": "Manage ticket relations, decisions and priority",
+      "description": "Use when the user says \"this ticket blocks that one\", \"X depends on Y\", \"only do this if we choose Rust\", \"mark it a duplicate\", \"make this a decision\" or \"set the priority\". Adds and removes relations (blocks, conditional blocks, related, duplicate), sets a decision's options and outcome, reads readiness (ready, blocked, skipped) and sets priority.",
+      "path": "skills/manage-task-relations.md",
+      "requires": [
+        {
+          "method": "@rightplace/task.getStage"
+        },
+        {
+          "method": "@rightplace/task.addRelation"
+        },
+        {
+          "method": "@rightplace/task.removeRelation"
+        },
+        {
+          "method": "@rightplace/task.setRelationCondition"
+        },
+        {
+          "method": "@rightplace/task.listRelations"
+        },
+        {
+          "method": "@rightplace/task.setOutcomeOptions"
+        },
+        {
+          "method": "@rightplace/task.updateTask"
+        }
+      ]
+    },
+    {
+      "id": "run-task-pipeline",
+      "title": "Make and run a pipeline of tickets",
+      "description": "Use when the user hands over a plan to carry out across several tickets (\"run the release\", \"work through this group step by step\") or asks for a pipeline. Creates a pipeline from tickets or groups in blocking order, starts it, then runs it step by step: nextStep, startStep, reportStep while working, passStep (with the decision's outcome) or failStep going back to an earlier step.",
+      "path": "skills/run-task-pipeline.md",
+      "requires": [
+        {
+          "method": "@rightplace/task.createPipeline"
+        },
+        {
+          "method": "@rightplace/task.updatePipeline"
+        },
+        {
+          "method": "@rightplace/task.startPipeline"
+        },
+        {
+          "method": "@rightplace/task.nextStep"
+        },
+        {
+          "method": "@rightplace/task.startStep"
+        },
+        {
+          "method": "@rightplace/task.reportStep"
+        },
+        {
+          "method": "@rightplace/task.passStep"
+        },
+        {
+          "method": "@rightplace/task.failStep"
+        },
+        {
+          "method": "@rightplace/task.getPipeline"
         }
       ]
     }

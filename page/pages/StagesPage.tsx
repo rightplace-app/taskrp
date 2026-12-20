@@ -1,7 +1,7 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
-import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Copy, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Network, Copy, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm, SegmentedToggle } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
@@ -41,7 +41,7 @@ const EMPTY_TASKS: Task[] = [];
 import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { ALL_TASKS, countDone, countTasks } from "../table/buildRows";
-import { listGroups } from "../table/groups";
+import { groupIdOfRoot, listGroups } from "../table/groups";
 import { ARCHIVE } from "../table/archive";
 import { groupStrings } from "../table/groupStrings";
 import { useCopyContext } from "../compat/copyContext";
@@ -60,6 +60,16 @@ import { confirmTasksDelete } from "../table/confirmDelete";
 import { groupScopedKey, useViewScroll } from "../table/groupViewState";
 import { TaskSearchBar, useTaskSearch } from "../table/TaskSearchBar";
 import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
+import { TaskGraphView } from "../graph/TaskGraphView";
+import { usePipelines } from "../pipelines/usePipelines";
+import { PipelinePanel } from "../pipelines/PipelinePanel";
+import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
+import { OutcomePicker } from "../pipelines/OutcomePicker";
+import { PipelineActionsContext, startPipelineItem, usePipelineActions, type PipelineActions } from "../pipelines/pipelineActions";
+import { stepIsStalled } from "../graph/pipelineOverlay";
+import { TaskRelationsSection } from "./stages/TaskRelationsSection";
+import type { PipelineSidebar } from "../table/useTaskGroups";
+import type { PipelineSidebarRow } from "../table/task-host-sidebar";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -649,6 +659,18 @@ function StageToolbar({
           <Columns3 size={12} className="shrink-0" />
           Board
         </button>
+        <button
+          type="button"
+          onClick={() => onViewModeChange("graph")}
+          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
+            viewMode === "graph"
+              ? "bg-background shadow-sm text-foreground"
+              : "text-foreground/40 hover:text-foreground/60"
+          }`}
+        >
+          <Network size={12} className="shrink-0" />
+          Graph
+        </button>
       </div>
     </div>
   );
@@ -658,7 +680,7 @@ function StageToolbar({
 
 // ── Todo List ──────────────────────────────────────────────────
 
-const TODO_STATUS_ORDER: Task["status"][] = ["review", "in-progress", "todo", "done", "backlog"];
+const TODO_STATUS_ORDER: Task["status"][] = ["review", "in-progress", "todo", "done", "backlog", "canceled"];
 
 // ── TodoItem ────────────────────────────────────────────────────────
 
@@ -693,6 +715,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
   const { copyTask } = useCopyContext();
+  const pipelineActions = usePipelineActions();
   const [localTitle, setLocalTitle] = useState(task.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isDone = task.status === "done";
@@ -760,6 +783,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
           y: e.clientY,
           items: [
             { label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask(task) },
+            ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
             { label: "", separator: true, onAction: () => {} },
             {
               label: taskIsDone ? "Mark as Todo" : "Mark as Done",
@@ -999,6 +1023,7 @@ const TODO_STATUS_LABEL: Record<string, string> = {
   todo: "Todo",
   done: "Done",
   backlog: "Backlog",
+  canceled: "Canceled",
 };
 
 const KANBAN_COLUMN_ORDER: Task["status"][] = ["backlog", "todo", "in-progress", "review", "done"];
@@ -1374,6 +1399,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
   const { copyTask } = useCopyContext();
+  const pipelineActions = usePipelineActions();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `kanban-${task.id}`,
     data: { taskId: task.id },
@@ -1409,6 +1435,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           y: e.clientY,
           items: [
             { label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask(task) },
+            ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
             { label: "", separator: true, onAction: () => {} },
             {
               label: taskIsDone ? "Mark as Todo" : "Mark as Done",
@@ -2099,7 +2126,38 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [taskCtxMenu, setTaskCtxMenu] = useState<ContextMenuState | null>(null);
   const taskStore = useResourceDbStore(activeRef?.projectId ?? "", activeRef?.stageId ?? "");
   // Groups are shared by every view: Table, List and Board show the selected group.
-  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu);
+  // Pipelines: a section of the board (owner, 2026-12-19), in the sidebar beside the groups.
+  const pipelines = usePipelines();
+  const [pipelineSource, setPipelineSource] = useState<PipelineSource | null>(null);
+  const pipelineActions = useMemo<PipelineActions>(() => ({ start: setPipelineSource }), []);
+  // "New pipeline": the selected tickets, else the group shown, else the person picks tickets (set below).
+  const newPipelineRef = useRef<() => void>(() => setPipelineSource({ title: "Pipeline" }));
+  const pipelineRows = useMemo<PipelineSidebarRow[]>(() => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    return pipelines.list.filter((row) => row.state !== "canceled" || row.id === pipelines.selectedId).map((row) => {
+      const full = pipelines.details.get(row.id);
+      const running = full?.steps.find((step) => step.storedState === "running");
+      const last = full?.events.at(-1);
+      const backTo = last?.kind === "went_back" && last.backTo ? full?.steps.find((step) => step.stepId === last.backTo) : undefined;
+      const backIndex = backTo && full ? [...full.steps].sort((a, b) => a.rank - b.rank).indexOf(backTo) + 1 : 0;
+      return {
+        id: row.id, title: row.title, state: row.state, stepCount: row.stepCount, passedCount: row.passedCount,
+        ...(row.currentStep ? { currentTitle: row.currentStep.title, runner: row.currentStep.runner, progress: row.currentStep.progress } : {}),
+        ...(running && stepIsStalled(running, nowSec) ? { stalled: true } : {}),
+        ...(backIndex > 0 && row.state === "running" ? { note: `Went back to step ${backIndex}` } : {}),
+      };
+    });
+  }, [pipelines.list, pipelines.details, pipelines.selectedId]);
+  const pipelineSidebar = useMemo<PipelineSidebar>(() => ({
+    rows: pipelineRows,
+    selected: pipelines.selectedId,
+    canAdd: true,
+    onSelect: (id) => pipelines.select(id),
+    onNew: () => newPipelineRef.current(),
+    menuItems: (id) => [{ label: "Close", onAction: () => { if (pipelines.selectedId === id) pipelines.select(null); } }],
+    startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
+  }), [pipelineRows, pipelines]);
+  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   // Each group keeps its own open task, selection, Board place, view and scroll (groupViewState).
@@ -2240,6 +2298,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // own count because it also narrows by the selected group.
   const [tableCount, setTableCount] = useState<number | null>(null);
   const groupTasks = useMemo(() => taskGroups.inGroup(filteredTasks), [taskGroups, filteredTasks]);
+  const graphGroups = useMemo(() => listGroups(taskGroups.groupsState).map((entry) => ({ id: entry.id, title: entry.title })), [taskGroups.groupsState]);
+  const graphGroupOf = useCallback((rootId: string) => groupIdOfRoot(taskGroups.groupsState, rootId), [taskGroups.groupsState]);
   const shownCount = stageViewMode === "table" && tableCount !== null ? tableCount : countTasks(groupTasks);
   const doneCount = useMemo(() => countDone(groupTasks), [groupTasks]);
   useEffect(() => {
@@ -2323,6 +2383,12 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const { click: selectionClick, clear: clearSelection } = selection;
   // Scroll places of this group's view; the view mounts once they are read, so it opens where it was.
   const viewScroll = useViewScroll(ctx, `${groupScopedKey(`rp:stageScroll:${ctx.resourceId}`, viewGroup)}:${stageViewMode}`, selection.rootRef);
+  newPipelineRef.current = () => {
+    const chosen = [...selection.ids];
+    if (chosen.length > 0) { setPipelineSource({ taskIds: chosen, title: "Pipeline" }); return; }
+    const shown = listGroups(taskGroups.groupsState).find((entry) => entry.id === viewGroup);
+    setPipelineSource(shown ? { groupIds: [shown.id], title: shown.title } : { title: "Pipeline" });
+  };
   const selectTask = useCallback((id: string, mods?: SelectionModifiers) => {
     if (hasSelectionModifier(mods)) {
       selectionClick(id, mods!);
@@ -2804,6 +2870,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         unresolveImageSrc,
         onNativeDrop: handleEditorNativeDrop,
       }}
+      relationsSlot={stage ? (
+        <TaskRelationsSection
+          task={focusedTask}
+          stage={stage}
+          pipelines={pipelines.details}
+          ticketOf={(task) => ticketLabel(stage.ticketPrefix, task.number)}
+          onOpenTask={openTask}
+          onSelectPipeline={(id) => { pipelines.select(id); setStageViewMode("graph"); }}
+        />
+      ) : null}
       ticketId={ticketLabel(stage?.ticketPrefix, focusedTask.number)}
       onCopyTicketId={() => {
         const label = ticketLabel(stage?.ticketPrefix, focusedTask.number);
@@ -2857,6 +2933,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   return (
     <>
     <CommentSummaryContext.Provider value={commentSummaryMap}>
+    <PipelineActionsContext.Provider value={pipelineActions}>
     <AttachmentCountContext.Provider value={attachmentCountMap}>
     <div className="page-stages flex flex-col h-full bg-background">
       {stage && loadError && <div className="page-stages__load-error" role="alert">{loadError}</div>}
@@ -2913,7 +2990,22 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
-                  {!viewScroll.ready ? null : stageViewMode === "kanban" ? (
+                  {!viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
+                    <TaskGraphView
+                      key={`graph:${viewGroup}`}
+                      stage={stage}
+                      groups={graphGroups}
+                      groupOf={graphGroupOf}
+                      focusGroup={viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? null : viewGroup}
+                      pipeline={pipelines.selected}
+                      ticketPrefix={stage.ticketPrefix}
+                      selectedTaskId={selectedTaskId ?? focusedTaskId}
+                      onSelect={selectTask}
+                      onOpen={openTask}
+                      onContextMenu={setTaskCtxMenu}
+                      onStartPipeline={(from) => setPipelineSource({ ...from, title: "Pipeline" })}
+                    />
+                  ) : stageViewMode === "kanban" ? (
                     <KanbanView
                       key={`kanban:${viewGroup}`}
                       tasks={groupTasks}
@@ -2988,6 +3080,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       <ArrowUp />
                     </Button>
                   )}
+                  {pipelines.selected && stage && (
+                    <PipelinePanel pipeline={pipelines.selected} stage={stage} onClose={() => pipelines.select(null)} onOpenTask={openTask} />
+                  )}
                 </div>
                 </TaskSelectionContext.Provider>
                 </div>
@@ -3056,6 +3151,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       />
 
       <ContextMenu state={taskCtxMenu} onClose={() => setTaskCtxMenu(null)} />
+      <OutcomePicker />
+      {pipelineSource && stage && (
+        <CreatePipelineDialog
+          source={pipelineSource}
+          stage={stage}
+          ticketOf={(task) => ticketLabel(stage.ticketPrefix, task.number)}
+          onClose={() => setPipelineSource(null)}
+          onSaved={(id) => { setPipelineSource(null); pipelines.select(id); setStageViewMode("graph"); void pipelines.refresh(); }}
+        />
+      )}
 
       {/* Resource ref inspector modal */}
       <Modal open={inspectRef != null} onClose={() => setInspectRef(null)} size="lg">
@@ -3071,6 +3176,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       </Modal>
     </div>
     </AttachmentCountContext.Provider>
+    </PipelineActionsContext.Provider>
     </CommentSummaryContext.Provider>
     </>
   );

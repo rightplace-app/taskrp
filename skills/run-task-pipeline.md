@@ -1,0 +1,73 @@
+# Make and run a pipeline of tickets
+
+A pipeline is an ordered run through tickets of the board, step by step: it
+can branch at a decision and go back to an earlier step when a step fails.
+It lives in the board's Pipelines section; the person sees it in the sidebar,
+on the Graph view and in the pipeline panel, live while you work. Every step
+points to a ticket, and a ticket is in at most one pipeline at a time.
+
+Bind each call to the user's Task Resource (`"resourceId":"…"`). Pass
+`"author":"<your product name, e.g. Claude Code>"` and `"authorKind":"agent"`
+on every pipeline call, so the board shows who runs the step.
+
+## When to make one
+
+When the user hands you a plan to carry out over several tickets ("do the
+release", "work through this group"), or asks for a pipeline. Make the
+relations first (skill `manage-task-relations`): the order comes from them.
+
+## Make it
+
+1. `@rightplace/task.createPipeline` `{"title":"Release 0.4","groupIds":["<groupId>"]}`
+   or `{"taskIds":[…]}` (both may be given). It makes a `draft` whose steps
+   the board proposes: blocking order first, then priority, then board
+   order; done, canceled and archived tickets are left out.
+   Refused: `pipeline_empty`; `task_in_pipeline` (with the ticket and the
+   other pipeline's title: tell the user).
+2. Show the user the proposed order (`steps[].title` by `rank`). Change it
+   with `@rightplace/task.updatePipeline` `{"pipelineId":"…","stepTaskIds":[…all, in order…]}`
+   or rename with `"title"`; only while it is a draft (`pipeline_not_draft`).
+3. `@rightplace/task.startPipeline` `{"pipelineId":"…"}`.
+
+## Run it
+
+Loop until done:
+
+1. `@rightplace/task.nextStep` `{"pipelineId":"…"}` →
+   `{"state":"running","step":{…}}` (the running step, else the first ready
+   one), `{"done":true}`, `{"waitingOn":[…]}` (every open step waits on
+   another ticket: say which and stop), or the pipeline's other `state`
+   (`paused`, `canceled`, …: stop and tell the user).
+2. `@rightplace/task.startStep` `{"pipelineId":"…","stepId":"…"}`: the ticket
+   goes to In Progress and the board shows you on it. Also run
+   `rprp agent task start "<step title>"` so the board's tab gets the moving
+   edge.
+3. Do the work. At every meaningful point, and at least every few minutes,
+   `@rightplace/task.reportStep` `{"pipelineId":"…","stepId":"…","message":"Running tests (12/40)"}`
+   (at most 500 characters). Without an update for 10 minutes the step shows
+   as "no update".
+4. Finish the step:
+   - passed: `@rightplace/task.passStep` `{"pipelineId":"…","stepId":"…"}`;
+     for a decision ticket add `"outcome":"<optionId>"` (the branch not taken
+     is then skipped).
+   - failed: `@rightplace/task.failStep` `{"pipelineId":"…","stepId":"…","backToStepId":"<this or an earlier step>","reason":"…"}`.
+     The steps from there to this one start again (attempt + 1) and their
+     tickets go back to In Progress.
+   Then `rprp agent task done "<result>"`.
+
+The pipeline becomes `done` by itself when every step is passed, skipped or
+canceled. `pausePipeline`, `resumePipeline` and `cancelPipeline` take
+`{"pipelineId":"…"}`; cancel frees its tickets for another pipeline. Ask the
+user before canceling.
+
+Refusals: `pipeline_not_running` (start or resume it), `step_not_ready` (with
+the reasons: another ticket must finish first), `step_not_running`,
+`pipeline_back_invalid`, `outcome_required`.
+
+Read the state any time with `@rightplace/task.getPipeline` (steps with
+`state`: `pending`, `running`, `passed`, `failed`, `canceled`, `skipped`,
+`stalled`; and the last 200 events) or `listPipelines`.
+
+<!-- pf-test: run the release pipeline -->
+<!-- pf-test: work through this group step by step -->
+<!-- pf-test: make a pipeline from these tickets -->

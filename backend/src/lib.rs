@@ -1147,8 +1147,15 @@ fn attachment_counts(ctx: &Ctx, params: Value) -> R {
 fn export_graph(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let rid = req_str(&o, "resourceId")?;
-    let (entry, stage) = read_board(ctx, &rid)?;
-    Ok(graph::export(&rid, &entry, &stage))
+    let (entry, stage, rels, groups) = with_bound_stage(ctx, &rid, |entry, board| {
+        let rels = relations::load_relations(ctx)?;
+        let groups = query(ctx, "SELECT id,title FROM groups", json!([]))?
+            .iter()
+            .map(|g| (to_js_string(&g["id"]), to_js_string(&g["title"])))
+            .collect::<Vec<_>>();
+        Ok((entry.resource.clone(), board, rels, groups))
+    })?;
+    Ok(graph::export(&rid, &entry, &stage, &rels, &groups))
 }
 
 fn extract_knowledge(ctx: &Ctx, params: Value) -> R {

@@ -2,6 +2,8 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::relations::Rel;
+
 /// `graphId(...parts)`.
 fn graph_id(parts: &[&str]) -> String {
     let trimmed: Vec<String> =
@@ -131,15 +133,46 @@ fn walk(task: &Value, parent_id: &str, out: &mut Walk) {
     }
 }
 
-pub fn export(resource_id: &str, resource: &Value, stage: &Value) -> Value {
+/// The board's relations as edges (plan W7): task `blocks` (or `conditional` with `when`),
+/// `related` and `duplicate_of` between `stagetask_*` nodes; group `blocks` as `group_blocks`
+/// between `stagegroup_*` nodes, added for the groups that have one. `groups` are (id, title).
+fn relation_edges(rels: &[Rel], groups: &[(String, String)], out: &mut Walk) {
+    let mut group_nodes: Vec<&str> = Vec::new();
+    for r in rels {
+        if r.scope == "group" {
+            for g in [&r.from, &r.to] {
+                if !group_nodes.contains(&g.as_str()) {
+                    group_nodes.push(g);
+                    let title = groups.iter().find(|(id, _)| id == g).map_or(g.as_str(), |(_, t)| t.as_str());
+                    out.nodes.push(node(&graph_id(&["stagegroup", g]), json!(g), "stage_group", title));
+                }
+            }
+            out.edges.push(edge(&graph_id(&["stagegroup", &r.from]), &graph_id(&["stagegroup", &r.to]), "group_blocks"));
+            continue;
+        }
+        let relation = match r.kind.as_str() {
+            "blocks" if r.when.as_ref().is_some_and(|w| !w.is_empty()) => "conditional",
+            "duplicate" => "duplicate_of",
+            other => other,
+        };
+        out.edges.push(edge(&graph_id(&["stagetask", &r.from]), &graph_id(&["stagetask", &r.to]), relation));
+    }
+}
+
+pub fn export(resource_id: &str, resource: &Value, stage: &Value, rels: &[Rel], groups: &[(String, String)]) -> Value {
     let stage_id = stage["id"].as_str().unwrap_or_default();
     let root = graph_id(&["stage", stage_id]);
     let mut out = Walk { nodes: vec![node(&root, json!(stage_id), "stage", stage["title"].as_str().unwrap_or_default())], edges: vec![], raw_refs: vec![] };
     for task in stage["tasks"].as_array().into_iter().flatten() {
         walk(task, &root, &mut out);
     }
+    relation_edges(rels, groups, &mut out);
     let mut for_hash = stage.as_object().cloned().unwrap_or_default();
     for_hash.shift_remove("auxiliary");
+    // A relation change changes the contribution too.
+    if !rels.is_empty() {
+        for_hash.insert("relations".into(), Value::Array(rels.iter().map(Rel::json).collect()));
+    }
     json!({
         "resourceId": resource_id,
         "projectId": resource["projectId"],

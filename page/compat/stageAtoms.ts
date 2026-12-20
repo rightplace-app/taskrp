@@ -50,7 +50,7 @@ export interface Task {
   id: string;
   title: string;
   content?: string;
-  status: "backlog" | "todo" | "in-progress" | "review" | "done";
+  status: "backlog" | "todo" | "in-progress" | "review" | "done" | "canceled";
   labels: string[];
   resources: TaskResourceRef[];
   places: (string | TaskPlaceRef)[];
@@ -64,6 +64,38 @@ export interface Task {
   number?: number;
   /** Numbers this task gave up after two devices numbered at once; they still refer to it. */
   numberAliases?: number[];
+  /** Absent = no priority. */
+  priority?: TaskPriority;
+  /** A decision ticket's chosen option id (set when it is done). */
+  outcome?: string;
+  /** A decision ticket's options; absent = not a decision. */
+  outcomeOptions?: OutcomeOption[];
+}
+
+export type TaskPriority = "urgent" | "high" | "medium" | "low";
+
+export interface OutcomeOption {
+  id: string;
+  label: string;
+}
+
+export type RelationKind = "blocks" | "related" | "duplicate";
+
+export interface TaskRelation {
+  id: string;
+  scope: "task" | "group";
+  kind: RelationKind;
+  from: string;
+  to: string;
+  /** Conditional blocks: the source's options that open the edge; null = always. */
+  when: string[] | null;
+}
+
+export type ReadinessState = "ready" | "blocked" | "skipped" | "cycle";
+
+export interface Readiness {
+  state: ReadinessState;
+  reasons: { relationId: string; sourceId: string; edge: "pending" | "dead" }[];
 }
 
 export interface Label {
@@ -90,6 +122,10 @@ export interface Stage {
   archived?: boolean;
   /** Ticket number prefix ("TASK" in TASK-12); none shows "#12". */
   ticketPrefix?: string;
+  /** Every relation of the board (getStage). */
+  relations?: TaskRelation[];
+  /** Derived per unfinished task (getStage); finished and archived tasks have none. */
+  readiness?: Record<string, Readiness>;
 }
 
 export interface StageSummary {
@@ -127,6 +163,10 @@ export interface UpdateTaskInput {
   tabs?: TaskTabRef[];
   /** true archives the task, false restores it. */
   archived?: boolean;
+  /** "none" clears it. */
+  priority?: TaskPriority | "none";
+  /** A decision's option id; null clears it. */
+  outcome?: string | null;
 }
 
 export interface UpdateStageInput {

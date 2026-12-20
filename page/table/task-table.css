@@ -31,6 +31,8 @@
 .comp-task-table__title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-table__title--done { text-decoration: line-through; opacity: .7; }
 .comp-task-table__status { display: flex; align-items: center; gap: 6px; width: calc(100% + 24px); height: 30px; margin: 0 -12px; padding: 0 12px; color: var(--muted-foreground); text-align: left; cursor: pointer; }
+.comp-task-table__priority { display: flex; align-items: center; gap: 6px; width: calc(100% + 24px); height: 30px; margin: 0 -12px; padding: 0 12px; color: var(--muted-foreground); text-align: left; cursor: pointer; }
+.comp-task-table__priority-option { display: flex; align-items: center; gap: 6px; }
 .comp-task-table__status-icon { flex: none; }
 .comp-task-table__status-icon--spinning { animation: comp-task-table-spin .5s linear infinite; }
 @keyframes comp-task-table-spin { to { transform: rotate(360deg); } }

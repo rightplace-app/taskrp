@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { historyGroup, pushHistory } from "./taskHistory";
-import type { CreateTaskInput, Label, MoveTaskInput, Stage, Task, UpdateLabelInput, UpdateStageInput, UpdateTaskInput } from "./stageAtoms";
+import { askOutcome } from "../lib/outcomePrompt";
+import type { CreateTaskInput, Label, MoveTaskInput, OutcomeOption, RelationKind, Stage, Task, TaskPriority, UpdateLabelInput, UpdateStageInput, UpdateTaskInput } from "./stageAtoms";
+import type { Pipeline, PipelineSummary } from "../pipelines/pipelineTypes";
 
 /** Bind every board operation to the resource that owns this mounted view. */
 export function useBoundStageApi() {
@@ -20,7 +22,10 @@ export function useBoundStageApi() {
       }
       return undefined;
     };
-    const statusLabel: Record<string, string> = { backlog: "Backlog", todo: "Todo", "in-progress": "In Progress", review: "Review", done: "Done" };
+    const statusLabel: Record<string, string> = { backlog: "Backlog", todo: "Todo", "in-progress": "In Progress", review: "Review", done: "Done", canceled: "Canceled" };
+    const priorityLabel: Record<string, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
+    /** The page acts as the person: the same author the activity log uses. */
+    const you = { author: "You", authorKind: "user" };
     const record = async (projectId: string, stageId: string, taskId: string, entries: Array<{ action: string; message: string }>) => {
       for (const entry of entries) {
         try {
@@ -34,9 +39,15 @@ export function useBoundStageApi() {
     const taskInput = (input: CreateTaskInput) => ({ title: input.title, ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
     const moveInput = (input: MoveTaskInput) => ({ taskId: input.taskId, ...(input.newParentId ? { newParentId: input.newParentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}), ...(input.beforeId ? { beforeId: input.beforeId } : {}) });
     const updateTask = async (projectId: string, stageId: string, taskId: string, input: UpdateTaskInput, remember: boolean): Promise<void> => {
-      const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined;
+      const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined;
       const old = tracked ? findTask((await call<Stage>("getStage")).tasks, taskId) : undefined;
       if (tracked && !old) throw new Error("task_not_found");
+      // A decision ticket is finished with its outcome; closing the picker changes nothing.
+      if (old && input.status === "done" && old.status !== "done" && input.outcome === undefined && (old.outcomeOptions?.length ?? 0) > 0) {
+        const outcome = await askOutcome({ title: old.title, options: old.outcomeOptions ?? [] });
+        if (outcome === null) return;
+        input = { ...input, outcome };
+      }
       const labels = input.labels !== undefined ? await call<Label[]>("listLabels") : [];
       const entries: Array<{ action: string; message: string }> = [];
       if (old && input.title !== undefined && old.title !== input.title) entries.push({ action: "title", message: `renamed it to "${input.title || "Untitled"}"` });
@@ -45,6 +56,11 @@ export function useBoundStageApi() {
         const labelName = (id: string) => labels.find((label) => label.id === id)?.name ?? "a label";
         for (const id of input.labels) if (!old.labels.includes(id)) entries.push({ action: "label", message: `added label "${labelName(id)}"` });
         for (const id of old.labels) if (!input.labels.includes(id)) entries.push({ action: "label", message: `removed label "${labelName(id)}"` });
+      }
+      if (old && input.priority !== undefined && (old.priority ?? "none") !== input.priority) entries.push({ action: "priority", message: `set priority to ${priorityLabel[input.priority] ?? input.priority}` });
+      if (old && typeof input.outcome === "string") {
+        const label = old.outcomeOptions?.find((option) => option.id === input.outcome)?.label ?? input.outcome;
+        entries.push({ action: "outcome", message: `decided "${label}"` });
       }
       if (input.archived !== undefined) entries.push({ action: "archive", message: input.archived ? "archived it" : "restored it" });
       await call<void>("updateTask", { taskId, input });
@@ -56,6 +72,9 @@ export function useBoundStageApi() {
       if (input.title !== undefined && old.title !== input.title) { before.title = old.title; after.title = input.title; }
       if (input.status !== undefined && old.status !== input.status) { before.status = old.status; after.status = input.status; }
       if (input.labels !== undefined && old.labels.join() !== input.labels.join()) { before.labels = [...old.labels]; after.labels = [...input.labels]; }
+      if (input.priority !== undefined && (old.priority ?? "none") !== input.priority) { before.priority = old.priority ?? "none"; after.priority = input.priority; }
+      // Undoing a finished decision reopens it, which clears the outcome; redo sets it again.
+      if (typeof input.outcome === "string" && after.status === "done") after.outcome = input.outcome;
       const wasArchived = typeof old.archivedAt === "number";
       if (input.archived !== undefined && wasArchived !== input.archived) { before.archived = wasArchived; after.archived = input.archived; }
       if (Object.keys(after).length === 0) return;
@@ -109,6 +128,24 @@ export function useBoundStageApi() {
       createLabelUnified: (_projectId: string, name: string, color: string) => call<Label>("createLabel", { name, color }),
       updateLabelUnified: (_projectId: string, labelId: string, input: UpdateLabelInput) => call<void>("updateLabel", { labelId, input }),
       deleteLabelUnified: (_projectId: string, labelId: string) => call<void>("deleteLabel", { labelId }),
+      // ── Relations (plan W3) ──
+      addRelation: (input: { kind: RelationKind; from: string; to: string; scope?: "task" | "group"; when?: string[] }) => call<{ id: string }>("addRelation", input),
+      removeRelation: (relationId: string) => call<void>("removeRelation", { relationId }),
+      setRelationCondition: (relationId: string, when: string[] | null) => call<void>("setRelationCondition", { relationId, when }),
+      setOutcomeOptions: (taskId: string, options: Array<Partial<OutcomeOption> & { label: string }>) => call<OutcomeOption[]>("setOutcomeOptions", { taskId, options }),
+      setPriority: (projectId: string, stageId: string, taskId: string, priority: TaskPriority | "none") => updateTask(projectId, stageId, taskId, { priority }, true),
+      // ── Pipelines (plan W5) ──
+      listPipelines: () => call<PipelineSummary[]>("listPipelines"),
+      getPipeline: (pipelineId: string) => call<Pipeline>("getPipeline", { pipelineId }),
+      createPipeline: (input: { title: string; taskIds?: string[]; groupIds?: string[] }) => call<Pipeline>("createPipeline", { ...input, ...you }),
+      updatePipeline: (pipelineId: string, input: { title?: string; stepTaskIds?: string[] }) => call<Pipeline>("updatePipeline", { pipelineId, ...input }),
+      startPipeline: (pipelineId: string) => call<Pipeline>("startPipeline", { pipelineId, ...you }),
+      pausePipeline: (pipelineId: string) => call<Pipeline>("pausePipeline", { pipelineId, ...you }),
+      resumePipeline: (pipelineId: string) => call<Pipeline>("resumePipeline", { pipelineId, ...you }),
+      cancelPipeline: (pipelineId: string) => call<Pipeline>("cancelPipeline", { pipelineId, ...you }),
+      startStep: (pipelineId: string, stepId: string) => call<Pipeline>("startStep", { pipelineId, stepId, ...you }),
+      passStep: (pipelineId: string, stepId: string, outcome?: string) => call<Pipeline>("passStep", { pipelineId, stepId, ...(outcome ? { outcome } : {}), ...you }),
+      failStep: (pipelineId: string, stepId: string, backToStepId: string, reason: string) => call<Pipeline>("failStep", { pipelineId, stepId, backToStepId, reason, ...you }),
     };
   }, [ctx]);
 }

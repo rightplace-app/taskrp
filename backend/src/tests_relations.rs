@@ -260,3 +260,51 @@ fn canceling_releases_unfinished_tickets() {
     assert_eq!(p["steps"][0]["taskId"], "b");
     assert_eq!(pipeline_call("listPipelines", json!({})).as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn export_graph_carries_relations_as_edges() {
+    let _db = board();
+    add("a", json!({}));
+    add("b", json!({}));
+    add("c", json!({}));
+    call("setOutcomeOptions", json!({"taskId":"a","options":[{"id":"o1","label":"Yes"}]})).unwrap();
+    call("addRelation", json!({"kind":"blocks","from":"a","to":"b","when":["o1"]})).unwrap();
+    call("addRelation", json!({"kind":"related","from":"b","to":"c"})).unwrap();
+    call("addRelation", json!({"kind":"duplicate","from":"c","to":"a"})).unwrap();
+    uuid("g1");
+    let g1 = call("addGroup", json!({"input":{"title":"One"}})).unwrap()["id"].as_str().unwrap().to_owned();
+    uuid("g2");
+    let g2 = call("addGroup", json!({"input":{"title":"Two"}})).unwrap()["id"].as_str().unwrap().to_owned();
+    call("addRelation", json!({"scope":"group","kind":"blocks","from":g1,"to":g2})).unwrap();
+    let out = call("exportGraph", json!({"resourceId":"R1"})).unwrap();
+    let result = &out["contribution"]["result"];
+    let edges: Vec<(String, String, String)> = result["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] != "contains" && e["relation"] != "tag")
+        .map(|e| (to_js_string(&e["source"]), to_js_string(&e["target"]), to_js_string(&e["relation"])))
+        .collect();
+    assert!(edges.contains(&("stagetask_a".into(), "stagetask_b".into(), "conditional".into())), "{edges:?}");
+    assert!(edges.contains(&("stagetask_b".into(), "stagetask_c".into(), "related".into())), "{edges:?}");
+    assert!(edges.contains(&("stagetask_c".into(), "stagetask_a".into(), "duplicate_of".into())), "{edges:?}");
+    assert!(edges.iter().any(|(_, _, r)| r == "group_blocks"), "{edges:?}");
+    let labels: Vec<&str> = result["nodes"].as_array().unwrap().iter().filter(|n| n["resource_type"] == "stage_group").filter_map(|n| n["label"].as_str()).collect();
+    assert_eq!(labels, vec!["One", "Two"]);
+    assert!(out["contribution"]["contentForHash"].as_str().unwrap().contains("\"relations\""));
+}
+
+#[test]
+fn a_pipeline_from_the_built_in_group_takes_its_ungrouped_tickets() {
+    let _db = board();
+    add("a", json!({}));
+    add("b", json!({}));
+    uuid("g1");
+    let g1 = call("addGroup", json!({"input":{"title":"One"}})).unwrap()["id"].as_str().unwrap().to_owned();
+    add("c", json!({"groupId": g1}));
+    uuid("p1");
+    let p = call("createPipeline", json!({"title":"Tasks","groupIds":["tasks"]})).unwrap();
+    let mut steps: Vec<String> = p["steps"].as_array().unwrap().iter().map(|s| to_js_string(&s["taskId"])).collect();
+    steps.sort();
+    assert_eq!(steps, vec!["a", "b"]);
+}

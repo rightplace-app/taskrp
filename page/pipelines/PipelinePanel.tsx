@@ -1,0 +1,180 @@
+// The selected pipeline below the board views (plan W6, W6b): its steps left to right (the lane
+// view) with Start, Pass and Fail per step, and Start, Pause, Resume and Cancel for the whole.
+// A person and an agent see the same state: both go through the same methods.
+import { useEffect, useMemo, useState } from "react";
+import { Ban, Check, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Button, Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useConfirm } from "@rightplace/ui";
+import { useBoundStageApi } from "../compat/useBoundStageApi";
+import type { Stage, Task } from "../compat/stageAtoms";
+import { askOutcome } from "../lib/outcomePrompt";
+import { formatDuration, pipelineOverlay, runnerChip, type StepMark } from "../graph/pipelineOverlay";
+import type { Pipeline } from "./pipelineTypes";
+import "./pipelines.css";
+
+const STATE_LABEL: Record<string, string> = { draft: "Draft", running: "Running", paused: "Paused", done: "Done", failed: "Failed", canceled: "Canceled" };
+const STEP_LABEL: Record<string, string> = { pending: "Waiting", running: "Running", passed: "Passed", failed: "Failed", canceled: "Canceled", skipped: "Skipped", stalled: "No update" };
+
+function findTask(tasks: readonly Task[], id: string): Task | undefined {
+  for (const task of tasks) {
+    if (task.id === id) return task;
+    const child = findTask(task.children ?? [], id);
+    if (child) return child;
+  }
+  return undefined;
+}
+
+function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (text.includes("step_not_ready")) return "That step still waits on another ticket.";
+  if (text.includes("pipeline_not_running")) return "Start or resume the pipeline first.";
+  if (text.includes("outcome_required")) return "Choose the decision's outcome to pass this step.";
+  return text;
+}
+
+function useReducedMotion(): boolean {
+  return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+export interface PipelinePanelProps {
+  pipeline: Pipeline;
+  stage: Stage;
+  onClose: () => void;
+  onOpenTask: (taskId: string) => void;
+}
+
+export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: PipelinePanelProps) {
+  const api = useBoundStageApi();
+  const confirm = useConfirm();
+  const reducedMotion = useReducedMotion();
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const overlay = useMemo(() => pipelineOverlay(pipeline, now, reducedMotion), [pipeline, now, reducedMotion]);
+  const [error, setError] = useState<string | null>(null);
+  const [failing, setFailing] = useState<StepMark | null>(null);
+  const run = (work: Promise<unknown>) => void work.then(() => setError(null)).catch((cause) => setError(errorText(cause)));
+
+  const pass = async (mark: StepMark) => {
+    const task = findTask(stage.tasks, mark.taskId);
+    let outcome: string | undefined;
+    if ((task?.outcomeOptions?.length ?? 0) > 0) {
+      const chosen = await askOutcome({ title: task!.title, options: task!.outcomeOptions! });
+      if (chosen === null) return;
+      outcome = chosen;
+    }
+    run(api.passStep(pipeline.id, mark.stepId, outcome));
+  };
+  const cancel = async () => {
+    const ok = await confirm({
+      title: `Cancel “${pipeline.title}”?`,
+      description: "Its unfinished steps are canceled and their tickets are free for another pipeline. The tickets themselves stay as they are.",
+      confirmLabel: "Cancel pipeline",
+      cancelLabel: "Keep it",
+      variant: "warning",
+    });
+    if (ok) run(api.cancelPipeline(pipeline.id));
+  };
+
+  const state = pipeline.state;
+  const live = state === "running";
+  // Start is offered only where startStep would accept it: a ready ticket, no other step running.
+  const stepReady = (stepId: string) => {
+    const readiness = pipeline.steps.find((step) => step.stepId === stepId)?.readiness.state;
+    return readiness === "ready" || readiness === "finished";
+  };
+  return (
+    <section className={`comp-task-pipeline comp-task-pipeline--${state}`} aria-label={`Pipeline ${pipeline.title}`} data-rp-id={pipeline.id} data-rp-type="task.pipeline" data-rp-label={pipeline.title}>
+      <header className="comp-task-pipeline__head" style={{ height: "var(--toolbar-height)" }}>
+        <span className={`comp-task-pipeline__dot comp-task-pipeline__dot--${overlay.running?.state === "stalled" ? "stalled" : state}${overlay.animate ? " is-pulsing" : ""}`} aria-hidden />
+        <span className="comp-task-pipeline__title">{pipeline.title}</span>
+        <span className="comp-task-pipeline__state">{STATE_LABEL[state] ?? state}</span>
+        {overlay.summary && (
+          <span className="comp-task-pipeline__summary">
+            {overlay.summary.steps} steps · {overlay.summary.attempts} attempts{overlay.summary.seconds !== null ? ` · ${formatDuration(overlay.summary.seconds)}` : ""}
+          </span>
+        )}
+        <span className="comp-task-pipeline__spacer" />
+        {state === "draft" && <Button size="sm" onClick={() => run(api.startPipeline(pipeline.id))}><Play size={12} /> Start</Button>}
+        {state === "running" && <Button size="sm" variant="outline" onClick={() => run(api.pausePipeline(pipeline.id))}><Pause size={12} /> Pause</Button>}
+        {state === "paused" && <Button size="sm" onClick={() => run(api.resumePipeline(pipeline.id))}><Play size={12} /> Resume</Button>}
+        {(state === "draft" || state === "running" || state === "paused") && (
+          <Button size="sm" variant="ghost" onClick={() => void cancel()}><Ban size={12} /> Cancel</Button>
+        )}
+        <button type="button" className="comp-task-pipeline__close" aria-label="Close pipeline" title="Close" onClick={onClose}><X size={14} /></button>
+      </header>
+      {error && <div className="comp-task-pipeline__error" role="alert">{error}</div>}
+      <ol className="comp-task-pipeline__lane">
+        {overlay.steps.map((mark) => {
+          const task = findTask(stage.tasks, mark.taskId);
+          const running = mark.state === "running" || mark.state === "stalled";
+          const back = overlay.returns.filter((arrow) => arrow.toTaskId === mark.taskId).at(-1);
+          return (
+            <li key={mark.stepId} className={`comp-task-pipeline__step comp-task-pipeline__step--${mark.state}${running && overlay.animate ? " is-working" : ""}`}
+              data-rp-id={mark.taskId} data-rp-type="task.item" data-rp-label={task?.title ?? mark.stepId}>
+              <div className="comp-task-pipeline__step-top">
+                <span className="comp-task-pipeline__step-number">{mark.index}</span>
+                <span className="comp-task-pipeline__step-state">{STEP_LABEL[mark.state] ?? mark.state}</span>
+                {mark.attempt > 1 && <span className="comp-task-pipeline__attempt" title={`Attempt ${mark.attempt}`}>×{mark.attempt}</span>}
+                {mark.state === "passed" && <Check size={12} className="comp-task-pipeline__passed" />}
+              </div>
+              <button type="button" className="comp-task-pipeline__step-title" title={task?.title} onClick={() => onOpenTask(mark.taskId)}>
+                {task?.title ?? pipeline.steps.find((step) => step.stepId === mark.stepId)?.title ?? "A removed ticket"}
+              </button>
+              {running && <div className={`comp-task-pipeline__runner${mark.state === "stalled" ? " is-stalled" : ""}`}>{runnerChip(mark)}</div>}
+              {running && mark.progress && <div className="comp-task-pipeline__progress" title={mark.progress}>{mark.progress}</div>}
+              {back?.reason && mark.state === "pending" && <div className="comp-task-pipeline__went-back" title={back.reason}><RotateCcw size={11} /> {back.reason}</div>}
+              <div className="comp-task-pipeline__step-actions">
+                {live && mark.state === "pending" && stepReady(mark.stepId) && !overlay.running && <Button size="xs" variant="outline" onClick={() => run(api.startStep(pipeline.id, mark.stepId))}>Start</Button>}
+                {running && <Button size="xs" onClick={() => void pass(mark)}>Pass</Button>}
+                {running && <Button size="xs" variant="ghost" onClick={() => setFailing(mark)}>Fail</Button>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {failing && (
+        <FailStepDialog
+          mark={failing}
+          steps={overlay.steps.filter((mark) => mark.index <= failing.index)}
+          titleOf={(mark) => findTask(stage.tasks, mark.taskId)?.title ?? mark.stepId}
+          onClose={() => setFailing(null)}
+          onFail={(backTo, reason) => { setFailing(null); run(api.failStep(pipeline.id, failing.stepId, backTo, reason)); }}
+        />
+      )}
+    </section>
+  );
+}
+
+function FailStepDialog({ mark, steps, titleOf, onClose, onFail }: {
+  mark: StepMark; steps: StepMark[]; titleOf: (mark: StepMark) => string; onClose: () => void; onFail: (backToStepId: string, reason: string) => void;
+}) {
+  const [backTo, setBackTo] = useState(mark.stepId);
+  const [reason, setReason] = useState("");
+  return (
+    <Modal open onClose={onClose} size="sm" aria-label="Fail step">
+      <Modal.Header>Fail step {mark.index}</Modal.Header>
+      <Modal.Body className="comp-task-pipeline__fail">
+        <label className="comp-task-pipeline__field">
+          <span>Go back to</span>
+          <Select value={backTo} onValueChange={setBackTo}>
+            <SelectTrigger size="sm"><SelectValue /></SelectTrigger>
+            <SelectContent size="sm">
+              {steps.map((step) => <SelectItem key={step.stepId} value={step.stepId}>{step.index}. {titleOf(step)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </label>
+        <label className="comp-task-pipeline__field">
+          <span>Why</span>
+          <Input autoFocus placeholder="What went wrong" value={reason} onChange={(event) => setReason(event.target.value)} />
+        </label>
+        <p className="comp-task-pipeline__muted">The steps from there to this one start again; their tickets go back to In Progress.</p>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="outline" size="lg" className="flex-1" onClick={onClose}>Cancel</Button>
+        <Button size="lg" className="flex-1" disabled={!reason.trim()} onClick={() => onFail(backTo, reason.trim())}>Fail and go back</Button>
+      </Modal.Footer>
+    </Modal>
+  );
+}

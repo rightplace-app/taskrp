@@ -23,6 +23,8 @@ import type { TaskStore } from "./TaskStore";
 import type { TaskGroups } from "./useTaskGroups";
 import { hasSelectionModifier, TASK_ITEM_TYPE, type TaskSelection } from "./taskSelection";
 import "./task-table.css";
+import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, priorityRank } from "../pages/stages/statusMeta";
+import { startPipelineItem, usePipelineActions } from "../pipelines/pipelineActions";
 
 export interface StatusVisual {
   value: Task["status"];
@@ -150,6 +152,7 @@ export function TaskTableView(props: Props) {
     void onReload();
   }, [onReload]);
 
+  const pipelineActions = usePipelineActions();
   const openMenu = useCallback((taskId: string, x: number, y: number) => {
     const task = taskById.get(taskId);
     if (!task) return;
@@ -162,6 +165,7 @@ export function TaskTableView(props: Props) {
       x, y,
       items: [
         { label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask(task) },
+        ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
         separator,
         {
           label: isDone ? "Mark as Todo" : "Mark as Done",
@@ -214,19 +218,20 @@ export function TaskTableView(props: Props) {
         { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, refreshGroups]);
+  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, refreshGroups, pipelineActions]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.
   const [resetChangesKey, setResetChangesKey] = useState(0);
   const editCell = useCallback(async (taskId: string, columnId: string, value: unknown) => {
     if (taskId === DRAFT_ROW_ID || !taskById.has(taskId)) return;
-    let patch: { title?: string; status?: Task["status"]; labels?: string[] } | null = null;
+    let patch: { title?: string; status?: Task["status"]; labels?: string[]; priority?: NonNullable<Task["priority"]> | "none" } | null = null;
     if (columnId === "title") patch = { title: String(value ?? "") };
     else if (columnId === "status") {
       const status = statuses.find((entry) => entry.label === value || entry.value === value);
       if (status) patch = { status: status.value };
     } else if (columnId === "labels" && Array.isArray(value)) patch = { labels: value.map(String) };
+    else if (columnId === "priority" && PRIORITY_OPTIONS.some((option) => option.value === value)) patch = { priority: value as NonNullable<Task["priority"]> | "none" };
     if (!patch) return;
     try {
       await store.updateTask(taskId, patch);
@@ -299,6 +304,38 @@ export function TaskTableView(props: Props) {
                   <span className="comp-task-table__status-option-label">{status.label}</span>
                 </DropdownMenuCheckboxItem>
               ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        );
+      },
+    },
+    {
+      // Sorted urgent first, no priority last (Linear's five levels).
+      id: "priority", header: "Priority", accessorFn: (row) => priorityRank(row.priority), width: 120, filterable: false,
+      editable: false,
+      cell: ({ row }) => {
+        if (row.draft || row.section) return null;
+        const value = row.priority ?? "none";
+        const Icon = PRIORITY_ICON[value];
+        const label = PRIORITY_OPTIONS.find((option) => option.value === value)?.label ?? value;
+        return (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="comp-task-table__priority" aria-label={`Priority: ${label}`}>
+                <Icon size={13} className={PRIORITY_CLASS[value]} />{row.priority ? label : ""}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="comp-task-table__priority-menu w-40">
+              {PRIORITY_OPTIONS.map((option) => {
+                const OptionIcon = PRIORITY_ICON[option.value];
+                return (
+                  <DropdownMenuCheckboxItem key={option.value} className="comp-task-table__priority-option" checked={value === option.value}
+                    onCheckedChange={() => void editCell(row.id, "priority", option.value)}>
+                    <OptionIcon size={13} className={PRIORITY_CLASS[option.value]} />
+                    <span className="comp-task-table__status-option-label">{option.label}</span>
+                  </DropdownMenuCheckboxItem>
+                );
+              })}
             </DropdownMenuContent>
           </DropdownMenu>
         );

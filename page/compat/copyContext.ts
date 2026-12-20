@@ -37,6 +37,7 @@ export function taskContext(board: Board, task: { id: string; title: string }): 
   return request(board, "task.item", "task", task.id, task.title.trim() || "Untitled", [
     "A task on a RightPlace Task board.",
     `Read it: ${run("getStage", { resourceId })} and find the task ${task.id} in the tree (its content is its description, its children are its subtasks).`,
+    `The same read gives its priority, the board's relations (what it waits on, what waits on it) and readiness[${JSON.stringify(task.id)}] (ready, blocked or skipped); skill manage-task-relations.`,
     `Its comments: ${run("listComments", { resourceId, taskId: task.id })}`,
     `Change it only when asked: @rightplace/task.updateTask with {"resourceId":"${resourceId}","taskId":"${task.id}","input":{...}}.`,
   ].join("\n"));
@@ -50,6 +51,7 @@ export function groupContext(board: Board, group: { id: string; title: string })
       ? "Its root tasks are the ones with no entry in `assignment`."
       : `Its root tasks are the ones \`assignment\` maps to ${group.id}.`} Subtasks follow their root task.`,
     `Read the tasks: ${run("getStage", { resourceId })}`,
+    `To work through it step by step: @rightplace/task.createPipeline with {"resourceId":"${resourceId}","title":"…","groupIds":["${group.id}"]}, then skill run-task-pipeline.`,
   ].join("\n"));
 }
 

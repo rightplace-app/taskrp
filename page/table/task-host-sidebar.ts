@@ -12,6 +12,48 @@ export const ADD_GROUP_ACTION = "add-group";
 export const ADD_FOLDER_ACTION = "add-folder";
 /** The host keeps the open folders of the Groups tree under this key. */
 export const GROUP_FOLDERS_KEY = "groups";
+export const PIPELINES_BLOCK = "task-pipelines";
+export const NEW_PIPELINE_ACTION = "new-pipeline";
+
+/** A pipeline row of the sidebar's Pipelines block (plan W6, W6b): title, state, current step. */
+export interface PipelineSidebarRow {
+  id: string;
+  title: string;
+  state: string;
+  stepCount: number;
+  passedCount: number;
+  currentTitle?: string;
+  runner?: string | null;
+  progress?: string | null;
+  /** A running step with no update for 10 minutes. */
+  stalled?: boolean;
+  /** "went back to step N", from the latest event. */
+  note?: string;
+}
+
+const PIPELINE_ICON: Record<string, string> = { draft: "PencilLine", running: "Play", paused: "Pause", done: "CircleCheck", failed: "CircleX", canceled: "Ban" };
+
+export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
+  const running = row.state === "running";
+  const description = row.state === "done"
+    ? "Done"
+    : row.note
+      ? row.note
+      : running && row.currentTitle
+        ? [row.runner ? `${row.runner}: ${row.currentTitle}` : row.currentTitle, row.progress].filter(Boolean).join(" · ")
+        : row.currentTitle ?? (row.state === "draft" ? "Draft" : row.state);
+  return {
+    id: row.id,
+    label: row.title,
+    description,
+    icon: PIPELINE_ICON[row.state] ?? "Workflow",
+    ...(running ? { iconTone: row.stalled ? "amber" as const : "indigo" as const } : {}),
+    ...(row.stalled ? { badges: [{ text: "No update", tone: "amber" as const, title: "No update for 10 minutes" }] } : {}),
+    trailing: `${row.passedCount}/${row.stepCount}`,
+    ...(row.stepCount > 0 ? { progress: { value: row.passedCount, max: row.stepCount } } : {}),
+    ...(row.state === "paused" || row.state === "canceled" ? { muted: true } : {}),
+  };
+}
 
 export interface GroupSidebarInput {
   /** "All tasks" and "Archive" first, then the default group and the user's groups. */
@@ -23,6 +65,8 @@ export interface GroupSidebarInput {
   error: string | null;
   /** The Groups tree with its folders (`useSidebarFolders` over `groupSidebarItems`); absent = the groups as a flat list. */
   folders?: Pick<SidebarFoldersResult, "block" | "editing">;
+  /** The board's Pipelines block, below the groups and never inside one; absent = not shown. */
+  pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean };
 }
 
 const isView = (id: string) => id === ALL_TASKS || id === ARCHIVE;
@@ -40,7 +84,7 @@ export function groupSidebarItems(items: GroupSidebarInput["items"]): SidebarIte
   return items.filter((item) => !isView(item.id)).map(toItem);
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
   const editing = renamingId ? { blockId: GROUPS_BLOCK, kind: "rename" as const, id: renamingId } : folders?.editing;
   return {
@@ -63,6 +107,19 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           selected: isView(selected) ? [] : [selected],
         },
       },
+      ...(pipelines ? [{
+        type: "section" as const,
+        id: "task-pipelines-section",
+        label: "Pipelines",
+        emptyText: "No pipelines yet",
+        ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
+        content: {
+          type: "list" as const,
+          id: PIPELINES_BLOCK,
+          items: pipelines.rows.map(pipelineSidebarItem),
+          selected: pipelines.selected ? [pipelines.selected] : [],
+        },
+      }] : []),
     ],
     ...(editing ? { editing } : {}),
   };

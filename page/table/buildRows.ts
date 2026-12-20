@@ -12,6 +12,8 @@ export interface TaskRow {
   expanded: boolean;
   /** The task's ticket number (TASK-12). */
   number?: number;
+  /** Absent = no priority. */
+  priority?: Task["priority"];
   /** The empty last row where typing starts a new task. */
   draft?: boolean;
   /** A status section's header row (Table split by status): the section's status and task count. */
@@ -56,6 +58,7 @@ export function buildRows(
         hasChildren,
         expanded,
         ...(typeof task.number === "number" ? { number: task.number } : {}),
+        ...(task.priority ? { priority: task.priority } : {}),
       });
       if (expanded) walk(task.children, task.id, depth + 1);
     }
@@ -111,6 +114,7 @@ export function buildStatusSections(
         hasChildren,
         expanded,
         ...(typeof task.number === "number" ? { number: task.number } : {}),
+        ...(task.priority ? { priority: task.priority } : {}),
         ...(parent && !sameSection ? { context: path.join(" / ") } : {}),
       });
       if (expanded) walk(task.children, task, [...path, titleOf(task) || "Untitled"]);

@@ -1,0 +1,122 @@
+/* Node view (plan W6, W6b). Motion is a state indicator only (rule 12: nothing eases on hover). */
+.comp-task-graph { position: absolute; inset: 0; background: var(--background); }
+.comp-task-graph .react-flow { --xy-background-color: var(--background); --xy-edge-stroke: var(--muted-foreground); }
+.comp-task-graph__markers { position: absolute; width: 0; height: 0; overflow: hidden; }
+.comp-task-graph__background { color: color-mix(in srgb, var(--foreground) 14%, transparent); }
+.comp-task-graph__controls { box-shadow: none; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.comp-task-graph__controls button { background: var(--background); color: var(--foreground); border-bottom: 1px solid var(--border); }
+.comp-task-graph__controls button:hover { background: color-mix(in srgb, var(--foreground) 6%, var(--background)); }
+.comp-task-graph__controls button svg { fill: currentColor; }
+
+.comp-task-graph__panel { display: flex; align-items: center; gap: 8px; }
+.comp-task-graph__follow { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--muted-foreground); cursor: pointer; }
+.comp-task-graph__follow.is-on { color: var(--foreground); border-color: color-mix(in srgb, #6366f1 60%, var(--border)); background: color-mix(in srgb, #6366f1 10%, var(--background)); }
+.comp-task-graph__summary { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid color-mix(in srgb, #10b981 50%, var(--border)); border-radius: 6px; background: var(--background); color: var(--foreground); }
+.comp-task-graph__error { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--destructive) 50%, var(--border)); border-radius: 6px; background: var(--background); color: var(--foreground); }
+.comp-task-graph__error-close { display: inline-flex; border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.comp-task-graph__empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted-foreground); pointer-events: none; }
+.comp-task-graph__empty-hint { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Handles: small dots on the left (in) and right (out) edges; shown on hover of the node. */
+.comp-task-graph__handle { width: 8px; height: 8px; border: 1px solid var(--border); background: var(--background); opacity: 0; }
+.comp-task-graph__node:hover .comp-task-graph__handle, .comp-task-graph__group:hover .comp-task-graph__handle, .react-flow__handle.connectingfrom, .react-flow__handle.connectingto { opacity: 1; }
+.comp-task-graph__handle--hidden, .comp-task-graph__node:hover .comp-task-graph__handle--hidden { opacity: 0; pointer-events: none; }
+
+/* Ticket nodes. */
+.comp-task-graph__node { position: relative; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px; background: var(--card, var(--background)); color: var(--foreground); cursor: pointer; }
+.comp-task-graph__node:hover { border-color: color-mix(in srgb, var(--foreground) 35%, var(--border)); }
+.comp-task-graph__node.is-selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.comp-task-graph__node--outside { border-style: dashed; background: color-mix(in srgb, var(--foreground) 3%, var(--background)); }
+.comp-task-graph__node--blocked { border-left: 3px solid #f59e0b; }
+.comp-task-graph__node--skipped, .comp-task-graph__node--canceled { color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 4%, var(--background)); }
+.comp-task-graph__node--cycle { border-color: var(--destructive); }
+.comp-task-graph__node--finished { border-color: color-mix(in srgb, #10b981 45%, var(--border)); }
+.comp-task-graph__node-body { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 100%; padding: 6px 10px; }
+.comp-task-graph__node--decision .comp-task-graph__node-body { align-items: center; text-align: center; padding: 6px 28px; }
+.comp-task-graph__node-top, .comp-task-graph__node-foot { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.comp-task-graph__title { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+.comp-task-graph__node--canceled .comp-task-graph__title { text-decoration: line-through; }
+.comp-task-graph__ticket { color: var(--muted-foreground); font-variant-numeric: tabular-nums; font-size: 11px; }
+.comp-task-graph__readiness, .comp-task-graph__outcome, .comp-task-graph__children, .comp-task-graph__outside-label, .comp-task-graph__attempt {
+  display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 500;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--muted-foreground);
+}
+.comp-task-graph__readiness--ready { background: color-mix(in srgb, #10b981 15%, transparent); color: #059669; }
+.comp-task-graph__readiness--blocked { background: color-mix(in srgb, #f59e0b 18%, transparent); color: #b45309; }
+.comp-task-graph__readiness--cycle { background: color-mix(in srgb, var(--destructive) 15%, transparent); color: var(--destructive); }
+.comp-task-graph__outcome { background: color-mix(in srgb, #a855f7 15%, transparent); color: #7e22ce; }
+.comp-task-graph__attempt { background: color-mix(in srgb, #f59e0b 18%, transparent); color: #b45309; }
+
+/* Decision: a diamond behind the text. */
+.comp-task-graph__node--decision { border: 0; background: transparent; }
+.comp-task-graph__node--decision.is-selected { box-shadow: none; }
+.comp-task-graph__diamond { position: absolute; inset: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: color-mix(in srgb, #a855f7 45%, var(--border)); }
+.comp-task-graph__diamond::after { content: ""; position: absolute; inset: 1.5px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: var(--card, var(--background)); }
+.comp-task-graph__node--decision.is-selected .comp-task-graph__diamond { background: var(--primary); }
+
+/* Groups: a cluster box behind its tickets, or one node in the Groups view. */
+.comp-task-graph__group { box-sizing: border-box; border-radius: 12px; }
+.comp-task-graph__group--cluster { border: 1px dashed color-mix(in srgb, var(--foreground) 22%, transparent); background: color-mix(in srgb, var(--foreground) 2%, transparent); }
+.comp-task-graph__group--node { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); background: var(--card, var(--background)); color: var(--foreground); }
+.comp-task-graph__group-title { display: flex; align-items: center; gap: 6px; padding: 8px 12px 0; color: var(--muted-foreground); font-weight: 500; }
+.comp-task-graph__group--node .comp-task-graph__group-title { padding: 0; color: var(--foreground); }
+.comp-task-graph__group-count { color: var(--muted-foreground); font-size: 11px; }
+.comp-task-graph__rf-group { background: transparent; border: 0; padding: 0; }
+
+/* Edges. */
+.comp-task-graph__edge { fill: none; stroke: color-mix(in srgb, var(--foreground) 45%, transparent); stroke-width: 1.5; }
+.comp-task-graph__edge-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
+.comp-task-graph__edge--conditional { stroke: #a855f7; }
+.comp-task-graph__edge--taken { stroke: #a855f7; stroke-width: 2.5; }
+.comp-task-graph__edge--not-taken { stroke: color-mix(in srgb, var(--foreground) 22%, transparent); stroke-dasharray: 2 4; }
+.comp-task-graph__edge--related { stroke-dasharray: 6 5; }
+.comp-task-graph__edge--duplicate { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.comp-task-graph__edge--group-blocks { stroke-width: 3.5; stroke: color-mix(in srgb, var(--foreground) 35%, transparent); }
+.comp-task-graph__edge--subtask { stroke: color-mix(in srgb, var(--foreground) 20%, transparent); stroke-width: 1; }
+.comp-task-graph__edge--path { stroke: #6366f1; stroke-width: 2.5; }
+.comp-task-graph__edge--pipeline { stroke: #6366f1; stroke-width: 2; stroke-dasharray: 4 5; }
+.comp-task-graph__edge--return { stroke: #f59e0b; stroke-width: 1.75; stroke-dasharray: 5 5; animation: rp-task-graph-draw 0.9s ease-out 1; }
+.comp-task-graph__edge--flowing { stroke-dasharray: 6 6; animation: rp-task-graph-flow 0.8s linear infinite; }
+.comp-task-graph__edge-label { position: absolute; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: var(--background); border: 1px solid color-mix(in srgb, #a855f7 40%, var(--border)); color: #7e22ce; pointer-events: none; white-space: nowrap; }
+.comp-task-graph__edge-label--not-taken { border-color: var(--border); color: var(--muted-foreground); }
+.comp-task-graph__marker--plain { fill: color-mix(in srgb, var(--foreground) 45%, transparent); }
+.comp-task-graph__marker--conditional { fill: #a855f7; }
+.comp-task-graph__marker--muted { fill: color-mix(in srgb, var(--foreground) 22%, transparent); }
+.comp-task-graph__marker--return { fill: #f59e0b; }
+
+/* Pipeline overlay on a node. */
+.comp-task-graph__step-number { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; font-weight: 600; background: #6366f1; color: #fff; }
+.comp-task-graph__node--step-passed .comp-task-graph__step-number { background: #10b981; }
+.comp-task-graph__node--step-skipped .comp-task-graph__step-number, .comp-task-graph__node--step-canceled .comp-task-graph__step-number { background: var(--muted-foreground); }
+.comp-task-graph__node--step-stalled .comp-task-graph__step-number { background: #f59e0b; }
+.comp-task-graph__passed { color: #10b981; }
+.comp-task-graph__passed.is-new { animation: rp-task-graph-pop 0.6s ease-out 1; }
+.comp-task-graph__runner { position: absolute; left: 0; right: 0; top: 100%; margin-top: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; z-index: 2; pointer-events: none; }
+.comp-task-graph__runner-chip { padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 500; color: #fff; background: linear-gradient(90deg, #22d3ee, #6366f1, #a855f7); white-space: nowrap; }
+.comp-task-graph__runner.is-stalled .comp-task-graph__runner-chip { background: #f59e0b; }
+.comp-task-graph__runner-progress { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted-foreground); }
+.comp-task-graph__running-static { position: absolute; inset: -2px; border: 2px solid #6366f1; border-radius: 10px; pointer-events: none; }
+.comp-task-graph__running-static.is-stalled { border-color: #f59e0b; }
+
+/* The working light round the running node (the Agents widget's working edge). */
+.comp-task-graph__working { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 2; }
+.comp-task-graph__working path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.comp-task-graph__working-track { stroke-width: 1.5; opacity: 0.45; }
+.comp-task-graph__working--stalled .comp-task-graph__working-track { stroke-width: 2; opacity: 1; }
+.comp-task-graph__working-wave { stroke-width: 2.5; }
+.comp-task-graph__working-wave--long { stroke-dasharray: 24 26; opacity: 0.8; animation: rp-task-graph-edge 6s linear infinite; }
+.comp-task-graph__working-wave--short { stroke-dasharray: 9 24; opacity: 0.6; animation: rp-task-graph-edge 4s linear infinite; }
+
+/* A finished pipeline glows once. */
+.comp-task-graph--done .comp-task-graph__edge--path, .comp-task-graph--done .comp-task-graph__edge--pipeline { animation: rp-task-graph-glow 1.6s ease-out 1; }
+
+@keyframes rp-task-graph-edge { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+@keyframes rp-task-graph-flow { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
+@keyframes rp-task-graph-draw { from { stroke-dashoffset: 300; } to { stroke-dashoffset: 0; } }
+@keyframes rp-task-graph-pop { 0% { transform: scale(0.4); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
+@keyframes rp-task-graph-glow { 0% { stroke-width: 2.5; filter: none; } 40% { stroke-width: 5; filter: drop-shadow(0 0 6px #6366f1); } 100% { stroke-width: 2.5; filter: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .comp-task-graph__edge--flowing, .comp-task-graph__edge--return, .comp-task-graph__passed.is-new,
+  .comp-task-graph--done .comp-task-graph__edge--path, .comp-task-graph--done .comp-task-graph__edge--pipeline { animation: none; }
+}
