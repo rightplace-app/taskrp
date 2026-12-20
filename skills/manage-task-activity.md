@@ -60,6 +60,13 @@ or a status change already says.
 `@rightplace/task.reactComment` `{"taskId":"…","commentId":"…","emoji":"✅","author":"<your name>"}`
 (one of 👍 🎉 👀 ✅ ❤️; `"on":false` removes it). A reaction is not a Feed entry.
 
+## Ask the person to decide
+
+A question only the person can answer ("do A or B?", a value, a design pick)
+is a **Decision**, not a comment: skill `ask-decision`
+(`@rightplace/task.askDecision`). The backend logs "asked" and "answered"
+with the names; do not repeat them in comments.
+
 ## Read the Feed
 
 To see what happened on the board (your own and others' work), call

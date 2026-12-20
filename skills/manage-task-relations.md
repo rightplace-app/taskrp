@@ -56,6 +56,8 @@ A ticket with options is a decision.
   Keep an existing option's `id` to keep it; new ones get ids. Refused with
   `outcome_in_use` (removing the chosen outcome of a done decision) and
   `option_in_use` (a relation's `when` uses it).
+- When the choice is the person's, ask it as a Decision with `fromOutcome`
+  (skill `ask-decision`): the answer sets the outcome.
 - Finish it with the outcome: `@rightplace/task.updateTask` `{"taskId":"…","input":{"status":"done","outcome":"<optionId>"}}`.
   Without it the call is refused `outcome_required`; an unknown id
   `outcome_invalid`. Moving it out of `done` clears the outcome.

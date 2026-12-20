@@ -50,6 +50,14 @@ Loop until done:
    - passed: `@rightplace/task.passStep` `{"pipelineId":"…","stepId":"…"}`;
      for a decision ticket add `"outcome":"<optionId>"` (the branch not taken
      is then skipped).
+   - a decision ticket whose outcome is the person's call: ask it with
+     `askDecision` `{"taskId":"<the step's ticket>","kind":"choice","fromOutcome":true,"question":"…"}`
+     (skill `ask-decision`) and wait. The person's answer passes the step
+     with that outcome by itself; then call `nextStep` again.
+   - a step that needs the person's judgement mid-work: ask a Decision on
+     its ticket; the step shows **Waiting for decision** (never "no update")
+     until answered. Canceling the pipeline or sending the step back cancels
+     its open decisions.
    - failed: `@rightplace/task.failStep` `{"pipelineId":"…","stepId":"…","backToStepId":"<this or an earlier step>","reason":"…"}`.
      The steps from there to this one start again (attempt + 1) and their
      tickets go back to In Progress.

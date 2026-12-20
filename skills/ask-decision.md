@@ -1,0 +1,99 @@
+# Ask the person to decide
+
+When the next step needs the person's judgement ("do A or B?") and you cannot
+settle it from the request, the code or a sensible default, ask a **Decision**
+on the ticket you work on and wait for the answer. The person answers it in
+the board's **Decisions** view (sidebar, above Feed), in the ticket, or from
+the notification; the ticket's Log and the Feed record who asked and who
+answered.
+
+Do not ask in chat prose instead, and do not ask what you can find out
+yourself. Bind each call to the user's Task Resource (`"resourceId":"…"`) and
+pass `"author":"<your product name, e.g. Claude Code>"`, `"authorKind":"agent"`.
+
+## 1. Ask
+
+`@rightplace/task.askDecision`:
+
+```json
+{"taskId":"…","kind":"choice","question":"Which storage engine for the cache?",
+ "detail":"About 50k rows per board. SQLite needs no new dependency; Redis is faster.",
+ "options":[{"label":"SQLite","detail":"No new dependency","recommended":true},
+            {"label":"Redis","detail":"Faster reads; one more process"}],
+ "dedupeKey":"cache-engine"}
+```
+
+- `kind`:
+  - `choice`: 2-4 options, one answer. The recommended option first with
+    `"recommended": true` (do not also write "Recommended" in its label).
+    A free-text **Other** is always added for the person; never add your own.
+  - `multi`: several may be chosen together; `min` / `max` (Other counts as one).
+  - `form`: values, 1-8 `fields` `{id, label, type, required?, default?, help?}`
+    with `type` `text`, `longtext`, `number` / `slider` (`min`, `max`, `step`,
+    `unit`), `date` (`YYYY-MM-DD`), `toggle`, `select` (`options` `[{id,label}]`).
+  - `text`: only when no option set fits.
+- A design choice: one option per design with its `image`: a stage file
+  (`"files/…"`, saved with `saveFile`) or `{"name":"a.png","data":[…bytes]}`.
+- On a **decision ticket** (it has outcome options) pass `"fromOutcome": true`
+  and no `options`; `"recommended":"<optionId>"` puts that option first.
+  The person's option becomes the ticket's outcome; in a pipeline that also
+  passes the running step, so its branch is taken.
+- Keep the question one line (≤ 300 characters); put the reasons and what
+  each option costs in `detail` (markdown) and each option's `detail`.
+- `dedupeKey`: a retried call returns the same open decision.
+- `expiresAt` (ms) only when you must not wait longer; after it the decision
+  is `expired` and cannot be answered.
+
+The result is the decision with its `id`. Asked on a ticket that is a running
+pipeline step, the step shows **Waiting for decision**; you need not
+`reportStep` while you wait.
+
+## 2. Tell the person once
+
+`rprp agent update "Waiting for your decision on TASK-41"` (when you are
+connected through `rprp context rpid:…`). Do not also comment it: the board
+already shows the question.
+
+## 3. Wait
+
+Do not proceed on that point until it is answered; independent work may go
+on. Wait without spending tokens, in the background:
+
+```bash
+until [ "$(rprp execute --id @rightplace/task.getDecision \
+  --args '{"resourceId":"<rid>","id":"<decisionId>"}' --jq .state)" != open ]; do sleep 20; done
+rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>"}'
+```
+
+Claude Code: run it with Bash `run_in_background` (you are woken when it
+ends). Codex: run it in the foreground with your own timeout and repeat.
+When RightPlace delivers answers to connected agents, the answer also arrives
+in `rprp agent wait --follow` as `[@rightplace/task] Decision … answered …`.
+
+## 4. Read the answer
+
+`@rightplace/task.getDecision` `{"id":"…"}`: `state` is `answered`,
+`canceled` or `expired`; `answer` is `{optionIds, other, values, text, note}`.
+
+- An `other` text or a `note` overrides your plan for that point: follow it.
+- On a decision ticket answered with Other the outcome stays unset and the
+  pipeline step keeps running: add the option with `setOutcomeOptions` and
+  set it, or ask again.
+- The backend already wrote "answered …" with the person's name to the Log:
+  do not comment the answer again. If it changes the plan, post one
+  **Result** comment saying what you will do (skill `manage-task-activity`).
+- `canceled` / `expired`: do not guess; report **Blocked** in a comment.
+
+## 5. Change or withdraw
+
+- The question is no longer needed: `@rightplace/task.cancelDecision`
+  `{"id":"…","reason":"…"}`.
+- You must change it while it is open: `@rightplace/task.editDecision`
+  `{"id":"…","question":"…","options":[…]}` (the kind stays). An answer to
+  the old wording is refused and the person sees the new one.
+- `@rightplace/task.listDecisions` `{"mine":true}` lists yours; `{"state":"open"}`
+  everything that waits for the person.
+
+Refusals: `decision_invalid` (with the field), `decision_no_outcome_options`,
+`decision_image_missing`, `decision_not_open`, `decision_not_yours`,
+`task_not_found`. Only a person can answer (`decision_person_only`).
