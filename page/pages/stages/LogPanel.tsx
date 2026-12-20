@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Archive, Plus, CircleDot, Pencil, Tag, MessageSquare, Activity, Loader2, History } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
-import { listLog, type TaskLogEntry } from "../../lib/taskActivity";
+import { actorLabel, listLog, type TaskLogEntry } from "../../lib/taskActivity";
 
 function relTime(ms: number): string {
   const diff = (Date.now() - ms) / 1000;
@@ -102,7 +102,7 @@ export default function LogPanel({ taskId, refreshSignal }: LogPanelProps) {
                         <span className="comp-task-log__icon" aria-hidden="true"><Icon size={12} /></span>
                         <div className="comp-task-log__body">
                           <span className="comp-task-log__text">
-                            <span className="comp-task-log__author">{e.author}</span>{" "}
+                            <span className="comp-task-log__author">{actorLabel(e)}</span>{" "}
                             <span className="comp-task-log__message">{e.message}</span>
                           </span>
                           <time className="comp-task-log__time" dateTime={new Date(e.createdAt).toISOString()} title={new Date(e.createdAt).toLocaleString()}>

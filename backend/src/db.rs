@@ -12,6 +12,9 @@ pub const ARCHIVE_MIGRATION: &str = "ALTER TABLE tasks ADD COLUMN archived_at IN
 pub const NUMBERS_MIGRATION: &str = "ALTER TABLE tasks ADD COLUMN number INTEGER;\
 ALTER TABLE board ADD COLUMN ticket_prefix TEXT;\
 CREATE TABLE task_number_aliases (task_id TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY(task_id, number));";
+/// 006: a task can have an assignee, a person or an agent: JSON `{kind,id,name}` in one column,
+/// so a synced change replaces the assignee as a whole. Additive: older builds ignore it.
+pub const ASSIGNEE_MIGRATION: &str = "ALTER TABLE tasks ADD COLUMN assignee TEXT;";
 /// The next free ticket number: above every number in use or kept as an alias.
 const NEXT_NUMBER: &str = "(SELECT COALESCE(MAX(n),0)+1 FROM (SELECT number AS n FROM tasks UNION ALL SELECT number FROM task_number_aliases))";
 const LINKS: [&str; 4] = ["labels", "resources", "places", "tabs"];
@@ -104,7 +107,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         ctx.op(
             "resourceDb.migrate",
             json!({"database":BOARD_DB,"migrations":[
-                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION}]}),
+                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         carry_read_marks(ctx)?;
@@ -184,7 +187,7 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
     if board["ticketPrefix"].is_null() {
         board.as_object_mut().unwrap().remove("ticketPrefix");
     }
-    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number,priority,outcome FROM tasks ORDER BY rank,id",json!([]))?;
+    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number,priority,outcome,assignee FROM tasks ORDER BY rank,id",json!([]))?;
     let mut options = crate::relations::all_options(ctx)?;
     let mut aliases: HashMap<String, Vec<Value>> = HashMap::new();
     for row in query(ctx, "SELECT task_id, number FROM task_number_aliases ORDER BY task_id, number", json!([]))? {
@@ -214,6 +217,13 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
             if fields.get(key).is_some_and(Value::is_null) {
                 fields.remove(key);
             }
+        }
+        // The assignee is stored as JSON text; an unreadable value counts as none.
+        match fields.remove("assignee").as_ref().and_then(Value::as_str).and_then(|a| serde_json::from_str::<Value>(a).ok()) {
+            Some(assignee) if assignee.is_object() => {
+                fields.insert("assignee".into(), assignee);
+            }
+            _ => {}
         }
         if let Some(list) = options.remove(&id) {
             fields.insert("outcomeOptions".into(), Value::Array(list));
@@ -275,15 +285,20 @@ pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, what: &str) -> 
         entry.resource_id(),
         board
     );
-    save_with(ctx, entry, old, next, Some(&title))
+    save_with(ctx, entry, old, next, Some(&title), &[])
 }
 
 /// `save` for routine task edits: no app notification (see `commit_with`).
 pub fn save_quiet(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value) -> Res<()> {
-    save_with(ctx, entry, old, next, None)
+    save_with(ctx, entry, old, next, None, &[])
 }
 
-fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option<&str>) -> Res<()> {
+/// `save_quiet` that also writes the tasks' activity records (`actor::entry`) in the same commit.
+pub fn save_logged(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, log: &[Value]) -> Res<()> {
+    save_with(ctx, entry, old, next, None, log)
+}
+
+fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option<&str>, log: &[Value]) -> Res<()> {
     let next = model::parse_stage(next, entry.resource_id()).map_err(E::Msg)?;
     let mut before = BTreeMap::new();
     let mut after = BTreeMap::new();
@@ -327,7 +342,7 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
         let prev = before.get(id);
         let prior = prev.map_or(&Value::Null, |x| x.2);
         if prev.is_none_or(|(p, i, _)| *p != parent || *i != rank)
-            || ["title", "status", "content", "groupId", "updatedAt", "archivedAt", "priority", "outcome"]
+            || ["title", "status", "content", "groupId", "updatedAt", "archivedAt", "priority", "outcome", "assignee"]
                 .iter()
                 .any(|k| prior[*k] != t[*k])
         {
@@ -336,8 +351,8 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
             } else {
                 None
             };
-            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at,priority,outcome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at,priority=excluded.priority,outcome=excluded.outcome",
-                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null),t.get("priority").cloned().unwrap_or(Value::Null),t.get("outcome").cloned().unwrap_or(Value::Null)])));
+            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at,priority,outcome,assignee) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at,priority=excluded.priority,outcome=excluded.outcome,assignee=excluded.assignee",
+                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null),t.get("priority").cloned().unwrap_or(Value::Null),t.get("outcome").cloned().unwrap_or(Value::Null),t.get("assignee").filter(|a| a.is_object()).map_or(Value::Null, |a| json!(a.to_string()))])));
             // A new task takes the next ticket number in the same commit.
             if prev.is_none() {
                 writes.push(stmt(&format!("UPDATE tasks SET number={NEXT_NUMBER} WHERE id=? AND number IS NULL"), json!([id])));
@@ -357,6 +372,9 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
                 ));
             }
         }
+    }
+    for record in log {
+        writes.push(stmt("INSERT INTO activity(task_id,id,record) VALUES(?,?,?)", json!([record["taskId"], record["id"], record.to_string()])));
     }
     commit_with(ctx, entry, writes, notice)?;
     // Read marks are this device's own; dropped after the board change committed.

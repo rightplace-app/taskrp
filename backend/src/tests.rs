@@ -149,7 +149,23 @@ fn board_survives_reopen_and_group_rollback() {
     assert!(restored["tasks"][0].get("archivedAt").is_none());
     assert_eq!(root["tabs"], json!(["x"]));
     assert_eq!(call("listComments", json!({"taskId":"root"})).unwrap()[0]["body"], "hello");
-    assert_eq!(call("listLog", json!({"taskId":"root"})).unwrap()[0]["message"], "Edited");
+    // The backend writes the log with each change, by the caller it was told.
+    call("updateTask", json!({"taskId":"root","author":"You","authorKind":"user","input":{"priority":"high","assignee":{"kind":"agent","id":"claude-code","name":"Claude Code"}}})).unwrap();
+    call("updateTask", json!({"taskId":"root","input":{"priority":"none"}})).unwrap();
+    assert!(call("updateTask", json!({"taskId":"root","input":{"assignee":{"kind":"robot","id":"x","name":"X"}}})).is_err());
+    let assigned = call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    assert_eq!(assigned["tasks"][0]["assignee"], json!({"kind":"agent","id":"claude-code","name":"Claude Code"}));
+    call("updateTask", json!({"taskId":"root","input":{"assignee":null}})).unwrap();
+    assert!(call("bootstrap", json!({"resourceId":"R1"})).unwrap()["tasks"][0].get("assignee").is_none());
+    let log = call("listLog", json!({"taskId":"root"})).unwrap();
+    let lines: Vec<&str> = log.as_array().unwrap().iter().map(|e| e["message"].as_str().unwrap()).collect();
+    assert_eq!(lines, [
+        "created the item", "added label \"Due\"", "Edited", "archived it", "restored it",
+        "set priority to High", "assigned it to Claude Code", "set priority to No priority", "removed the assignee",
+    ]);
+    assert_eq!(log[0]["actor"], json!({"kind":"agent","name":"Agent"}));
+    assert_eq!((&log[5]["author"], &log[5]["authorKind"], &log[5]["actor"]["kind"]), (&json!("You"), &json!("user"), &json!("user")));
+    assert_eq!(log[8]["author"], "Agent");
     assert_eq!(call("attachmentCounts", json!({"taskIds":["root"]})).unwrap()[0]["count"], 1);
     assert_eq!(call("commentSummaries", json!({"taskIds":["root"]})).unwrap()[0]["unread"], 1);
     call("markRead", json!({"taskId":"root"})).unwrap();

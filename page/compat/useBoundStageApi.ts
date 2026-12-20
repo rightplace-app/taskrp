@@ -22,24 +22,17 @@ export function useBoundStageApi() {
       }
       return undefined;
     };
-    const statusLabel: Record<string, string> = { backlog: "Backlog", todo: "Todo", "in-progress": "In Progress", review: "Review", done: "Done", canceled: "Canceled" };
-    const priorityLabel: Record<string, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
-    /** The page acts as the person: the same author the activity log uses. */
+    /**
+     * The page acts as the person. The Task methods write the log themselves and take this as
+     * who did it, until RightPlace passes the caller of each call.
+     */
     const you = { author: "You", authorKind: "user" };
-    const record = async (projectId: string, stageId: string, taskId: string, entries: Array<{ action: string; message: string }>) => {
-      for (const entry of entries) {
-        try {
-          await call("appendLog", { taskId, projectId, stageId, ...entry, author: "You", authorKind: "user" });
-          window.dispatchEvent(new CustomEvent("stage-activity-written", { detail: { resourceId } }));
-        } catch (error) {
-          window.dispatchEvent(new CustomEvent("stage-activity-error", { detail: { resourceId, message: String(error) } }));
-        }
-      }
-    };
+    /** The task's log changed with the change: open Log panels read it again. */
+    const logged = () => { window.dispatchEvent(new CustomEvent("stage-activity-written", { detail: { resourceId } })); };
     const taskInput = (input: CreateTaskInput) => ({ title: input.title, ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
     const moveInput = (input: MoveTaskInput) => ({ taskId: input.taskId, ...(input.newParentId ? { newParentId: input.newParentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}), ...(input.beforeId ? { beforeId: input.beforeId } : {}) });
     const updateTask = async (projectId: string, stageId: string, taskId: string, input: UpdateTaskInput, remember: boolean): Promise<void> => {
-      const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined;
+      const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined || input.assignee !== undefined;
       const old = tracked ? findTask((await call<Stage>("getStage")).tasks, taskId) : undefined;
       if (tracked && !old) throw new Error("task_not_found");
       // A decision ticket is finished with its outcome; closing the picker changes nothing.
@@ -48,23 +41,8 @@ export function useBoundStageApi() {
         if (outcome === null) return;
         input = { ...input, outcome };
       }
-      const labels = input.labels !== undefined ? await call<Label[]>("listLabels") : [];
-      const entries: Array<{ action: string; message: string }> = [];
-      if (old && input.title !== undefined && old.title !== input.title) entries.push({ action: "title", message: `renamed it to "${input.title || "Untitled"}"` });
-      if (old && input.status !== undefined && old.status !== input.status) entries.push({ action: "status", message: `changed status to ${statusLabel[input.status] ?? input.status}` });
-      if (old && input.labels !== undefined) {
-        const labelName = (id: string) => labels.find((label) => label.id === id)?.name ?? "a label";
-        for (const id of input.labels) if (!old.labels.includes(id)) entries.push({ action: "label", message: `added label "${labelName(id)}"` });
-        for (const id of old.labels) if (!input.labels.includes(id)) entries.push({ action: "label", message: `removed label "${labelName(id)}"` });
-      }
-      if (old && input.priority !== undefined && (old.priority ?? "none") !== input.priority) entries.push({ action: "priority", message: `set priority to ${priorityLabel[input.priority] ?? input.priority}` });
-      if (old && typeof input.outcome === "string") {
-        const label = old.outcomeOptions?.find((option) => option.id === input.outcome)?.label ?? input.outcome;
-        entries.push({ action: "outcome", message: `decided "${label}"` });
-      }
-      if (input.archived !== undefined) entries.push({ action: "archive", message: input.archived ? "archived it" : "restored it" });
-      await call<void>("updateTask", { taskId, input });
-      await record(projectId, stageId, taskId, entries);
+      await call<void>("updateTask", { taskId, input, ...you });
+      if (tracked) logged();
       if (!remember || !old || !resourceId) return;
       // Undo puts back exactly the fields this change set.
       const before: UpdateTaskInput = {};
@@ -73,6 +51,7 @@ export function useBoundStageApi() {
       if (input.status !== undefined && old.status !== input.status) { before.status = old.status; after.status = input.status; }
       if (input.labels !== undefined && old.labels.join() !== input.labels.join()) { before.labels = [...old.labels]; after.labels = [...input.labels]; }
       if (input.priority !== undefined && (old.priority ?? "none") !== input.priority) { before.priority = old.priority ?? "none"; after.priority = input.priority; }
+      if (input.assignee !== undefined && JSON.stringify(old.assignee ?? null) !== JSON.stringify(input.assignee)) { before.assignee = old.assignee ?? null; after.assignee = input.assignee; }
       // Undoing a finished decision reopens it, which clears the outcome; redo sets it again.
       if (typeof input.outcome === "string" && after.status === "done") after.outcome = input.outcome;
       const wasArchived = typeof old.archivedAt === "number";
@@ -111,9 +90,9 @@ export function useBoundStageApi() {
       loadStageUnified: (_projectId: string, _stageId: string) => call<Stage>("getStage"),
       updateStageUnified: (_projectId: string, _stageId: string, input: UpdateStageInput) => call<void>("update", { input }),
       deleteStageUnified: (_projectId: string, _stageId: string) => call<void>("delete"),
-      addTaskUnified: async (projectId: string, stageId: string, input: CreateTaskInput) => {
-        const task = await call<Task>("addTask", { input: taskInput(input) });
-        await record(projectId, stageId, task.id, [{ action: "created", message: "created the item" }]);
+      addTaskUnified: async (_projectId: string, _stageId: string, input: CreateTaskInput) => {
+        const task = await call<Task>("addTask", { input: taskInput(input), ...you });
+        logged();
         return task;
       },
       updateTaskUnified: (projectId: string, stageId: string, taskId: string, input: UpdateTaskInput) =>

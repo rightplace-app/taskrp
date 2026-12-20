@@ -46,6 +46,13 @@ export function normalizePlaceRef(entry: string | TaskPlaceRef): TaskPlaceRef {
   return entry;
 }
 
+/** Who a ticket is assigned to: a person (id = account id, or the typed name) or an agent (id = product id). */
+export interface TaskAssignee {
+  kind: "user" | "agent";
+  id: string;
+  name: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -66,6 +73,8 @@ export interface Task {
   numberAliases?: number[];
   /** Absent = no priority. */
   priority?: TaskPriority;
+  /** Absent = nobody. */
+  assignee?: TaskAssignee;
   /** A decision ticket's chosen option id (set when it is done). */
   outcome?: string;
   /** A decision ticket's options; absent = not a decision. */
@@ -165,6 +174,8 @@ export interface UpdateTaskInput {
   archived?: boolean;
   /** "none" clears it. */
   priority?: TaskPriority | "none";
+  /** null clears it. */
+  assignee?: TaskAssignee | null;
   /** A decision's option id; null clears it. */
   outcome?: string | null;
 }

@@ -14,6 +14,8 @@ export interface TaskRow {
   number?: number;
   /** Absent = no priority. */
   priority?: Task["priority"];
+  /** Absent = nobody. */
+  assignee?: Task["assignee"];
   /** The empty last row where typing starts a new task. */
   draft?: boolean;
   /** A status section's header row (Table split by status): the section's status and task count. */
@@ -59,6 +61,7 @@ export function buildRows(
         expanded,
         ...(typeof task.number === "number" ? { number: task.number } : {}),
         ...(task.priority ? { priority: task.priority } : {}),
+        ...(task.assignee ? { assignee: task.assignee } : {}),
       });
       if (expanded) walk(task.children, task.id, depth + 1);
     }
@@ -115,6 +118,7 @@ export function buildStatusSections(
         expanded,
         ...(typeof task.number === "number" ? { number: task.number } : {}),
         ...(task.priority ? { priority: task.priority } : {}),
+        ...(task.assignee ? { assignee: task.assignee } : {}),
         ...(parent && !sameSection ? { context: path.join(" / ") } : {}),
       });
       if (expanded) walk(task.children, task, [...path, titleOf(task) || "Untitled"]);

@@ -26,6 +26,7 @@ import { importDrop, openStageFile, stageFileUrl } from "../host.js";
 import LabelModal from "./stages/LabelModal";
 import LabelsSettings from "./stages/LabelsSettings";
 import TaskDetailEditor, { labelTextColor, relativeTime } from "./stages/TaskDetailEditor";
+import { assigneesOf } from "./stages/AssigneePicker";
 import { detailTrail, TaskDetailBreadcrumb } from "./stages/TaskDetailBreadcrumb";
 import { useLiveMarkdownKit } from "./stages/TaskContentEditor";
 import CommentPanel from "./stages/CommentPanel";
@@ -2578,6 +2579,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   }, [ctx, ctx.resourceId, reload, handleStageDeleted]);
 
   // Focused task data for right panel
+  const knownAssignees = useMemo(() => assigneesOf(stage?.tasks ?? EMPTY_TASKS), [stage]);
   const focusedTask = useMemo(() => {
     if (!focusedTaskId || !stage) return null;
     return findTaskById(stage.tasks, focusedTaskId);
@@ -2912,6 +2914,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       onOpenTask={openTask}
       ticketOf={(task) => ticketLabel(stage?.ticketPrefix, task.number)}
       commentCount={commentSummaryMap.get(focusedTask.id)?.total ?? 0}
+      knownAssignees={knownAssignees}
       ticketId={ticketLabel(stage?.ticketPrefix, focusedTask.number)}
       onCopyTicketId={() => {
         const label = ticketLabel(stage?.ticketPrefix, focusedTask.number);

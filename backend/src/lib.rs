@@ -5,6 +5,7 @@ mod groups;
 use db::{mutate_task_aux, query, stmt};
 use folders::{add_group_folder, delete_group_folder, move_group_to_folder, update_group_folder};
 use groups::{add_group, delete_group, list_groups, move_task_to_group, update_group};
+mod actor;
 mod bound;
 mod globals;
 use globals::{bootstrap, create, list_summaries};
@@ -266,6 +267,9 @@ fn shape_comment(v: &Value) -> R {
     for key in ["body", "author", "authorKind"] {
         out_str(o, key, &mut out)?;
     }
+    if let Some(actor) = o.get("actor").filter(|a| a.is_object()) {
+        out.insert("actor".into(), actor.clone());
+    }
     out_num(o, "createdAt", &mut out)?;
     out_num(o, "updatedAt", &mut out)?;
     Ok(Value::Object(out))
@@ -284,6 +288,9 @@ fn shape_log(v: &Value) -> R {
     }
     if let Some(meta) = o.get("meta") {
         out.insert("meta".into(), meta.clone());
+    }
+    if let Some(actor) = o.get("actor").filter(|a| a.is_object()) {
+        out.insert("actor".into(), actor.clone());
     }
     out_num(o, "createdAt", &mut out)?;
     Ok(Value::Object(out))
@@ -449,6 +456,8 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
     let parent_id = opt_str(&input, "parentId")?;
     let after_id = opt_str(&input, "afterId")?;
     let priority = priority_param(&input)?;
+    let assignee = actor::assignee_param(&input)?.filter(|a| !a.is_null());
+    let who = actor::of(&o)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
@@ -473,6 +482,12 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
         if let Some(Some(p)) = &priority {
             task["priority"] = json!(p);
         }
+        let id = task["id"].as_str().unwrap_or_default().to_owned();
+        let mut log = vec![actor::entry(&id, "created", "created the item".into(), &who)];
+        if let Some(assignee) = &assignee {
+            log.push(actor::entry(&id, "assignee", format!("assigned it to {}", assignee["name"].as_str().unwrap_or_default()), &who));
+            task["assignee"] = assignee.clone();
+        }
         let mut tasks = take_tasks(&mut stage);
         match parent_id.as_deref().filter(|p| !p.is_empty()) {
             Some(parent) => {
@@ -484,7 +499,7 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
         }
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now);
-        db::save_quiet(ctx, entry, &original, &stage)?;
+        db::save_logged(ctx, entry, &original, &stage, &log)?;
         Ok(task)
     })?)
 }
@@ -526,6 +541,8 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
             Some(_) => return Err(params_invalid()),
         }
     }
+    let assignee = actor::assignee_param(&input)?;
+    let who = actor::of(&o)?;
     let rid = bound_resource(ctx, &o)?;
     with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
@@ -533,6 +550,14 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         let Some(task) = find_task(&mut tasks, &task_id) else {
             return fail_with("task_not_found", json!({ "taskId": task_id }));
         };
+        let before = task.clone();
+        match &assignee {
+            Some(Value::Null) => {
+                task.as_object_mut().map(|t| t.remove("assignee"));
+            }
+            Some(a) => task["assignee"] = a.clone(),
+            None => {}
+        }
         let stored_outcome = task["outcome"].as_str().map(str::to_owned);
         let stored_status = task["status"].as_str().unwrap_or_default().to_owned();
         for (k, v) in patch {
@@ -542,9 +567,10 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         // Checked only when the status changes or an outcome is passed, so an edit of another field
         // never fails on options added after the ticket was done.
         let status = task["status"].as_str().unwrap_or_default().to_owned();
+        let options = relations::load_options(ctx, &task_id)?;
         let outcome = if status != stored_status || requested_outcome.is_some() {
             relations::resolve_outcome(
-                &relations::load_options(ctx, &task_id)?,
+                &options,
                 &status,
                 stored_outcome.as_deref(),
                 requested_outcome.as_ref().map(|r| r.as_deref()),
@@ -555,9 +581,17 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         task["outcome"] = outcome.map_or(Value::Null, |o| json!(o));
         let at = now_sec();
         task["updatedAt"] = json!(at);
+        // The log is written here, with the change, so a change by any caller is recorded.
+        let labels: Vec<(String, String)> = if before["labels"] == task["labels"] {
+            Vec::new()
+        } else {
+            query(ctx, "SELECT id,name FROM labels", json!([]))?.iter().map(|l| (to_js_string(&l["id"]), to_js_string(&l["name"]))).collect()
+        };
+        let log: Vec<Value> =
+            actor::changes(&before, task, &labels, &options).into_iter().map(|(action, message)| actor::entry(&task_id, action, message, &who)).collect();
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(at);
-        db::save_quiet(ctx, entry, &original, &stage)?;
+        db::save_logged(ctx, entry, &original, &stage, &log)?;
         Ok(())
     })?;
     Ok(Value::Null)
@@ -913,14 +947,13 @@ fn add_comment(ctx: &Ctx, params: Value) -> R {
     }
     let project_id = comment_rec(&o, "projectId")?;
     let stage_id = comment_rec(&o, "stageId")?;
-    let author = opt_str(&o, "author")?;
-    let author_kind = opt_enum(&o, "authorKind", &["user", "agent"])?;
+    let who = actor::of(&o)?;
     let rid = bound_resource(ctx, &o)?;
     let rec = mutate_task_aux(ctx, &rid, &task_id, |task| {
         let at = now();
         let rec = json!({
             "id": new_uuid(), "taskId": task_id, "projectId": project_id, "stageId": stage_id, "body": body,
-            "author": author.clone().unwrap_or_else(|| "Agent".into()), "authorKind": author_kind.clone().unwrap_or_else(|| "agent".into()),
+            "author": who["name"], "authorKind": who["kind"], "actor": who,
             "createdAt": at, "updatedAt": at,
         });
         task["comments"].as_array_mut().expect("comments").push(rec.clone());
@@ -991,15 +1024,14 @@ fn append_log(ctx: &Ctx, params: Value) -> R {
     let action = opt_str(&o, "action")?;
     let project_id = opt_str(&o, "projectId")?;
     let stage_id = opt_str(&o, "stageId")?;
-    let author = opt_str(&o, "author")?;
-    let author_kind = opt_enum(&o, "authorKind", &["user", "agent"])?;
+    let who = actor::of(&o)?;
     let meta = o.get("meta").filter(|m| !m.is_null()).cloned().unwrap_or(Value::Null);
     let rid = bound_resource(ctx, &o)?;
     let rec = mutate_task_aux(ctx, &rid, &task_id, |task| {
         let rec = json!({
             "id": new_uuid(), "taskId": task_id, "projectId": project_id, "stageId": stage_id,
             "action": action.clone().unwrap_or_else(|| "custom".into()), "message": message,
-            "author": author.clone().unwrap_or_else(|| "Agent".into()), "authorKind": author_kind.clone().unwrap_or_else(|| "agent".into()),
+            "author": who["name"], "authorKind": who["kind"], "actor": who,
             "meta": meta, "createdAt": now(),
         });
         task["log"].as_array_mut().expect("log").push(rec.clone());

@@ -24,6 +24,7 @@ import type { TaskGroups } from "./useTaskGroups";
 import { hasSelectionModifier, TASK_ITEM_TYPE, type TaskSelection } from "./taskSelection";
 import "./task-table.css";
 import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, priorityRank } from "../pages/stages/statusMeta";
+import { AssigneeIcon, AssigneePicker, assigneesOf } from "../pages/stages/AssigneePicker";
 import { startPipelineItem, usePipelineActions } from "../pipelines/pipelineActions";
 
 export interface StatusVisual {
@@ -225,13 +226,14 @@ export function TaskTableView(props: Props) {
   const [resetChangesKey, setResetChangesKey] = useState(0);
   const editCell = useCallback(async (taskId: string, columnId: string, value: unknown) => {
     if (taskId === DRAFT_ROW_ID || !taskById.has(taskId)) return;
-    let patch: { title?: string; status?: Task["status"]; labels?: string[]; priority?: NonNullable<Task["priority"]> | "none" } | null = null;
+    let patch: { title?: string; status?: Task["status"]; labels?: string[]; priority?: NonNullable<Task["priority"]> | "none"; assignee?: Task["assignee"] | null } | null = null;
     if (columnId === "title") patch = { title: String(value ?? "") };
     else if (columnId === "status") {
       const status = statuses.find((entry) => entry.label === value || entry.value === value);
       if (status) patch = { status: status.value };
     } else if (columnId === "labels" && Array.isArray(value)) patch = { labels: value.map(String) };
     else if (columnId === "priority" && PRIORITY_OPTIONS.some((option) => option.value === value)) patch = { priority: value as NonNullable<Task["priority"]> | "none" };
+    else if (columnId === "assignee") patch = { assignee: (value as Task["assignee"] | null) ?? null };
     if (!patch) return;
     try {
       await store.updateTask(taskId, patch);
@@ -248,6 +250,7 @@ export function TaskTableView(props: Props) {
     await onReload();
   }, [store, onReload]);
 
+  const knownAssignees = useMemo(() => assigneesOf(allTasks), [allTasks]);
   const columns = useMemo<ColumnDef<TaskRow>[]>(() => [
     {
       id: "title", header: "Title", accessorKey: "title", width: 380, editable: true, editType: "text",
@@ -342,6 +345,19 @@ export function TaskTableView(props: Props) {
       },
     },
     {
+      id: "assignee", header: "Assignee", accessorFn: (row) => row.assignee?.name ?? "", width: 150, editable: false,
+      cell: ({ row }) => {
+        if (row.draft || row.section) return null;
+        return (
+          <AssigneePicker value={row.assignee} known={knownAssignees} onChange={(assignee) => editCell(row.id, "assignee", assignee)}>
+            <button type="button" className="comp-task-table__assignee" aria-label={`Assignee: ${row.assignee?.name ?? "None"}`}>
+              {row.assignee ? <><AssigneeIcon assignee={row.assignee} /><span className="comp-task-table__assignee-name">{row.assignee.name}</span></> : null}
+            </button>
+          </AssigneePicker>
+        );
+      },
+    },
+    {
       id: "labels", header: "Labels", accessorFn: (row) => row.labels.map((id) => labelsMap[id]?.name ?? "").join(", "), width: 240,
       filterType: "multi-select", filterOptions: labels.map((label) => label.name),
       filterValueFn: (value) => String(value ?? "").split(", ").filter(Boolean),
@@ -364,7 +380,7 @@ export function TaskTableView(props: Props) {
       cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__number">{ticketLabel(ticketPrefix, row.number)}</span>,
     },
     { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask, ticketPrefix]);
+  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask, ticketPrefix, knownAssignees]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
   // A task row anywhere in it, the checkbox column included (its cell has no data-row-key).

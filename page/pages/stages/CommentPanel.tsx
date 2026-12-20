@@ -3,6 +3,7 @@ import { Button, Textarea } from "@rightplace/ui";
 import { Send, Pencil, Trash2, Check, X, MessageSquare, Loader2 } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import {
+  actorLabel,
   listComments,
   addComment as addCommentApi,
   editComment as editCommentApi,
@@ -141,13 +142,13 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange }: C
             >
               <span
                 className={`comp-task-comments__avatar shrink-0 flex items-center justify-center w-6 h-6 rounded-full text-[10px] font-semibold mt-0.5 ${c.authorKind === "agent" ? "bg-blue-500/15 text-blue-500" : "bg-foreground/[0.08]"}`}
-                title={c.author}
+                title={actorLabel(c)}
               >
-                {authorInitial(c.author)}
+                {authorInitial(actorLabel(c))}
               </span>
               <div className="comp-task-comments__body flex-1 min-w-0">
                 <div className="comp-task-comments__meta flex items-center gap-1.5">
-                  <span className="comp-task-comments__author font-medium">{c.author}</span>
+                  <span className="comp-task-comments__author font-medium">{actorLabel(c)}</span>
                   <span className="comp-task-comments__time text-muted-foreground opacity-70 text-[11px]">{relTime(c.createdAt)}</span>
                   {c.updatedAt > c.createdAt && (
                     <span className="comp-task-comments__edited text-muted-foreground opacity-50 text-[10px]">(edited)</span>

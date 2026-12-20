@@ -493,9 +493,46 @@
           "resourceId": {
             "type": "string"
           },
+          "author": {
+            "type": "string",
+            "description": "Who makes the change, for the task's log, until RightPlace passes the caller itself. Defaults to \"Agent\"."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": ["user", "agent"]
+          },
           "input": {
             "type": "object",
             "properties": {
+              "assignee": {
+                "description": "Who the task is assigned to: a person or an agent, or null for nobody.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": ["user", "agent"]
+                      },
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Account id of the person, or the agent's product id (for example claude-code)."
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Name to show, for example \"Claude Code\"."
+                      }
+                    },
+                    "required": ["kind", "id", "name"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "priority": {
                 "type": "string",
                 "enum": ["urgent", "high", "medium", "low", "none"]
@@ -547,9 +584,46 @@
           "taskId": {
             "type": "string"
           },
+          "author": {
+            "type": "string",
+            "description": "Who makes the change, for the task's log, until RightPlace passes the caller itself. Defaults to \"Agent\"."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": ["user", "agent"]
+          },
           "input": {
             "type": "object",
             "properties": {
+              "assignee": {
+                "description": "Who the task is assigned to: a person or an agent, or null for nobody.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": ["user", "agent"]
+                      },
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Account id of the person, or the agent's product id (for example claude-code)."
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Name to show, for example \"Claude Code\"."
+                      }
+                    },
+                    "required": ["kind", "id", "name"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "priority": {
                 "type": "string",
                 "enum": ["urgent", "high", "medium", "low", "none"]
@@ -758,6 +832,10 @@
           "authorKind": {
             "type": "string"
           },
+          "actor": {
+            "type": "object",
+            "description": "Who did it: kind (user or agent) and name; later also accountId, deviceId, via and agent."
+          },
           "createdAt": {
             "type": "number"
           },
@@ -841,6 +919,10 @@
           },
           "authorKind": {
             "type": "string"
+          },
+          "actor": {
+            "type": "object",
+            "description": "Who did it: kind (user or agent) and name; later also accountId, deviceId, via and agent."
           },
           "createdAt": {
             "type": "number"
@@ -962,6 +1044,10 @@
             "authorKind": {
               "type": "string"
             },
+            "actor": {
+              "type": "object",
+              "description": "Who did it: kind (user or agent) and name; later also accountId, deviceId, via and agent."
+            },
             "createdAt": {
               "type": "number"
             },
@@ -1070,6 +1156,10 @@
           "authorKind": {
             "type": "string"
           },
+          "actor": {
+            "type": "object",
+            "description": "Who did it: kind (user or agent) and name; later also accountId, deviceId, via and agent."
+          },
           "meta": {
             "anyOf": [
               {},
@@ -1154,6 +1244,10 @@
             },
             "authorKind": {
               "type": "string"
+            },
+            "actor": {
+              "type": "object",
+              "description": "Who did it: kind (user or agent) and name; later also accountId, deviceId, via and agent."
             },
             "meta": {
               "anyOf": [

@@ -11,9 +11,19 @@ Comments and the activity log are separate, both keyed by `taskId` (the stable
 id from `@rightplace/task.getStage`).
 
 - **Comments** — user-and-agent discussion attached to the task (Linear-style).
-- **Activity log** — a feed of what happened to the task. Title / status / label
-  changes are recorded automatically by the UI; use `appendLog` to add your own
+- **Activity log** — a feed of what happened to the task. Title, status, label,
+  priority, outcome, archive and assignee changes are recorded by `addTask` and
+  `updateTask` themselves, whoever calls them; use `appendLog` to add your own
   entries describing work you did.
+
+Say who you are: pass `"author": "<your name, e.g. Claude Code>"` (and
+`"authorKind": "agent"`, the default) to `addTask`, `updateTask`, `addComment`
+and `appendLog`. Without it the entry says "Agent". Never pass
+`"authorKind": "user"`: that is the person using the app.
+
+Assign a task with `updateTask`:
+`"input": { "assignee": { "kind": "agent", "id": "claude-code", "name": "Claude Code" } }`
+(`kind` `user` for a person; `null` clears it).
 
 ## Record what you did (activity log)
 

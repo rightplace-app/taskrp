@@ -18,7 +18,8 @@ import {
 } from "@rightplace/ui";
 import TipTapEditor, { type EditorViewState } from "../../compat/TipTapEditor.js";
 import { TaskContentEditor, type TaskContentEditorProps } from "./TaskContentEditor";
-import { type Task, type Label } from "../../compat/stageAtoms.js";
+import { type Task, type Label, type TaskAssignee } from "../../compat/stageAtoms.js";
+import { AssigneeIcon, AssigneePicker } from "./AssigneePicker";
 import { STATUS_OPTIONS, STATUS_ICON, STATUS_COLOR, PRIORITY_OPTIONS, PRIORITY_ICON, PRIORITY_CLASS } from "./statusMeta";
 import CommentPanel from "./CommentPanel";
 import LogPanel from "./LogPanel";
@@ -209,6 +210,8 @@ export interface TaskDetailEditorProps {
   ticketOf?: (task: Task) => string | null;
   /** The task's comment count, beside its sub-task progress. */
   commentCount?: number;
+  /** People and agents the board's tickets are already assigned to, offered in the Assignee menu. */
+  knownAssignees?: TaskAssignee[];
 }
 
 export default function TaskDetailEditor({
@@ -249,6 +252,7 @@ export default function TaskDetailEditor({
   onOpenTask,
   ticketOf,
   commentCount = 0,
+  knownAssignees = [],
 }: TaskDetailEditorProps) {
   const { updateTaskUnified } = useBoundStageApi();
   const StatusIcon = STATUS_ICON[task.status] ?? Circle;
@@ -354,6 +358,16 @@ export default function TaskDetailEditor({
                     })}
                   </DropdownMenuContent>
                 </DropdownMenu>
+              </dd>
+              <dt className="comp-task-overview__label">Assignee</dt>
+              <dd className="comp-task-overview__value">
+                <AssigneePicker value={task.assignee} known={knownAssignees}
+                  onChange={async (assignee) => { await updateTaskUnified(projectId, stageId, task.id, { assignee }); reload(); }}>
+                  <button type="button" className={`comp-task-overview__chip${task.assignee ? "" : " comp-task-overview__chip--empty"}`}
+                    aria-label={`Assignee: ${task.assignee?.name ?? "None"}`}>
+                    <AssigneeIcon assignee={task.assignee} />{task.assignee?.name ?? "None"}
+                  </button>
+                </AssigneePicker>
               </dd>
               <dt className="comp-task-overview__label">Labels</dt>
               <dd className="comp-task-overview__value comp-task-overview__labels">

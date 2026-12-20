@@ -1,11 +1,29 @@
 // Resource-bound Task methods own comments and activity in SQLite.
 
+/** Who did it. `via` and `accountId` are set once RightPlace passes the caller of each call. */
+export interface TaskActor {
+  kind: "user" | "agent" | "system" | "applet";
+  name: string;
+  accountId?: string | null;
+  deviceId?: string | null;
+  /** page | ui | cli | mcp | browser | automation | schedule | applet */
+  via?: string;
+  agent?: { product?: string; connectionId?: string; conversation?: string };
+}
+
+/** The name to show for an entry: the actor's, with a note when an agent drove the app's UI. */
+export function actorLabel(entry: { author: string; actor?: TaskActor }): string {
+  const name = entry.actor?.name || entry.author;
+  return entry.actor?.kind === "agent" && entry.actor.via === "ui" ? `${name} (through the app)` : name;
+}
+
 export interface TaskComment {
   id: string;
   taskId: string;
   body: string;
   author: string;
   authorKind: string;
+  actor?: TaskActor;
   createdAt: number;
   updatedAt: number;
 }
@@ -17,6 +35,7 @@ export interface TaskLogEntry {
   message: string;
   author: string;
   authorKind: string;
+  actor?: TaskActor;
   meta?: unknown;
   createdAt: number;
 }
