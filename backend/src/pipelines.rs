@@ -87,6 +87,29 @@ fn record(kind: &str, who: &Author, extra: Value) -> Value {
     r
 }
 
+/// The ticket Log entries for a status (and outcome) change a step makes, written by `who` like a
+/// manual `updateTask` would (owner, 2026-12-19: the Feed and the ticket's Log show pipeline moves).
+/// Nothing when the ticket is not found or nothing changes.
+fn status_log(ctx: &Ctx, board: &Value, task: &str, status: &str, outcome: Option<&str>, who: &Author) -> Res<Vec<Value>> {
+    let Some(node) = relations::nodes(&board["tasks"]).into_iter().find(|n| n.id == task) else {
+        return Ok(Vec::new());
+    };
+    let before = json!({"status": node.status, "outcome": node.outcome});
+    let after = json!({"status": status, "outcome": outcome});
+    if before == after {
+        return Ok(Vec::new());
+    }
+    let options = if outcome.is_some() { relations::load_options(ctx, task)? } else { Vec::new() };
+    let actor = json!({"kind": who.kind, "name": who.name});
+    Ok(actor::changes(&before, &after, &[], &options)
+        .into_iter()
+        .map(|(action, message)| {
+            let rec = actor::entry(task, action, message, &actor);
+            db::stmt("INSERT INTO activity(task_id,id,record) VALUES(?,?,?)", json!([task, rec["id"], rec.to_string()]))
+        })
+        .collect())
+}
+
 /// The pipeline with its steps (derived states) and its latest events.
 fn shape(ctx: &Ctx, board: &Value, id: &str) -> Res<Value> {
     let mut p = pipeline_row(ctx, id)?;
@@ -427,6 +450,9 @@ pub fn start_step(ctx: &Ctx, params: Value) -> R {
                 json!([now, task]),
             ),
         ];
+        if !matches!(relations::nodes(&board["tasks"]).iter().find(|n| n.id == task).map(|n| n.status.as_str()), Some("done" | "canceled")) {
+            writes.extend(status_log(ctx, &board, &task, "in-progress", None, &c.who)?);
+        }
         writes.push(event(ctx, &c.pipeline, record("step_started", &c.who, json!({"stepId": c.step})))?);
         db::commit_with(ctx, entry, writes, None)?;
         shape(ctx, &board, &c.pipeline)
@@ -505,6 +531,7 @@ pub fn pass_step(ctx: &Ctx, params: Value) -> R {
             db::stmt("UPDATE tasks SET status='done',outcome=?,updated_at=? WHERE id=?", json!([outcome, now, task])),
             event(ctx, &c.pipeline, record("step_passed", &c.who, json!({"stepId": c.step, "outcome": outcome})))?,
         ];
+        writes.extend(status_log(ctx, &board, &task, "done", outcome.as_deref(), &c.who)?);
         // Done when every other step is passed, canceled or skipped once this one passed.
         set_in_tree(&mut board["tasks"], &task, "done", outcome.as_deref());
         let ready = relations::readiness(&board["tasks"], &load_relations(ctx)?);
@@ -552,6 +579,9 @@ pub fn fail_step(ctx: &Ctx, params: Value) -> R {
                 "UPDATE tasks SET status='in-progress',outcome=NULL,updated_at=? WHERE id=? AND status='done'",
                 json!([now, task]),
             ));
+            if relations::nodes(&board["tasks"]).iter().any(|n| n.id == task && n.status == "done") {
+                writes.extend(status_log(ctx, &board, &task, "in-progress", None, &c.who)?);
+            }
             set_in_tree(&mut board["tasks"], &task, "in-progress", None);
         }
         writes.push(event(ctx, &c.pipeline, record("went_back", &c.who, json!({"stepId": c.step, "backTo": back, "reason": reason})))?);

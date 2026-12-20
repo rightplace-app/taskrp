@@ -1263,3 +1263,5 @@ mod tests_globals;
 mod tests_relations;
 #[cfg(test)]
 mod tests_dates;
+#[cfg(test)]
+mod tests_feed;
