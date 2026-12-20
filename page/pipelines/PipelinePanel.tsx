@@ -92,7 +92,7 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: Pipeline
         <span className="comp-task-pipeline__state">{STATE_LABEL[state] ?? state}</span>
         {overlay.summary && (
           <span className="comp-task-pipeline__summary">
-            {overlay.summary.steps} steps · {overlay.summary.attempts} attempts{overlay.summary.seconds !== null ? ` · ${formatDuration(overlay.summary.seconds)}` : ""}
+            {overlay.summary.steps} steps{overlay.summary.skipped ? ` · ${overlay.summary.skipped} skipped` : ""} · {overlay.summary.attempts} attempts{overlay.summary.seconds !== null ? ` · ${formatDuration(overlay.summary.seconds)}` : ""}
           </span>
         )}
         <span className="comp-task-pipeline__spacer" />

@@ -55,7 +55,9 @@ describe("pipelineOverlay", () => {
 
   it("sums up a finished pipeline", () => {
     const done = pipelineOverlay(pipeline({ state: "done", ended_at: 100 + 3720 }), 5000, false);
-    expect(done.summary).toEqual({ steps: 5, attempts: 6, seconds: 3720 });
+    // d is skipped and e canceled: they are not counted.
+    expect(done.summary).toEqual({ steps: 3, skipped: 1, attempts: 4, seconds: 3720 });
+    expect(done.counts).toEqual({ passed: 1, total: 3 });
     expect(formatDuration(3720)).toBe("1 h 2 min");
     expect(formatDuration(42)).toBe("42 s");
   });

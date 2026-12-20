@@ -43,7 +43,10 @@ export interface PipelineOverlay {
   /** Motion is drawn: the pipeline runs and the person allows motion. */
   animate: boolean;
   /** Set once the pipeline is done. */
-  summary?: { steps: number; attempts: number; seconds: number | null };
+  /** Steps counted leave out skipped (a branch not taken) and canceled ones. */
+  summary?: { steps: number; skipped: number; attempts: number; seconds: number | null };
+  /** Steps to do (not skipped or canceled) and how many of them passed: "3/3". */
+  counts: { passed: number; total: number };
 }
 
 export function stepIsStalled(step: Pick<PipelineStep, "storedState" | "heartbeatAt">, nowSec: number): boolean {
@@ -90,12 +93,20 @@ export function pipelineOverlay(pipeline: Pipeline, nowSec: number, reducedMotio
     running,
     returns,
     animate: pipeline.state === "running" && !reducedMotion,
+    counts: stepCounts(steps),
   };
   if (pipeline.state === "done") {
     const seconds = pipeline.started_at && pipeline.ended_at ? pipeline.ended_at - pipeline.started_at : null;
-    overlay.summary = { steps: steps.length, attempts: steps.reduce((sum, mark) => sum + mark.attempt, 0), seconds };
+    const done = steps.filter((mark) => mark.state !== "skipped" && mark.state !== "canceled");
+    overlay.summary = { steps: done.length, skipped: steps.filter((mark) => mark.state === "skipped").length, attempts: done.reduce((sum, mark) => sum + mark.attempt, 0), seconds };
   }
   return overlay;
+}
+
+/** Passed of the steps to do: skipped and canceled steps are not counted (owner, 2026-12-19). */
+export function stepCounts(steps: readonly { state: StepState }[]): { passed: number; total: number } {
+  const counted = steps.filter((step) => step.state !== "skipped" && step.state !== "canceled");
+  return { passed: counted.filter((step) => step.state === "passed").length, total: counted.length };
 }
 
 /** The runner chip's text: "Claude Code · working", "Claude Code · no update for 12 min". */

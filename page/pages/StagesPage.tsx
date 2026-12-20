@@ -69,7 +69,7 @@ import { PipelinePanel } from "../pipelines/PipelinePanel";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
 import { OutcomePicker } from "../pipelines/OutcomePicker";
 import { PipelineActionsContext, startPipelineItem, usePipelineActions, type PipelineActions } from "../pipelines/pipelineActions";
-import { stepIsStalled } from "../graph/pipelineOverlay";
+import { stepCounts, stepIsStalled } from "../graph/pipelineOverlay";
 import { TaskRelationsSection } from "./stages/TaskRelationsSection";
 import type { PipelineSidebar } from "../table/useTaskGroups";
 import type { PipelineSidebarRow } from "../table/task-host-sidebar";
@@ -2144,7 +2144,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       const backTo = last?.kind === "went_back" && last.backTo ? full?.steps.find((step) => step.stepId === last.backTo) : undefined;
       const backIndex = backTo && full ? [...full.steps].sort((a, b) => a.rank - b.rank).indexOf(backTo) + 1 : 0;
       return {
-        id: row.id, title: row.title, state: row.state, stepCount: row.stepCount, passedCount: row.passedCount,
+        id: row.id, title: row.title, state: row.state,
+        // Skipped (a branch not taken) and canceled steps are not counted: 3/3, not 3/4.
+        ...(full ? (({ passed, total }) => ({ stepCount: total, passedCount: passed }))(stepCounts(full.steps)) : { stepCount: row.stepCount, passedCount: row.passedCount }),
         ...(row.currentStep ? { currentTitle: row.currentStep.title, runner: row.currentStep.runner, progress: row.currentStep.progress } : {}),
         ...(running && stepIsStalled(running, nowSec) ? { stalled: true } : {}),
         ...(backIndex > 0 && row.state === "running" ? { note: `Went back to step ${backIndex}` } : {}),

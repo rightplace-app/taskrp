@@ -468,7 +468,7 @@ function Graph(props: TaskGraphViewProps) {
         </Panel>
         {overlay?.summary && (
           <Panel position="top-right" className="comp-task-graph__summary">
-            <Check size={13} /> {overlay.title}: {overlay.summary.steps} steps, {overlay.summary.attempts} attempts
+            <Check size={13} /> {overlay.title}: {overlay.summary.steps} steps{overlay.summary.skipped ? `, ${overlay.summary.skipped} skipped` : ""}, {overlay.summary.attempts} attempts
             {overlay.summary.seconds !== null && <>, {formatDuration(overlay.summary.seconds)}</>}
           </Panel>
         )}
