@@ -1,12 +1,12 @@
 # Feed: one stream of what happened on the board
 
-Status: design, not implemented (2026-12-19). Owner order: a sidebar item **Feed**, directly above
+Status: design, not implemented (2026-12-19; owner decisions applied the same day). Owner order: a sidebar item **Feed**, directly above
 **All tasks**, that shows the board's Log entries (status and other changes) and new Comments in
-one stream; the Task skills teach agents to post a progress comment whenever they work on a ticket
+one stream; the Task skills teach agents to post a comment with each meaningful result or blocker when they work on a ticket
 and to make their state changes through the methods that write the Log.
 
-Owner decisions needed are collected in [Decisions](#decisions-for-the-owner) (D1-D6). Each has a
-recommendation; the rest of this document assumes the recommendation.
+The owner's decisions are in [Decisions](#decisions-owner-2026-12-19). The Feed works like a
+social media timeline: there is **no read/unread tracking** and no unread count.
 
 ## 1. What exists today (traced)
 
@@ -28,7 +28,7 @@ Facts that shape the design:
 - **Pipelines change ticket status without a Log entry.** `startStep`, `passStep` and `failStep`
   run `UPDATE tasks SET status=...` directly (`pipelines.rs` around lines 426, 505, 552); the
   ticket's Log never says "changed status to Done" for a pipeline step. The pipeline event is the
-  only record. (See D4.)
+  only record. (Owner: pipelines will write the Log too; see the Decisions.)
 - Every write ends in `commit_with` → `notify_stage_updated`, which emits
   `@rightplace/task.updated`; Core also sends `ctx.sdk.dataChanges` after any successful `:write`
   method on the Resource, including calls through `rprp execute` and MCP.
@@ -72,17 +72,11 @@ By time descending, ties by `id` descending. Times come from the writing device'
 items from another device sort by their own time (a skewed clock can place an item a little out of
 order; accepted).
 
-### New / unread
+### No read state
 
-- **Unread** = items after the Feed's seen mark that were not made by the person on this device
-  (v1: `actor.kind != "user"`; once Core passes `accountId`, "not by my account"). This matches the
-  comment badge rule in `commentSummaries`.
-- The seen mark is per device (D1): it moves to the newest item's time when the person leaves the
-  Feed or after the Feed has been visible for 2 seconds with the top of the list on screen.
-- In the list: a dot at the row's start for unread rows, and a "New" divider line above the first
-  read row. In the sidebar: the Feed row's trailing text is the unread count (empty when 0).
-- Opening a ticket from a comment item calls `markRead` for that ticket as the detail panel does
-  today, so the card's comment badge clears too.
+The Feed is a timeline: it keeps no read/unread marks, no "New" divider and no count (owner,
+2026-12-19). Opening a ticket from a comment item still calls `markRead` for that ticket as the
+detail panel does today (the card's existing comment badge is unchanged).
 
 ### Filters
 
@@ -128,8 +122,7 @@ state like the table's other view settings (no new stored format).
                "comment": { "body": "...", "edited": false },          // kind comment
                "log": { "action": "status", "message": "changed status to Review" }, // kind log
                "pipeline": { "id": "...", "title": "...", "event": "step_passed", "stepId": "...", "stepRank": 3, "reason": null } } ],
-  "next": { "at": 0, "id": "..." } | null,
-  "seenAt": 0, "unread": 3 }
+  "next": { "at": 0, "id": "..." } | null }
 ```
 
 One SQL query over the existing tables, `UNION ALL` of the three sources, each projecting
@@ -145,33 +138,20 @@ apply here), `WHERE (at, id) < (before.at, before.id)`, `ORDER BY at DESC, id DE
 (the extra row says whether `next` exists). Actor filters use `json_extract(record,'$.actor.kind')`
 with the `authorKind` fallback. Records are shaped by the existing `shape_comment` / `shape_log`.
 
-`unread` and `seenAt` come from the device DB (D1) with one `count(*)` over the same union with
-`at > seenAt` and the not-mine rule, capped at 99 ("99+").
-
-### `markFeedSeen` (`:write`, device DB only)
-
-`{ "resourceId", "at" }` → `{ "seenAt" }`. Writes only this device's database, never the synced
-board; it does not move backwards.
-
-### Sidebar count
-
-`feedUnread { resourceId }` → `{ "unread", "seenAt" }`: the count query alone, read with the
-sidebar's other counts so the badge shows while the Feed is closed.
-
 ### Performance
 
 A 250-ticket board with long logs is in the order of 250 × 40 log rows + comments ≈ 10-15k rows.
 The union scans them with `json_extract` per row: a few to tens of milliseconds in SQLite, once
-per page read, well inside one method call. v1 adds **no index** (D3). The implementation measures
-`listFeed` on the owner's board (read-only) and on a generated 250-ticket × 100-entry fixture; if a
-page read is over 50 ms, add expression indexes on the record time (an additive migration, owner
-approval first).
+per page read, well inside one method call. v1 adds **no index** (an index is a lookup table that
+SQLite keeps so it can find rows by time without reading all of them; not needed at this size).
+The implementation measures `listFeed` on a generated 250-ticket × 100-entry fixture; only if a
+page read is over 50 ms is an index proposed (an additive migration, owner approval first).
 
 ### Sync
 
 Comments, activity, tasks and pipeline tables are already in the synced board database, so items
-from other devices appear in the Feed after their sync lands. The Feed writes nothing to the board
-(the seen mark is device-only), so it cannot add to sync conflicts. A synced change refreshes the
+from other devices appear in the Feed after their sync lands. The Feed writes nothing at all, so it
+cannot add to sync conflicts. A synced change refreshes the
 open Feed the same way it refreshes the open table today (whatever re-reads the board re-reads the
 Feed: same subscription).
 
@@ -189,13 +169,13 @@ at the top; clicking it scrolls up. While the person is at the top, new items ap
 ## 5. Agent guidance (skill text)
 
 Goal: every time an agent works on a ticket, the Feed tells the person (a) what state the ticket is
-in, through Log entries the backend writes from status changes, and (b) how far the agent got, in
-one comment per work session. No comment per small step.
+in, through Log entries the backend writes from status changes, and (b) the meaningful results and
+blockers, in comments. No comment per small step.
 
 ### 5.1 `skills/manage-task-activity.md`: new section after "Two surfaces"
 
 ```markdown
-## Report your progress (comments) and state (status)
+## Report results and blockers (comments) and state (status)
 
 The board's Feed shows every ticket's comments and Log in one stream. The person reads it to see
 what you did, so follow these rules whenever you work on a ticket:
@@ -205,20 +185,20 @@ what you did, so follow these rules whenever you work on a ticket:
 `done` when it is finished and verified. The backend writes the Log entry ("changed status to
 Review") with your name; do not also `appendLog` it.
 
-**Progress goes in one comment per work session.** Post an `addComment` on the ticket:
-- when you stop working on it (finished, handed over, or your turn ends), and
-- when you are blocked or need the person, and
-- in long work, at a real milestone, at most about once every 30 minutes.
-Do not comment for each command, file or test run. One comment, edited, is better than several:
-if your last comment on this ticket is from this session and less than 30 minutes old, update it
-with `editComment` instead of adding another.
+**Comments are for results and blockers only.** Post an `addComment` on the ticket when you have
+- a meaningful **result**: something finished, decided or found that the person should know
+  (what changed, commit sha or file, what is left), or
+- a **blocker**: you cannot go on without something; say what you need from whom.
+Do not comment that you started, for each command, file or test run, or to restate a status
+change. No result and no blocker means no comment.
 
 Write it for the person, short, in this shape:
 
-    **Progress** — <one line: where it stands>
-    - Done: <what changed; commit sha or file, if any>
-    - Next: <what is left, or "nothing">
-    - Blocked: <only if blocked: what you need from whom>
+    **Result** — <one line: what came out of the work>
+    - Changed: <what; commit sha or file, if any>
+    - Left: <what is still open, or "nothing">
+
+    **Blocked** — <what stops you> · Needs: <what, from whom>
 
 Always pass `"author":"<your product name, e.g. Claude Code>"` and `"authorKind":"agent"`.
 
@@ -236,15 +216,15 @@ panel and Feed) shows the new entry at once."
 ```markdown
 Changing `status` writes the ticket's Log entry with your `author`, and the Feed shows it. Move
 the status as the work moves (`in-progress` → `review` / `done`) rather than describing it in a
-comment; report how far you got with one progress comment (skill `manage-task-activity`).
+comment; comment only for a meaningful result or a blocker (skill `manage-task-activity`).
 ```
 
 ### 5.3 `skills/run-task-pipeline.md`: "Run it", step 4
 
 ```markdown
-   After `passStep` or `failStep`, post one progress comment on the step's ticket (skill
-   `manage-task-activity`): what the step did and its result (for `failStep`, the reason and
-   what the rerun will change). `reportStep` messages are live status only; they do not appear in
+   After `passStep` or `failStep`, post one result comment on the step's ticket when the step
+   produced a meaningful result (skill `manage-task-activity`): what came out (for `failStep`,
+   the reason and what the rerun will change). A blocker gets a Blocked comment. `reportStep` messages are live status only; they do not appear in
    the Feed.
 ```
 
@@ -260,7 +240,7 @@ reading every ticket's Log.
 ### Sidebar
 
 In `VIEWS_BLOCK`, a new first item: `{ id: "feed", label: "Feed", icon: "Activity", trailing:
-unread > 0 ? String(min(unread, 99)) : "" }`, so the order is **Feed, All tasks, Archive**, then
+no trailing count }`, so the order is **Feed, All tasks, Archive**, then
 Pipelines and Groups. `isView` learns `FEED = "feed"`; selecting it shows the Feed in the main area
 (the table, Board, Graph, Calendar and Gantt view tabs are hidden while the Feed is shown; the
 detail panel works as from the table).
@@ -272,10 +252,9 @@ detail panel works as from the table).
 │ comp-task-feed__toolbar  [All|Comments|Changes|Pipelines] Group ▾ Who ▾ │  var(--toolbar-height)
 ├──────────────────────────────────────────────────────────────────────────┤
 │ Today                                         comp-task-feed__day       │
-│ ● (C) Claude Code  commented on  [TASK-41 Feed design]          12:04   │  comp-task-feed__row--unread
-│       **Progress** — design written, ticket made …                      │  comp-task-feed__body
-│ ● (C) Claude Code  · [TASK-41] · 3 changes ▸    changed status… 11:58   │  comp-task-feed__row--burst
-│ ───────────── New ─────────────                comp-task-feed__divider   │
+│   (C) Claude Code  commented on  [TASK-41 Feed design]          12:04   │  comp-task-feed__row
+│       **Result** — design written, ticket made …                        │  comp-task-feed__body
+│   (C) Claude Code  · [TASK-41] · 3 changes ▸    changed status… 11:58   │  comp-task-feed__row--burst
 │   (R) Ryan        changed status to Done  [TASK-38 …]           09:12   │
 │   ⎇  Claude Code  passed step 3 of Release 0.4 · [TASK-35]      08:40   │  comp-task-feed__row--pipeline
 │ Yesterday                                                               │
@@ -285,8 +264,8 @@ detail panel works as from the table).
 - Rows use `@rightplace/ui` primitives (rule 5) and the same avatar/agent mark the Log panel uses
   (`actorLabel`, agent mark for `kind: "agent"`, "(through the app)" for `via: "ui"`).
 - BEM classes on every element (rule 6): `comp-task-feed`, `__toolbar`, `__list`, `__day`,
-  `__row`, `__row--unread`, `__row--burst`, `__row--pipeline`, `__actor`, `__verb`, `__ticket`,
-  `__time`, `__body`, `__divider`, `__new-pill`, `__empty`.
+  `__row`, `__row--burst`, `__row--pipeline`, `__actor`, `__verb`, `__ticket`,
+  `__time`, `__body`, `__new-pill`, `__empty`.
 - Default text size (rule 10); secondary text (time, verb) at `opacity-70` minimum (rule 11);
   hover and selection backgrounds change instantly, no transition (rule 12); no monospace, ticket
   numbers in the default font (rule 13); toolbar height `var(--toolbar-height)` (rule 15).
@@ -299,37 +278,23 @@ detail panel works as from the table).
 
 ## 7. Implementation outline (for the ticket)
 
-1. Backend: `listFeed`, `feedUnread`, `markFeedSeen` in a new `backend/src/feed.rs`; manifest
-   entries in `applet.json` (`listFeed` / `feedUnread` `:read`, `markFeedSeen` `:write`); tests in
+1. Backend: `listFeed` in a new `backend/src/feed.rs`; manifest entry in `applet.json`
+   (`listFeed` `:read`); tests in
    `backend/src/tests_feed.rs` (three sources merged and ordered, keyset paging without gaps or
-   repeats at equal times, filters, progress excluded, unread rule, seen mark never moves back).
-2. D4 (if approved): pipelines write the ticket Log entry for the status changes they make, with
+   repeats at equal times, filters, progress excluded).
+2. Pipelines write the ticket Log entry for the status changes they make, with
    the step's actor (`actor::entry`), in the same commit.
-3. Page: sidebar item, `FeedView`, bursts and day headers, filters, unread, open-at-entry in the
+3. Page: sidebar item, `FeedView`, bursts and day headers, filters, open-at-entry in the
    detail panel (Comment/Log tab focus by entry id), `useAppletQuery` + `@rightplace/task.updated`.
 4. Skills: the text in section 5.
 5. Verify in the app (rule 47): with the Feed open, `rprp execute` an `addComment` and an
-   `updateTask` status change on a fixture board and see both appear without reload, the badge
-   count, the burst fold, the click to the comment; measure `listFeed` on a 250-ticket fixture.
+   `updateTask` status change on a fixture board and see both appear without reload, the burst fold, the click to the comment; measure `listFeed` on a 250-ticket fixture.
 
-## Decisions for the owner
+## Decisions (owner, 2026-12-19)
 
-- **D1. Where the Feed's "seen" mark is kept** (new stored format, device-only).
-  (a) **Recommended**: a one-row table `feed_seen(seen_at)` in the device database (next to
-  `read_marks`; never synced, never seen by collaborators). (b) No stored mark: "new" means new
-  since the Feed was opened in this session; no sidebar badge after a restart. (c) A row in
-  `read_marks` under a reserved id (no new table, but mixes meanings).
-- **D2. Pipeline events in the Feed.** (a) **Recommended**: yes, except `progress`. (b) Yes,
-  including the latest `progress` per step. (c) No pipeline events.
-- **D3. Index for the Feed's time order.** (a) **Recommended**: no index in v1; measure; add an
-  additive index migration only if a page read is over 50 ms (asked again then). (b) Add expression
-  indexes now.
-- **D4. Pipeline status changes write the ticket Log.** Today a step's start/pass/send-back changes
-  the ticket's status with no Log entry. (a) **Recommended**: yes, write the Log entry too (no new
-  format; the ticket's Log becomes complete and the Feed shows "changed status to Done" and "passed
-  step 3", folded into one burst). (b) No, the pipeline event is enough.
-- **D5. Progress comment cadence for agents.** (a) **Recommended**: one comment per work session
-  (stop, blocked, handover) plus milestones at most every ~30 min, editing its own recent comment
-  instead of stacking. (b) A comment at every status change as well.
-- **D6. Sidebar badge.** (a) **Recommended**: unread count on the Feed row. (b) A dot only.
-  (c) Nothing.
+- **Read state**: none. The Feed is a timeline like social media; no seen mark, no unread dot, no
+  "New" divider, no count in the sidebar. (No new stored format results from the Feed.)
+- **Pipeline events**: in the Feed (without the frequent `progress` reports).
+- **Index**: none in v1 (explained in Performance); proposed only if measurement shows it is needed.
+- **Pipeline status changes write the ticket Log**: yes (implementation step 2).
+- **Agent comments**: only meaningful results and blockers (section 5.1).
