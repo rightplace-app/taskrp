@@ -122,13 +122,13 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: Pipeline
               <button type="button" className="comp-task-pipeline__step-title" title={task?.title} onClick={() => onOpenTask(mark.taskId)}>
                 {task?.title ?? pipeline.steps.find((step) => step.stepId === mark.stepId)?.title ?? "A removed ticket"}
               </button>
-              {running && <div className={`comp-task-pipeline__runner${mark.state === "stalled" ? " is-stalled" : ""}`}>{runnerChip(mark)}</div>}
+              {running && <div className={`comp-task-pipeline__runner${mark.state === "stalled" ? " is-stalled" : ""}`} title={runnerChip(mark)}>{runnerChip(mark)}</div>}
               {running && mark.progress && <div className="comp-task-pipeline__progress" title={mark.progress}>{mark.progress}</div>}
               {back?.reason && mark.state === "pending" && <div className="comp-task-pipeline__went-back" title={back.reason}><RotateCcw size={11} /> {back.reason}</div>}
               <div className="comp-task-pipeline__step-actions">
                 {live && mark.state === "pending" && stepReady(mark.stepId) && !overlay.running && <Button size="xs" variant="outline" onClick={() => run(api.startStep(pipeline.id, mark.stepId))}>Start</Button>}
-                {running && <Button size="xs" onClick={() => void pass(mark)}>Pass</Button>}
-                {running && <Button size="xs" variant="ghost" onClick={() => setFailing(mark)}>Fail</Button>}
+                {running && <Button size="xs" title="This step is finished: its ticket goes to Done and the pipeline moves on to the next step" onClick={() => void pass(mark)}>Mark done</Button>}
+                {running && <Button size="xs" variant="ghost" title="This step did not work: choose the step to redo from; the steps from there to this one start again" onClick={() => setFailing(mark)}>Send back</Button>}
               </div>
             </li>
           );
@@ -153,11 +153,11 @@ function FailStepDialog({ mark, steps, titleOf, onClose, onFail }: {
   const [backTo, setBackTo] = useState(mark.stepId);
   const [reason, setReason] = useState("");
   return (
-    <Modal open onClose={onClose} size="sm" aria-label="Fail step">
-      <Modal.Header>Fail step {mark.index}</Modal.Header>
+    <Modal open onClose={onClose} size="sm" aria-label="Send back">
+      <Modal.Header>Send step {mark.index} back</Modal.Header>
       <Modal.Body className="comp-task-pipeline__fail">
         <label className="comp-task-pipeline__field">
-          <span>Go back to</span>
+          <span>Redo from</span>
           <Select value={backTo} onValueChange={setBackTo}>
             <SelectTrigger size="sm"><SelectValue /></SelectTrigger>
             <SelectContent size="sm">
@@ -173,7 +173,7 @@ function FailStepDialog({ mark, steps, titleOf, onClose, onFail }: {
       </Modal.Body>
       <Modal.Footer>
         <Button variant="outline" size="lg" className="flex-1" onClick={onClose}>Cancel</Button>
-        <Button size="lg" className="flex-1" disabled={!reason.trim()} onClick={() => onFail(backTo, reason.trim())}>Fail and go back</Button>
+        <Button size="lg" className="flex-1" disabled={!reason.trim()} onClick={() => onFail(backTo, reason.trim())}>Send back</Button>
       </Modal.Footer>
     </Modal>
   );
