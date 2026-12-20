@@ -10,7 +10,7 @@ import { useBoundStageApi } from "../../compat/useBoundStageApi";
 
 import type { ComponentProps, ReactNode } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { X, Circle, Plus, Pencil, MessageSquare, ListTree, CalendarDays, Flag } from "lucide-react";
+import { X, Circle, Plus, Pencil, MessageSquare, ListTree, CalendarDays, Flag, Copy } from "lucide-react";
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator,
@@ -319,6 +319,16 @@ export default function TaskDetailEditor({
           {/* Overview tab — the task's properties, related tasks and progress (owner, 2026-12-19, layout B) */}
           <TabsContent value="overview" className={`${DETAIL_TAB_CONTENT_CLASS} comp-task-overview`}>
             <dl className="comp-task-overview__props">
+              {ticketId && (
+                <>
+                  <dt className="comp-task-overview__label">ID</dt>
+                  <dd className="comp-task-overview__value">
+                    <button type="button" className="comp-task-overview__chip comp-task-overview__ticket-id" title="Copy ticket number" onClick={onCopyTicketId}>
+                      {ticketId}<Copy size={12} className="comp-task-overview__copy-icon" />
+                    </button>
+                  </dd>
+                </>
+              )}
               <dt className="comp-task-overview__label">Status</dt>
               <dd className="comp-task-overview__value">
                 <DropdownMenu>

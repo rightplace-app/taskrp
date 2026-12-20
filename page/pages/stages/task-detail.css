@@ -154,3 +154,8 @@
 .comp-task-overview__row-title.is-finished { color: var(--muted-foreground); text-decoration: line-through; }
 .comp-task-date--overdue { color: var(--color-red-500, #ef4444); }
 .comp-task-date__day--selected:hover { background: var(--primary); }
+
+/* The ticket number row: a click copies it; the copy mark shows on hover. */
+.comp-task-overview__ticket-id { font-variant-numeric: tabular-nums; }
+.comp-task-overview__copy-icon { color: var(--muted-foreground); visibility: hidden; }
+.comp-task-overview__ticket-id:hover .comp-task-overview__copy-icon { visibility: visible; }
