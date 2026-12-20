@@ -4,6 +4,7 @@ import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
 import type { SidebarFoldersResult } from "../compat/sidebarFolders";
 import { ALL_TASKS } from "./buildRows";
 import { ARCHIVE } from "./archive";
+import { FEED } from "../feed/feedApi";
 import { groupStrings } from "./groupStrings";
 
 export const VIEWS_BLOCK = "task-views";
@@ -51,7 +52,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 }
 
 export interface GroupSidebarInput {
-  /** "All tasks" and "Archive" first, then the default group and the user's groups. */
+  /** "Feed", "All tasks" and "Archive" first, then the default group and the user's groups. */
   items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
@@ -65,7 +66,7 @@ export interface GroupSidebarInput {
   pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean };
 }
 
-const isView = (id: string) => id === ALL_TASKS || id === ARCHIVE;
+const isView = (id: string) => id === FEED || id === ALL_TASKS || id === ARCHIVE;
 /** The group's ring: done (green), review (yellow) and in progress (blue) arcs clockwise from the
  *  top; `value` is the done count for a host that draws one arc. An empty group is an empty ring. */
 function ringOf(item: GroupSidebarInput["items"][number]) {
@@ -80,6 +81,8 @@ function ringOf(item: GroupSidebarInput["items"][number]) {
 
 const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
   if (isView(item.id)) {
+    // The Feed is a stream, not a set of tasks: no count.
+    if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity" };
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
   }
   // A group: done of all as a ring in the icon slot and "done/total" on the right (a host without

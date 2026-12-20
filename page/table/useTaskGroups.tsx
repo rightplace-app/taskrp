@@ -1,7 +1,7 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Archive, Copy, Folder, Layers, Play, Rows3 } from "lucide-react";
+import { Activity, Archive, Copy, Folder, Layers, Play, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
@@ -15,6 +15,7 @@ import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
 import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, PIPELINES_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
+import { FEED } from "../feed/feedApi";
 import type { GroupStore } from "./GroupStore";
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
@@ -24,6 +25,8 @@ export interface TaskGroups {
   group: string;
   /** Archive is shown: archived tasks only, nothing new is added there. */
   archive: boolean;
+  /** The Feed is shown instead of the tasks. */
+  feed: boolean;
   groupsState: GroupsState;
   groupStore?: GroupStore;
   /** The tasks of the selected group (a subtask follows its root). */
@@ -90,6 +93,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   // Counts leave archived tasks out; Archive counts the archived tasks with their subtasks.
   const activeTasks = useMemo(() => withoutArchived(allTasks), [allTasks]);
   const groupItems = useMemo<RailItem[]>(() => [
+    { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true },
     { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
     ...listGroups(groupsState).map((entry) => ({
@@ -104,11 +108,11 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
 
   const inGroup = useCallback((tasks: Task[]) => (
-    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group, groupsState) as Task[]
+    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED ? ALL_TASKS : group, groupsState) as Task[]
   ), [group, groupsState]);
   const groupFor = useCallback((afterId: string | null) => {
     const assigned = afterId ? groupsState.assignment[afterId] : undefined;
-    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE ? group : undefined);
+    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE && group !== FEED ? group : undefined);
     return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
   }, [group, groupsState]);
 
@@ -237,5 +241,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     </nav>
   );
 
-  return { group, archive: group === ARCHIVE, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail, select: selectGroup };
+  return { group, archive: group === ARCHIVE, feed: group === FEED, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail, select: selectGroup };
 }

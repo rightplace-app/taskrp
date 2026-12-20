@@ -1,0 +1,11 @@
+/* The Feed (docs/feed-design.md, mockup docs/mockups/feed-mockup.html). Comments are cards; Log
+   entries are plain lines with no panel and no actions. No transitions (rule 12). */
+.comp-task-feed { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; }
+.comp-task-feed__toolbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none; overflow: hidden; white-space: nowrap; }
+.comp-task-feed__scroll { flex: 1; min-height: 0; overflow: auto; }
+.comp-task-feed__list { max-width: 640px; margin: 0 auto; padding: 12px 16px 64px; }
+.comp-task-feed__empty { padding: 48px 0; text-align: center; }
+.comp-task-feed__empty-title { font-weight: 600; }
+.comp-task-feed__empty-text, .comp-task-feed__error { opacity: 0.75; }
+.comp-task-feed__log { display: flex; width: 100%; text-align: left; gap: 8px; padding: 4px; border-radius: 6px; }
+.comp-task-feed__log:hover { background: color-mix(in srgb, currentColor 6%, transparent); }

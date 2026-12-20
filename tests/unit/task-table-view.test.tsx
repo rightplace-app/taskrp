@@ -143,12 +143,13 @@ describe("Task table view", () => {
   it("lists All tasks and the default group Tasks, each with the task count including subtasks", async () => {
     await show();
     const lists = Array.from(host.querySelectorAll(".comp-task-table__list"));
-    expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["All tasks", "Archive", "Tasks"]);
-    expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent)).toEqual(["4", "0", "4"]);
-    expect(lists[0].getAttribute("aria-current")).toBe("page");
+    expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["Feed", "All tasks", "Archive", "Tasks"]);
+    // The Feed is a stream: no count.
+    expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent ?? null)).toEqual([null, "4", "0", "4"]);
+    expect(lists[1].getAttribute("aria-current")).toBe("page");
     // A group shows done of all as a ring beside its count; the views do not.
-    expect(lists.map((el) => el.querySelector(".comp-task-table__progress")?.getAttribute("aria-valuenow") ?? null)).toEqual([null, null, "1"]);
-    expect(lists[2].querySelector(".comp-task-table__progress title")?.textContent).toBe("1 of 4 done (25%)");
+    expect(lists.map((el) => el.querySelector(".comp-task-table__progress")?.getAttribute("aria-valuenow") ?? null)).toEqual([null, null, null, "1"]);
+    expect(lists[3].querySelector(".comp-task-table__progress title")?.textContent).toBe("1 of 4 done (25%)");
   });
 
   it("files a group in a folder from the app sidebar and shows folders as headings in the rail", async () => {
@@ -159,7 +160,7 @@ describe("Task table view", () => {
     };
     await show({ store: { ...store, groups: groupStore } });
     expect(Array.from(host.querySelectorAll(".comp-task-table__folder, .comp-task-table__list")).map((el) => el.querySelector(".comp-task-table__list-name")?.textContent))
-      .toEqual(["All tasks", "Archive", "Work", "Later", "Tasks"]);
+      .toEqual(["Feed", "All tasks", "Archive", "Work", "Later", "Tasks"]);
     await act(async () => { ui.sidebar!.onAction({ type: "drop", blockId: "task-groups", targetId: "rp-folder:f1", ids: ["tasks"] } as never, {} as never); });
     expect(changeFolders).toHaveBeenCalledWith({ type: "moveItems", ids: ["tasks"], folderId: "f1" });
     // A folder is never the selected group.
@@ -362,7 +363,7 @@ describe("group actions (only when the store offers groups)", () => {
     await show();
     expect(host.querySelector(".comp-task-table__group-add")).toBeNull();
     expect(host.querySelector(".comp-task-table__group-hint")).toBeNull();
-    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks"]);
+    expect(listNames()).toEqual(["Feed", "All tasks", "Archive", "Tasks"]);
   });
 
   it("creates a root task in the selected group in one call", async () => {
@@ -377,7 +378,7 @@ describe("group actions (only when the store offers groups)", () => {
     await show();
     await click2(host.querySelector(".comp-task-table__group-add")!);
     // the new group is being renamed: its name is an input, not text
-    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks"]);
+    expect(listNames()).toEqual(["Feed", "All tasks", "Archive", "Tasks"]);
     expect((host.querySelector(".comp-task-table__group-input") as HTMLInputElement).value).toBe("New group");
     expect(host.querySelector(".comp-task-table__group-input")).not.toBeNull();
     expect(ui.writes).toContainEqual(["rp:stageTableGroup:res-1", "g1"]);
@@ -391,7 +392,7 @@ describe("group actions (only when the store offers groups)", () => {
     input.value = "Design";
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(groupStore.state().groups).toEqual([{ id: "g1", title: "Design" }]);
-    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks", "Design"]);
+    expect(listNames()).toEqual(["Feed", "All tasks", "Archive", "Tasks", "Design"]);
     expect(host.querySelector(".comp-task-table__group-input")).toBeNull();
   });
 
@@ -430,7 +431,7 @@ describe("group actions (only when the store offers groups)", () => {
       title: "Delete group “Design”?", description: "Its tasks move to “Tasks”. No task is deleted.", confirmLabel: "Delete group", cancelLabel: "Cancel",
     }));
     expect(groupStore.state().groups).toEqual([]);
-    expect(listNames()).toEqual(["All tasks", "Archive", "Tasks"]);
+    expect(listNames()).toEqual(["Feed", "All tasks", "Archive", "Tasks"]);
     expect(counts()).toEqual(["4", "0", "4"]);
     // the deleted group was the selected one: the view falls back to All tasks, so every task shows
     expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
@@ -463,7 +464,7 @@ describe("group actions (only when the store offers groups)", () => {
     expect(items.filter((item) => item.label).map((item) => item.label)).toEqual(["Copy context", "Delete group"]);
     await act(async () => { await items.find((item) => item.label === "Delete group")!.onAction(); });
     expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete group “Tasks”?", description: "Its tasks move to “Design”. No task is deleted." }));
-    expect(listNames()).toEqual(["All tasks", "Archive", "Design"]);
+    expect(listNames()).toEqual(["Feed", "All tasks", "Archive", "Design"]);
     expect(counts()).toEqual(["4", "0", "4"]);
     expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
     expect(store.deleteTask).not.toHaveBeenCalled();

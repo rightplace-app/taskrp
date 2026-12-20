@@ -13,6 +13,8 @@ export interface RailItem {
   review?: number;
   inProgress?: number;
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
+  /** No count on the right (the Feed). */
+  noCount?: boolean;
   /** "All tasks" and "Archive": shown above the Groups heading. */
   view?: boolean;
   /** A folder of groups: a heading over the groups it holds, not a row to select. */
@@ -97,7 +99,7 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
               ? <RenameInput initial={item.label} onCommit={(title) => actions.onRenameCommit(item.id, title)} onCancel={actions.onRenameCancel} />
               : <span className="comp-task-table__list-name">{item.label}</span>}
             {item.done !== undefined && item.count > 0 && <ProgressRing value={item.done} max={item.count} />}
-            <span className="comp-task-table__count">{item.count}</span>
+            {!item.noCount && <span className="comp-task-table__count">{item.count}</span>}
           </button>
           )}
         </div>

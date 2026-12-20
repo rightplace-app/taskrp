@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_TASKS } from "../../page/table/buildRows";
+import { FEED } from "../../page/feed/feedApi";
 import { buildGroupSidebarModel, GROUPS_BLOCK, VIEWS_BLOCK } from "../../page/table/task-host-sidebar";
 
 const items = [
@@ -18,6 +19,13 @@ describe("buildGroupSidebarModel", () => {
       content: { id: GROUPS_BLOCK, selected: ["g1"], items: [{ id: "default", trailing: "1" }, { id: "g1", trailing: "2" }] },
     });
     expect(model.editing).toBeUndefined();
+  });
+
+  it("shows the Feed first among the views, with no count, and selects it as a view", () => {
+    const withFeed = [{ id: FEED, label: "Feed", count: 0 }, ...items];
+    const model = buildGroupSidebarModel({ items: withFeed, selected: FEED, canAdd: true, renamingId: null, error: null });
+    expect(model.body[0]).toMatchObject({ id: VIEWS_BLOCK, selected: [FEED], items: [{ id: FEED, label: "Feed", icon: "Activity" }, { id: ALL_TASKS, trailing: "3" }] });
+    expect((model.body[0] as { items: { trailing?: string }[] }).items[0].trailing).toBeUndefined();
   });
 
   it("puts a divider after the views and one before Groups, with Pipelines between when offered", () => {

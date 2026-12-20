@@ -71,6 +71,7 @@ import { TaskGraphView } from "../graph/TaskGraphView";
 import { usePipelines } from "../pipelines/usePipelines";
 import { pipelineTasks } from "../pipelines/pipelineTasks";
 import { PipelinePanel } from "../pipelines/PipelinePanel";
+import { FeedView } from "../feed/FeedView";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
 import { OutcomePicker } from "../pipelines/OutcomePicker";
 import { SubtaskPicker } from "../pipelines/SubtaskPicker";
@@ -2165,6 +2166,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
   }), [pipelineRows, pipelines]);
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
+  /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */
+  const feedShown = taskGroups.feed && !pipelines.selected;
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   // Each group keeps its own open task, selection, Board place, view and scroll (groupViewState).
@@ -2322,6 +2325,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     const label = pipelines.selected ? `Pipeline ${pipelines.selected.title}`
       : taskGroups.group === ALL_TASKS ? "All tasks"
       : taskGroups.group === ARCHIVE ? "Archive"
+      : taskGroups.feed ? "Feed"
       : listGroups(taskGroups.groupsState).find((entry) => entry.id === taskGroups.group)?.title;
     const items: { text: string; title?: string; tone?: "muted"; progress?: { value: number; max: number } }[] = [{ text }];
     // `progress` is plain data: a host without the bar ignores it and still shows "M/N done".
@@ -2977,8 +2981,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
             {/* Tasks tab */}
             <TabsContent value="tasks" className={TAB_CONTENT_CLASS} forceMount>
               <div className="stage-tasks absolute inset-0 flex flex-col">
-                  {/* Toolbar — spans the views and the docked detail, which sit below it */}
-                  <StageToolbar
+                  {/* Toolbar — spans the views and the docked detail, which sit below it; the Feed has its own */}
+                  {!feedShown && <StageToolbar
                     searchQuery={searchQuery}
                     onSearchQueryChange={setSearchQuery}
                     searchOpen={taskSearch.open}
@@ -2996,7 +3000,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     onViewModeChange={setStageViewMode}
                     splitByStatus={stageViewMode === "kanban" ? null : splitByStatus}
                     onSplitByStatusChange={setSplitByStatus}
-                  />
+                  />}
               <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
                 {taskGroups.rail}
@@ -3009,7 +3013,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
-                  {!viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
+                  {feedShown ? (
+                    <FeedView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} onOpenTask={openTask} />
+                  ) : !viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
                     <TaskGraphView
                       key={`graph:${viewGroup}`}
                       stage={pipelines.selected ? { ...stage, tasks: pipelineTasks(stage.tasks, pipelines.selected) } : stage}
