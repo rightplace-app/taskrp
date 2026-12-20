@@ -3006,6 +3006,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
                 {taskGroups.rail}
                 <TaskSelectionContext.Provider value={selectedIds}>
+                {/* The views above, the shown pipeline's panel below: the panel takes its own room, never covers a view. */}
+                <div className="stage-task-views__column flex flex-col flex-1 min-w-0 min-h-0">
                 <div ref={selection.rootRef} className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
                   {selectedIds.size > 0 && (
                     <TaskSelectionBar count={selectedIds.size} archive={viewGroups.archive} statuses={STATUS_OPTIONS}
@@ -3132,9 +3134,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       <ArrowUp />
                     </Button>
                   )}
-                  {pipelines.selected && stage && (
-                    <PipelinePanel pipeline={pipelines.selected} stage={stage} onClose={() => pipelines.select(null)} onOpenTask={openTask} />
-                  )}
+                </div>
+                {pipelines.selected && stage && (
+                  <PipelinePanel pipeline={pipelines.selected} stage={stage} onClose={() => pipelines.select(null)} onOpenTask={openTask} />
+                )}
                 </div>
                 </TaskSelectionContext.Provider>
                 </div>
