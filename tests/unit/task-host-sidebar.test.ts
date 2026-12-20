@@ -51,6 +51,6 @@ describe("buildGroupSidebarModel", () => {
     expect(groups[0]).toMatchObject({ id: "g1", trailing: "1/4", iconProgress: { value: 1, max: 4 } });
     expect(groups[0]).not.toHaveProperty("progress");
     expect(groups[1]).toMatchObject({ id: "g2", trailing: "0/0" });
-    expect(groups[1]).not.toHaveProperty("iconProgress");
+    expect(groups[1]).toMatchObject({ iconProgress: { value: 0, max: 1 } });
   });
 });

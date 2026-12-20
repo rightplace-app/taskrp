@@ -66,7 +66,7 @@ export interface GroupSidebarInput {
   error: string | null;
   /** The Groups tree with its folders (`useSidebarFolders` over `groupSidebarItems`); absent = the groups as a flat list. */
   folders?: Pick<SidebarFoldersResult, "block" | "editing">;
-  /** The board's Pipelines block, below the groups and never inside one; absent = not shown. */
+  /** The board's Pipelines block, above the groups (owner, 2026-12-19) and never inside one; absent = not shown. */
   pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean };
 }
 
@@ -83,7 +83,8 @@ const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
     label: item.label,
     icon: "Rows3",
     trailing: counted ? `${item.done}/${item.count}` : String(item.count),
-    ...(counted && item.count > 0 ? { iconProgress: { value: item.done as number, max: item.count } } : {}),
+    // An empty group draws the empty ring (just the track): 0 of 1.
+    ...(counted ? { iconProgress: item.count > 0 ? { value: item.done as number, max: item.count } : { value: 0, max: 1 } } : {}),
   };
 };
 
@@ -99,6 +100,19 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
     ...(error ? { notice: { text: error, tone: "attention" } } : {}),
     body: [
       { type: "list", id: VIEWS_BLOCK, items: views.map(toItem), selected: isView(selected) ? [selected] : [] },
+      ...(pipelines ? [{
+        type: "section" as const,
+        id: "task-pipelines-section",
+        label: "Pipelines",
+        emptyText: "Right-click a group to start one",
+        ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
+        content: {
+          type: "list" as const,
+          id: PIPELINES_BLOCK,
+          items: pipelines.rows.map(pipelineSidebarItem),
+          selected: pipelines.selected ? [pipelines.selected] : [],
+        },
+      }] : []),
       {
         type: "section",
         id: "task-groups-section",
@@ -115,19 +129,6 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           selected: isView(selected) || !selected ? [] : [selected],
         },
       },
-      ...(pipelines ? [{
-        type: "section" as const,
-        id: "task-pipelines-section",
-        label: "Pipelines",
-        emptyText: "Right-click a group to start one",
-        ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
-        content: {
-          type: "list" as const,
-          id: PIPELINES_BLOCK,
-          items: pipelines.rows.map(pipelineSidebarItem),
-          selected: pipelines.selected ? [pipelines.selected] : [],
-        },
-      }] : []),
     ],
     ...(editing ? { editing } : {}),
   };
