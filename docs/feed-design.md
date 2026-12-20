@@ -58,11 +58,10 @@ out because the comment itself is the item.
 
 ### Grouping: bursts
 
-Consecutive items with the **same actor and the same ticket within 10 minutes** fold into one
-**burst** row: "Claude Code · TASK-41 · 4 changes", showing the last change's message and, when
-the burst contains a comment, the comment (comments are never hidden inside a fold). Click the
-chevron to expand the burst into its items. A burst breaks at any item by someone else or on
-another ticket. Grouping is done in the page over the loaded items, not in the backend, so paging
+Consecutive **Log entries** with the **same actor and the same ticket within 10 minutes** fold
+into one Log line showing the newest change and a "+3" at its end; clicking "+3" lists the folded
+entries as plain lines under it. Comments are never folded: a comment is its own card and ends a
+burst. A burst also breaks at any entry by someone else or on another ticket. Grouping is done in the page over the loaded items, not in the backend, so paging
 stays simple; a burst that straddles a page boundary joins when the next page arrives.
 
 Per-agent-run grouping (one card per agent conversation) waits for Core's `actor.agent.conversation`;
@@ -270,11 +269,19 @@ reading every ticket's Log.
 ## 6. UI
 
 **Mockup:** [`docs/mockups/feed-mockup.html`](mockups/feed-mockup.html) (open in a browser; static
-data). The Feed reads like a social media timeline: posts (cards) with avatar, name, agent badge,
-ticket chip and time; a comment post shows its body and actions (React, Reply, Open); a single
-change is a compact post; bursts and earlier progress reports fold under the post; pipeline posts
-show the step strip. Reactions in the mockup are a proposal (see Decisions): they need a stored
-format.
+data). Approved by the owner on 2026-12-19 with these rules:
+
+- **Keep it simple.** Few graphical elements: no progress bars, no step strips, no coloured status
+  pills, no badges beyond "· agent" in muted text. Text carries the information.
+- **Comments and Log look clearly different.**
+  - A **comment** is a card (a panel with border): avatar, name ("· agent" for agents), time, the
+    ticket on its own line, the markdown body, then reactions, **React** and **Reply**.
+  - A **Log entry** (a change, a pipeline event, a progress report) is **one light line with no
+    panel**: a small mark, "**Claude Code** moved **TASK-251** to Done", the time. Muted text, the
+    actor and ticket in the normal text colour. **No reactions, no reply, no actions** on a Log line.
+  - A burst or a step's earlier progress reports show as a "+3" at the end of the line; clicking it
+    lists the folded entries as further plain lines under it.
+- Clicking a comment's ticket line or a Log line opens the ticket's detail panel next to the Feed.
 
 ### Sidebar
 
@@ -287,24 +294,30 @@ detail panel works as from the table).
 ### Feed view (`page/feed/FeedView.tsx`, new)
 
 ```
-┌ comp-task-feed ─────────────────────────────────────────────────────────┐
-│ comp-task-feed__toolbar  [All|Comments|Changes|Pipelines] Group ▾ Who ▾ │  var(--toolbar-height)
-├──────────────────────────────────────────────────────────────────────────┤
-│ Today                                         comp-task-feed__day       │
-│   (C) Claude Code  commented on  [TASK-41 Feed design]          12:04   │  comp-task-feed__row
-│       **Result** — design written, ticket made …                        │  comp-task-feed__body
-│   (C) Claude Code  · [TASK-41] · 3 changes ▸    changed status… 11:58   │  comp-task-feed__row--burst
-│   (R) Ryan        changed status to Done  [TASK-38 …]           09:12   │
-│   ⎇  Claude Code  passed step 3 of Release 0.4 · [TASK-35]      08:40   │  comp-task-feed__row--pipeline
-│ Yesterday                                                               │
-└──────────────────────────────────────────────────────────────────────────┘
+┌ comp-task-feed ─────────────────────────────────────────────────────────────┐
+│ comp-task-feed__toolbar  [All|Comments|Changes|Pipelines|Progress] Group ▾ Who ▾
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Today                                                comp-task-feed__day     │
+│ ┌──────────────────────────────────────────────────────────────────────────┐ │
+│ │ (C) Claude Code · agent                                           14:32  │ │ comp-task-feed__comment
+│ │     TASK-251 Backend: listFeed method                                    │ │ (card)
+│ │     **Result** — listFeed merges comments, Log and pipeline events …     │ │
+│ │     👍 1  🎉 2   React   Reply                                           │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│  • Claude Code moved TASK-251 to Done                          +3   14:31    │ comp-task-feed__log
+│  › Codex Feed 구현 3/11 · TASK-252 · Running page tests (34/52) +6   14:29    │ (no panel,
+│  › Claude Code passed step 1 of Feed 구현 · TASK-250                 11:48    │  no actions)
+│ Yesterday                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Rows use `@rightplace/ui` primitives (rule 5) and the same avatar/agent mark the Log panel uses
-  (`actorLabel`, agent mark for `kind: "agent"`, "(through the app)" for `via: "ui"`).
+- Comment cards and Log lines use `@rightplace/ui` primitives (rule 5) and `actorLabel` ("· agent"
+  in muted text for `kind: "agent"`, "(through the app)" for `via: "ui"`). Log lines have no avatar
+  circle, only a small mark (• change, › pipeline / progress).
 - BEM classes on every element (rule 6): `comp-task-feed`, `__toolbar`, `__list`, `__day`,
-  `__row`, `__row--burst`, `__row--pipeline`, `__row--progress`, `__reply`, `__reply-editor`, `__actor`, `__verb`, `__ticket`,
-  `__time`, `__body`, `__new-pill`, `__empty`.
+  `__comment`, `__comment--selected`, `__log`, `__log--selected`, `__log-mark`, `__log-text`, `__fold`,
+  `__folded`, `__avatar`, `__actor`, `__ticket`, `__time`, `__body`, `__actions`, `__reaction`,
+  `__picker`, `__reply-editor`, `__new-pill`, `__empty`.
 - Default text size (rule 10); secondary text (time, verb) at `opacity-70` minimum (rule 11);
   hover and selection backgrounds change instantly, no transition (rule 12); no monospace, ticket
   numbers in the default font (rule 13); toolbar height `var(--toolbar-height)` (rule 15).
@@ -390,7 +403,7 @@ Priority high. After: F3.
 **Files.** `page/feed/FeedView.tsx`, new `page/feed/FeedRow.tsx`, `page/feed/useFeed.ts`, `page/feed/feed.css`; reuse `actorLabel` / agent mark from `page/lib/taskActivity.ts` and the Log panel.
 
 **Do.**
-- Row per kind: comment (actor · "commented on" · ticket chip · time; markdown body clamped to 4 lines with "Show more"; "edited"), log (actor · message · chip), pipeline (actor · event in words · chip or pipeline name), progress (actor · step · message). Day headers Today / Yesterday / date; `HH:mm` with full date-time tooltip.
+- Comment = card (avatar, name, "· agent", time; the ticket line; markdown body clamped to 4 lines with "Show more"; "edited"). Log, pipeline and progress = one plain line with no panel and no actions: mark · **actor** message **ticket** · time (as in the approved mockup). Day headers Today / Yesterday / date; `HH:mm` with full date-time tooltip.
 - `useFeed`: `useAppletQuery` over the first page (`ctx.sdk.dataChanges`) + `ctx.events.on("@rightplace/task.updated")`; refresh re-reads page 1 and merges by id, keeps older pages; infinite scroll asks the next page 600 px before the end with a "Loading…" row.
 - Scrolled down when new items arrive: keep position, show a "N new" pill (`comp-task-feed__new-pill`) that scrolls to the top.
 - UI rules 5, 6, 10, 11, 12, 13, 15 (BEM classes as listed in the doc, section 6).
@@ -406,8 +419,8 @@ Priority medium. After: F4.
 **Files.** new `page/feed/groupFeed.ts` (pure) + `page/feed/groupFeed.test.ts`, `page/feed/FeedRow.tsx`.
 
 **Do.**
-- Burst: same actor name + same ticket, each item within 10 minutes of the previous one, nobody else in between → one row "Claude Code · TASK-41 · 4 changes ▸" showing the newest message; a comment inside is always shown in full; chevron expands to the items. Bursts across a page boundary join when the next page arrives.
-- Progress: by default one row per running step with its newest report, "N earlier reports ▸" expands them; with the Progress kind filter every report is its own row (no folding).
+- Burst: Log entries with the same actor name + same ticket, each within 10 minutes of the previous one, nobody else in between → one Log line with the newest message and "+N"; clicking "+N" lists the others as plain lines. Comments are never folded and end a burst. Bursts across a page boundary join when the next page arrives.
+- Progress: by default one Log line per running step with its newest report and "+N" for the earlier ones; with the Progress kind filter every report is its own row (no folding).
 - Later: when Core passes `actor.agent.conversation`, the burst key adds it (leave a seam, no code now).
 
 **Done when.** Tests: burst breaks on another actor, another ticket, a gap > 10 min; comments never hidden; progress folding per step; page-boundary join. In the app: a pipeline step with several reports shows one progress row; several quick edits fold.
@@ -478,7 +491,9 @@ Priority high. After: -.
 
 **Open.** `docs/mockups/feed-mockup.html` (https://github.com/rightplace-app/taskrp/blob/main/docs/mockups/feed-mockup.html; open the file from the repo in a browser).
 
-**Check.** Social timeline: posts with avatar, name, agent badge, ticket chip, time; comment body with React / Reply / Open; compact posts for single changes; folded bursts and earlier progress reports; pipeline posts with the step strip; detail panel next to the Feed on click; Feed first in the sidebar.
+**Check.** Simple social timeline: comments as cards (React / Reply), Log entries as plain lines with no panel and no actions, folded bursts and earlier progress reports as "+N", detail panel next to the Feed on click, Feed first in the sidebar.
+
+**Result.** Approved by the owner on 2026-12-19 after the simplification ("graphics as simple as possible; comments and Log clearly separate; Log without a panel, light, no likes").
 
 **Done when.** The owner says OK (or lists changes; the mockup is updated first). Blocks F3.
 
@@ -503,8 +518,9 @@ Priority medium. After: F4.
 - **Bursts**: fold same actor + same ticket within 10 minutes (comments stay visible).
 - **Reply**: comment items can be replied to from the Feed (a new comment on that ticket).
 - **Click**: opens the ticket's detail panel next to the Feed.
-- **Look**: a social media timeline (mockup `docs/mockups/feed-mockup.html`); the owner reviews it
-  before the UI steps (ticket F0 blocks F3).
+- **Look**: a simple social media timeline (mockup `docs/mockups/feed-mockup.html`, approved):
+  comments are cards with React / Reply; Log entries are plain one-line rows with no panel and no
+  actions; minimal graphics.
 - **Reactions**: on comments, stored in the comment record (`reactions` list), step F11.
 - **Index**: none in v1 (explained in Performance); proposed only if measurement shows it is needed.
 - **Pipeline status changes write the ticket Log**: yes (implementation step 2).
