@@ -53,4 +53,14 @@ describe("buildGroupSidebarModel", () => {
     expect(groups[1]).toMatchObject({ id: "g2", trailing: "0/0" });
     expect(groups[1]).toMatchObject({ iconProgress: { value: 0, max: 1 } });
   });
+
+  it("sends the done, review and in-progress counts as coloured ring segments", () => {
+    const model = buildGroupSidebarModel({
+      items: [{ id: "g1", label: "Mixed", count: 10, done: 3, review: 2, inProgress: 1 }, { id: "g2", label: "None", count: 4, done: 0 }],
+      selected: "g1", canAdd: false, renamingId: null, error: null,
+    });
+    const groups = (model.body[1] as { content: { items: object[] } }).content.items;
+    expect(groups[0]).toMatchObject({ iconProgress: { value: 3, max: 10, segments: [{ value: 3, tone: "success" }, { value: 2, tone: "warning" }, { value: 1, tone: "info" }] } });
+    expect(groups[1]).not.toHaveProperty("iconProgress.segments");
+  });
 });

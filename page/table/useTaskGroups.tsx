@@ -8,7 +8,7 @@ import { buildSidebarFolderTree, useSidebarFolders, type SidebarFolderChange, ty
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useCopyContext } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
-import { ALL_TASKS, countDone, countTasks, DEFAULT_GROUP } from "./buildRows";
+import { ALL_TASKS, countStatuses, countTasks, DEFAULT_GROUP } from "./buildRows";
 import { countInGroup, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups, tasksInGroup, type GroupsState } from "./groups";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
@@ -94,7 +94,10 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
     ...listGroups(groupsState).map((entry) => ({
       id: entry.id, label: entry.title, count: countInGroup(activeTasks, entry.id, groupsState), Icon: Rows3,
-      done: countDone(tasksInGroup(activeTasks, entry.id, groupsState)),
+      ...(() => {
+        const counts = countStatuses(tasksInGroup(activeTasks, entry.id, groupsState));
+        return { done: counts.done, review: counts.review, inProgress: counts.inProgress };
+      })(),
     })),
   ], [allTasks, activeTasks, groupsState]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).

@@ -86,6 +86,21 @@ export function countDone(tasks: readonly Task[]): number {
   return tasks.reduce((sum, task) => sum + (task.status === "done" ? 1 : 0) + countDone(task.children), 0);
 }
 
+/** The tasks (and all their subtasks) that are done, in review, and in progress. */
+export function countStatuses(tasks: readonly Task[]): { done: number; review: number; inProgress: number } {
+  const total = { done: 0, review: 0, inProgress: 0 };
+  for (const task of tasks) {
+    if (task.status === "done") total.done += 1;
+    else if (task.status === "review") total.review += 1;
+    else if (task.status === "in-progress") total.inProgress += 1;
+    const inner = countStatuses(task.children);
+    total.done += inner.done;
+    total.review += inner.review;
+    total.inProgress += inner.inProgress;
+  }
+  return total;
+}
+
 export const SECTION_ROW_PREFIX = "__status-section__:";
 export const isSectionRow = (rowId: string) => rowId.startsWith(SECTION_ROW_PREFIX);
 

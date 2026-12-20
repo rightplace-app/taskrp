@@ -9,6 +9,9 @@ export interface RailItem {
   count: number;
   /** Done tasks among `count` (groups only): drawn as a ring beside the count. */
   done?: number;
+  /** Tasks in review and in progress among `count` (groups only): the ring's yellow and blue arcs. */
+  review?: number;
+  inProgress?: number;
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
   /** "All tasks" and "Archive": shown above the Groups heading. */
   view?: boolean;

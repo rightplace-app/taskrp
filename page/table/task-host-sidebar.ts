@@ -52,7 +52,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 
 export interface GroupSidebarInput {
   /** "All tasks" and "Archive" first, then the default group and the user's groups. */
-  items: readonly { id: string; label: string; count: number; done?: number }[];
+  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
   /** Whether the store offers groups. */
@@ -66,6 +66,18 @@ export interface GroupSidebarInput {
 }
 
 const isView = (id: string) => id === ALL_TASKS || id === ARCHIVE;
+/** The group's ring: done (green), review (yellow) and in progress (blue) arcs clockwise from the
+ *  top; `value` is the done count for a host that draws one arc. An empty group is an empty ring. */
+function ringOf(item: GroupSidebarInput["items"][number]) {
+  if (item.count <= 0) return { value: 0, max: 1 };
+  const segments = [
+    { value: item.done ?? 0, tone: "success" as const },
+    { value: item.review ?? 0, tone: "warning" as const },
+    { value: item.inProgress ?? 0, tone: "info" as const },
+  ].filter((segment) => segment.value > 0);
+  return { value: item.done ?? 0, max: item.count, ...(segments.length > 0 ? { segments } : {}) };
+}
+
 const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
   if (isView(item.id)) {
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
@@ -79,7 +91,7 @@ const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
     icon: "Rows3",
     trailing: counted ? `${item.done}/${item.count}` : String(item.count),
     // An empty group draws the empty ring (just the track): 0 of 1.
-    ...(counted ? { iconProgress: item.count > 0 ? { value: item.done as number, max: item.count } : { value: 0, max: 1 } } : {}),
+    ...(counted ? { iconProgress: ringOf(item) } : {}),
   };
 };
 
