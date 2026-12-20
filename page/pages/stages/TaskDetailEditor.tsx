@@ -195,6 +195,8 @@ export interface TaskDetailEditorProps {
   onViewStateChange?: (vs: EditorViewState) => void;
   onCommentChange?: () => void;
   logVersion: number;
+  /** A comment or Log entry to show and highlight on its tab (opened from the Feed). */
+  focusEntryId?: string | null;
   onInsertAttachment: (att: TaskAttachment) => void;
   onAttachmentsChange?: () => void;
   /** Above the title: where the task is (its group and parent tasks). */
@@ -244,6 +246,7 @@ export default function TaskDetailEditor({
   onViewStateChange,
   onCommentChange,
   logVersion,
+  focusEntryId,
   onInsertAttachment,
   onAttachmentsChange,
   breadcrumb,
@@ -524,11 +527,11 @@ export default function TaskDetailEditor({
           </TabsContent>
           {/* Comment tab — Linear-style threaded comments on the task */}
           <TabsContent value="comment" className={DETAIL_TAB_CONTENT_CLASS}>
-            <CommentPanel taskId={task.id} projectId={projectId} stageId={stageId} onChange={onCommentChange} />
+            <CommentPanel taskId={task.id} projectId={projectId} stageId={stageId} onChange={onCommentChange} focusId={focusEntryId} />
           </TabsContent>
           {/* Log tab — activity feed (auto-recorded changes + agent entries) */}
           <TabsContent value="log" className={DETAIL_TAB_CONTENT_CLASS}>
-            <LogPanel taskId={task.id} refreshSignal={logVersion} />
+            <LogPanel taskId={task.id} refreshSignal={logVersion} focusId={focusEntryId} />
           </TabsContent>
           {/* Attachments tab — files uploaded to / referenced by the task */}
           <TabsContent value="attachments" className={DETAIL_TAB_CONTENT_CLASS}>

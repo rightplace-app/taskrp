@@ -54,3 +54,6 @@
 .comp-task-feed__ticket-filter button { display: inline-flex; padding: 2px; border-radius: 4px; }
 .comp-task-feed__ticket-filter button:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
 .comp-task-feed__clear { margin-top: 8px; color: var(--primary); }
+
+/* A comment or Log entry of the detail panel opened from the Feed (F7): highlighted for 2 s. */
+.comp-task-entry--focused { background: color-mix(in srgb, var(--primary) 14%, transparent); border-radius: 6px; }

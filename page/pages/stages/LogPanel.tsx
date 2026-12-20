@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Archive, Plus, CircleDot, Pencil, Tag, MessageSquare, Activity, Loader2, History } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { actorLabel, listLog, type TaskLogEntry } from "../../lib/taskActivity";
+import { useFocusEntry } from "../../lib/focusEntry";
 
 function relTime(ms: number): string {
   const diff = (Date.now() - ms) / 1000;
@@ -50,12 +51,16 @@ interface LogPanelProps {
   taskId: string;
   /** Bump to force a reload (e.g. after the page auto-records an entry). */
   refreshSignal?: number;
+  /** An entry to bring into view and highlight (opened from the Feed). */
+  focusId?: string | null;
 }
 
-export default function LogPanel({ taskId, refreshSignal }: LogPanelProps) {
+export default function LogPanel({ taskId, refreshSignal, focusId }: LogPanelProps) {
   const ctx = useAppletCtx();
   const [entries, setEntries] = useState<TaskLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const listRef = useRef<HTMLDivElement>(null);
+  useFocusEntry(listRef, focusId, !loading);
 
   const reload = useCallback(async () => {
     try {
@@ -73,7 +78,7 @@ export default function LogPanel({ taskId, refreshSignal }: LogPanelProps) {
 
   return (
     <div className="comp-task-log flex flex-col h-full min-h-0">
-      <div className="comp-task-log__list flex-1 min-h-0 overflow-y-auto px-3 py-3">
+      <div ref={listRef} className="comp-task-log__list flex-1 min-h-0 overflow-y-auto px-3 py-3">
         {loading ? (
           <div className="flex items-center justify-center py-8 opacity-50">
             <Loader2 size={16} className="animate-spin" />

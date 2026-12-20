@@ -2422,6 +2422,14 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setFocusedTaskId(id);
     setPopupOpen(true);
   }, [selectTask, setFocusedTaskId]);
+  // A Feed item opens its ticket on the tab that holds it, the entry in view (Feed F7).
+  const [detailFocus, setDetailFocus] = useState<{ taskId: string; entryId: string } | null>(null);
+  const openFeedItem = useCallback((item: { taskId: string | null; kind: string; id: string }) => {
+    if (!item.taskId) return;
+    openTask(item.taskId);
+    setDetailTab(item.kind === "comment" ? "comment" : item.kind === "log" ? "log" : "overview");
+    setDetailFocus(item.kind === "comment" || item.kind === "log" ? { taskId: item.taskId, entryId: item.id } : null);
+  }, [openTask, setDetailTab]);
 
   const flushContentSave = useCallback(() => {
     if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
@@ -2946,6 +2954,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       onViewStateChange={(vs) => saveTaskViewState(focusedTask.id, vs)}
       onCommentChange={refreshCommentSummary}
       logVersion={logVersion}
+      focusEntryId={detailFocus && detailFocus.taskId === focusedTask.id ? detailFocus.entryId : null}
       onInsertAttachment={handleInsertAttachment}
       onAttachmentsChange={refreshAttachmentCounts}
     />
@@ -3014,7 +3023,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
                   {feedShown ? (
-                    <FeedView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} onOpenTask={openTask} groups={graphGroups} />
+                    <FeedView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} onOpenItem={openFeedItem} groups={graphGroups} />
                   ) : !viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
                     <TaskGraphView
                       key={`graph:${viewGroup}`}

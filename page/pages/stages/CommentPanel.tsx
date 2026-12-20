@@ -12,6 +12,7 @@ import {
   type TaskComment,
 } from "../../lib/taskActivity";
 import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdown";
+import { useFocusEntry } from "../../lib/focusEntry";
 
 /** Relative time from a millisecond epoch. */
 function relTime(ms: number): string {
@@ -34,11 +35,13 @@ interface CommentPanelProps {
   stageId: string;
   /** Fired when comments change or are marked read, so the parent can refresh card badges. */
   onChange?: () => void;
+  /** A comment to bring into view and highlight (opened from the Feed). */
+  focusId?: string | null;
 }
 
 const MAX_ROWS = 7;
 
-export default function CommentPanel({ taskId, projectId, stageId, onChange }: CommentPanelProps) {
+export default function CommentPanel({ taskId, projectId, stageId, onChange, focusId }: CommentPanelProps) {
   const ctx = useAppletCtx();
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +50,8 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange }: C
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useFocusEntry(listRef, focusId, !loading);
 
   // Auto-grow the composer up to MAX_ROWS, then scroll.
   const autoGrow = useCallback((el: HTMLTextAreaElement | null) => {
@@ -120,7 +125,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange }: C
 
   return (
     <div className="comp-task-comments flex flex-col h-full min-h-0">
-      <div className="comp-task-comments__list flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-3">
+      <div ref={listRef} className="comp-task-comments__list flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-3">
         {loading ? (
           <div className="flex items-center justify-center py-8 opacity-50">
             <Loader2 size={16} className="animate-spin" />

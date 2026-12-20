@@ -14,7 +14,8 @@ export interface FeedViewProps {
   ctx: unknown;
   resourceId: string | null | undefined;
   ticketPrefix?: string | null;
-  onOpenTask: (taskId: string) => void;
+  /** Opens the item's ticket in the detail panel, on the tab that holds the item. */
+  onOpenItem: (item: FeedItem) => void;
   /** The board's groups, for the Group filter. */
   groups: readonly { id: string; title: string }[];
 }
@@ -34,7 +35,7 @@ function threads(entries: readonly FeedEntry[]): ({ kind: "comment"; entry: Feed
 /** Ask for the next page this far before the end of the list. */
 const LOAD_AHEAD_PX = 600;
 
-export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask, groups }: FeedViewProps) {
+export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: FeedViewProps) {
   // The filters are view state of this board (UI state, not board data).
   const [toolbar, setToolbar] = useAppletUiState<FeedToolbarState>(ctx as never, `rp:feedFilters:${resourceId ?? ""}`, EMPTY_FEED_TOOLBAR);
   const filters = useMemo(() => toFilters(toolbar ?? EMPTY_FEED_TOOLBAR), [toolbar]);
@@ -109,8 +110,8 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask, groups }: 
     setSelected(item.id);
     const key = ticketKey(ticketPrefix, item.task?.number);
     if (item.taskId && key) setOpenTicket({ taskId: item.taskId, label: item.task?.title ? `${key} ${item.task.title}` : key });
-    if (item.taskId) onOpenTask(item.taskId);
-  }, [onOpenTask, ticketPrefix]);
+    onOpenItem(item);
+  }, [onOpenItem, ticketPrefix]);
 
   return (
     <div className="comp-task-feed">
