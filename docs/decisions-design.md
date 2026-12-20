@@ -362,7 +362,8 @@ to one column, and the Answer bar sticks to the card's bottom while the form scr
 ## 11. Work breakdown (tickets on the owner's board)
 
 Subtasks of #263 in "[개발] Task applet" (label new feature, todo), ordered by `blocks` relations.
-Each ticket carries its Goal / Files / Do / Done when.
+Each ticket carries its Goal / Files / Do / Done when. Draft pipeline "Decisions"
+(`975b59df-c79b-4d22-b09a-f17d7320b24f`, 8 steps DEC1-DEC8 in this order, not started).
 
 ```
 DEC1 #265 table + ask/get/list/cancel/edit ─▶ DEC2 #266 answer + outcome + Log ─┬▶ DEC3 #267 pipeline link ────────────┐
