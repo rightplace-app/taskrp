@@ -25,6 +25,8 @@ import { hasSelectionModifier, TASK_ITEM_TYPE, type TaskSelection } from "./task
 import "./task-table.css";
 import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, priorityRank } from "../pages/stages/statusMeta";
 import { AssigneeIcon, AssigneePicker, assigneesOf } from "../pages/stages/AssigneePicker";
+import { TaskDateField } from "../pages/stages/TaskDateField";
+import { datePatch, isOverdue } from "../lib/taskDates";
 import { startPipelineItem, usePipelineActions } from "../pipelines/pipelineActions";
 
 export interface StatusVisual {
@@ -358,6 +360,20 @@ export function TaskTableView(props: Props) {
       },
     },
     {
+      id: "startDate", header: "Start", accessorFn: (row) => row.startDate ? `${row.startDate} ${row.startTime ?? ""}` : "", width: 130, filterable: false, editable: false,
+      cell: ({ row }) => row.draft || row.section ? null : (
+        <TaskDateField name="Start" date={row.startDate} time={row.startTime} icon={null}
+          onChange={async (date, time) => { await store.updateTask(row.id, datePatch(row, "start", date, time)); await onReload(); }} />
+      ),
+    },
+    {
+      id: "dueDate", header: "Due", accessorFn: (row) => row.dueDate ? `${row.dueDate} ${row.dueTime ?? ""}` : "", width: 130, filterable: false, editable: false,
+      cell: ({ row }) => row.draft || row.section ? null : (
+        <TaskDateField name="Due" date={row.dueDate} time={row.dueTime} icon={null} danger={isOverdue(row)}
+          onChange={async (date, time) => { await store.updateTask(row.id, datePatch(row, "due", date, time)); await onReload(); }} />
+      ),
+    },
+    {
       id: "labels", header: "Labels", accessorFn: (row) => row.labels.map((id) => labelsMap[id]?.name ?? "").join(", "), width: 240,
       filterType: "multi-select", filterOptions: labels.map((label) => label.name),
       filterValueFn: (value) => String(value ?? "").split(", ").filter(Boolean),
@@ -380,7 +396,7 @@ export function TaskTableView(props: Props) {
       cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__number">{ticketLabel(ticketPrefix, row.number)}</span>,
     },
     { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask, ticketPrefix, knownAssignees]);
+  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask, ticketPrefix, knownAssignees, store, onReload]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
   // A task row anywhere in it, the checkbox column included (its cell has no data-row-key).

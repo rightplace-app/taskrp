@@ -75,6 +75,12 @@ export interface Task {
   priority?: TaskPriority;
   /** Absent = nobody. */
   assignee?: TaskAssignee;
+  /** Start date `YYYY-MM-DD` and optional time `HH:MM` (wall-clock, no time zone). Absent = none. */
+  startDate?: string;
+  startTime?: string;
+  /** Due date and optional time. Only a start: "on" that day; only a due: a deadline; both: a range. */
+  dueDate?: string;
+  dueTime?: string;
   /** A decision ticket's chosen option id (set when it is done). */
   outcome?: string;
   /** A decision ticket's options; absent = not a decision. */
@@ -176,6 +182,11 @@ export interface UpdateTaskInput {
   priority?: TaskPriority | "none";
   /** null clears it. */
   assignee?: TaskAssignee | null;
+  /** Dates `YYYY-MM-DD`, times `HH:MM`; null clears (clearing a date clears its time). */
+  startDate?: string | null;
+  startTime?: string | null;
+  dueDate?: string | null;
+  dueTime?: string | null;
   /** A decision's option id; null clears it. */
   outcome?: string | null;
 }

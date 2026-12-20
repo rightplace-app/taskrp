@@ -10,7 +10,7 @@ import { useBoundStageApi } from "../../compat/useBoundStageApi";
 
 import type { ComponentProps, ReactNode } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { X, Circle, Plus, Pencil, MessageSquare, ListTree } from "lucide-react";
+import { X, Circle, Plus, Pencil, MessageSquare, ListTree, CalendarDays, Flag } from "lucide-react";
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator,
@@ -22,6 +22,8 @@ import { type Task, type Label, type TaskAssignee } from "../../compat/stageAtom
 import { AssigneeIcon, AssigneePicker } from "./AssigneePicker";
 import { STATUS_OPTIONS, STATUS_ICON, STATUS_COLOR, PRIORITY_OPTIONS, PRIORITY_ICON, PRIORITY_CLASS } from "./statusMeta";
 import CommentPanel from "./CommentPanel";
+import { TaskDateField } from "./TaskDateField";
+import { datePatch, isOverdue } from "../../lib/taskDates";
 import LogPanel from "./LogPanel";
 import AttachmentPanel from "./AttachmentPanel";
 import type { TaskAttachment } from "../../lib/taskAttachments";
@@ -368,6 +370,16 @@ export default function TaskDetailEditor({
                     <AssigneeIcon assignee={task.assignee} />{task.assignee?.name ?? "None"}
                   </button>
                 </AssigneePicker>
+              </dd>
+              <dt className="comp-task-overview__label">Start</dt>
+              <dd className="comp-task-overview__value">
+                <TaskDateField name="Start" date={task.startDate} time={task.startTime} icon={<CalendarDays size={13} className="opacity-70" />}
+                  onChange={async (date, time) => { await updateTaskUnified(projectId, stageId, task.id, datePatch(task, "start", date, time)); reload(); }} />
+              </dd>
+              <dt className="comp-task-overview__label">Due</dt>
+              <dd className="comp-task-overview__value">
+                <TaskDateField name="Due" date={task.dueDate} time={task.dueTime} danger={isOverdue(task)} icon={<Flag size={13} className="opacity-70" />}
+                  onChange={async (date, time) => { await updateTaskUnified(projectId, stageId, task.id, datePatch(task, "due", date, time)); reload(); }} />
               </dd>
               <dt className="comp-task-overview__label">Labels</dt>
               <dd className="comp-task-overview__value comp-task-overview__labels">

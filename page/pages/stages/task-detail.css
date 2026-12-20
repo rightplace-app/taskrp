@@ -152,3 +152,5 @@
 .comp-task-overview__ticket { flex: none; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .comp-task-overview__row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-overview__row-title.is-finished { color: var(--muted-foreground); text-decoration: line-through; }
+.comp-task-date--overdue { color: var(--color-red-500, #ef4444); }
+.comp-task-date__day--selected:hover { background: var(--primary); }

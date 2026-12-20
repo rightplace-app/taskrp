@@ -72,6 +72,7 @@ import { OutcomePicker } from "../pipelines/OutcomePicker";
 import { PipelineActionsContext, startPipelineItem, usePipelineActions, type PipelineActions } from "../pipelines/pipelineActions";
 import { stepCounts, stepIsStalled } from "../graph/pipelineOverlay";
 import { TaskRelationsSection } from "./stages/TaskRelationsSection";
+import { isOverdue, scheduleLabel } from "../lib/taskDates";
 import type { PipelineSidebar } from "../table/useTaskGroups";
 import type { PipelineSidebarRow } from "../table/task-host-sidebar";
 
@@ -1024,6 +1025,9 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
               return <span key={lid} className="stage-todo__item-label-dot w-1.5 h-1.5 rounded-full" style={{ backgroundColor: lbl.color }} />;
             })}
           </span>
+        )}
+        {scheduleLabel(task) && (
+          <span className={`stage-todo__item-schedule shrink-0 ml-1 ${isOverdue(task) ? "stage-todo__item-schedule--overdue" : ""}`} title={isOverdue(task) ? "Overdue" : undefined}>{scheduleLabel(task)}</span>
         )}
         {task.createdAt && (
           <span className="stage-todo__item-date shrink-0 text-muted-foreground opacity-70 text-[10px] ml-1">{relativeTime(task.createdAt)}</span>

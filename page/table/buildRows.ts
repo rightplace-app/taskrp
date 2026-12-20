@@ -16,6 +16,11 @@ export interface TaskRow {
   priority?: Task["priority"];
   /** Absent = nobody. */
   assignee?: Task["assignee"];
+  /** Start and due (`YYYY-MM-DD`, `HH:MM`); absent = none. */
+  startDate?: string;
+  startTime?: string;
+  dueDate?: string;
+  dueTime?: string;
   /** The empty last row where typing starts a new task. */
   draft?: boolean;
   /** A status section's header row (Table split by status): the section's status and task count. */
@@ -62,6 +67,7 @@ export function buildRows(
         ...(typeof task.number === "number" ? { number: task.number } : {}),
         ...(task.priority ? { priority: task.priority } : {}),
         ...(task.assignee ? { assignee: task.assignee } : {}),
+        ...datesOf(task),
       });
       if (expanded) walk(task.children, task.id, depth + 1);
     }
@@ -119,6 +125,7 @@ export function buildStatusSections(
         ...(typeof task.number === "number" ? { number: task.number } : {}),
         ...(task.priority ? { priority: task.priority } : {}),
         ...(task.assignee ? { assignee: task.assignee } : {}),
+        ...datesOf(task),
         ...(parent && !sameSection ? { context: path.join(" / ") } : {}),
       });
       if (expanded) walk(task.children, task, [...path, titleOf(task) || "Untitled"]);
@@ -136,4 +143,11 @@ export function buildStatusSections(
     rows.push(...items);
   }
   return rows;
+}
+
+/** The task's date fields that are set. */
+function datesOf(task: Task): Pick<TaskRow, "startDate" | "startTime" | "dueDate" | "dueTime"> {
+  const out: Pick<TaskRow, "startDate" | "startTime" | "dueDate" | "dueTime"> = {};
+  for (const key of ["startDate", "startTime", "dueDate", "dueTime"] as const) if (task[key]) out[key] = task[key];
+  return out;
 }

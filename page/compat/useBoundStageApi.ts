@@ -5,6 +5,9 @@ import { askOutcome } from "../lib/outcomePrompt";
 import type { CreateTaskInput, Label, MoveTaskInput, OutcomeOption, RelationKind, Stage, Task, TaskPriority, UpdateLabelInput, UpdateStageInput, UpdateTaskInput } from "./stageAtoms";
 import type { Pipeline, PipelineSummary } from "../pipelines/pipelineTypes";
 
+/** The date fields of a task, as `updateTask` takes them. */
+const DATE_KEYS = ["startDate", "startTime", "dueDate", "dueTime"] as const;
+
 /** Bind every board operation to the resource that owns this mounted view. */
 export function useBoundStageApi() {
   const ctx = useAppletCtx();
@@ -32,7 +35,7 @@ export function useBoundStageApi() {
     const taskInput = (input: CreateTaskInput) => ({ title: input.title, ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
     const moveInput = (input: MoveTaskInput) => ({ taskId: input.taskId, ...(input.newParentId ? { newParentId: input.newParentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}), ...(input.beforeId ? { beforeId: input.beforeId } : {}) });
     const updateTask = async (projectId: string, stageId: string, taskId: string, input: UpdateTaskInput, remember: boolean): Promise<void> => {
-      const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined || input.assignee !== undefined;
+      const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined || input.assignee !== undefined || DATE_KEYS.some((key) => input[key] !== undefined);
       const old = tracked ? findTask((await call<Stage>("getStage")).tasks, taskId) : undefined;
       if (tracked && !old) throw new Error("task_not_found");
       // A decision ticket is finished with its outcome; closing the picker changes nothing.
@@ -52,6 +55,13 @@ export function useBoundStageApi() {
       if (input.labels !== undefined && old.labels.join() !== input.labels.join()) { before.labels = [...old.labels]; after.labels = [...input.labels]; }
       if (input.priority !== undefined && (old.priority ?? "none") !== input.priority) { before.priority = old.priority ?? "none"; after.priority = input.priority; }
       if (input.assignee !== undefined && JSON.stringify(old.assignee ?? null) !== JSON.stringify(input.assignee)) { before.assignee = old.assignee ?? null; after.assignee = input.assignee; }
+      for (const key of DATE_KEYS) {
+        if (input[key] !== undefined && (old[key] ?? null) !== input[key]) { before[key] = old[key] ?? null; after[key] = input[key]; }
+      }
+      // Clearing a date clears its time: undo puts the time back too.
+      for (const [date, time] of [["startDate", "startTime"], ["dueDate", "dueTime"]] as const) {
+        if (input[date] === null && old[time] && input[time] === undefined) { before[time] = old[time]; after[time] = null; }
+      }
       // Undoing a finished decision reopens it, which clears the outcome; redo sets it again.
       if (typeof input.outcome === "string" && after.status === "done") after.outcome = input.outcome;
       const wasArchived = typeof old.archivedAt === "number";

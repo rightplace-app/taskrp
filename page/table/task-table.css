@@ -79,3 +79,6 @@
 /* The view-tab row (SmartTable) is overflow-x:auto; WebKit reserves a ~10px scrollbar track under it even when the tabs fit. Hide the track; the row still scrolls. */
 .smart-table .overflow-x-auto.overflow-y-hidden { scrollbar-width: none; }
 .smart-table .overflow-x-auto.overflow-y-hidden::-webkit-scrollbar { display: none; }
+.comp-task-table .comp-task-date { margin-left: 0; height: 22px; padding: 0 4px; }
+.comp-task-table .comp-task-date.comp-task-overview__chip--empty { color: transparent; }
+.comp-task-table .comp-task-date.comp-task-overview__chip--empty:hover { color: var(--muted-foreground); }
