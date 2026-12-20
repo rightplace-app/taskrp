@@ -13,7 +13,7 @@ export interface GraphInput {
   /** Every task of the board (the tree); archived ones are left out. */
   tasks: readonly Task[];
   relations: readonly TaskRelation[];
-  readiness: Record<string, { state: ReadinessState }>;
+  readiness: Record<string, { state: ReadinessState; reasons?: { sourceId: string; edge: string }[] }>;
   groups: readonly GraphGroup[];
   /** The group of a top-level task (the default group when it has none). */
   groupOf: (rootTaskId: string) => string;
@@ -47,6 +47,8 @@ export interface GraphNode {
   outside?: boolean;
   /** Group nodes: tasks inside. */
   taskCount?: number;
+  /** A blocked task: the title of the first ticket it waits on. */
+  waitsOn?: string;
 }
 
 export type GraphEdgeKind = "blocks" | "conditional" | "related" | "duplicate" | "group-blocks" | "subtask";
@@ -99,6 +101,22 @@ function countHidden(task: Task, related: Set<string>): number {
   ), 0);
 }
 
+function findTitle(tasks: readonly Task[], id: string): string | undefined {
+  for (const task of tasks) {
+    if (task.id === id) return task.title || "Untitled";
+    const inner = findTitle(task.children ?? [], id);
+    if (inner) return inner;
+  }
+  return undefined;
+}
+
+function waitsOnTitle(taskId: string, input: GraphInput): string | undefined {
+  const entry = input.readiness[taskId];
+  if (entry?.state !== "blocked") return undefined;
+  const source = entry.reasons?.find((reason) => reason.edge === "pending")?.sourceId;
+  return source ? findTitle(input.tasks, source) : undefined;
+}
+
 function taskNode(flat: Flat, input: GraphInput, related: Set<string>, outside: boolean): GraphNode {
   const { task, root, depth } = flat;
   const options = task.outcomeOptions ?? [];
@@ -115,6 +133,7 @@ function taskNode(flat: Flat, input: GraphInput, related: Set<string>, outside: 
     ...(typeof task.number === "number" ? { number: task.number } : {}),
     ...(task.outcome ? { outcomeLabel: options.find((option) => option.id === task.outcome)?.label ?? task.outcome } : {}),
     hiddenChildren: countHidden(task, related),
+    ...(waitsOnTitle(task.id, input) ? { waitsOn: waitsOnTitle(task.id, input)! } : {}),
     ...(depth > 0 ? { parentTaskId: root.id } : {}),
     ...(outside ? { outside: true } : {}),
   };
@@ -216,8 +235,8 @@ export function buildGraph(input: GraphInput): GraphModel {
 // ── Layout ───────────────────────────────────────────────────────────
 
 export const NODE_SIZE: Record<GraphNodeKind, { width: number; height: number }> = {
-  task: { width: 220, height: 68 },
-  decision: { width: 200, height: 96 },
+  task: { width: 190, height: 56 },
+  decision: { width: 190, height: 56 },
   group: { width: 240, height: 72 },
 };
 

@@ -8,7 +8,7 @@ import {
   EdgeLabelRenderer, type Connection, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { Check, Circle, Copy, GitBranch, Layers, Link2, Play, Rows3, Trash2, X } from "lucide-react";
+import { Check, Circle, Copy, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, X } from "lucide-react";
 import { SegmentedToggle, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
@@ -103,64 +103,64 @@ function WorkingOutline({ width, height, stalled }: { width: number; height: num
   );
 }
 
+/** The second line of a card: who runs it, what it waits on, what was chosen, or only its number. */
+function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string | undefined): { text: string; tone: string } {
+  if (mark && (mark.state === "running" || mark.state === "stalled")) {
+    const chip = runnerChip(mark);
+    return { text: mark.progress && mark.state === "running" ? `${chip.replace(" · working", "")} · ${mark.progress}` : chip, tone: mark.state === "stalled" ? "stalled" : "running" };
+  }
+  const parts: string[] = ticket ? [ticket] : [];
+  if (node.outcomeLabel) parts.push(`chose ${node.outcomeLabel}`);
+  else if (node.status === "canceled") parts.push("canceled");
+  else if (node.readiness === "skipped" || mark?.state === "skipped") parts.push("skipped");
+  else if (node.readiness === "cycle") parts.push("waits in a loop");
+  else if (node.waitsOn) parts.push(`waits on ${node.waitsOn}`);
+  if (node.hiddenChildren > 0) parts.push(`${node.hiddenChildren} sub`);
+  if (node.outside) parts.push("other group");
+  return { text: parts.join(" · "), tone: node.readiness === "cycle" ? "danger" : "plain" };
+}
+
+const LOUD_PRIORITY = new Set(["urgent", "high"]);
+
 const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNodeData>>) {
-  const { node, mark, animate, justPassed, selected, ticket, resourceId } = data;
-  const StatusIcon = STATUS_ICON[node.status ?? "todo"] ?? Circle;
-  const PriorityIcon = node.priority ? PRIORITY_ICON[node.priority] : null;
-  const running = mark && (mark.state === "running" || mark.state === "stalled");
+  const { node, mark, animate, selected, ticket, resourceId } = data;
+  const running = !!mark && (mark.state === "running" || mark.state === "stalled");
+  const quiet = node.readiness === "skipped" || node.status === "canceled" || mark?.state === "skipped";
+  const StatusIcon = node.kind === "decision" ? Diamond : STATUS_ICON[node.status ?? "todo"] ?? Circle;
+  const statusClass = node.kind === "decision" ? "comp-task-graph__decision-mark" : STATUS_CLASS[node.status ?? "todo"] ?? "";
+  const PriorityIcon = node.priority && LOUD_PRIORITY.has(node.priority) ? PRIORITY_ICON[node.priority] : null;
+  const line = subline(node, mark, ticket);
   const classes = [
     "comp-task-graph__node",
     `comp-task-graph__node--${node.kind}`,
-    `comp-task-graph__node--${node.readiness ?? "ready"}`,
-    node.status === "canceled" ? "comp-task-graph__node--canceled" : "",
+    quiet ? "comp-task-graph__node--quiet" : "",
+    running ? `comp-task-graph__node--running${mark!.state === "stalled" ? " is-stalled" : ""}` : "",
     node.outside ? "comp-task-graph__node--outside" : "",
     selected ? "is-selected" : "",
-    mark ? `comp-task-graph__node--step-${mark.state}` : "",
   ].filter(Boolean).join(" ");
   return (
-    <div
-      className={classes}
-      style={{ width: node.width, height: node.height }}
-      data-rp-id={node.taskId}
-      data-rp-type="task.item"
-      data-rp-label={node.title}
-      data-rp-source={resourceId}
-    >
-      {node.kind === "decision" && <div className="comp-task-graph__diamond" aria-hidden />}
+    <div className={classes} style={{ width: node.width, height: node.height }}
+      data-rp-id={node.taskId} data-rp-type="task.item" data-rp-label={node.title} data-rp-source={resourceId}>
       <Handle type="target" position={Position.Left} className="comp-task-graph__handle" />
       <Handle type="source" position={Position.Right} className="comp-task-graph__handle" />
       <Handle type="source" id="ret-s" position={Position.Bottom} className="comp-task-graph__handle comp-task-graph__handle--hidden" isConnectable={false} />
       <Handle type="target" id="ret-t" position={Position.Bottom} className="comp-task-graph__handle comp-task-graph__handle--hidden" isConnectable={false} />
       {running && animate && <WorkingOutline width={node.width} height={node.height} stalled={mark!.state === "stalled"} />}
-      {running && !animate && <div className={`comp-task-graph__running-static${mark!.state === "stalled" ? " is-stalled" : ""}`} aria-hidden />}
-      <div className="comp-task-graph__node-body">
-        <div className="comp-task-graph__node-top">
-          {mark && <span className="comp-task-graph__step-number" title={`Step ${mark.index}`}>{mark.index}</span>}
-          <StatusIcon size={13} className={`comp-task-graph__status shrink-0 ${STATUS_CLASS[node.status ?? "todo"] ?? ""}`} />
-          {ticket && <span className="comp-task-graph__ticket">{ticket}</span>}
-          {PriorityIcon && <PriorityIcon size={13} className={`comp-task-graph__priority shrink-0 ${PRIORITY_CLASS[node.priority!]}`} aria-label={PRIORITY_OPTIONS.find((o) => o.value === node.priority)?.label} />}
-          {mark && mark.attempt > 1 && <span className="comp-task-graph__attempt" title={`Attempt ${mark.attempt}`}>×{mark.attempt}</span>}
-          {mark?.state === "passed" && <Check size={13} className={`comp-task-graph__passed${justPassed ? " is-new" : ""}`} aria-label="Passed" />}
-        </div>
-        <div className="comp-task-graph__title" title={node.title}>{node.title}</div>
-        <div className="comp-task-graph__node-foot">
-          {node.readiness && node.readiness !== "finished" && (
-            <span className={`comp-task-graph__readiness comp-task-graph__readiness--${node.readiness}`}>{READINESS_LABEL[node.readiness]}</span>
-          )}
-          {node.outcomeLabel && <span className="comp-task-graph__outcome">{node.outcomeLabel}</span>}
-          {node.hiddenChildren > 0 && <span className="comp-task-graph__children">{node.hiddenChildren} sub</span>}
-          {node.outside && <span className="comp-task-graph__outside-label">other group</span>}
-        </div>
+      {mark && <span className={`comp-task-graph__step comp-task-graph__step--${mark.state}`} title={`Step ${mark.index}`}>{mark.index}</span>}
+      {mark && mark.attempt > 1 && <span className="comp-task-graph__attempt" title={`Attempt ${mark.attempt}`}>{ordinal(mark.attempt)} try</span>}
+      <div className="comp-task-graph__title-row">
+        <StatusIcon size={14} className={`comp-task-graph__status shrink-0 ${statusClass}`} />
+        <span className="comp-task-graph__title" title={node.title}>{node.title}</span>
+        {PriorityIcon && <PriorityIcon size={13} className={`comp-task-graph__priority shrink-0 ${PRIORITY_CLASS[node.priority!]}`} aria-label={PRIORITY_OPTIONS.find((o) => o.value === node.priority)?.label} />}
       </div>
-      {running && (
-        <div className={`comp-task-graph__runner${mark!.state === "stalled" ? " is-stalled" : ""}`}>
-          <span className="comp-task-graph__runner-chip">{runnerChip(mark!)}</span>
-          {mark!.progress && <span className="comp-task-graph__runner-progress" title={mark!.progress}>{mark!.progress}</span>}
-        </div>
-      )}
+      {line.text && <div className={`comp-task-graph__sub comp-task-graph__sub--${line.tone}`} title={line.text}>{line.text}</div>}
     </div>
   );
 });
+
+function ordinal(n: number): string {
+  return n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`;
+}
 
 const GroupNodeView = memo(function GroupNodeView({ data }: NodeProps<Node<GroupNodeData>>) {
   const { node, cluster } = data;
@@ -226,7 +226,7 @@ const EDGE_TYPES = { relation: RelationEdgeView, pipeline: PathEdgeView, return:
 
 function Markers({ id }: { id: string }) {
   const arrow = (name: string) => (
-    <marker id={`${id}-${name}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <marker id={`${id}-${name}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" className={`comp-task-graph__marker comp-task-graph__marker--${name}`} />
     </marker>
   );
