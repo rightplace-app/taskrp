@@ -72,3 +72,7 @@
 .smart-table__cell--wrap .comp-task-table__title-cell { align-items: flex-start; }
 .smart-table__cell--wrap .comp-task-table__title { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .smart-table__cell--wrap .comp-task-table__labels { flex-wrap: wrap; }
+
+/* The view-tab row (SmartTable) is overflow-x:auto; WebKit reserves a ~10px scrollbar track under it even when the tabs fit. Hide the track; the row still scrolls. */
+.smart-table .overflow-x-auto.overflow-y-hidden { scrollbar-width: none; }
+.smart-table .overflow-x-auto.overflow-y-hidden::-webkit-scrollbar { display: none; }
