@@ -200,7 +200,9 @@
     {
       "id": "groups",
       "label": "Groups"
-    }
+    },
+    { "id": "relations", "label": "Relations" },
+    { "id": "pipelines", "label": "Pipelines" }
   ],
   "methods": [
     {
