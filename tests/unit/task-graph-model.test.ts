@@ -42,7 +42,7 @@ describe("buildGraph", () => {
     expect([...byId.keys()].sort()).toEqual(["g:g-alpha", "g:g-beta", "t:a", "t:a1", "t:d", "t:q", "t:x", "t:y"]);
     expect(byId.get("t:d")).toMatchObject({ kind: "decision", readiness: "finished", outcomeLabel: "Rust" });
     expect(byId.get("t:a")).toMatchObject({ kind: "task", priority: "urgent", number: 1, hiddenChildren: 1 });
-    expect(byId.get("t:a1")).toMatchObject({ parentTaskId: "a" });
+    expect(byId.get("t:a1")).toMatchObject({ parentTitle: "A", parentNumber: 1 });
     expect(byId.get("t:y")).toMatchObject({ readiness: "skipped" });
   });
 
@@ -54,14 +54,31 @@ describe("buildGraph", () => {
     expect(byId.get("r3")).toMatchObject({ kind: "conditional", label: "AS", branch: "not-taken" });
     expect(byId.get("r5")).toMatchObject({ kind: "related" });
     expect(byId.get("g1")).toMatchObject({ kind: "group-blocks", source: "g:g-alpha", target: "g:g-beta" });
-    expect(byId.get("sub:a1")).toMatchObject({ kind: "subtask", source: "t:a", target: "t:a1" });
+    // Parent and sub-task are not joined by a line.
+    expect([...byId.keys()].some((id) => id.startsWith("sub:"))).toBe(false);
     // An archived task draws neither a node nor its edges.
     expect(byId.has("r6")).toBe(false);
   });
 
+  it("leaves tickets with no relation out unless asked, then draws them small beside the graph", () => {
+    const input = { ...board(), tasks: [...board().tasks, task("lonely")] };
+    const hidden = buildGraph(input);
+    expect(hidden.nodes.some((node) => node.id === "t:lonely")).toBe(false);
+    expect(hidden.unconnected).toBe(1);
+    const shown = buildGraph({ ...input, showUnconnected: true });
+    expect(shown.nodes.find((node) => node.id === "t:lonely")).toMatchObject({ loose: true });
+    const laid = layoutGraph(shown);
+    const lonely = laid.find((node) => node.id === "t:lonely")!;
+    const right = Math.max(...laid.filter((node) => !node.loose).map((node) => node.x + node.width));
+    expect(lonely.x).toBeGreaterThan(right);
+    // A pipeline's steps are all drawn.
+    expect(buildGraph({ ...input, drawAll: true }).nodes.find((node) => node.id === "t:lonely")?.loose).toBeUndefined();
+  });
+
   it("shows one group with the outside ends of its relations", () => {
     const { nodes } = buildGraph({ ...board(), focusGroup: "g-beta" });
-    expect(nodes.map((node) => [node.id, !!node.outside]).sort()).toEqual([["g:g-beta", false], ["t:q", false], ["t:x", true]]);
+    // The other end of a group line is drawn too, as the other end of a ticket line is.
+    expect(nodes.map((node) => [node.id, !!node.outside]).sort()).toEqual([["g:g-alpha", false], ["g:g-beta", false], ["t:q", false], ["t:x", true]]);
   });
 
   it("collapses to groups when zoomed out, task edges between groups counted", () => {

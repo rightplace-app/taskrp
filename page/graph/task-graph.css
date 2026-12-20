@@ -96,3 +96,7 @@
   .comp-task-graph__edge--flowing, .comp-task-graph__edge--return, .comp-task-graph__passed.is-new,
   .comp-task-graph--done .comp-task-graph__edge--path, .comp-task-graph--done .comp-task-graph__edge--pipeline { animation: none; }
 }
+
+/* A ticket with no relation: one quiet line beside the graph. */
+.comp-task-graph__node--loose { border-style: dashed; background: transparent; padding: 0 8px; }
+.comp-task-graph__node--loose .comp-task-graph__title { color: var(--muted-foreground); }

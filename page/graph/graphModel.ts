@@ -21,6 +21,10 @@ export interface GraphInput {
   focusGroup: string | null;
   /** Zoomed out: only the groups and the edges between groups. */
   collapsed: boolean;
+  /** Also draw the top-level tickets with no relation, small, beside the graph (owner, 2026-12-19). */
+  showUnconnected?: boolean;
+  /** Draw every ticket given, connected or not (a shown pipeline's steps). */
+  drawAll?: boolean;
 }
 
 export type GraphNodeKind = "task" | "decision" | "group";
@@ -41,8 +45,11 @@ export interface GraphNode {
   outcomeLabel?: string;
   /** Subtasks not drawn as their own node (they hold no relation). */
   hiddenChildren: number;
-  /** A subtask drawn because it holds a relation: its top-level task. */
-  parentTaskId?: string;
+  /** A subtask drawn because it holds a relation: its parent's number and title ("sub-task of TASK-12"). */
+  parentNumber?: number;
+  parentTitle?: string;
+  /** A ticket with no relation, drawn small beside the graph. */
+  loose?: boolean;
   /** A task of another group, drawn because a shown task relates to it. */
   outside?: boolean;
   /** Group nodes: tasks inside. */
@@ -51,7 +58,7 @@ export interface GraphNode {
   waitsOn?: string;
 }
 
-export type GraphEdgeKind = "blocks" | "conditional" | "related" | "duplicate" | "group-blocks" | "subtask";
+export type GraphEdgeKind = "blocks" | "conditional" | "related" | "duplicate" | "group-blocks";
 /** For conditional edges: the branch taken (source decided one of `when`) or not taken (decided otherwise, or canceled). */
 export type GraphEdgeBranch = "open" | "taken" | "not-taken";
 
@@ -70,6 +77,8 @@ export interface GraphEdge {
 export interface GraphModel {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** Top-level tickets of the shown groups that hold no relation (drawn only with showUnconnected). */
+  unconnected: number;
 }
 
 export const taskNodeId = (taskId: string) => `t:${taskId}`;
@@ -78,20 +87,21 @@ export const groupNodeId = (groupId: string) => `g:${groupId}`;
 interface Flat {
   task: Task;
   root: Task;
+  parent: Task | null;
   depth: number;
 }
 
 function flatten(tasks: readonly Task[]): Map<string, Flat> {
   const out = new Map<string, Flat>();
-  const walk = (list: readonly Task[], root: Task | null, depth: number) => {
+  const walk = (list: readonly Task[], root: Task | null, parent: Task | null, depth: number) => {
     for (const task of list) {
       if (typeof task.archivedAt === "number") continue;
       const top = root ?? task;
-      out.set(task.id, { task, root: top, depth });
-      walk(task.children ?? [], top, depth + 1);
+      out.set(task.id, { task, root: top, parent, depth });
+      walk(task.children ?? [], top, task, depth + 1);
     }
   };
-  walk(tasks, null, 0);
+  walk(tasks, null, null, 0);
   return out;
 }
 
@@ -117,8 +127,8 @@ function waitsOnTitle(taskId: string, input: GraphInput): string | undefined {
   return source ? findTitle(input.tasks, source) : undefined;
 }
 
-function taskNode(flat: Flat, input: GraphInput, related: Set<string>, outside: boolean): GraphNode {
-  const { task, root, depth } = flat;
+function taskNode(flat: Flat, input: GraphInput, related: Set<string>, outside: boolean, loose = false): GraphNode {
+  const { task, root, parent } = flat;
   const options = task.outcomeOptions ?? [];
   const finished = task.status === "done" || task.status === "canceled";
   return {
@@ -134,8 +144,9 @@ function taskNode(flat: Flat, input: GraphInput, related: Set<string>, outside: 
     ...(task.outcome ? { outcomeLabel: options.find((option) => option.id === task.outcome)?.label ?? task.outcome } : {}),
     hiddenChildren: countHidden(task, related),
     ...(waitsOnTitle(task.id, input) ? { waitsOn: waitsOnTitle(task.id, input)! } : {}),
-    ...(depth > 0 ? { parentTaskId: root.id } : {}),
+    ...(parent ? { parentTitle: parent.title || "Untitled", ...(typeof parent.number === "number" ? { parentNumber: parent.number } : {}) } : {}),
     ...(outside ? { outside: true } : {}),
+    ...(loose ? { loose: true } : {}),
   };
 }
 
@@ -177,17 +188,22 @@ export function buildGraph(input: GraphInput): GraphModel {
       const [from, to] = key.split(">");
       edges.push({ id: `agg:${key}`, kind: "blocks", source: groupNodeId(from), target: groupNodeId(to), aggregated: count, label: count === 1 ? "1 ticket" : `${count} tickets` });
     }
-    return { nodes, edges };
+    return { nodes, edges, unconnected: 0 };
   }
 
   const related = new Set<string>();
   for (const relation of taskRelations) { related.add(relation.from); related.add(relation.to); }
-  // Top-level tasks of the shown groups, plus subtasks that hold a relation.
+  // Tickets of the shown groups that hold a relation; the others only on request, small (or all, for a pipeline).
   const inShown = (entry: Flat) => shownGroup(input.groupOf(entry.root.id));
   const drawn = new Map<string, GraphNode>();
+  let unconnected = 0;
   for (const entry of flat.values()) {
     if (!inShown(entry)) continue;
-    if (entry.depth === 0 || related.has(entry.task.id)) drawn.set(entry.task.id, taskNode(entry, input, related, false));
+    if (input.drawAll || related.has(entry.task.id)) drawn.set(entry.task.id, taskNode(entry, input, related, false));
+    else if (entry.depth === 0) {
+      unconnected += 1;
+      if (input.showUnconnected) drawn.set(entry.task.id, taskNode(entry, input, related, false, true));
+    }
   }
   // The other end of a relation, outside the shown group.
   for (const relation of taskRelations) {
@@ -196,16 +212,13 @@ export function buildGraph(input: GraphInput): GraphModel {
     }
   }
   const nodes: GraphNode[] = [];
-  const clusters = input.groups.filter((group) => [...drawn.values()].some((node) => node.groupId === group.id && !node.outside));
+  // A group is drawn as a box round its connected tickets, or alone when only a group line touches it.
+  const groupLinked = new Set(groupRelations.filter((relation) => shownGroup(relation.from) || shownGroup(relation.to)).flatMap((relation) => [relation.from, relation.to]));
+  const clusters = input.groups.filter((group) => groupLinked.has(group.id) || [...drawn.values()].some((node) => node.groupId === group.id && !node.outside && !node.loose));
   for (const group of clusters) nodes.push({ id: groupNodeId(group.id), kind: "group", groupId: group.id, title: group.title, hiddenChildren: 0 });
   nodes.push(...drawn.values());
 
   const edges: GraphEdge[] = [];
-  for (const node of drawn.values()) {
-    if (node.parentTaskId && drawn.has(node.parentTaskId)) {
-      edges.push({ id: `sub:${node.taskId}`, kind: "subtask", source: taskNodeId(node.parentTaskId), target: node.id });
-    }
-  }
   for (const relation of taskRelations) {
     if (!drawn.has(relation.from) || !drawn.has(relation.to)) continue;
     const source = flat.get(relation.from)!.task;
@@ -229,7 +242,7 @@ export function buildGraph(input: GraphInput): GraphModel {
     if (!clusterIds.has(relation.from) || !clusterIds.has(relation.to)) continue;
     edges.push({ id: relation.id, relationId: relation.id, kind: "group-blocks", source: groupNodeId(relation.from), target: groupNodeId(relation.to) });
   }
-  return { nodes, edges };
+  return { nodes, edges, unconnected };
 }
 
 // ── Layout ───────────────────────────────────────────────────────────
@@ -239,6 +252,10 @@ export const NODE_SIZE: Record<GraphNodeKind, { width: number; height: number }>
   decision: { width: 190, height: 56 },
   group: { width: 240, height: 72 },
 };
+
+/** A ticket with no relation: one line, beside the graph. */
+export const LOOSE_SIZE = { width: 170, height: 34 };
+const LOOSE_ROWS = 12;
 
 export interface LaidOutNode extends GraphNode {
   /** Top-left, absolute. */
@@ -261,9 +278,10 @@ export function layoutGraph(model: GraphModel): LaidOutNode[] {
   g.setGraph({ rankdir: "LR", ranksep: 80, nodesep: 28, marginx: 16, marginy: 16 });
   g.setDefaultEdgeLabel(() => ({}));
   const clusters = new Set(model.nodes.filter((node) => node.kind === "group").map((node) => node.id));
-  const hasMembers = new Set(model.nodes.filter((node) => node.kind !== "group" && !node.outside).map((node) => groupNodeId(node.groupId)));
+  const hasMembers = new Set(model.nodes.filter((node) => node.kind !== "group" && !node.outside && !node.loose).map((node) => groupNodeId(node.groupId)));
   const isCluster = (node: GraphNode) => node.kind === "group" && hasMembers.has(node.id);
   for (const node of model.nodes) {
+    if (node.loose) continue;
     if (isCluster(node)) {
       g.setNode(node.id, { paddingLeft: CLUSTER_PAD, paddingRight: CLUSTER_PAD, paddingTop: CLUSTER_PAD + CLUSTER_HEADER, paddingBottom: CLUSTER_PAD });
     } else {
@@ -271,7 +289,7 @@ export function layoutGraph(model: GraphModel): LaidOutNode[] {
     }
   }
   for (const node of model.nodes) {
-    if (node.kind !== "group" && !node.outside && clusters.has(groupNodeId(node.groupId))) g.setParent(node.id, groupNodeId(node.groupId));
+    if (node.kind !== "group" && !node.outside && !node.loose && clusters.has(groupNodeId(node.groupId))) g.setParent(node.id, groupNodeId(node.groupId));
   }
   for (const edge of model.edges) {
     // dagre does not lay out edges that touch a cluster; group edges in the expanded view only draw.
@@ -281,7 +299,18 @@ export function layoutGraph(model: GraphModel): LaidOutNode[] {
     g.setEdge(edge.source, edge.target, {}, edge.id);
   }
   dagre.layout(g);
+  // Tickets with no relation stand in columns to the right of the graph.
+  const right = model.nodes.reduce((max, node) => {
+    const placed = node.loose ? undefined : (g.node(node.id) as { x: number; width: number } | undefined);
+    return placed ? Math.max(max, placed.x + (placed.width || 0) / 2) : max;
+  }, 0);
+  let looseIndex = 0;
   return model.nodes.map((node) => {
+    if (node.loose) {
+      const index = looseIndex++;
+      const column = Math.floor(index / LOOSE_ROWS);
+      return { ...node, x: right + 80 + column * (LOOSE_SIZE.width + 16), y: 16 + (index % LOOSE_ROWS) * (LOOSE_SIZE.height + 8), ...LOOSE_SIZE };
+    }
     const placed = g.node(node.id) as { x: number; y: number; width: number; height: number } | undefined;
     const size = placed && placed.width ? { width: placed.width, height: placed.height } : NODE_SIZE[node.kind];
     const x = placed ? placed.x - size.width / 2 : 0;

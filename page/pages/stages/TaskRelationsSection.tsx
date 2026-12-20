@@ -21,10 +21,11 @@ export interface TaskRelationsSectionProps {
 
 type AddKind = "blocks" | "blocked-by" | "related" | "duplicate";
 
+// Menu order: Related to first (owner, 2026-12-19).
 const ADD_LABEL: Record<AddKind, string> = {
+  "related": "Related to…",
   "blocks": "Blocks…",
   "blocked-by": "Blocked by…",
-  "related": "Related to…",
   "duplicate": "Duplicate of…",
 };
 

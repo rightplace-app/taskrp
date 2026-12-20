@@ -44,6 +44,7 @@ interface TaskNodeData extends Record<string, unknown> {
   justPassed: boolean;
   selected: boolean;
   ticket?: string;
+  ticketOfNumber?: (number: number) => string | undefined;
   resourceId: string;
 }
 
@@ -104,7 +105,7 @@ function WorkingOutline({ width, height, stalled }: { width: number; height: num
 }
 
 /** The second line of a card: who runs it, what it waits on, what was chosen, or only its number. */
-function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string | undefined): { text: string; tone: string } {
+function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string | undefined, ticketOfNumber?: (number: number) => string | undefined): { text: string; tone: string } {
   if (mark && (mark.state === "running" || mark.state === "stalled")) {
     const chip = runnerChip(mark);
     return { text: mark.progress && mark.state === "running" ? `${chip.replace(" · working", "")} · ${mark.progress}` : chip, tone: mark.state === "stalled" ? "stalled" : "running" };
@@ -115,6 +116,7 @@ function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string |
   else if (node.readiness === "skipped" || mark?.state === "skipped") parts.push("skipped");
   else if (node.readiness === "cycle") parts.push("waits in a loop");
   else if (node.waitsOn) parts.push(`waits on ${node.waitsOn}`);
+  if (node.parentTitle) parts.push(`sub-task of ${typeof node.parentNumber === "number" && ticketOfNumber ? ticketOfNumber(node.parentNumber) : node.parentTitle}`);
   if (node.hiddenChildren > 0) parts.push(`${node.hiddenChildren} sub`);
   if (node.outside) parts.push("other group");
   return { text: parts.join(" · "), tone: node.readiness === "cycle" ? "danger" : "plain" };
@@ -129,13 +131,14 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
   const StatusIcon = node.kind === "decision" ? Diamond : STATUS_ICON[node.status ?? "todo"] ?? Circle;
   const statusClass = node.kind === "decision" ? "comp-task-graph__decision-mark" : STATUS_CLASS[node.status ?? "todo"] ?? "";
   const PriorityIcon = node.priority && LOUD_PRIORITY.has(node.priority) ? PRIORITY_ICON[node.priority] : null;
-  const line = subline(node, mark, ticket);
+  const line = node.loose ? { text: "", tone: "plain" } : subline(node, mark, ticket, data.ticketOfNumber);
   const classes = [
     "comp-task-graph__node",
     `comp-task-graph__node--${node.kind}`,
     quiet ? "comp-task-graph__node--quiet" : "",
     running ? `comp-task-graph__node--running${mark!.state === "stalled" ? " is-stalled" : ""}` : "",
     node.outside ? "comp-task-graph__node--outside" : "",
+    node.loose ? "comp-task-graph__node--loose" : "",
     selected ? "is-selected" : "",
   ].filter(Boolean).join(" ");
   return (
@@ -183,7 +186,7 @@ const GroupNodeView = memo(function GroupNodeView({ data }: NodeProps<Node<Group
 function RelationEdgeView({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<RelationEdgeData>>) {
   const edge = data!.edge;
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
-  const head = edge.kind === "related" || edge.kind === "subtask" ? undefined : `url(#${data!.markers}-${edge.branch === "not-taken" ? "muted" : edge.kind === "conditional" ? "conditional" : "plain"})`;
+  const head = edge.kind === "related" ? undefined : `url(#${data!.markers}-${edge.branch === "not-taken" ? "muted" : edge.kind === "conditional" ? "conditional" : "plain"})`;
   const classes = [
     "comp-task-graph__edge",
     `comp-task-graph__edge--${edge.kind}`,
@@ -258,6 +261,8 @@ function Graph(props: TaskGraphViewProps) {
   const viewportKey = `rp:taskGraphViewport:${ctx.resourceId}:${focusGroup ?? "all"}:${mode}`;
   const [savedViewport, setSavedViewport] = useAppletUiState<Viewport | null>(ctx, viewportKey, null);
   const [follow, setFollow] = useState(true);
+  // Tickets with no relation are left out unless asked for (owner, 2026-12-19).
+  const [showUnconnected, setShowUnconnected] = useAppletUiState<boolean>(ctx, `rp:taskGraphUnconnected:${ctx.resourceId}`, false);
   const [error, setError] = useState<string | null>(null);
 
   const model = useMemo(() => buildGraph({
@@ -268,7 +273,9 @@ function Graph(props: TaskGraphViewProps) {
     groupOf,
     focusGroup,
     collapsed: mode === "groups" && !pipeline,
-  }), [stage, groups, groupOf, focusGroup, mode, pipeline]);
+    showUnconnected,
+    drawAll: !!pipeline,
+  }), [stage, groups, groupOf, focusGroup, mode, pipeline, showUnconnected]);
   const laid = useMemo(() => layoutGraph(model), [model]);
   const overlay: PipelineOverlay | null = useMemo(() => (pipeline ? pipelineOverlay(pipeline, now, reducedMotion) : null), [pipeline, now, reducedMotion]);
 
@@ -311,7 +318,7 @@ function Graph(props: TaskGraphViewProps) {
         data: {
           node, mark: overlay?.byTask.get(node.taskId!), animate: overlay?.animate ?? false,
           justPassed: justPassed.has(node.taskId!), selected: node.taskId === selectedTaskId,
-          ticket: ticketOf(node.number), resourceId: ctx.resourceId ?? "",
+          ticket: ticketOf(node.number), ticketOfNumber: ticketOf, resourceId: ctx.resourceId ?? "",
         } satisfies TaskNodeData,
       };
     });
@@ -447,6 +454,12 @@ function Graph(props: TaskGraphViewProps) {
               { value: "groups", label: "Groups", title: "Only the groups and the lines between them" },
             ]}
           />}
+          {!pipeline && mode === "tickets" && model.unconnected > 0 && (
+            <button type="button" className={`comp-task-graph__follow${showUnconnected ? " is-on" : ""}`} aria-pressed={showUnconnected}
+              onClick={() => setShowUnconnected(!showUnconnected)}>
+              {showUnconnected ? `Hide ${model.unconnected} unconnected` : `Show ${model.unconnected} unconnected`}
+            </button>
+          )}
           {overlay && overlay.state === "running" && (
             <button type="button" className={`comp-task-graph__follow${follow ? " is-on" : ""}`} aria-pressed={follow} onClick={() => setFollow((value) => !value)}>
               <GitBranch size={12} /> Follow agent
@@ -469,7 +482,7 @@ function Graph(props: TaskGraphViewProps) {
       {empty && (
         <div className="comp-task-graph__empty">
           <Layers size={18} />
-          <span>No tickets here yet.</span>
+          <span>{model.unconnected > 0 ? "No tickets are connected yet." : "No tickets here yet."}</span>
           <span className="comp-task-graph__empty-hint"><Link2 size={12} /> Draw a line from one ticket's right edge to another to make it wait.</span>
         </div>
       )}
