@@ -271,3 +271,136 @@ fn deleting_the_ticket_deletes_its_decisions() {
     call("deleteTask", json!({"resourceId": "R1", "taskId": "T1"})).unwrap();
     assert!(code(call("getDecision", json!({"id": "D1"}))).contains("decision_not_found"));
 }
+
+// ---------------------------------------------------------------------------
+// DEC2: answering
+
+fn answer(id: &str, rev: i64, a: Value) -> R {
+    call("answerDecision", json!({"id": id, "revision": rev, "answer": a}))
+}
+
+#[test]
+fn only_a_person_answers() {
+    board();
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    assert!(code(answer("D1", 1, json!({"optionIds": ["o1"]}))).contains("decision_person_only"));
+    person("ui");
+    assert!(code(answer("D1", 1, json!({"optionIds": ["o1"]}))).contains("decision_person_only"), "an agent driving the UI");
+    person("page");
+    let d = answer("D1", 1, json!({"optionIds": ["o1"], "note": "keep the old path a week"})).unwrap();
+    assert_eq!(d["state"], "answered");
+    assert_eq!(d["answeredBy"]["name"], "Ryan");
+    assert_eq!(d["answer"]["optionIds"], json!(["o1"]));
+    let log = call("listLog", json!({"taskId": "T1"})).unwrap();
+    let e = log.as_array().unwrap().iter().find(|e| e["action"] == "decision_answered").unwrap();
+    assert_eq!(e["message"], "answered \"Which engine?\": SQLite (note: keep the old path a week)");
+    assert!(code(answer("D1", 1, json!({"optionIds": ["o2"]}))).contains("decision_not_open"), "final");
+}
+
+#[test]
+fn choice_takes_one_option_or_other() {
+    board();
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    person("page");
+    for bad in [json!({}), json!({"optionIds": ["o1", "o2"]}), json!({"optionIds": ["o1"], "other": "x"}), json!({"optionIds": ["zz"]}), json!({"values": {}})] {
+        assert!(code(answer("D1", 1, bad.clone())).contains("decision_answer_invalid"), "{bad}");
+    }
+    let d = answer("D1", 1, json!({"other": "Postgres, we run it"})).unwrap();
+    assert_eq!(d["answer"]["other"], "Postgres, we run it");
+}
+
+#[test]
+fn multi_counts_other_within_min_max() {
+    board();
+    agent("c1");
+    uuid("D1");
+    call("askDecision", json!({"taskId": "T1", "kind": "multi", "question": "Formats?", "min": 1, "max": 2,
+        "options": [{"label": "CSV"}, {"label": "Markdown"}, {"label": "JSON"}]})).unwrap();
+    person("page");
+    assert!(code(answer("D1", 1, json!({"optionIds": ["o1", "o2"], "other": "XML"}))).contains("decision_answer_invalid"));
+    assert!(code(answer("D1", 1, json!({"optionIds": ["o1", "o1"]}))).contains("decision_answer_invalid"));
+    let d = answer("D1", 1, json!({"optionIds": ["o3"], "other": "XML"})).unwrap();
+    assert_eq!(d["state"], "answered");
+}
+
+#[test]
+fn form_values_are_checked_field_by_field() {
+    board();
+    agent("c1");
+    uuid("D1");
+    call("askDecision", json!({"taskId": "T1", "kind": "form", "question": "Settings", "fields": [
+        {"id": "host", "label": "Host", "type": "text", "required": true},
+        {"id": "port", "label": "Port", "type": "number", "min": 1024, "max": 65535, "step": 1},
+        {"id": "live", "label": "Go live", "type": "date"},
+        {"id": "backup", "label": "Backups", "type": "toggle"},
+        {"id": "region", "label": "Region", "type": "select", "options": [{"id": "seoul", "label": "Seoul"}, {"id": "tokyo", "label": "Tokyo"}]}
+    ]})).unwrap();
+    person("page");
+    for (bad, field) in [
+        (json!({"values": {"port": 8080}}), "host"),
+        (json!({"values": {"host": "a", "port": 80}}), "port"),
+        (json!({"values": {"host": "a", "port": 8080.5}}), "port"),
+        (json!({"values": {"host": "a", "live": "2026-13-01"}}), "live"),
+        (json!({"values": {"host": "a", "backup": "yes"}}), "backup"),
+        (json!({"values": {"host": "a", "region": "paris"}}), "region"),
+        (json!({"values": {"host": "a", "extra": 1}}), "extra"),
+    ] {
+        let e = code(answer("D1", 1, bad.clone()));
+        assert!(e.contains("decision_answer_invalid") && e.contains(field), "{bad}: {e}");
+    }
+    answer("D1", 1, json!({"values": {"host": "staging", "port": 8080, "live": "2026-12-28", "backup": true, "region": "seoul"}})).unwrap();
+    let log = call("listLog", json!({"taskId": "T1"})).unwrap();
+    let e = log.as_array().unwrap().iter().find(|e| e["action"] == "decision_answered").unwrap();
+    assert_eq!(e["message"], "answered \"Settings\": Host: staging, Port: 8080, Go live: 2026-12-28, Backups: on, Region: Seoul");
+}
+
+#[test]
+fn text_needs_text_and_a_stale_revision_is_refused() {
+    board();
+    agent("c1");
+    uuid("D1");
+    call("askDecision", json!({"taskId": "T1", "kind": "text", "question": "Lead with?"})).unwrap();
+    call("editDecision", json!({"id": "D1", "question": "What should the notes lead with?"})).unwrap();
+    person("page");
+    assert!(code(answer("D1", 1, json!({"text": "Speed"}))).contains("decision_changed"));
+    assert!(code(answer("D1", 2, json!({"text": "  "}))).contains("decision_answer_invalid"));
+    assert_eq!(answer("D1", 2, json!({"text": "Speed"})).unwrap()["answer"]["text"], "Speed");
+}
+
+#[test]
+fn an_option_sets_the_decision_tickets_outcome_and_other_does_not() {
+    board();
+    call("setOutcomeOptions", json!({"taskId": "T1", "options": [{"label": "Rust"}, {"label": "AssemblyScript"}]})).unwrap();
+    call("setOutcomeOptions", json!({"taskId": "T2", "options": [{"label": "Yes"}, {"label": "No"}]})).unwrap();
+    let task = |id: &str| call("getStage", json!({})).unwrap()["tasks"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone();
+    let rust = task("T1")["outcomeOptions"][0]["id"].clone();
+    agent("c1");
+    uuid("D1");
+    call("askDecision", json!({"taskId": "T1", "kind": "choice", "question": "Which language?", "fromOutcome": true})).unwrap();
+    uuid("D2");
+    call("askDecision", json!({"taskId": "T2", "kind": "choice", "question": "Ship?", "fromOutcome": true})).unwrap();
+    person("page");
+    answer("D1", 1, json!({"optionIds": [rust]})).unwrap();
+    let t1 = task("T1");
+    assert_eq!(t1["status"], "done");
+    assert_eq!(t1["outcome"], rust);
+    answer("D2", 1, json!({"other": "Ask the team first"})).unwrap();
+    let t2 = task("T2");
+    assert_ne!(t2["status"], "done");
+    assert!(t2["outcome"].is_null());
+}
+
+#[test]
+fn an_expired_decision_cannot_be_answered() {
+    board();
+    agent("c1");
+    uuid("D1");
+    ask(json!({"expiresAt": 1_700_000_001_000i64})).unwrap();
+    TEST_NOW.with(|n| n.set(1_700_000_002_000));
+    person("page");
+    assert!(code(answer("D1", 1, json!({"optionIds": ["o1"]}))).contains("decision_not_open"));
+}

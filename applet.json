@@ -118,6 +118,8 @@
       "@rightplace/task.appendLog",
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
+    "@rightplace/task.answerDecision",
+      "@rightplace/task.answerDecision",
     "@rightplace/task.askDecision",
     "@rightplace/task.getDecision",
     "@rightplace/task.listDecisions",
@@ -1567,6 +1569,76 @@
       "tags": [
         "kind:getter",
         "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.answerDecision",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "The person answers an open decision (people only; agents are refused decision_person_only). revision must be the one shown (decision_changed otherwise). answer: {optionIds, other, values, text, note}. On a decision ticket an option sets its outcome and finishes it (and passes its running pipeline step).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "answer": {
+            "type": "object",
+            "properties": {
+              "optionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "other": {
+                "type": "string"
+              },
+              "values": {
+                "type": "object"
+              },
+              "text": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "answer"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The decision record: id, taskId, kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state (open|answered|canceled|expired), revision, askedBy, askedAt, expiresAt, pipelineId, stepId, answer, answeredBy, answeredAt, canceledBy, canceledAt, cancelReason, task."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
       ]
     },
     {

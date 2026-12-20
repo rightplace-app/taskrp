@@ -3,7 +3,7 @@ mod dates;
 mod db;
 mod feed;
 mod decisions;
-use decisions::{ask_decision, cancel_decision, edit_decision, get_decision, list_decisions};
+use decisions::{answer_decision, ask_decision, cancel_decision, edit_decision, get_decision, list_decisions};
 mod reactions;
 use reactions::react_comment;
 use feed::list_feed;
@@ -113,6 +113,7 @@ rp_applet_guest::methods! {
     passStep => pass_step,
     failStep => fail_step,
     askDecision => ask_decision,
+    answerDecision => answer_decision,
     getDecision => get_decision,
     listDecisions => list_decisions,
     cancelDecision => cancel_decision,

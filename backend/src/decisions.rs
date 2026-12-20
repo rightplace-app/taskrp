@@ -640,3 +640,193 @@ pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
         shaped(ctx, &rec)
     })?)
 }
+
+// ---------------------------------------------------------------------------
+// Answering (DEC2)
+
+fn answer_invalid(field: &str) -> E {
+    E::Fail("decision_answer_invalid".into(), Some(json!({ "field": field })))
+}
+
+/// The answer, checked against the question: `{optionIds?, other?, values?, text?, note?}`.
+fn checked_answer(rec: &Value, answer: &Obj) -> Res<Value> {
+    let kind = rec["kind"].as_str().unwrap_or_default();
+    let allowed: &[&str] = match kind {
+        "choice" | "multi" => &["optionIds", "other", "note"],
+        "form" => &["values", "note"],
+        _ => &["text", "note"],
+    };
+    if let Some(k) = answer.keys().find(|k| !allowed.contains(&k.as_str())) {
+        return Err(answer_invalid(k));
+    }
+    let text = |key: &str, max: usize| -> Res<Option<String>> {
+        match answer.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => {
+                let t = trim(s).to_owned();
+                if t.chars().count() > max {
+                    return Err(answer_invalid(key));
+                }
+                Ok(if t.is_empty() { None } else { Some(t) })
+            }
+            _ => Err(answer_invalid(key)),
+        }
+    };
+    let mut out = json!({ "note": text("note", NOTE_MAX)? });
+    match kind {
+        "choice" | "multi" => {
+            let ids: Vec<String> = match answer.get("optionIds") {
+                None | Some(Value::Null) => vec![],
+                Some(Value::Array(a)) => a.iter().map(|v| v.as_str().map(str::to_owned).ok_or_else(|| answer_invalid("optionIds"))).collect::<Res<_>>()?,
+                _ => return Err(answer_invalid("optionIds")),
+            };
+            let known: Vec<&str> = rec["options"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()).collect();
+            let mut unique = ids.clone();
+            unique.sort();
+            unique.dedup();
+            if unique.len() != ids.len() || ids.iter().any(|id| !known.contains(&id.as_str())) {
+                return Err(answer_invalid("optionIds"));
+            }
+            let other = text("other", NOTE_MAX)?;
+            let count = ids.len() + usize::from(other.is_some());
+            let (min, max) = if kind == "choice" { (1, 1) } else { (rec["min"].as_u64().unwrap_or(1) as usize, rec["max"].as_u64().unwrap_or(known.len() as u64 + 1) as usize) };
+            if count < min || count > max {
+                return Err(answer_invalid(if other.is_some() && ids.is_empty() { "other" } else { "optionIds" }));
+            }
+            out["optionIds"] = json!(ids);
+            out["other"] = json!(other);
+        }
+        "form" => {
+            let empty = Obj::new();
+            let values = match answer.get("values") {
+                None | Some(Value::Null) => &empty,
+                Some(Value::Object(v)) => v,
+                _ => return Err(answer_invalid("values")),
+            };
+            let fields = rec["fields"].as_array().cloned().unwrap_or_default();
+            if let Some(k) = values.keys().find(|k| !fields.iter().any(|f| f["id"] == k.as_str())) {
+                return Err(answer_invalid(k));
+            }
+            let mut kept = Obj::new();
+            for f in &fields {
+                let id = f["id"].as_str().unwrap_or_default();
+                match values.get(id) {
+                    None | Some(Value::Null) => {
+                        if f["required"] == true {
+                            return Err(answer_invalid(id));
+                        }
+                    }
+                    Some(Value::String(s)) if s.trim().is_empty() && f["type"] != "select" => {
+                        if f["required"] == true {
+                            return Err(answer_invalid(id));
+                        }
+                    }
+                    Some(v) => {
+                        field_value(f, v).map_err(|_| answer_invalid(id))?;
+                        kept.insert(id.into(), v.clone());
+                    }
+                }
+            }
+            out["values"] = Value::Object(kept);
+        }
+        _ => {
+            let t = text("text", TEXT_MAX)?.ok_or_else(|| answer_invalid("text"))?;
+            out["text"] = json!(t);
+        }
+    }
+    Ok(out)
+}
+
+/// The answer in one line for the Log and the agent's message.
+pub fn summary(rec: &Value, answer: &Value) -> String {
+    let label = |id: &Value| rec["options"].as_array().into_iter().flatten().find(|o| o["id"] == *id).and_then(|o| o["label"].as_str()).unwrap_or("?").to_owned();
+    let mut parts: Vec<String> = match rec["kind"].as_str() {
+        Some("choice" | "multi") => {
+            let mut p: Vec<String> = answer["optionIds"].as_array().into_iter().flatten().map(label).collect();
+            if let Some(o) = answer["other"].as_str() {
+                p.push(format!("Other: \"{o}\""));
+            }
+            vec![p.join(", ")]
+        }
+        Some("form") => {
+            let fields = rec["fields"].as_array().cloned().unwrap_or_default();
+            vec![fields
+                .iter()
+                .filter_map(|f| {
+                    let v = &answer["values"][f["id"].as_str()?];
+                    if v.is_null() {
+                        return None;
+                    }
+                    let shown = match (f["type"].as_str(), v) {
+                        (Some("select"), Value::String(id)) => f["options"].as_array().into_iter().flatten().find(|o| o["id"] == id.as_str()).and_then(|o| o["label"].as_str()).unwrap_or(id).to_owned(),
+                        (Some("toggle"), Value::Bool(b)) => if *b { "on" } else { "off" }.into(),
+                        (_, Value::String(s)) => s.clone(),
+                        (_, other) => other.to_string(),
+                    };
+                    Some(format!("{}: {shown}", f["label"].as_str().unwrap_or_default()))
+                })
+                .collect::<Vec<_>>()
+                .join(", ")]
+        }
+        _ => {
+            let t = answer["text"].as_str().unwrap_or_default();
+            let line = t.lines().next().unwrap_or_default();
+            let short: String = line.chars().take(120).collect();
+            vec![if short.chars().count() < t.chars().count() { format!("{short}…") } else { short }]
+        }
+    };
+    if let Some(n) = answer["note"].as_str() {
+        parts.push(format!("(note: {n})"));
+    }
+    parts.join(" ")
+}
+
+/// `answerDecision {id, revision, answer}`: a person answers. A decision on a decision ticket
+/// answered with an option sets the ticket's outcome and finishes it (D4/D5: Other leaves it).
+pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let revision = o.get("revision").and_then(Value::as_i64).ok_or_else(params_invalid)?;
+    let answer = req_obj(&o, "answer")?;
+    let me = who(&o)?;
+    if !is_person(&me) {
+        return Err(E::Fail("decision_person_only".into(), None).into());
+    }
+    let rid = bound_resource(ctx, &o)?;
+    let rec = db::locked(ctx, &rid, |entry| {
+        let mut rec = load(ctx, &id)?;
+        let state = state_now(&rec);
+        if state != "open" {
+            return fail_with("decision_not_open", json!({ "state": state }));
+        }
+        if rec["revision"].as_i64() != Some(revision) {
+            return fail_with("decision_changed", json!({ "revision": rec["revision"] }));
+        }
+        let checked = checked_answer(&rec, &answer)?;
+        rec["state"] = json!("answered");
+        rec["answer"] = checked.clone();
+        rec["answeredBy"] = me.clone();
+        rec["answeredAt"] = json!(now());
+        let task = to_js_string(&rec["taskId"]);
+        let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(&rec, &checked));
+        db::commit_with(ctx, entry, vec![put(&rec), log(&task, "decision_answered", message, &me, &id)], None)?;
+        Ok(rec)
+    })?;
+    let chosen = rec["answer"]["optionIds"].as_array().filter(|a| a.len() == 1).and_then(|a| a[0].as_str()).map(str::to_owned);
+    if rec["fromOutcome"] == true && rec["kind"] == "choice" {
+        if let Some(outcome) = chosen {
+            settle_outcome(ctx, &rid, &rec, &outcome, &me)?;
+        }
+    }
+    Ok(db::locked(ctx, &rid, |_| shaped(ctx, &load(ctx, &id)?))?)
+}
+
+/// The chosen option becomes the decision ticket's outcome, written by the person.
+fn settle_outcome(ctx: &Ctx, rid: &str, rec: &Value, outcome: &str, me: &Value) -> Result<(), MethodError> {
+    update_task(
+        ctx,
+        json!({"resourceId": rid, "taskId": rec["taskId"], "input": {"status": "done", "outcome": outcome}, "author": me["name"], "authorKind": "user"}),
+    )?;
+    Ok(())
+}
