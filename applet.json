@@ -23,7 +23,7 @@
   "color": "#64748b",
   "category": "Operations",
   "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
-  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range.",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range. To answer what is left in a board or group, call @rightplace/task.groupStatus once (skill report-group-status) instead of reading the whole board.",
   "maturity": "stable",
   "systemApplet": false,
   "resourceTypes": [
@@ -3740,6 +3740,25 @@
       "tags": ["kind:getter", "safety:read-only"]
     },
     {
+      "name": "@rightplace/task.groupStatus",
+      "category": "groups",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "What is left on this board: per group (or one group) the ticket counts by status (backlog, todo, in-progress, review, done, canceled, other, total; archived tickets left out; sub-tickets included) and, for each top-level ticket, its number, title and status with done/canceled/total of all its sub-tickets and the open ones (not done or canceled) listed. Read-only, one call.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": { "type": "string", "minLength": 1 },
+          "groupId": { "type": "string", "minLength": 1 }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": ["kind:getter", "safety:read-only"]
+    },
+    {
       "name": "@rightplace/task.setOutcomeOptions",
       "category": "relations",
       "permission": "stage:write",
@@ -4538,6 +4557,7 @@
     "@rightplace/task.setRelationCondition",
     "@rightplace/task.listRelations",
     "@rightplace/task.listScheduled",
+    "@rightplace/task.groupStatus",
     "@rightplace/task.setOutcomeOptions",
     "@rightplace/task.createPipeline",
     "@rightplace/task.updatePipeline",
@@ -4736,6 +4756,20 @@
         },
         {
           "method": "@rightplace/task.editDecision"
+        }
+      ]
+    },
+    {
+      "id": "report-group-status",
+      "title": "Report what is left on a Task board",
+      "description": "Use when asked what is left, open or done in a board or group, how far a group or a big ticket is, or for a status overview. One call (groupStatus) returns the counts by status per group and each big ticket with its open sub-tickets; present it to the owner as a table with ✅/🟡/⬜ marks.",
+      "path": "skills/report-group-status.md",
+      "requires": [
+        {
+          "method": "@rightplace/task.groupStatus"
+        },
+        {
+          "method": "@rightplace/task.listGroups"
         }
       ]
     },

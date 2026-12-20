@@ -9,6 +9,7 @@ use reactions::react_comment;
 use feed::list_feed;
 mod folders;
 mod groups;
+mod status;
 use db::{mutate_task_aux, query, stmt};
 use folders::{add_group_folder, delete_group_folder, move_group_to_folder, update_group_folder};
 use groups::{add_group, delete_group, list_groups, move_task_to_group, update_group};
@@ -28,6 +29,7 @@ use pipelines::{
     resume_pipeline, start_pipeline, start_step, update_pipeline,
 };
 use dates::list_scheduled;
+use status::group_status;
 use relations::{add_relation, list_relations, remove_relation, set_outcome_options, set_relation_condition};
 
 use bound::{
@@ -95,6 +97,7 @@ rp_applet_guest::methods! {
     setRelationCondition => set_relation_condition,
     listRelations => list_relations,
     listScheduled => list_scheduled,
+    groupStatus => group_status,
     setOutcomeOptions => set_outcome_options,
     createPipeline => create_pipeline,
     updatePipeline => update_pipeline,
@@ -1286,6 +1289,8 @@ mod tests_globals;
 mod tests_relations;
 #[cfg(test)]
 mod tests_dates;
+#[cfg(test)]
+mod tests_status;
 #[cfg(test)]
 mod tests_feed;
 #[cfg(test)]
