@@ -269,7 +269,6 @@ export function TaskTableView(props: Props) {
               <ChevronRight size={12} className={row.expanded ? "comp-task-table__chevron--open" : undefined} />
             </button>
           ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
-          {row.context && <span className="comp-task-table__context" title={row.context}>{row.context} /</span>}
           <span className={"comp-task-table__title" + (row.status === "done" ? " comp-task-table__title--done" : "")}>{row.title || "Untitled"}</span>
           {typeof taskById.get(row.id)?.archivedAt === "number" && <RestoreTaskButton onRestore={() => restoreTask(row.id)} />}
           <OpenTaskButton taskId={row.id} onOpen={onOpen} />

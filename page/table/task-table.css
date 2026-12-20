@@ -64,11 +64,9 @@
 .comp-task-table__row--section td { background-color: color-mix(in srgb, var(--foreground) 3%, var(--card)); }
 .comp-task-table__section { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .comp-task-table__section-count { color: var(--muted-foreground); font-weight: 400; }
-.comp-task-table__context { flex: 0 1 auto; min-width: 0; max-width: 45%; margin-right: 4px; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-table__row--section td:first-child input[type="checkbox"] { visibility: hidden; }
 
 /* A wrapped column (SmartTable "Wrap text"): the title and labels run onto more lines. */
 .smart-table__cell--wrap .comp-task-table__title-cell { align-items: flex-start; }
-.smart-table__cell--wrap .comp-task-table__title,
-.smart-table__cell--wrap .comp-task-table__context { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.smart-table__cell--wrap .comp-task-table__title { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .smart-table__cell--wrap .comp-task-table__labels { flex-wrap: wrap; }
