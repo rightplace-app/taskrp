@@ -5,6 +5,11 @@ use rp_applet_guest::testing::{set_caller, set_op_handler};
 use rp_applet_guest::{Caller, CallerAgent};
 use rusqlite::Connection;
 
+thread_local!(static POSTED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) });
+fn p_clone(v: &Value) -> Value {
+    v.clone()
+}
+
 fn board() {
     let path = std::env::temp_dir().join(format!(
         "task-decisions-{}-{:?}-{}.db",
@@ -20,6 +25,11 @@ fn board() {
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
         "lock.release" | "eventEmit" | "activity.create" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
+        "agentConnections.post" => {
+            let sent = p_clone(&p);
+            POSTED.with(|list| list.borrow_mut().push(sent));
+            Ok(json!({"seq": 1}))
+        }
         "project.resolvePath" | "project.resolve" => Ok(p["path"].clone()),
         "project.exists" => Ok(json!(p["path"].as_str().is_some_and(|x| x.ends_with("files/a.png")))),
         _ => sql(
@@ -542,4 +552,26 @@ fn feed_log_lines_carry_the_decision_id() {
     let line = feed["items"].as_array().unwrap().iter().find(|i| i["log"]["action"] == "decision_asked").unwrap();
     assert_eq!(line["log"]["decisionId"], "D1");
     assert_eq!(line["actor"]["name"], "Claude Code");
+}
+
+#[test]
+fn the_answer_is_posted_to_the_asking_agents_connection() {
+    board();
+    POSTED.with(|p| p.borrow_mut().clear());
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    let posted = POSTED.with(|p| p.borrow().clone());
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0]["connectionId"], "conn-1");
+    let text = posted[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("Decision D1 answered on task T1: \"Which engine?\" → Redis."), "{text}");
+    // No connection known (old Core, or asked without rprp): nothing is posted.
+    set_caller(None);
+    uuid("D2");
+    call("askDecision", json!({"taskId": "T1", "kind": "text", "question": "Q?", "author": "Codex", "authorKind": "agent"})).unwrap();
+    call("answerDecision", json!({"id": "D2", "revision": 1, "answer": {"text": "x"}, "author": "You", "authorKind": "user"})).unwrap();
+    assert_eq!(POSTED.with(|p| p.borrow().len()), 1);
 }

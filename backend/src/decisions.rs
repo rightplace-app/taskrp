@@ -485,8 +485,15 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
         }
         let question = rec["question"].as_str().unwrap_or_default().to_owned();
         let writes = vec![put(&rec), log(&task_id, "decision_asked", format!("asked: {question}"), &asker, &id)];
-        let notice = format!("{} asks: {question}", asker["name"].as_str().unwrap_or("Agent"));
-        db::commit_with(ctx, entry, writes, Some(&notice))?;
+        db::commit_with(ctx, entry, writes, None)?;
+        // The app's notice; a click opens the board (Core's activity `openUrl`).
+        let rid = entry.resource_id().to_owned();
+        let _ = ctx.op(
+            "activity.create",
+            json!({"kind": "notification", "title": format!("{} asks: {question}", asker["name"].as_str().unwrap_or("Agent")),
+                   "origin": ctx.applet_id, "severity": "info", "openUrl": format!("/tab/resource/{rid}"),
+                   "relations": [{"entity_type": "resource", "entity_id": rid}]}),
+        );
         shaped(ctx, &rec)
     })?)
 }
@@ -825,6 +832,7 @@ pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
         db::commit_with(ctx, entry, vec![put(&rec), log(&task, "decision_answered", message, &me, &id)], None)?;
         Ok(rec)
     })?;
+    tell_asker(ctx, &rec);
     let chosen = rec["answer"]["optionIds"].as_array().filter(|a| a.len() == 1).and_then(|a| a[0].as_str()).map(str::to_owned);
     if rec["fromOutcome"] == true && rec["kind"] == "choice" {
         if let Some(outcome) = chosen {
@@ -927,4 +935,27 @@ pub fn claim_decision_notices(ctx: &Ctx, params: Value) -> R {
         }
         Ok(json!({ "fresh": fresh }))
     })?)
+}
+
+// ---------------------------------------------------------------------------
+// Telling the waiting agent (DEC7)
+
+/// The waiting agent's message: a pointer to the answer, which it reads with `getDecision`.
+pub fn answer_message(rec: &Value) -> String {
+    let question: String = rec["question"].as_str().unwrap_or_default().chars().take(200).collect();
+    let answer: String = summary(rec, &rec["answer"]).chars().take(600).collect();
+    format!(
+        "Decision {} answered on task {}: \"{question}\" → {answer}. Read it with @rightplace/task.getDecision {{\"id\":\"{}\"}}.",
+        rec["id"].as_str().unwrap_or_default(),
+        rec["taskId"].as_str().unwrap_or_default(),
+        rec["id"].as_str().unwrap_or_default(),
+    )
+}
+
+/// Posts the answer to the asking agent's `rprp agent wait` through Core's `agentConnections.post`
+/// when Core knows its connection. Best effort: a Core without the op, an agent no longer
+/// connected or one not working on this board leaves it to the agent's `getDecision` loop.
+fn tell_asker(ctx: &Ctx, rec: &Value) {
+    let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { return };
+    let _ = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": answer_message(rec) }));
 }
