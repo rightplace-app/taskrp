@@ -37,17 +37,10 @@ const PIPELINE_ICON: Record<string, string> = { draft: "PencilLine", running: "P
 
 export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
   const running = row.state === "running";
-  const description = row.state === "done"
-    ? "Done"
-    : row.note
-      ? row.note
-      : running && row.currentTitle
-        ? [row.runner ? `${row.runner}: ${row.currentTitle}` : row.currentState === "pending" ? `Queued: ${row.currentTitle}` : row.currentTitle, row.progress].filter(Boolean).join(" · ")
-        : row.currentTitle ?? (row.state === "draft" ? "Draft" : row.state);
   return {
     id: row.id,
+    // One line, the name only (owner, 2026-12-19): the state is the icon; the running step shows on the board.
     label: row.title,
-    description,
     icon: PIPELINE_ICON[row.state] ?? "Workflow",
     ...(running ? { iconTone: row.stalled ? "amber" as const : "indigo" as const } : {}),
     ...(row.stalled ? { badges: [{ text: "No update", tone: "amber" as const, title: "No update for 10 minutes" }] } : {}),
