@@ -416,3 +416,105 @@ fn without_a_core_caller_the_author_params_decide() {
     assert_eq!(d["answeredBy"]["kind"], "user");
     assert_eq!(d["askedBy"]["name"], "Codex");
 }
+
+// ---------------------------------------------------------------------------
+// DEC3: pipelines
+
+/// Pipeline p1 over T1 (a decision ticket with options yes/no), T2 waiting on T1 only when "yes"
+/// was chosen, and T3; started, step T1 running.
+fn pipeline() {
+    board();
+    uuid("T3");
+    call("addTask", json!({"input": {"title": "T3"}})).unwrap();
+    call("setOutcomeOptions", json!({"taskId": "T1", "options": [{"id": "yes", "label": "Ship it"}, {"id": "no", "label": "Wait"}]})).unwrap();
+    call("addRelation", json!({"kind": "blocks", "from": "T1", "to": "T2", "when": ["yes"]})).unwrap();
+    call("addRelation", json!({"kind": "blocks", "from": "T2", "to": "T3"})).unwrap();
+    uuid("p1");
+    call("createPipeline", json!({"title": "Run", "taskIds": ["T1", "T2", "T3"]})).unwrap();
+    uuid("e");
+    call("startPipeline", json!({"pipelineId": "p1"})).unwrap();
+    call("startStep", json!({"pipelineId": "p1", "stepId": "T1", "author": "Claude Code", "authorKind": "agent"})).unwrap();
+}
+
+fn step_state(id: &str) -> Value {
+    let p = call("getPipeline", json!({"pipelineId": "p1"})).unwrap();
+    p["steps"].as_array().unwrap().iter().find(|s| s["stepId"] == id).unwrap().clone()
+}
+
+#[test]
+fn a_question_on_a_running_step_makes_it_wait() {
+    pipeline();
+    agent("c1");
+    uuid("D1");
+    let d = call("askDecision", json!({"taskId": "T1", "kind": "text", "question": "Release notes lead?"})).unwrap();
+    assert_eq!(d["pipelineId"], "p1");
+    assert_eq!(d["stepId"], "T1");
+    let s = step_state("T1");
+    assert_eq!(s["state"], "waiting");
+    assert_eq!(s["decision"]["question"], "Release notes lead?");
+    assert_eq!(call("getPipeline", json!({"pipelineId": "p1"})).unwrap()["waitingCount"], 1);
+    let list = call("listPipelines", json!({})).unwrap();
+    assert_eq!(list[0]["waitingCount"], 1);
+    assert_eq!(list[0]["currentStep"]["state"], "waiting");
+    // Hours without a heartbeat: still waiting, never stalled.
+    TEST_NOW.with(|n| n.set(1_700_100_000_000));
+    assert_eq!(step_state("T1")["state"], "waiting");
+    person("page");
+    answer("D1", 1, json!({"text": "Speed"})).unwrap();
+    assert_eq!(step_state("T1")["state"], "stalled", "answered: back to a plain running step (no heartbeat here)");
+    assert_eq!(step_state("T1")["storedState"], "running", "a text answer does not pass the step");
+}
+
+#[test]
+fn an_outcome_answer_passes_the_running_step_and_takes_the_branch() {
+    pipeline();
+    agent("c1");
+    uuid("D1");
+    call("askDecision", json!({"taskId": "T1", "kind": "choice", "question": "Ship now?", "fromOutcome": true})).unwrap();
+    person("page");
+    uuid("e2");
+    answer("D1", 1, json!({"optionIds": ["no"]})).unwrap();
+    let s = step_state("T1");
+    assert_eq!(s["state"], "passed");
+    assert_eq!(step_state("T2")["state"], "skipped", "the branch for yes is skipped");
+    let p = call("getPipeline", json!({"pipelineId": "p1"})).unwrap();
+    let passed = p["events"].as_array().unwrap().iter().find(|e| e["kind"] == "step_passed").unwrap();
+    assert_eq!(passed["author"], "Ryan");
+    assert_eq!(passed["outcome"], "no");
+}
+
+#[test]
+fn canceling_the_pipeline_cancels_its_open_decisions_and_pausing_does_not() {
+    pipeline();
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    call("pausePipeline", json!({"pipelineId": "p1"})).unwrap();
+    assert_eq!(call("getDecision", json!({"id": "D1"})).unwrap()["state"], "open");
+    call("cancelPipeline", json!({"pipelineId": "p1", "author": "Ryan", "authorKind": "user"})).unwrap();
+    let d = call("getDecision", json!({"id": "D1"})).unwrap();
+    assert_eq!(d["state"], "canceled");
+    assert_eq!(d["cancelReason"], "pipeline canceled");
+}
+
+#[test]
+fn sending_steps_back_cancels_only_their_decisions() {
+    pipeline();
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    // T1 passes with an outcome so T2 can run.
+    set_caller(None);
+    uuid("e2");
+    call("passStep", json!({"pipelineId": "p1", "stepId": "T1", "outcome": "yes"})).unwrap();
+    call("startStep", json!({"pipelineId": "p1", "stepId": "T2"})).unwrap();
+    agent("c1");
+    uuid("D2");
+    ask(json!({"taskId": "T2"})).unwrap();
+    set_caller(None);
+    uuid("e3");
+    call("failStep", json!({"pipelineId": "p1", "stepId": "T2", "backToStepId": "T2", "reason": "tests fail"})).unwrap();
+    assert_eq!(call("getDecision", json!({"id": "D2"})).unwrap()["state"], "canceled");
+    assert_eq!(call("getDecision", json!({"id": "D2"})).unwrap()["cancelReason"], "sent back: tests fail");
+    assert_eq!(call("getDecision", json!({"id": "D1"})).unwrap()["state"], "open", "D1 was asked on T1, not sent back");
+}

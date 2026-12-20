@@ -824,7 +824,18 @@ pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
     let chosen = rec["answer"]["optionIds"].as_array().filter(|a| a.len() == 1).and_then(|a| a[0].as_str()).map(str::to_owned);
     if rec["fromOutcome"] == true && rec["kind"] == "choice" {
         if let Some(outcome) = chosen {
-            settle_outcome(ctx, &rid, &rec, &outcome, &me)?;
+            // D4: a running pipeline step passes with the outcome, so its branch is taken even
+            // when the runner is gone; otherwise the ticket is finished with it.
+            let task = to_js_string(&rec["taskId"]);
+            match db::locked(ctx, &rid, |_| running_step_of(ctx, &task))? {
+                Some((pipeline, step)) => {
+                    pass_step(
+                        ctx,
+                        json!({"resourceId": rid, "pipelineId": pipeline, "stepId": step, "outcome": outcome, "author": me["name"], "authorKind": "user"}),
+                    )?;
+                }
+                None => settle_outcome(ctx, &rid, &rec, &outcome, &me)?,
+            }
         }
     }
     Ok(db::locked(ctx, &rid, |_| shaped(ctx, &load(ctx, &id)?))?)
@@ -837,4 +848,45 @@ fn settle_outcome(ctx: &Ctx, rid: &str, rec: &Value, outcome: &str, me: &Value) 
         json!({"resourceId": rid, "taskId": rec["taskId"], "input": {"status": "done", "outcome": outcome}, "author": me["name"], "authorKind": "user"}),
     )?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Pipelines (DEC3)
+
+/// Open decisions linked to the steps of `pipeline_id`: step id → `{id, question, askedBy}`.
+pub fn open_by_step(ctx: &Ctx, pipeline_id: &str) -> Res<std::collections::HashMap<String, Value>> {
+    let rows = query(
+        ctx,
+        "SELECT record FROM decisions WHERE json_extract(record,'$.pipelineId')=? AND json_extract(record,'$.state')='open'",
+        json!([pipeline_id]),
+    )?;
+    let mut out = std::collections::HashMap::new();
+    for row in rows {
+        let rec: Value = serde_json::from_str(row["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
+        if state_now(&rec) != "open" {
+            continue;
+        }
+        if let Some(step) = rec["stepId"].as_str() {
+            out.entry(step.to_owned()).or_insert_with(|| json!({"id": rec["id"], "question": rec["question"], "askedBy": rec["askedBy"]}));
+        }
+    }
+    Ok(out)
+}
+
+/// Cancels the open decisions linked to `pipeline_id` (only `steps`, when given): the writes.
+pub fn cancel_linked(ctx: &Ctx, pipeline_id: &str, steps: Option<&[String]>, who: &Value, reason: &str) -> Res<Vec<Value>> {
+    let rows = query(
+        ctx,
+        "SELECT record FROM decisions WHERE json_extract(record,'$.pipelineId')=? AND json_extract(record,'$.state')='open'",
+        json!([pipeline_id]),
+    )?;
+    let mut writes = Vec::new();
+    for row in rows {
+        let mut rec: Value = serde_json::from_str(row["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
+        let step = rec["stepId"].as_str().unwrap_or_default().to_owned();
+        if state_now(&rec) == "open" && steps.is_none_or(|s| s.contains(&step)) {
+            writes.extend(cancel_writes(&mut rec, who, Some(reason)));
+        }
+    }
+    Ok(writes)
 }

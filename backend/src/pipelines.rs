@@ -115,23 +115,28 @@ fn shape(ctx: &Ctx, board: &Value, id: &str) -> Res<Value> {
     let mut p = pipeline_row(ctx, id)?;
     let ready = relations::readiness(&board["tasks"], &load_relations(ctx)?);
     let now = now_sec();
+    // A running step with an open decision waits for the person (never stalled meanwhile).
+    let waiting = crate::decisions::open_by_step(ctx, id)?;
     let steps: Vec<Value> = steps_of(ctx, id)?
         .into_iter()
         .map(|s| {
             let stored = to_js_string(&s["state"]);
             let task = to_js_string(&s["task_id"]);
             let readiness = ready.get(&task).cloned().unwrap_or(json!({"state":"finished","reasons":[]}));
+            let decision = waiting.get(&to_js_string(&s["step_id"])).cloned();
             let derived = match stored.as_str() {
                 "pending" if readiness["state"] == "skipped" => "skipped".to_owned(),
+                "running" if decision.is_some() => "waiting".to_owned(),
                 "running" if s["heartbeat_at"].as_i64().is_some_and(|h| now - h > STALE_AFTER) => "stalled".to_owned(),
                 _ => stored.clone(),
             };
             json!({"stepId": s["step_id"], "taskId": task, "title": s["title_snapshot"], "rank": s["rank"],
                    "state": derived, "storedState": stored, "attempt": s["attempt"], "runner": s["runner"],
                    "runnerKind": s["runner_kind"], "progress": s["progress"], "heartbeatAt": s["heartbeat_at"],
-                   "readiness": readiness})
+                   "readiness": readiness, "decision": decision})
         })
         .collect();
+    p["waitingCount"] = json!(steps.iter().filter(|s| s["state"] == "waiting").count());
     let events: Vec<Value> = query(
         ctx,
         "SELECT record FROM (SELECT id,record FROM pipeline_events WHERE pipeline_id=? ORDER BY id DESC LIMIT ?) ORDER BY id",
@@ -328,6 +333,9 @@ fn transition(ctx: &Ctx, params: Value, from: &[&str], to: &str, kind: &str) -> 
                 "UPDATE pipeline_steps SET state='canceled' WHERE pipeline_id=? AND state!='passed'",
                 json!([id]),
             ));
+            // Their open decisions are no longer needed.
+            let actor = json!({"kind": who.kind, "name": who.name});
+            writes.extend(crate::decisions::cancel_linked(ctx, &id, None, &actor, "pipeline canceled")?);
         }
         writes.push(event(ctx, &id, record(kind, &who, json!({})))?);
         db::commit_with(ctx, entry, writes, None)?;
@@ -433,11 +441,15 @@ pub fn list_pipelines(ctx: &Ctx, params: Value) -> R {
             let steps = steps_of(ctx, &to_js_string(&p["id"]))?;
             let passed = steps.iter().filter(|s| s["state"] == "passed").count();
             let current = steps.iter().find(|s| s["state"] == "running").or_else(|| steps.iter().find(|s| s["state"] == "pending"));
+            let waiting = crate::decisions::open_by_step(ctx, &to_js_string(&p["id"]))?;
+            p["waitingCount"] = json!(steps.iter().filter(|s| s["state"] == "running" && waiting.contains_key(&to_js_string(&s["step_id"]))).count());
             p["stepCount"] = json!(steps.len());
             p["passedCount"] = json!(passed);
             p["currentStep"] = current.map_or(Value::Null, |s| {
-                json!({"stepId": s["step_id"], "taskId": s["task_id"], "title": s["title_snapshot"], "state": s["state"],
-                       "runner": s["runner"], "progress": s["progress"]})
+                let decision = waiting.get(&to_js_string(&s["step_id"])).cloned();
+                let state = if s["state"] == "running" && decision.is_some() { json!("waiting") } else { s["state"].clone() };
+                json!({"stepId": s["step_id"], "taskId": s["task_id"], "title": s["title_snapshot"], "state": state,
+                       "runner": s["runner"], "progress": s["progress"], "decision": decision})
             });
             out.push(p);
         }
@@ -658,6 +670,11 @@ pub fn fail_step(ctx: &Ctx, params: Value) -> R {
             }
             set_in_tree(&mut board["tasks"], &task, "in-progress", None);
         }
+        // The steps sent back start over: their open decisions are canceled.
+        let sent_back: Vec<String> =
+            steps.iter().filter(|s| (lo..=hi).contains(&s["rank"].as_i64().unwrap_or(-1))).map(|s| to_js_string(&s["step_id"])).collect();
+        let actor = json!({"kind": c.who.kind, "name": c.who.name});
+        writes.extend(crate::decisions::cancel_linked(ctx, &c.pipeline, Some(&sent_back), &actor, &format!("sent back: {reason}"))?);
         writes.push(event(ctx, &c.pipeline, record("went_back", &c.who, json!({"stepId": c.step, "backTo": back, "reason": reason})))?);
         db::commit_with(ctx, entry, writes, None)?;
         shape(ctx, &board, &c.pipeline)
