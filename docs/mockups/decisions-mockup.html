@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task Decisions — mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Mockup of the Task Applet Decisions view (docs/decisions-design.md). Static data, no backend.
+     Same visual rules as the Feed mockup: few graphical elements, text carries the meaning. */
+  :root {
+    --bg: #1c1c1f; --panel: #232327; --card: #2a2a2f; --line: #36363c; --fg: #ececef;
+    --muted: rgba(236,236,239,.72); --hover: rgba(255,255,255,.06); --accent: #5b8def; --err: #e5746b;
+    --toolbar-height: 32px;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg);
+  }
+  :root.light { --bg:#f6f6f7; --panel:#ffffff; --card:#ffffff; --line:#e3e3e7; --fg:#1d1d21; --muted:rgba(29,29,33,.72); --hover:rgba(0,0,0,.05); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; padding: 0; }
+  .app { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
+  .app--narrow { grid-template-columns: 1fr; max-width: 390px; margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  .app--narrow .comp-sidebar { display: none; }
+
+  .comp-sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 8px; overflow: auto; }
+  .comp-sidebar__row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px; }
+  .comp-sidebar__row:hover { background: var(--hover); }
+  .comp-sidebar__row--active { background: var(--hover); font-weight: 600; }
+  .comp-sidebar__trail { margin-left: auto; color: var(--muted); font-weight: 400; }
+  .comp-sidebar__section { margin: 14px 8px 4px; color: var(--muted); font-weight: 600; }
+  .ico { width: 16px; text-align: center; opacity: .85; }
+
+  .comp-task-decisions { display: flex; flex-direction: column; min-width: 0; }
+  .comp-task-decisions__toolbar { height: var(--toolbar-height); display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; overflow: hidden; white-space: nowrap; }
+  .seg { display: inline-flex; background: var(--bg); border-radius: 6px; padding: 2px; }
+  .seg button { padding: 1px 10px; border-radius: 5px; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); }
+  .drop { padding: 1px 8px; border-radius: 6px; color: var(--muted); }
+  .drop:hover { background: var(--hover); }
+  .push { margin-left: auto; }
+  .comp-task-decisions__scroll { overflow: auto; flex: 1; }
+  .comp-task-decisions__list { max-width: 640px; margin: 0 auto; padding: 12px 16px 80px; }
+  .comp-task-decisions__section { color: var(--muted); font-weight: 600; margin: 22px 0 6px; }
+  .mock-label { color: var(--muted); font-size: 12px; margin: 18px 0 -2px; text-transform: uppercase; letter-spacing: .04em; }
+
+  /* Decision card */
+  .comp-task-decision { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0; display: grid; grid-template-columns: 32px 1fr; gap: 0 10px; }
+  .comp-task-decision--highlight { border-color: var(--accent); }
+  .comp-task-decision__avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; color: #fff; }
+  .comp-task-decision__head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .comp-task-decision__actor { font-weight: 600; }
+  .muted { color: var(--muted); }
+  .comp-task-decision__time { margin-left: auto; color: var(--muted); white-space: nowrap; }
+  .comp-task-decision__menu { color: var(--muted); padding: 0 6px; border-radius: 6px; }
+  .comp-task-decision__menu:hover { background: var(--hover); }
+  .comp-task-decision__sub { grid-column: 2; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .comp-task-decision__sub a { color: var(--fg); text-decoration: none; }
+  .comp-task-decision__sub a:hover { text-decoration: underline; }
+  .comp-task-decision__question { grid-column: 2; font-weight: 600; margin-top: 8px; }
+  .comp-task-decision__detail { grid-column: 2; color: var(--muted); margin-top: 2px; }
+  .comp-task-decision__form { grid-column: 2; margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+  .comp-task-decision__bar { grid-column: 2; display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .comp-task-decision__note { flex: 1; min-width: 0; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; outline: none; }
+  .btn { padding: 3px 14px; border-radius: 6px; white-space: nowrap; }
+  .btn--primary { background: var(--accent); color: #fff; }
+  .btn--primary[disabled] { opacity: .45; cursor: default; }
+
+  /* Option rows (choice / multi) */
+  .comp-task-decision__option { display: grid; grid-template-columns: 20px 1fr; gap: 0 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; }
+  .comp-task-decision__option:hover { background: var(--hover); }
+  .comp-task-decision__option--on { border-color: var(--accent); }
+  .comp-task-decision__option input { margin: 3px 0 0; accent-color: var(--accent); }
+  .comp-task-decision__option-detail { grid-column: 2; color: var(--muted); }
+  .comp-task-decision__other { grid-column: 2; margin-top: 4px; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; outline: none; width: 100%; }
+  .key { color: var(--muted); margin-right: 4px; }
+
+  /* Image options */
+  .comp-task-decision__tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .comp-task-decision__tile { border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; text-align: left; }
+  .comp-task-decision__tile:hover { background: var(--hover); }
+  .comp-task-decision__tile--on { border-color: var(--accent); }
+  .comp-task-decision__img { height: 110px; border-radius: 5px; display: grid; place-items: center; color: rgba(255,255,255,.85); font-weight: 600; }
+  .comp-task-decision__tile-label { margin-top: 6px; }
+
+  /* Form fields */
+  .comp-task-decision__field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+  .comp-task-decision__field label { font-weight: 500; }
+  .comp-task-decision__field input[type=text], .comp-task-decision__field input[type=number], .comp-task-decision__field input[type=date], .comp-task-decision__field textarea, .comp-task-decision__field select { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; outline: none; max-width: 320px; }
+  .comp-task-decision__field textarea { max-width: none; min-height: 70px; resize: vertical; }
+  .comp-task-decision__field input[type=range] { max-width: 320px; accent-color: var(--accent); }
+  .comp-task-decision__field--error input { border-color: var(--err); }
+  .comp-task-decision__help { color: var(--muted); }
+  .comp-task-decision__error { color: var(--err); }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; }
+
+  /* Closed card */
+  .comp-task-decision--closed { padding: 8px 14px; }
+  .comp-task-decision--closed .comp-task-decision__question { margin-top: 4px; }
+  .comp-task-decision__answer { grid-column: 2; margin-top: 2px; }
+
+  /* Log lines, same as the Feed */
+  .log { display: flex; align-items: baseline; gap: 8px; padding: 4px 4px 4px 11px; border-radius: 6px; color: var(--muted); min-width: 0; }
+  .log:hover { background: var(--hover); }
+  .log b { color: var(--fg); font-weight: 600; }
+  .log span:first-child { width: 10px; flex: none; text-align: center; }
+  .log .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log time { margin-left: auto; white-space: nowrap; }
+
+  /* Pipeline panel excerpt */
+  .pipe { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--panel); }
+  .pipe__row { display: flex; gap: 10px; padding: 3px 0; align-items: baseline; }
+  .pipe__row .n { width: 18px; color: var(--muted); }
+  .pipe__row .s { margin-left: auto; color: var(--muted); white-space: nowrap; }
+  .pipe__row--wait .s { color: var(--fg); font-weight: 600; }
+
+  .notif { position: fixed; right: 14px; top: 14px; width: 300px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35); cursor: pointer; }
+  .notif[hidden] { display: none; }
+  .notif__app { color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 480px) { .comp-task-decision__tiles { grid-template-columns: 1fr; } }
+  .app--narrow .comp-task-decision__tiles { grid-template-columns: 1fr; }
+  .app--narrow .comp-task-decision { grid-template-columns: 1fr; padding: 12px; }
+  .app--narrow .comp-task-decision__avatar { display: none; }
+  .app--narrow .comp-task-decision > * { grid-column: 1 !important; }
+  .app--narrow .comp-task-decision__bar { position: sticky; bottom: 0; background: var(--card); padding: 8px 0 2px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="notif" id="notif" onclick="openCard('d1')">
+  <div class="notif__app">RightPlace · Task</div>
+  <div><b>Claude Code asks:</b> Which storage engine for the cache?</div>
+  <div class="muted">TASK-41 Cache layer</div>
+</div>
+
+<div class="app" id="app">
+  <nav class="comp-sidebar">
+    <div class="comp-sidebar__row comp-sidebar__row--active"><span class="ico">?</span>Decisions<span class="comp-sidebar__trail">5</span></div>
+    <div class="comp-sidebar__row"><span class="ico">≋</span>Feed</div>
+    <div class="comp-sidebar__row"><span class="ico">▤</span>All tasks<span class="comp-sidebar__trail">248</span></div>
+    <div class="comp-sidebar__row"><span class="ico">⌸</span>Archive<span class="comp-sidebar__trail">31</span></div>
+    <div class="comp-sidebar__section">Pipelines</div>
+    <div class="comp-sidebar__row"><span class="ico">▶</span>Release 0.24<span class="comp-sidebar__trail">1 waiting</span></div>
+    <div class="comp-sidebar__row"><span class="ico">◌</span>Feed 구현</div>
+    <div class="comp-sidebar__section">Groups</div>
+    <div class="comp-sidebar__row"><span class="ico">◕</span>[개발] Task applet<span class="comp-sidebar__trail">96/110</span></div>
+    <div class="comp-sidebar__row"><span class="ico">◑</span>[개발] Core UI<span class="comp-sidebar__trail">8/15</span></div>
+  </nav>
+
+  <main class="comp-task-decisions">
+    <div class="comp-task-decisions__toolbar">
+      <div class="seg"><button aria-pressed="true">Open (5)</button><button aria-pressed="false">Answered</button><button aria-pressed="false">All</button></div>
+      <button class="drop">Everyone ▾</button>
+      <button class="drop">All groups ▾</button>
+      <button class="drop push" onclick="document.getElementById('app').classList.toggle('app--narrow')">▯ Narrow</button>
+      <button class="drop" onclick="document.documentElement.classList.toggle('light')">◐ Theme</button>
+    </div>
+    <div class="comp-task-decisions__scroll">
+      <div class="comp-task-decisions__list">
+
+        <div class="mock-label">Single choice · pipeline step waiting · outcome decision</div>
+        <article class="comp-task-decision" id="d1" data-single>
+          <div class="comp-task-decision__avatar" style="background:#b8683e">C</div>
+          <div class="comp-task-decision__head">
+            <span class="comp-task-decision__actor">Claude Code</span><span class="muted">· agent</span>
+            <time class="comp-task-decision__time" title="Sat 19 Dec 2026 13:48">asked 12 min ago</time>
+            <button class="comp-task-decision__menu" title="Cancel question">⋯</button>
+          </div>
+          <div class="comp-task-decision__sub"><a href="#">TASK-41 Cache layer</a> · <a href="#pipe">Release 0.24 · step 3 waiting</a></div>
+          <div class="comp-task-decision__question">Which storage engine for the cache?</div>
+          <div class="comp-task-decision__detail">The cache holds ~50k rows per board. SQLite needs no new dependency; Redis is faster but must run beside the app.</div>
+          <div class="comp-task-decision__form">
+            <label class="comp-task-decision__option"><input type="radio" name="d1"><span><span class="key">1</span>SQLite <span class="muted">· Recommended</span></span><span class="comp-task-decision__option-detail">No new dependency; good up to ~1M rows.</span></label>
+            <label class="comp-task-decision__option"><input type="radio" name="d1"><span><span class="key">2</span>Redis</span><span class="comp-task-decision__option-detail">Faster reads; one more process to run and sync.</span></label>
+            <label class="comp-task-decision__option"><input type="radio" name="d1"><span><span class="key">3</span>In memory only</span><span class="comp-task-decision__option-detail">Lost on restart; simplest.</span></label>
+            <label class="comp-task-decision__option"><input type="radio" name="d1"><span><span class="key">4</span>Other</span><input class="comp-task-decision__other" placeholder="Type your own answer" oninput="this.closest('label').querySelector('input[type=radio]').checked=true;sync(this)"></label>
+          </div>
+          <div class="comp-task-decision__bar">
+            <input class="comp-task-decision__note" placeholder="Add a note (optional)">
+            <button class="btn btn--primary" disabled>Answer</button>
+          </div>
+        </article>
+
+        <div class="mock-label">Multiple choice</div>
+        <article class="comp-task-decision" id="d2" data-multi>
+          <div class="comp-task-decision__avatar" style="background:#4c8a5e">X</div>
+          <div class="comp-task-decision__head">
+            <span class="comp-task-decision__actor">Codex</span><span class="muted">· agent</span>
+            <time class="comp-task-decision__time">asked 40 min ago</time>
+            <button class="comp-task-decision__menu">⋯</button>
+          </div>
+          <div class="comp-task-decision__sub"><a href="#">TASK-58 Export formats</a></div>
+          <div class="comp-task-decision__question">Which export formats ship in 0.24?</div>
+          <div class="comp-task-decision__detail">Choose 1–3.</div>
+          <div class="comp-task-decision__form">
+            <label class="comp-task-decision__option"><input type="checkbox"><span><span class="key">1</span>CSV <span class="muted">· Recommended</span></span></label>
+            <label class="comp-task-decision__option"><input type="checkbox"><span><span class="key">2</span>Markdown</span></label>
+            <label class="comp-task-decision__option"><input type="checkbox"><span><span class="key">3</span>JSON</span><span class="comp-task-decision__option-detail">For scripts; no formatting.</span></label>
+            <label class="comp-task-decision__option"><input type="checkbox"><span><span class="key">4</span>Other</span><input class="comp-task-decision__other" placeholder="Type your own answer" oninput="this.closest('label').querySelector('input[type=checkbox]').checked=this.value!=='';sync(this)"></label>
+          </div>
+          <div class="comp-task-decision__bar">
+            <input class="comp-task-decision__note" placeholder="Add a note (optional)">
+            <button class="btn btn--primary" disabled>Answer</button>
+          </div>
+        </article>
+
+        <div class="mock-label">Options with images</div>
+        <article class="comp-task-decision" id="d3" data-single>
+          <div class="comp-task-decision__avatar" style="background:#b8683e">C</div>
+          <div class="comp-task-decision__head">
+            <span class="comp-task-decision__actor">Claude Code</span><span class="muted">· agent</span>
+            <time class="comp-task-decision__time">asked 1 h ago</time>
+            <button class="comp-task-decision__menu">⋯</button>
+          </div>
+          <div class="comp-task-decision__sub"><a href="#">TASK-62 Empty state illustration</a></div>
+          <div class="comp-task-decision__question">Which empty-state design?</div>
+          <div class="comp-task-decision__form">
+            <div class="comp-task-decision__tiles">
+              <button class="comp-task-decision__tile" onclick="tile(this)"><div class="comp-task-decision__img" style="background:linear-gradient(135deg,#3b5b8f,#2a3a5a)">A</div><div class="comp-task-decision__tile-label"><span class="key">1</span>Line drawing <span class="muted">· Recommended</span></div></button>
+              <button class="comp-task-decision__tile" onclick="tile(this)"><div class="comp-task-decision__img" style="background:linear-gradient(135deg,#8f5b3b,#5a3a2a)">B</div><div class="comp-task-decision__tile-label"><span class="key">2</span>Filled shapes</div></button>
+              <button class="comp-task-decision__tile" onclick="tile(this)"><div class="comp-task-decision__img" style="background:linear-gradient(135deg,#4f8f5b,#2a5a3a)">C</div><div class="comp-task-decision__tile-label"><span class="key">3</span>Text only</div></button>
+            </div>
+            <label class="comp-task-decision__option" style="margin-top:6px"><input type="radio" name="d3o"><span><span class="key">4</span>Other</span><input class="comp-task-decision__other" placeholder="Type your own answer" oninput="this.closest('label').querySelector('input').checked=true;this.closest('article').querySelectorAll('.comp-task-decision__tile--on').forEach(t=>t.classList.remove('comp-task-decision__tile--on'));sync(this)"></label>
+          </div>
+          <div class="comp-task-decision__bar">
+            <input class="comp-task-decision__note" placeholder="Add a note (optional)">
+            <button class="btn btn--primary" disabled>Answer</button>
+          </div>
+        </article>
+
+        <div class="mock-label">Form (text, number, slider, date, toggle, select) · with a failed check</div>
+        <article class="comp-task-decision" id="d4">
+          <div class="comp-task-decision__avatar" style="background:#b8683e">C</div>
+          <div class="comp-task-decision__head">
+            <span class="comp-task-decision__actor">Claude Code</span><span class="muted">· agent</span>
+            <time class="comp-task-decision__time">asked 2 h ago</time>
+            <button class="comp-task-decision__menu">⋯</button>
+          </div>
+          <div class="comp-task-decision__sub"><a href="#">TASK-70 Staging server</a></div>
+          <div class="comp-task-decision__question">Settings for the staging server</div>
+          <div class="comp-task-decision__form">
+            <div class="comp-task-decision__field"><label>Hostname</label><input type="text" value="staging.rightplace.test"></div>
+            <div class="comp-task-decision__field comp-task-decision__field--error"><label>Port</label><input type="number" value="80"><span class="comp-task-decision__error">Between 1024 and 65535.</span></div>
+            <div class="comp-task-decision__field"><label>Workers <span class="muted" id="w">4</span></label><input type="range" min="1" max="16" step="1" value="4" oninput="document.getElementById('w').textContent=this.value"><span class="comp-task-decision__help">1–16. More workers use more memory.</span></div>
+            <div class="comp-task-decision__field"><label>Go live on</label><input type="date" value="2026-12-28"></div>
+            <div class="comp-task-decision__field"><label class="toggle"><input type="checkbox" checked> Keep nightly backups</label></div>
+            <div class="comp-task-decision__field"><label>Region</label><select><option>Seoul</option><option>Tokyo</option><option>Frankfurt</option></select></div>
+          </div>
+          <div class="comp-task-decision__bar">
+            <input class="comp-task-decision__note" placeholder="Add a note (optional)">
+            <button class="btn btn--primary">Answer</button>
+          </div>
+        </article>
+
+        <div class="mock-label">Free text</div>
+        <article class="comp-task-decision" id="d5">
+          <div class="comp-task-decision__avatar" style="background:#4c8a5e">X</div>
+          <div class="comp-task-decision__head">
+            <span class="comp-task-decision__actor">Codex</span><span class="muted">· agent</span>
+            <time class="comp-task-decision__time">asked yesterday</time>
+            <button class="comp-task-decision__menu">⋯</button>
+          </div>
+          <div class="comp-task-decision__sub"><a href="#">TASK-73 Release notes</a></div>
+          <div class="comp-task-decision__question">What should the release notes lead with?</div>
+          <div class="comp-task-decision__form">
+            <div class="comp-task-decision__field"><textarea placeholder="One or two sentences"></textarea></div>
+          </div>
+          <div class="comp-task-decision__bar">
+            <span class="muted" style="flex:1">Claude Code is no longer connected; it reads the answer next time.</span>
+            <button class="btn btn--primary">Answer</button>
+          </div>
+        </article>
+
+        <div class="comp-task-decisions__section">Answered</div>
+        <article class="comp-task-decision comp-task-decision--closed">
+          <div class="comp-task-decision__avatar" style="background:#b8683e">C</div>
+          <div class="comp-task-decision__head"><span class="comp-task-decision__actor">Claude Code</span><span class="muted">· agent · TASK-39 Sync conflicts</span><time class="comp-task-decision__time">14:02</time></div>
+          <div class="comp-task-decision__question">Keep both versions on a conflict, or the newest?</div>
+          <div class="comp-task-decision__answer"><span class="muted">Ryan answered:</span> Keep both <span class="muted">— note: show a banner</span></div>
+        </article>
+        <article class="comp-task-decision comp-task-decision--closed">
+          <div class="comp-task-decision__avatar" style="background:#4c8a5e">X</div>
+          <div class="comp-task-decision__head"><span class="comp-task-decision__actor">Codex</span><span class="muted">· agent · TASK-44 Icons</span><time class="comp-task-decision__time">11:20</time></div>
+          <div class="comp-task-decision__question">Use the Lucide set or draw our own?</div>
+          <div class="comp-task-decision__answer"><span class="muted">Canceled by Codex:</span> no longer needed</div>
+        </article>
+
+        <div class="comp-task-decisions__section" id="pipe">Pipeline panel (excerpt): a step waits for a decision</div>
+        <div class="pipe">
+          <div class="pipe__row"><span class="n">1</span>TASK-38 Cache schema<span class="s">Passed</span></div>
+          <div class="pipe__row"><span class="n">2</span>TASK-40 Cache API<span class="s">Passed</span></div>
+          <div class="pipe__row pipe__row--wait"><span class="n">3</span>TASK-41 Cache layer<span class="s"><a href="#d1" style="color:inherit" onclick="openCard('d1')">Waiting for decision</a></span></div>
+          <div class="pipe__row"><span class="n">4</span>TASK-42 Redis setup <span class="muted">(only if Redis)</span><span class="s">Pending</span></div>
+          <div class="pipe__row"><span class="n">5</span>TASK-43 Benchmarks<span class="s">Pending</span></div>
+        </div>
+
+        <div class="comp-task-decisions__section">Feed / ticket Log lines</div>
+        <div class="log"><span>?</span><span class="t"><b>Claude Code</b> asked on <b>TASK-41</b>: Which storage engine for the cache?</span><time>13:48</time></div>
+        <div class="log"><span>✓</span><span class="t"><b>Ryan</b> answered on <b>TASK-39</b>: Keep both (note: show a banner)</span><time>14:02</time></div>
+        <div class="log"><span>✓</span><span class="t"><b>Ryan</b> decided <b>TASK-36</b> "SQLite" · passed step 2 of Release 0.23</span><time>10:15</time></div>
+        <div class="log"><span>×</span><span class="t"><b>Codex</b> canceled the question on <b>TASK-44</b>: no longer needed</span><time>11:20</time></div>
+
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+  function sync(el) {
+    const card = el.closest('article');
+    card.querySelectorAll('.comp-task-decision__option').forEach(o => o.classList.toggle('comp-task-decision__option--on', o.querySelector('input').checked));
+    const any = card.querySelector('.comp-task-decision__option input:checked, .comp-task-decision__tile--on');
+    const btn = card.querySelector('.btn--primary'); if (btn) btn.disabled = !any;
+  }
+  document.querySelectorAll('.comp-task-decision__option input[type=radio], .comp-task-decision__option input[type=checkbox]').forEach(i => i.addEventListener('change', () => sync(i)));
+  function tile(t) {
+    const card = t.closest('article');
+    card.querySelectorAll('.comp-task-decision__tile').forEach(x => x.classList.toggle('comp-task-decision__tile--on', x === t));
+    card.querySelectorAll('input[type=radio]').forEach(r => r.checked = false);
+    sync(t);
+  }
+  function openCard(id) {
+    document.getElementById('notif').hidden = true;
+    const c = document.getElementById(id); c.scrollIntoView({ block: 'center' });
+    c.classList.add('comp-task-decision--highlight'); setTimeout(() => c.classList.remove('comp-task-decision--highlight'), 2000);
+  }
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input[type=text], input:not([type]), textarea, input[type=number]')) return;
+    const card = document.getElementById('d1'); const n = Number(e.key);
+    if (n >= 1 && n <= 4) { const opts = card.querySelectorAll('.comp-task-decision__option input[type=radio]'); opts[n-1].checked = true; sync(opts[n-1]); if (n === 4) card.querySelector('.comp-task-decision__other').focus(); }
+  });
+</script>
+</body>
+</html>

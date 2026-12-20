@@ -1,0 +1,368 @@
+# Decisions: an agent asks, the person answers, the agent continues
+
+Status: design, not implemented (2026-12-19). Owner order: when an agent needs the owner's
+judgement ("do A or B?") it posts a **Decision** on a ticket and **waits**; the person answers it
+in place (the Decisions view, the ticket, a notification); the agent gets the answer and goes on.
+Decisions are designed **together with pipelines** (owner, 2026-12-19): a running pipeline step
+may need a decision, and a decision ticket in a pipeline is answered through the same card.
+
+The owner's open questions are in [Decisions for the owner](#9-decisions-for-the-owner). New stored
+formats are listed in [section 8](#8-new-stored-formats-owner-approval-needed); nothing is built
+before the owner approves them.
+
+## 1. What exists today (traced)
+
+| Piece | Where | What it gives Decisions |
+|---|---|---|
+| Decision tickets | `task_outcome_options(task_id, option_id, label, rank)` (synced), `tasks.outcome`; `setOutcomeOptions`, `updateTask {status:"done", outcome}` (`backend/src/relations.rs`, skill `manage-task-relations`) | the outcome a single-choice answer sets; conditional `blocks` relations (`when: [optionId]`) follow it; readiness `skipped` is derived on read |
+| Pipelines | `pipelines`, `pipeline_steps` (state `pending/running/passed/canceled`, derived `stalled` from `heartbeat_at`, `skipped` from readiness), `pipeline_events` (`backend/src/pipelines.rs`) | a step can be a decision ticket; a running step can need a decision |
+| Log + Feed | `activity(task_id,id,record)` with `actor`; `listFeed` (`backend/src/feed.rs`, `docs/feed-design.md`) | "asked" / "answered" lines, who did it |
+| Caller identity | Core `method_calls/caller.rs`, guest `rp_applet_guest::caller()` (as built 2026-12-19, `rightplace-project/docs/proposals/2026-12-19-applet-method-caller-identity.md`) | `kind` (`user`/`agent`/`system`/`applet`), `via`, `accountId`, and for an agent `{product, conversation, connectionId}` |
+| Agent channel | Core `src/agent_connections/mod.rs`: `post(id, from, text)` queues a message, `wait()` blocks until one arrives (≤ 1800 s, at-most-once delivery, 50 kept); `rprp agent wait [--follow]` prints `[<from>] <text>` | the zero-cost way an agent waits; today only the Agents widget (`cmd_agent_connection_send`, `from: "user"`) can post |
+| Notifications | page SDK `ctx.sdk.notifications.send({title, body})` (scope `notifications:send`, `resource_sdk/notifications.rs`): an OS notification with **no click target**; page-only (no backend op) | a notice while a Task page is loaded; it cannot open the card |
+| Files | `saveFile` (bytes → stage `files/<name>`), `addAttachment`, `resolveFilePath` | where option images live |
+
+Facts that shape the design:
+
+- An Applet method is one request/response call that holds the board's write queue
+  (`db::locked` → `queued("task-db:<rid>")`). A method that **blocks for minutes** waiting for an
+  answer would hold a method-runner lane for that time and cannot be woken by another call. So the
+  Task backend **cannot itself be the waiting channel**; the agent waits outside it.
+- The agent channel lives in Core's process (`AgentConnectionRegistry`). An Applet module cannot
+  reach it. Delivering an answer into `rprp agent wait` therefore needs a Core capability (rule 38
+  (b): a boundary an Applet module cannot have, here Core's own connection registry).
+- The caller identity already gives the Task backend the asking agent's `connectionId`, so the
+  decision can record **which conversation** waits for it, which is all a delivery needs.
+
+## 2. Concepts
+
+- A **Decision** is one question on one ticket, asked by an agent (or a person), with a typed
+  answer form. State: `open` → `answered` | `canceled` | `expired`.
+- One ticket can have several decisions over time (one open at a time per asker is the normal
+  case; the backend does not forbid more).
+- A decision on a **decision ticket** (one with outcome options) is an **outcome decision**: its
+  options are the ticket's outcome options, and answering it sets the outcome (section 6).
+- A decision asked while the ticket is a **running pipeline step** is linked to that step; the
+  step shows **Waiting for decision** until it is answered (section 6).
+
+## 3. Answer kinds and the schema
+
+Small and generic: four kinds; images are a property of options, not a kind; the form has seven
+field types.
+
+```jsonc
+{ "kind": "choice" | "multi" | "form" | "text",
+  "question": "Which storage engine for the cache?",       // ≤ 300 chars, one line
+  "detail": "markdown, why it matters, what each costs",    // optional, ≤ 4000 chars
+  "options": [                                              // choice / multi: 2-4
+    { "id": "o1", "label": "SQLite (Recommended)",          // ≤ 120 chars
+      "detail": "no new dependency",                        // optional, ≤ 300 chars
+      "image": "files/decisions/<decisionId>/o1.png",       // optional (section 5)
+      "recommended": true } ],                              // at most one; it must be first
+  "min": 1, "max": 2,                                       // multi only; default 1..options.length
+  "fields": [                                               // form: 1-8
+    { "id": "port", "label": "Port", "type": "number", "required": true,
+      "min": 1024, "max": 65535, "step": 1, "default": 8080, "unit": "" } ],
+  "placeholder": "...",                                     // text only
+  "expiresAt": null,                                        // optional ms; section 7
+  "dedupeKey": "cache-engine" }                             // optional; section 7
+```
+
+Field `type`: `text` (one line, ≤ 200), `longtext` (≤ 4000), `number` (`min`, `max`, `step`,
+`unit`), `slider` (number with required `min`/`max`/`step`), `date` (`YYYY-MM-DD`), `toggle`
+(boolean), `select` (2-8 `{id,label}`, one value). Every field may have `required`, `default`,
+`help` (≤ 200). A form is "combined" by listing several fields.
+
+Rules the backend enforces on `askDecision`:
+
+- `choice` and `multi` always get a free-text **Other** row at the bottom (the person can always
+  answer outside the options, like Claude Code's questions); the agent cannot turn it off.
+- The recommended option, if any, is first; the page shows "Recommended" after its label (the
+  agent should not also write it in the label).
+- Every kind lets the person add an optional **note** (≤ 2000) with the answer ("A, but keep the
+  old path for a week").
+
+The **answer** record:
+
+```jsonc
+{ "optionIds": ["o1"],              // choice: 0 or 1 (0 when Other); multi: min..max (Other counts as one)
+  "other": "Redis, we have it",     // the Other text, when used
+  "values": { "port": 8080 },       // form: field id → value (number, string, boolean, "YYYY-MM-DD")
+  "text": "...",                    // text kind
+  "note": "..." }                   // optional, any kind
+```
+
+Validation on `answerDecision` (nothing written on refusal): option ids exist; counts within
+`min`/`max`; required fields present; numbers within `min`/`max` and on `step`; dates parse;
+lengths within limits. Codes: `decision_not_open`, `decision_changed` (the page answered an older
+revision, see section 7), `decision_answer_invalid` (with the field id), `decision_person_only`.
+
+## 4. Agent side
+
+### 4.1 Methods (all `@rightplace/task.*`, bound to the board Resource)
+
+| Method | Kind | Params → result |
+|---|---|---|
+| `askDecision` | `:write` | `{taskId, kind, question, detail?, options?, min?, max?, fields?, placeholder?, expiresAt?, dedupeKey?}` → `{id, state:"open", pipeline?: {pipelineId, stepId}}`. For an outcome decision pass `"fromOutcome": true` and no `options`: the ticket's outcome options are used. |
+| `getDecision` | `:read` | `{id}` → the decision with `state`, `answer`, `answeredBy`, `answeredAt`, `revision` |
+| `listDecisions` | `:read` | `{state?: "open"\|…, taskId?, pipelineId?, mine?: true, limit?, before?}` → `{items, next}` (open first, oldest first; others newest first) |
+| `answerDecision` | `:write` | `{id, revision, answer}` → `{state:"answered"}`; **people only** |
+| `cancelDecision` | `:write` | `{id, reason?}` → `{state:"canceled"}`; the asker or a person |
+| `editDecision` | `:write` | `{id, question?, detail?, options?, fields?, …}` → `{revision}`; the asker, only while open |
+
+The asker is `caller()`; `askedBy` stores the actor `{kind, name, accountId, via, agent?:
+{product, conversation, connectionId}}`. Until a caller is present (old Core), `author` /
+`authorKind` params are accepted as today.
+
+### 4.2 How the agent waits
+
+**Recommended: two layers.**
+
+**Layer 1, now, Task only (no Core change).** The agent waits in a *background shell loop* that
+polls `getDecision`, so it spends no tokens while it waits and wakes when the loop ends:
+
+```bash
+until [ "$(rprp execute --id @rightplace/task.getDecision \
+  --args '{"resourceId":"<rid>","id":"<decisionId>"}' --jq .state)" != open ]; do sleep 20; done
+rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>"}'
+```
+
+Claude Code runs it with Bash `run_in_background` (or the Monitor tool); Codex runs it in the
+foreground with its own timeout and repeats. A read every 20 s is one small `:read` call; cheap.
+
+**Layer 2, Core, generic (rule 38 (b)): an Applet may post a message to an agent connection.**
+A new guest op `agentConnections.post {connectionId, text}` (scope `agent_connections:post`, new
+in the manifest permission list), executed by Core as `registry().post(id, "applet:<appletId>",
+text)`. Core allows it only when the connection is `connected` **and** lists this Resource or
+Applet in its `targets` (it is working on it). Then `answerDecision` posts
+
+```
+[@rightplace/task] Decision 7f3c… answered on TASK-41 "Cache engine": SQLite. getDecision for details.
+```
+
+and the agent, already in `rprp agent wait --follow` (which it runs anyway to hear the person),
+wakes at once. The message is a pointer; the structured answer is read with `getDecision`
+(messages are text ≤ 2000 and delivered at most once). `rprp agent wait` prints `from` as it does
+today; the Agents widget shows the message in the chat log with the Applet's name from its
+manifest. Core UI learns nothing about Task (rule 69): any Applet can post the same way.
+
+Why not Core-only: Layer 1 works today, on any Core, and for an agent that is not connected
+through an rpid (e.g. MCP only). Why not Task-only: polling has a 20 s delay and needs the agent
+to run a loop it may forget; Layer 2 uses the wait the agent is already in.
+
+### 4.3 Task-only first, not a Core-wide Decisions store
+
+Decisions live in the **Task board** (recommended): they attach to tickets, set outcomes, block
+pipeline steps and appear in the ticket Log and Feed, all of which are Task's. Core supplies only
+the two generic pieces (agent message, notification with a target). If another Applet later needs
+the same question UI, the **schema and the answer renderer** move into a shared package
+(`packages/decision-form`), not into a Core store. A Core-wide inbox would have to know every
+Applet's ticket model, or stay detached from tickets.
+
+### 4.4 Skill text (new skill `skills/ask-decision.md`, linked from `manage-task-activity.md` and `run-task-pipeline.md`)
+
+```markdown
+# Ask the person to decide
+
+Ask a Decision when the next step needs the person's judgement and you cannot settle it from the
+request, the code or a sensible default. Do not ask in chat prose; do not ask what you can find
+out yourself.
+
+1. Post it on the ticket you work on: `@rightplace/task.askDecision`.
+   - At most 4 options; the recommended one first with `"recommended": true`; short labels, the
+     trade-off in each option's `detail`. "Other" is added for the person; do not add your own.
+   - `multi` only when several can be chosen together; `form` for values (port, date, amount);
+     `text` only when no option set fits.
+   - A design choice: one option per design with its `image`.
+   - On a decision ticket (it has outcome options) use `"fromOutcome": true`.
+2. Tell the person once, `rprp agent update "Waiting for your decision on TASK-41"`.
+3. Wait: if you are in `rprp agent wait --follow`, the answer arrives there as
+   `[@rightplace/task] Decision … answered`; otherwise run the `getDecision` loop in the
+   background. Do not proceed on that point until it is answered; other independent work may go on.
+4. Read the answer with `getDecision`. "Other" text and the note override your plan for that point.
+   The backend has already logged who answered; do not comment it again. If the answer changes the
+   plan, post a Result comment saying what you will do.
+5. If the question is no longer needed, `cancelDecision` with a reason. If you must change it
+   while it is open, `editDecision` (the person's half-filled answer is reset).
+```
+
+## 5. Images and files
+
+- Option images are stage files under `files/decisions/<decisionId>/` (the same folder family as
+  attachments). `askDecision` accepts per option either `"image": "files/…"` (a file the agent
+  saved with `saveFile`) or `"image": {"name":"a.png","data":[…bytes]}` (saved by the backend,
+  ≤ 4 MB, `png`/`jpg`/`webp`/`gif`). The record stores only the relative path.
+- The page shows them with the existing `resolveFilePath` → asset URL path the attachment panel uses.
+- Deleting a ticket deletes its decisions; their files go with the existing `gcFiles` sweep.
+- Another device sees images only if stage `files/` reaches it; that is the same as attachments
+  today (to be checked during implementation, not a new problem).
+
+## 6. Pipelines and decisions (owner, 2026-12-19)
+
+Two ways a pipeline meets a decision.
+
+**A. A decision ticket is a step.** When the runner starts the step (`startStep`), it asks
+`askDecision {taskId, kind:"choice", fromOutcome:true, question}`. Answering:
+
+1. sets the ticket's `outcome` to the chosen option and status `done` (the same write as
+   `updateTask {status:"done", outcome}`, Log "decided \"SQLite\"" by the person);
+2. if the step is running, **passes the step in the same write** (actor = the person, pipeline
+   event `step_passed`), so conditional relations take their branch and the pipeline goes on even
+   if the runner is gone (recommended, D4);
+3. delivers the answer to the waiting runner (section 4.2), which reads the pipeline and takes the
+   next step.
+
+"Other" on an outcome decision cannot be an outcome id. Recommended (D5): the decision is
+answered with the text, the outcome stays unset, the step stays running and shows **Answered
+with Other: needs the agent**; the runner reads the text and either adds the option
+(`setOutcomeOptions`) and sets it, or asks again.
+
+**B. A running step needs a decision mid-work.** The agent asks on the step's ticket as usual.
+The backend finds the running step of that ticket (any `running` pipeline) and stores
+`pipelineId` / `stepId` in the decision. Then, derived on read like `stalled` and `skipped`:
+
+- the step's state is **`waiting`** ("Waiting for decision") while a linked decision is open;
+- a waiting step is never `stalled` (no heartbeat is expected while the agent waits);
+- the pipeline row in the sidebar and the pipeline panel show "1 waiting" and the question; the
+  pipeline is **not paused** (other parallel steps go on);
+- `reportStep` is not needed while waiting.
+
+**Pipeline changes close decisions.** `cancelPipeline` cancels the open decisions linked to its
+steps (reason "pipeline canceled"); `failStep` with `backToStepId` cancels the open decisions of
+the steps it sends back; `pausePipeline` leaves them open (the person may still answer).
+No new pipeline event kinds: the Log and the decisions table carry it (D1).
+
+## 7. Lifecycle rules
+
+- **Timeouts / abandoned.** No expiry by default (recommended, D6): an open decision stays until
+  answered or canceled; the card shows "asked 3 days ago". An agent that must not wait forever
+  passes `expiresAt`; after it the decision reads as `expired` (derived on read, stored on the next
+  write), cannot be answered, and the waiting agent treats it as unanswered (skill: report Blocked).
+  With Layer 2, a decision whose asking connection has **ended** shows "Claude Code is no longer
+  connected"; the person can still answer (the agent sees it next time) or cancel it.
+- **Several agents at once.** Decisions are independent rows. The Decisions view lists open ones
+  oldest first with the asker and ticket on each card; answering one never touches another.
+  `dedupeKey` + asker + ticket makes `askDecision` idempotent: a retried call returns the same open
+  decision instead of a second card.
+- **Canceling.** The asker or a person (`cancelDecision`, Log "canceled the question: <reason>").
+  The card leaves the open list; the ticket keeps it under "Earlier decisions".
+- **Editing.** Only the asker, only while open (`editDecision`); `revision` goes up and the Log says
+  "edited the question". The page sends the revision it showed with the answer; an older one is
+  refused `decision_changed`, and the card reloads with "The question changed" so the person never
+  answers a question they did not see.
+- **After an answer.** The answer is final (recommended, D7). To change one's mind the person
+  comments or the agent asks again; reopening an outcome ticket (moving it out of done) already
+  clears the outcome as today.
+- **Two devices answering offline.** The row is the sync unit; the later sync wins (rare,
+  accepted). Both answers are in the Log, so nothing is lost silently.
+
+## 8. New stored formats (owner approval needed)
+
+1. **Table `decisions`** (board DB, migration `009`, added to `sync.databases[tasks].tables.include`):
+   `decisions(task_id TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(task_id,id))`,
+   the same `(task_id, id, record)` shape as `comments` and `activity`. `record`:
+   `{kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state, revision,
+   askedBy, askedAt, editedAt, expiresAt, dedupeKey, pipelineId, stepId, answer, answeredBy,
+   answeredAt, canceledBy, canceledAt, cancelReason}`. No index in v1 (open decisions are few; the
+   count reads `json_extract(record,'$.state')`); measured like `listFeed`.
+2. **Log actions** in `activity.record.action`: `decision_asked`, `decision_edited`,
+   `decision_answered`, `decision_canceled`, `decision_expired` (new values of an existing field).
+3. **Device DB table `decision_notified(id TEXT PRIMARY KEY, at INTEGER)`** (never synced): which
+   decisions this device has already shown a notification for, so a reload does not notify again.
+4. **Manifest**: methods in 4.1; Layer 2 adds the scope `agent_connections:post` (Core).
+5. **Files**: `files/decisions/<decisionId>/…` in the stage folder.
+
+## 9. Decisions for the owner
+
+Recommended answer first.
+
+- **D1 Storage.** (a) one synced `decisions` table as in section 8 (recommended); (b) store the
+  question in a comment record (`comments.record.decision`), no table, but answering edits a
+  comment and the count needs a scan of all comments; (c) store it in `tasks.record`, one open
+  decision per ticket only.
+- **D2 Delivery to the waiting agent.** (a) Layer 1 now + Layer 2 Core capability
+  `agentConnections.post` (recommended); (b) Layer 1 only (polling; no Core change); (c) wait for
+  Layer 2 before shipping.
+- **D3 Scope.** (a) Task-only first; shared package later if another Applet needs it
+  (recommended); (b) a Core-wide Decisions inbox now.
+- **D4 Answering an outcome decision on a running pipeline step.** (a) also passes the step in the
+  same write (recommended); (b) only sets the outcome; the runner passes the step.
+- **D5 "Other" on an outcome decision.** (a) answered, outcome unset, step waits for the agent
+  (recommended); (b) creates a new outcome option from the text and picks it (branches with `when`
+  on other options are skipped).
+- **D6 Expiry.** (a) none by default, optional `expiresAt` (recommended); (b) default 24 h.
+- **D7 Changing an answer.** (a) final (recommended); (b) changeable until the agent has read it.
+- **D8 Notifications.** (a) now: the open Task page sends `ctx.sdk.notifications.send` for a new
+  open decision (once per device) + Core request (generic, rule 38 (b): the OS notification
+  boundary) for a backend notification op with an open target `{resourceId, route}` so a click opens
+  the card even when no Task page is loaded (recommended); (b) in-app only (sidebar count, Feed).
+- **D9 Who may answer.** (a) any person of the account (`caller.kind == "user"`; agents and
+  `rprp ui`-driven input are refused `decision_person_only`) (recommended); (b) only the ticket's
+  assignee when it is a person.
+
+## 10. UI
+
+**Mockup:** [`docs/mockups/decisions-mockup.html`](mockups/decisions-mockup.html) (open in a
+browser; static data; every answer kind, a pipeline step waiting, the ticket section, the Feed
+lines, a narrow layout). Same rules as the Feed: few graphical elements, text carries the meaning,
+`@rightplace/ui` primitives (rule 5), BEM classes `comp-task-decision*` (rule 6), default text
+size (rule 10), secondary text `opacity-70` minimum (rule 11), no transitions (rule 12), no
+monospace (rule 13), toolbar `var(--toolbar-height)` (rule 15).
+
+### Sidebar
+
+`VIEWS_BLOCK` order: **Decisions**, Feed, All tasks, Archive. `{ id: "decisions", label:
+"Decisions", icon: "MessageCircleQuestion", trailing: <open count> }`; the count hides at 0.
+`isView` learns `DECISIONS = "decisions"`.
+
+### Decisions view (`page/decisions/DecisionsView.tsx`)
+
+- Toolbar: segmented `Open (3)` · `Answered` · `All`, then **Who** (askers) and **Group**.
+- Open: one **card** per decision, oldest first. Card: asker ("Claude Code · agent"), "asked 12
+  min ago", the ticket line (`TASK-41 Cache layer`, click opens the ticket), the pipeline line when
+  linked ("Release 0.24 · step 3 waiting"), the question (bold), the `detail` (markdown, clamped to
+  6 lines, "Show more"), the answer form, an optional note, **Answer** (primary) and, in a menu,
+  **Cancel question**.
+- Answered / canceled: the same card read-only and collapsed: question, the answer in one line,
+  "answered by Ryan · 14:02".
+- Keyboard: `1`-`4` pick an option, the next number focuses Other, `⌘Enter` sends.
+- Empty: "No open decisions" / "When an agent needs your call, it shows here."
+
+Answer forms: `choice` = radio rows (label, "Recommended" muted, detail), Other row with a text
+input that selects it when typed into; `multi` = check rows with "Choose 1-2"; options with images
+= a grid of image tiles (2 columns, 1 under 480 px), the label under each, click to enlarge; `form`
+= label above control, help under it, the error under the field on a failed check; `text` = a
+textarea.
+
+### Notification and opening
+
+A new open decision → OS notification "Claude Code asks: Which storage engine for the cache?"
+(body: `TASK-41 Cache layer`). Click (with Core's open target) opens the board on the Decisions
+view with that card scrolled into view and highlighted for 2 s.
+
+### Ticket and Feed
+
+- Ticket detail, Overview tab: a **Decision** section at the top while one is open (the same card,
+  answerable there), and "Earlier decisions" (collapsed list) below.
+- Log / Feed lines (plain lines, no actions, per `docs/feed-design.md`):
+  `? Claude Code asked on TASK-41: Which storage engine for the cache?`
+  `✓ Ryan answered on TASK-41: SQLite (note: keep the old path a week)`
+  `× Claude Code canceled the question on TASK-41: no longer needed`
+  Clicking the line opens the card (open) or the ticket's Overview (closed).
+- `listFeed` gains nothing: the lines are Log entries.
+
+### Narrow / mobile
+
+Below 640 px the card is full width with 12 px padding, options and fields stack, image tiles go
+to one column, and the Answer bar sticks to the card's bottom while the form scrolls.
+
+## 11. Work breakdown (proposed, after the owner's decisions)
+
+```
+DEC0 Mockup review (owner) ─────────────────────────────▶ DEC4
+DEC1 Table + ask/get/list/cancel/edit ─▶ DEC2 answer + outcome + Log ─▶ DEC3 pipeline link (waiting, pass, cancel)
+                                     └▶ DEC4 Decisions view + sidebar count ─▶ DEC5 ticket section + Feed lines
+                                     └▶ DEC6 skill ask-decision + Layer 1 wait recipe
+DEC7 Core: agentConnections.post + backend notification with target (CORE UI/Core REQUEST to HQ)
+DEC8 Verify in app: agent asks → card → answer → agent continues; pipeline decision step end to end
+```
