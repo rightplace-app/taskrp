@@ -113,3 +113,16 @@ describe("Feed rows (virtual list)", () => {
     expect(rows.map((r) => r.key)).toEqual(["day:Today:l3", "thread:l3", "c1", "thread:l1", "day:Yesterday:y1", "thread:y1"]);
   });
 });
+
+import { agoLabel } from "../../page/feed/feedText";
+
+describe("Feed times", () => {
+  it("say how long ago", () => {
+    const now = 10_000_000_000;
+    expect(agoLabel(now - 30_000, now)).toBe("just now");
+    expect(agoLabel(now - 5 * 60_000, now)).toBe("5m ago");
+    expect(agoLabel(now - 3 * 3_600_000, now)).toBe("3h ago");
+    expect(agoLabel(now - 2 * 86_400_000, now)).toBe("2d ago");
+    expect(agoLabel(now - 15 * 86_400_000, now)).toBe("2 weeks ago");
+  });
+});

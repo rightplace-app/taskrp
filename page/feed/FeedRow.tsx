@@ -1,11 +1,11 @@
 // One Feed item, as approved in docs/mockups/feed-mockup.html: a comment is a card (avatar, name,
 // time, the ticket, the body); a Log entry, pipeline event or progress report is one light line
 // with no panel and no actions.
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { actorLabel } from "../lib/taskActivity";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import type { FeedItem } from "./feedApi";
-import { pipelineText, ticketKey, timeLabel } from "./feedText";
+import { agoLabel, pipelineText, ticketKey } from "./feedText";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 
 export interface FeedRowProps {
@@ -19,6 +19,16 @@ export interface FeedRowProps {
   actions?: ReactNode;
   /** Under a comment card: the reply editor (F8). */
   after?: ReactNode;
+}
+
+/** Now, again every minute, so "5m ago" stays true while the Feed is open. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
 }
 
 function fullTime(at: number): string {
@@ -36,6 +46,7 @@ export function FeedRow(props: FeedRowProps) {
 }
 
 function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: FeedRowProps) {
+  const now = useNow();
   const name = actorLabel({ author: item.actor.name, actor: item.actor });
   const agent = item.actor.kind === "agent";
   // An agent's comment shows its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes).
@@ -65,7 +76,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
         <span className="comp-task-feed__actor">{name}</span>
         {agent && <span className="comp-task-feed__muted">· agent</span>}
         {item.comment?.edited && <span className="comp-task-feed__muted">· edited</span>}
-        <time className="comp-task-feed__time" dateTime={new Date(item.at).toISOString()} title={fullTime(item.at)}>{timeLabel(item.at)}</time>
+        <time className="comp-task-feed__time" dateTime={new Date(item.at).toISOString()} title={fullTime(item.at)}>{agoLabel(item.at, now)}</time>
       </div>
       {ticket && (
         <button type="button" className="comp-task-feed__ticket comp-task-feed__ticket--line" title={ticket} onClick={() => onOpen(item)}>
@@ -89,6 +100,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
 }
 
 function LogLine({ item, ticketPrefix, selected, onOpen, fold }: FeedRowProps) {
+  const now = useNow();
   const name = actorLabel({ author: item.actor.name, actor: item.actor });
   const key = ticketKey(ticketPrefix, item.task?.number);
   // On the timeline an agent's line carries its app's icon instead of the dot.
@@ -118,7 +130,7 @@ function LogLine({ item, ticketPrefix, selected, onOpen, fold }: FeedRowProps) {
         {key && <>{sep}<b>{key}</b>{item.task?.title ? ` ${item.task.title}` : ""}</>}
       </span>
       {fold}
-      <time className="comp-task-feed__time" dateTime={new Date(item.at).toISOString()} title={fullTime(item.at)}>{timeLabel(item.at)}</time>
+      <time className="comp-task-feed__time" dateTime={new Date(item.at).toISOString()} title={fullTime(item.at)}>{agoLabel(item.at, now)}</time>
     </div>
   );
 }
