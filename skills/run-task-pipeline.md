@@ -86,6 +86,14 @@ then resume it:
    step starts pending, attempt 1; its ticket must be free
    (`task_in_pipeline`). A removed step frees its ticket. The change is
    recorded as a `steps_changed` event (Feed and the pipeline's events).
+   A running step that has not really begun (for example it only waits for
+   a build) can be returned to pending first:
+   `@rightplace/task.reopenStep` `{"pipelineId":"…","stepId":"…","reason":"…"}`
+   (paused pipeline only, else `pipeline_not_paused`; the step must be
+   running, else `step_not_running`). It keeps its attempt, its ticket goes
+   back to To do, its open decisions are canceled, and a `step_reopened`
+   event records who and why. It can then be moved like any pending step.
+   Pass `"author"` and `"authorKind"` so the events name you.
 3. `resumePipeline` `{"pipelineId":"…"}`; `nextStep` follows the new order.
 
 ## Archive or delete

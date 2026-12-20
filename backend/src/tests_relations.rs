@@ -457,3 +457,33 @@ fn finished_pipelines_are_not_edited() {
     assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","b"]}))).contains("pipeline_not_editable"));
     assert!(code(call("updatePipeline", json!({"pipelineId":"p1","title":"New"}))).contains("pipeline_not_editable"));
 }
+
+#[test]
+fn a_running_step_of_a_paused_pipeline_is_reopened_and_moved() {
+    let _db = board();
+    for id in ["a", "b", "n"] {
+        add(id, json!({}));
+    }
+    uuid("p1");
+    call("createPipeline", json!({"title":"Run","taskIds":["a","b"]})).unwrap();
+    uuid("e");
+    pipeline_call("startPipeline", json!({"pipelineId":"p1"}));
+    pipeline_call("startStep", json!({"pipelineId":"p1","stepId":"a"}));
+    pipeline_call("passStep", json!({"pipelineId":"p1","stepId":"a"}));
+    pipeline_call("startStep", json!({"pipelineId":"p1","stepId":"b"}));
+    assert_eq!(status("b"), "in-progress");
+    assert!(code(call("reopenStep", json!({"pipelineId":"p1","stepId":"b","reason":"waits for a build"}))).contains("pipeline_not_paused"));
+    pipeline_call("pausePipeline", json!({"pipelineId":"p1"}));
+    assert!(code(call("reopenStep", json!({"pipelineId":"p1","stepId":"a","reason":"x"}))).contains("step_not_running"), "a passed step stays");
+    assert!(code(call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","n","b"]}))).contains("step_started"));
+    let p = pipeline_call("reopenStep", json!({"pipelineId":"p1","stepId":"b","reason":"waits for a build","author":"Claude Code"}));
+    let last = p["events"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((last["kind"].as_str(), last["reason"].as_str(), last["author"].as_str()), (Some("step_reopened"), Some("waits for a build"), Some("Claude Code")));
+    assert_eq!(status("b"), "todo");
+    let p = pipeline_call("updatePipeline", json!({"pipelineId":"p1","stepTaskIds":["a","n","b"],"author":"Claude Code"}));
+    assert_eq!(step_ids(&p), ["a", "n", "b"]);
+    assert_eq!(p["steps"][2]["state"], "pending");
+    assert_eq!(p["steps"][2]["attempt"], 1);
+    pipeline_call("resumePipeline", json!({"pipelineId":"p1"}));
+    assert_eq!(pipeline_call("nextStep", json!({"pipelineId":"p1"}))["step"]["taskId"], "n");
+}

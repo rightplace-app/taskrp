@@ -26,6 +26,7 @@ export function pipelineText(item: FeedItem, stepTitle?: (stepId: string) => str
       const back = p.backTo && stepTitle ? stepTitle(p.backTo) : null;
       return `sent ${step} back${back ? ` to ${back}` : ""}${p.reason ? `: ${p.reason}` : ""}`;
     }
+    case "step_reopened": return `returned ${step} to pending${p.reason ? `: ${p.reason}` : ""}`;
     case "steps_changed": {
       const added = p.added?.length ?? 0;
       const removed = p.removed?.length ?? 0;

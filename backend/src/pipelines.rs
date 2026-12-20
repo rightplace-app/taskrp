@@ -674,6 +674,45 @@ pub fn pass_step(ctx: &Ctx, params: Value) -> R {
 
 /// The failed step and every step from `backToStepId` up to it return to pending with one more
 /// attempt; their done tickets reopen (owner decisions P2, P3).
+/// `reopenStep {pipelineId, stepId, reason}`: a running step of a paused pipeline returns to
+/// pending with the same attempt (owner, 2026-12-20: to put new steps before a step that has not
+/// really begun). Its ticket goes back to To do and its open decisions are canceled.
+pub fn reopen_step(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    let mut c = step_call(&o)?;
+    let reason = trim(&req_str(&o, "reason")?).to_owned();
+    if reason.is_empty() {
+        return Err(params_invalid());
+    }
+    c.rid = bound_resource(ctx, &o)?;
+    Ok(with_bound_stage(ctx, &c.rid, |entry, board| {
+        let p = pipeline_row(ctx, &c.pipeline)?;
+        require_state(&p, &["paused"], "pipeline_not_paused")?;
+        let steps = steps_of(ctx, &c.pipeline)?;
+        let s = step(&steps, &c.step)?;
+        if s["state"] != "running" {
+            return fail_with("step_not_running", json!({"state": s["state"]}));
+        }
+        let task = to_js_string(&s["task_id"]);
+        let now = now_sec();
+        let mut writes = vec![
+            db::stmt(
+                "UPDATE pipeline_steps SET state='pending',runner=NULL,runner_kind=NULL,progress=NULL,heartbeat_at=NULL WHERE pipeline_id=? AND step_id=?",
+                json!([c.pipeline, c.step]),
+            ),
+            db::stmt("UPDATE tasks SET status='todo',updated_at=? WHERE id=? AND status='in-progress'", json!([now, task])),
+        ];
+        if relations::nodes(&board["tasks"]).iter().any(|n| n.id == task && n.status == "in-progress") {
+            writes.extend(status_log(ctx, &board, &task, "todo", None, &c.who)?);
+        }
+        let actor = json!({"kind": c.who.kind, "name": c.who.name});
+        writes.extend(crate::decisions::cancel_linked(ctx, &c.pipeline, Some(&[c.step.clone()]), &actor, &format!("step reopened: {reason}"))?);
+        writes.push(event(ctx, &c.pipeline, record("step_reopened", &c.who, json!({"stepId": c.step, "reason": reason})))?);
+        db::commit_with(ctx, entry, writes, None)?;
+        shape(ctx, &board, &c.pipeline)
+    })?)
+}
+
 pub fn fail_step(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let mut c = step_call(&o)?;

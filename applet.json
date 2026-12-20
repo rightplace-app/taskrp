@@ -3896,6 +3896,18 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
           }
         },
         "required": [
@@ -4502,6 +4514,59 @@
         "kind:action",
         "safety:write"
       ]
+    },
+    {
+      "name": "@rightplace/task.reopenStep",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Return a running step of a paused pipeline to pending (same attempt), for example to put new steps before it; its ticket goes back to To do and its open decisions are canceled. Recorded as a step_reopened event with the reason.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId",
+          "stepId",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
     }
   ],
   "tools": [
@@ -4574,7 +4639,8 @@
     "@rightplace/task.startStep",
     "@rightplace/task.reportStep",
     "@rightplace/task.passStep",
-    "@rightplace/task.failStep"
+    "@rightplace/task.failStep",
+    "@rightplace/task.reopenStep"
   ],
   "toolVersion": "2026-05-08-200000",
   "events": {
@@ -4851,6 +4917,9 @@
         },
         {
           "method": "@rightplace/task.failStep"
+        },
+        {
+          "method": "@rightplace/task.reopenStep"
         },
         {
           "method": "@rightplace/task.getPipeline"
