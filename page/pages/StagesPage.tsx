@@ -1,7 +1,7 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useSetAtom } from "jotai";
-import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Network, Copy, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Network, GanttChartSquare, Copy, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm, SegmentedToggle } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
@@ -15,6 +15,7 @@ import {
   type TaskResourceRef,
   type TaskPlaceRef,
   type Label,
+  type UpdateTaskInput,
 } from "../compat/stageAtoms.js";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useProjectsSnapshot, useWorkspaceOpenTabs, useAppletUiState, getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
@@ -73,6 +74,8 @@ import { PipelineActionsContext, startPipelineItem, usePipelineActions, type Pip
 import { stepCounts, stepIsStalled } from "../graph/pipelineOverlay";
 import { TaskRelationsSection } from "./stages/TaskRelationsSection";
 import { isOverdue, scheduleLabel } from "../lib/taskDates";
+import { TaskCalendarView } from "../calendar/TaskCalendarView";
+import { TaskGanttView } from "../gantt/TaskGanttView";
 import type { PipelineSidebar } from "../table/useTaskGroups";
 import type { PipelineSidebarRow } from "../table/task-host-sidebar";
 
@@ -678,6 +681,30 @@ function StageToolbar({
         >
           <Columns3 size={12} className="shrink-0" />
           Board
+        </button>
+        <button
+          type="button"
+          onClick={() => onViewModeChange("calendar")}
+          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
+            viewMode === "calendar"
+              ? "bg-background shadow-sm text-foreground"
+              : "text-foreground/40 hover:text-foreground/60"
+          }`}
+        >
+          <Calendar size={12} className="shrink-0" />
+          Calendar
+        </button>
+        <button
+          type="button"
+          onClick={() => onViewModeChange("gantt")}
+          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
+            viewMode === "gantt"
+              ? "bg-background shadow-sm text-foreground"
+              : "text-foreground/40 hover:text-foreground/60"
+          }`}
+        >
+          <GanttChartSquare size={12} className="shrink-0" />
+          Gantt
         </button>
         <button
           type="button"
@@ -2333,6 +2360,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const groupTasks = useMemo(() => viewGroups.inGroup(filteredTasks), [viewGroups, filteredTasks]);
   const graphGroups = useMemo(() => listGroups(taskGroups.groupsState).map((entry) => ({ id: entry.id, title: entry.title })), [taskGroups.groupsState]);
   const graphGroupOf = useCallback((rootId: string) => groupIdOfRoot(taskGroups.groupsState, rootId), [taskGroups.groupsState]);
+  // Calendar: the month shown (null = this month) and the "No date" list, per board.
+  const [calendarMonth, setCalendarMonth] = useAppletUiState<string | null>(ctx, `rp:stageCalendarMonth:${ctx.resourceId}`, null);
+  const [calendarNoDate, setCalendarNoDate] = useAppletUiState<boolean>(ctx, `rp:stageCalendarNoDate:${ctx.resourceId}`, true);
   const shownCount = stageViewMode === "table" && tableCount !== null ? tableCount : countTasks(groupTasks);
   const doneCount = useMemo(() => countDone(groupTasks), [groupTasks]);
   useEffect(() => {
@@ -2490,6 +2520,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     // Drop the result if a newer load/switch superseded this reload.
     if (seq === loadSeqRef.current) setStage(s);
   }, [activeRef]);
+  // Calendar and Gantt: a drag or a drop sets dates; a refused change (a due before the start) keeps the old ones.
+  const changeDates = useCallback(async (taskId: string, input: UpdateTaskInput) => {
+    if (!activeRef) return;
+    try {
+      await updateTaskUnified(activeRef.projectId, activeRef.stageId, taskId, input);
+    } catch (error) {
+      console.warn("task dates not saved", error);
+    }
+    await reload();
+  }, [activeRef, updateTaskUnified, reload]);
 
   // The multi-selection keeps only tasks the current view still shows (group, filters, deletes).
   const { keepOnly: keepSelection } = selection;
@@ -3043,6 +3083,36 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onOpen={openTask}
                       onContextMenu={setTaskCtxMenu}
                       onStartPipeline={(from) => setPipelineSource({ ...from, title: "Pipeline" })}
+                    />
+                  ) : stageViewMode === "calendar" ? (
+                    <TaskCalendarView
+                      key={`calendar:${viewGroup}`}
+                      tasks={groupTasks}
+                      month={calendarMonth}
+                      onMonthChange={setCalendarMonth}
+                      noDateOpen={calendarNoDate}
+                      onNoDateOpenChange={setCalendarNoDate}
+                      showArchived={viewGroup === ARCHIVE}
+                      ticketPrefix={stage?.ticketPrefix}
+                      selectedTaskId={selectedTaskId ?? focusedTaskId}
+                      onSelect={selectTask}
+                      onOpen={openTask}
+                      onDatesChange={changeDates}
+                    />
+                  ) : stageViewMode === "gantt" ? (
+                    <TaskGanttView
+                      key={`gantt:${viewGroup}`}
+                      tasks={groupTasks}
+                      groups={viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? graphGroups : null}
+                      groupOf={graphGroupOf}
+                      relations={stage?.relations ?? []}
+                      stateKey={groupScopedKey(`rp:stageGantt:${ctx.resourceId}`, viewGroup)}
+                      ticketPrefix={stage?.ticketPrefix}
+                      showArchived={viewGroup === ARCHIVE}
+                      selectedTaskId={selectedTaskId ?? focusedTaskId}
+                      onSelect={selectTask}
+                      onOpen={openTask}
+                      onDatesChange={changeDates}
                     />
                   ) : stageViewMode === "kanban" ? (
                     <KanbanView

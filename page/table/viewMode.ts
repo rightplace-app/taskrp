@@ -1,4 +1,4 @@
-export type TaskViewMode = "table" | "list" | "kanban" | "graph";
+export type TaskViewMode = "table" | "list" | "kanban" | "graph" | "calendar" | "gantt";
 
 /**
  * The stored view of a board → the view to show. Table is the default.
@@ -10,5 +10,7 @@ export function resolveViewMode(saved: string | null | undefined): TaskViewMode 
   if (saved === "kanban") return "kanban";
   if (saved === "list") return "list";
   if (saved === "graph") return "graph";
+  if (saved === "calendar") return "calendar";
+  if (saved === "gantt") return "gantt";
   return "table";
 }
