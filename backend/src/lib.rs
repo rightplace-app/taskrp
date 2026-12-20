@@ -16,7 +16,7 @@ mod model;
 mod pipelines;
 mod relations;
 use pipelines::{
-    cancel_pipeline, create_pipeline, fail_step, get_pipeline, list_pipelines, next_step, pass_step, pause_pipeline, report_step,
+    archive_pipeline, cancel_pipeline, create_pipeline, delete_pipeline, restore_pipeline, fail_step, get_pipeline, list_pipelines, next_step, pass_step, pause_pipeline, report_step,
     resume_pipeline, start_pipeline, start_step, update_pipeline,
 };
 use dates::list_scheduled;
@@ -90,6 +90,9 @@ rp_applet_guest::methods! {
     pausePipeline => pause_pipeline,
     resumePipeline => resume_pipeline,
     cancelPipeline => cancel_pipeline,
+    archivePipeline => archive_pipeline,
+    restorePipeline => restore_pipeline,
+    deletePipeline => delete_pipeline,
     listPipelines => list_pipelines,
     getPipeline => get_pipeline,
     nextStep => next_step,

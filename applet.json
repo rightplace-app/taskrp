@@ -3049,6 +3049,132 @@
       ]
     },
     {
+      "name": "@rightplace/task.archivePipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Archive a pipeline that is not running or paused: it leaves the board's pipeline list and its tickets are free for another pipeline; restorePipeline brings it back. Refused pipeline_active while running or paused (pause or cancel it first).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.restorePipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Bring back an archived pipeline. A draft whose tickets were taken by another pipeline meanwhile is refused task_in_pipeline.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.deletePipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Delete a pipeline with its steps and events. Its tickets are never changed or deleted. Refused pipeline_active while running or paused (pause or cancel it first). Ask the user before deleting.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.listPipelines",
       "category": "pipelines",
       "permission": "stage:read",
@@ -3398,6 +3524,9 @@
     "@rightplace/task.pausePipeline",
     "@rightplace/task.resumePipeline",
     "@rightplace/task.cancelPipeline",
+    "@rightplace/task.archivePipeline",
+    "@rightplace/task.restorePipeline",
+    "@rightplace/task.deletePipeline",
     "@rightplace/task.listPipelines",
     "@rightplace/task.getPipeline",
     "@rightplace/task.nextStep",

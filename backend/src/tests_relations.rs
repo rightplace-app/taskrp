@@ -308,3 +308,35 @@ fn a_pipeline_from_the_built_in_group_takes_its_ungrouped_tickets() {
     steps.sort();
     assert_eq!(steps, vec!["a", "b"]);
 }
+
+#[test]
+fn pipelines_archive_restore_and_delete_keep_tickets() {
+    let _db = board();
+    add("a", json!({}));
+    add("b", json!({}));
+    uuid("p1");
+    let p = call("createPipeline", json!({"title":"One","taskIds":["a","b"]})).unwrap()["id"].as_str().unwrap().to_owned();
+    call("startPipeline", json!({"pipelineId": p})).unwrap();
+    assert!(code(call("archivePipeline", json!({"pipelineId": p}))).contains("pipeline_active"));
+    assert!(code(call("deletePipeline", json!({"pipelineId": p}))).contains("pipeline_active"));
+    call("cancelPipeline", json!({"pipelineId": p})).unwrap();
+    let archived = call("archivePipeline", json!({"pipelineId": p})).unwrap();
+    assert!(archived["archived_at"].is_i64());
+    assert!(call("listPipelines", json!({})).unwrap()[0]["archived_at"].is_i64());
+    call("restorePipeline", json!({"pipelineId": p})).unwrap();
+    assert!(call("listPipelines", json!({})).unwrap()[0]["archived_at"].is_null());
+    // An archived draft frees its tickets; restoring it while they are taken is refused.
+    uuid("p2");
+    let d = call("createPipeline", json!({"title":"Two","taskIds":["a"]})).unwrap()["id"].as_str().unwrap().to_owned();
+    call("archivePipeline", json!({"pipelineId": d})).unwrap();
+    uuid("p3");
+    call("createPipeline", json!({"title":"Three","taskIds":["a"]})).unwrap();
+    assert!(code(call("restorePipeline", json!({"pipelineId": d}))).contains("task_in_pipeline"));
+    // Delete removes the pipeline, its steps and events, never the tickets.
+    call("deletePipeline", json!({"pipelineId": p})).unwrap();
+    let left: Vec<String> = call("listPipelines", json!({})).unwrap().as_array().unwrap().iter().map(|r| to_js_string(&r["id"])).collect();
+    assert!(!left.contains(&p));
+    assert!(code(call("getPipeline", json!({"pipelineId": p}))).contains("pipeline_not_found"));
+    let titles: Vec<String> = stage()["tasks"].as_array().unwrap().iter().map(|t| to_js_string(&t["title"])).collect();
+    assert_eq!(titles, vec!["a", "b"]);
+}

@@ -44,6 +44,8 @@ export interface Pipeline {
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
+  /** Set while archived (seconds): hidden from the board's list. */
+  archived_at?: number | null;
   steps: PipelineStep[];
   events: PipelineEvent[];
 }
@@ -55,6 +57,7 @@ export interface PipelineSummary {
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
+  archived_at?: number | null;
   stepCount: number;
   passedCount: number;
   currentStep: { stepId: string; taskId: string; title: string; state: string; runner: string | null; progress: string | null } | null;

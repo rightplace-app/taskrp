@@ -56,3 +56,5 @@
   .comp-task-pipeline__dot.is-pulsing, .comp-task-pipeline__step.is-working { animation: none; }
 }
 /* Below the views in their column: it takes its own height, so a view (Calendar, Table, Graph) is never covered. */
+.comp-task-pipeline__menu-item { display: flex; align-items: center; gap: 6px; }
+.comp-task-pipeline__menu-item--danger { color: var(--destructive); }

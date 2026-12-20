@@ -60,6 +60,17 @@ canceled. `pausePipeline`, `resumePipeline` and `cancelPipeline` take
 `{"pipelineId":"…"}`; cancel frees its tickets for another pipeline. Ask the
 user before canceling.
 
+## Archive or delete
+
+Only a pipeline that is not running or paused (pause or cancel it first;
+otherwise `pipeline_active`):
+- `@rightplace/task.archivePipeline` `{"pipelineId":"…"}` hides it from the
+  board's list and frees its tickets; `@rightplace/task.restorePipeline`
+  brings it back (a draft whose tickets were taken meanwhile is refused
+  `task_in_pipeline`). `listPipelines` returns `archived_at` (null when shown).
+- `@rightplace/task.deletePipeline` `{"pipelineId":"…"}` removes the pipeline,
+  its steps and its events. Its tickets are never changed. Ask the user first.
+
 Refusals: `pipeline_not_running` (start or resume it), `step_not_ready` (with
 the reasons: another ticket must finish first), `step_not_running`,
 `pipeline_back_invalid`, `outcome_required`.

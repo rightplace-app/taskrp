@@ -2,8 +2,9 @@
 // view) with Start, Pass and Fail per step, and Start, Pause, Resume and Cancel for the whole.
 // A person and an agent see the same state: both go through the same methods.
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Check, Pause, Play, RotateCcw, X } from "lucide-react";
-import { Button, Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useConfirm } from "@rightplace/ui";
+import { Ban, Check, MoreHorizontal, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useConfirm } from "@rightplace/ui";
+import { pipelineRemovalItems } from "./pipelineActions";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import type { Stage, Task } from "../compat/stageAtoms";
 import { askOutcome } from "../lib/outcomePrompt";
@@ -106,6 +107,21 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: Pipeline
         {(state === "draft" || state === "running" || state === "paused") && (
           <Button size="sm" variant="ghost" onClick={() => void cancel()}><Ban size={12} /> Cancel</Button>
         )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="comp-task-pipeline__close" aria-label="Pipeline menu" title="More"><MoreHorizontal size={14} /></button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="comp-task-pipeline__menu w-60">
+            {pipelineRemovalItems(pipeline, api, confirm, onClose, (message) => setError(errorText(message))).map((item) => {
+              const Icon = item.icon;
+              return (
+                <DropdownMenuItem key={item.label} disabled={item.disabled} className={`comp-task-pipeline__menu-item${item.danger ? " comp-task-pipeline__menu-item--danger" : ""}`} onSelect={item.onAction}>
+                  {Icon && <Icon size={13} />}{item.label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <button type="button" className="comp-task-pipeline__close" aria-label="Close pipeline" title="Close" onClick={onClose}><X size={14} /></button>
       </header>
       {error && <div className="comp-task-pipeline__error" role="alert">{error}</div>}

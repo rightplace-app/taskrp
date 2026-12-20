@@ -9,7 +9,7 @@ const PROGRESS_MAX: usize = 500;
 const EVENTS_RETURNED: i64 = 200;
 
 fn pipeline_row(ctx: &Ctx, id: &str) -> Res<Value> {
-    query(ctx, "SELECT id,title,state,created_at,started_at,ended_at FROM pipelines WHERE id=?", json!([id]))?
+    query(ctx, "SELECT id,title,state,created_at,started_at,ended_at,archived_at FROM pipelines WHERE id=?", json!([id]))?
         .pop()
         .map_or_else(|| fail_with("pipeline_not_found", json!({"pipelineId": id})), Ok)
 }
@@ -26,7 +26,7 @@ fn steps_of(ctx: &Ctx, id: &str) -> Res<Vec<Value>> {
 fn held_tasks(ctx: &Ctx, except: Option<&str>) -> Res<Vec<(String, String, String)>> {
     let rows = query(
         ctx,
-        "SELECT s.task_id,p.id,p.title FROM pipeline_steps s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.state!='canceled' AND s.state!='canceled'",
+        "SELECT s.task_id,p.id,p.title FROM pipeline_steps s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.state!='canceled' AND s.state!='canceled' AND p.archived_at IS NULL",
         json!([]),
     )?;
     Ok(rows
@@ -348,12 +348,86 @@ pub fn cancel_pipeline(ctx: &Ctx, p: Value) -> R {
     transition(ctx, p, &["draft", "running", "paused"], "canceled", "canceled")
 }
 
+/// Migration 008: a pipeline can be archived (hidden from the board's list, kept, restorable).
+pub const ARCHIVE_PIPELINES_MIGRATION: &str = "ALTER TABLE pipelines ADD COLUMN archived_at INTEGER;";
+
+/// A running or paused pipeline is pause/cancel-first for archive and delete.
+fn require_idle(p: &Value) -> Res<()> {
+    if matches!(p["state"].as_str(), Some("running" | "paused")) {
+        return fail_with("pipeline_active", json!({"state": p["state"]}));
+    }
+    Ok(())
+}
+
+/// Archive: hidden from the list, its tickets free for another pipeline; restorable.
+pub fn archive_pipeline(ctx: &Ctx, params: Value) -> R {
+    set_archived(ctx, params, true)
+}
+
+/// Restore an archived pipeline; a draft whose tickets were taken meanwhile is refused `task_in_pipeline`.
+pub fn restore_pipeline(ctx: &Ctx, params: Value) -> R {
+    set_archived(ctx, params, false)
+}
+
+fn set_archived(ctx: &Ctx, params: Value, archive: bool) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "pipelineId")?;
+    let who = author(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(with_bound_stage(ctx, &rid, |entry, board| {
+        let p = pipeline_row(ctx, &id)?;
+        if archive {
+            require_idle(&p)?;
+        } else if p["state"] != "canceled" {
+            let held: Vec<String> = steps_of(ctx, &id)?
+                .iter()
+                .filter(|s| s["state"] != "canceled")
+                .map(|s| to_js_string(&s["task_id"]))
+                .collect();
+            check_free(ctx, &held, Some(&id))?;
+        }
+        if p["archived_at"].is_null() != archive {
+            return shape(ctx, &board, &id);
+        }
+        let writes = vec![
+            db::stmt("UPDATE pipelines SET archived_at=? WHERE id=?", json!([if archive { json!(now_sec()) } else { Value::Null }, id])),
+            event(ctx, &id, record(if archive { "archived" } else { "restored" }, &who, json!({})))?,
+        ];
+        db::commit_with(ctx, entry, writes, None)?;
+        shape(ctx, &board, &id)
+    })?)
+}
+
+/// Delete a pipeline with its steps and events. Its tickets are never touched.
+pub fn delete_pipeline(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "pipelineId")?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(with_bound_stage(ctx, &rid, |entry, _| {
+        let p = pipeline_row(ctx, &id)?;
+        require_idle(&p)?;
+        db::commit_with(
+            ctx,
+            entry,
+            vec![
+                db::stmt("DELETE FROM pipeline_events WHERE pipeline_id=?", json!([id])),
+                db::stmt("DELETE FROM pipeline_steps WHERE pipeline_id=?", json!([id])),
+                db::stmt("DELETE FROM pipelines WHERE id=?", json!([id])),
+            ],
+            None,
+        )?;
+        Ok(json!({"deleted": id}))
+    })?)
+}
+
 pub fn list_pipelines(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
-        let rows = query(ctx, "SELECT id,title,state,created_at,started_at,ended_at FROM pipelines ORDER BY created_at,id", json!([]))?;
+        let rows = query(ctx, "SELECT id,title,state,created_at,started_at,ended_at,archived_at FROM pipelines ORDER BY created_at,id", json!([]))?;
         let mut out = Vec::new();
         for mut p in rows {
             let steps = steps_of(ctx, &to_js_string(&p["id"]))?;

@@ -74,7 +74,7 @@ import { PipelinePanel } from "../pipelines/PipelinePanel";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
 import { OutcomePicker } from "../pipelines/OutcomePicker";
 import { SubtaskPicker } from "../pipelines/SubtaskPicker";
-import { PipelineActionsContext, startPipelineItem, usePipelineActions, type PipelineActions } from "../pipelines/pipelineActions";
+import { PipelineActionsContext, pipelineRemovalItems, startPipelineItem, usePipelineActions, type PipelineActions } from "../pipelines/pipelineActions";
 import { stepCounts, stepIsStalled } from "../graph/pipelineOverlay";
 import { TaskRelationsSection } from "./stages/TaskRelationsSection";
 import { isOverdue, scheduleLabel } from "../lib/taskDates";
@@ -2124,13 +2124,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Groups are shared by every view: Table, List and Board show the selected group.
   // Pipelines: a section of the board (owner, 2026-12-19), in the sidebar beside the groups.
   const pipelines = usePipelines();
+  const pipelineApi = useBoundStageApi();
+  const confirmPipeline = useConfirm();
   const [pipelineSource, setPipelineSource] = useState<PipelineSource | null>(null);
   const pipelineActions = useMemo<PipelineActions>(() => ({ start: setPipelineSource }), []);
   // "New pipeline": the selected tickets, else the group shown, else the person picks tickets (set below).
   const newPipelineRef = useRef<() => void>(() => setPipelineSource({ title: "Pipeline" }));
   const pipelineRows = useMemo<PipelineSidebarRow[]>(() => {
     const nowSec = Math.floor(Date.now() / 1000);
-    return pipelines.list.filter((row) => row.state !== "canceled" || row.id === pipelines.selectedId).map((row) => {
+    // Archived pipelines leave the list (restorePipeline brings one back).
+    return pipelines.list.filter((row) => !row.archived_at && (row.state !== "canceled" || row.id === pipelines.selectedId)).map((row) => {
       const full = pipelines.details.get(row.id);
       const running = full?.steps.find((step) => step.storedState === "running");
       const last = full?.events.at(-1);
@@ -2154,7 +2157,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     onSelect: (id) => pipelines.select(id),
     onClear: () => { if (pipelines.selectedId) pipelines.select(null); },
     onNew: () => newPipelineRef.current(),
-    menuItems: (id) => [{ label: "Close", onAction: () => { if (pipelines.selectedId === id) pipelines.select(null); } }],
+    menuItems: (id) => {
+      const row = pipelines.list.find((entry) => entry.id === id);
+      if (!row) return [];
+      return pipelineRemovalItems(row, pipelineApi, confirmPipeline, () => { if (pipelines.selectedId === id) pipelines.select(null); void pipelines.refresh(); }, () => void pipelines.refresh());
+    },
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
   }), [pipelineRows, pipelines]);
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
