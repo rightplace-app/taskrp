@@ -5,9 +5,9 @@
 .comp-task-feed { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; }
 .comp-task-feed__toolbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none; overflow: hidden; white-space: nowrap; }
 .comp-task-feed__scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
-.comp-task-feed__list { max-width: 640px; margin: 0 auto; padding: 4px 16px 64px; }
+.comp-task-feed__list { max-width: 680px; margin: 0 auto; padding: 4px 20px 64px; }
 .comp-task-feed__new-pill { position: sticky; top: 8px; z-index: 1; display: block; margin: 8px auto 0; padding: 2px 12px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground, #fff); font-weight: 600; }
-.comp-task-feed__day { margin: 16px 0 6px; font-weight: 600; color: var(--muted-foreground); }
+.comp-task-feed__day { margin: 24px 0 8px; font-weight: 600; color: var(--muted-foreground); }
 .comp-task-feed__muted, .comp-task-feed__time { color: var(--muted-foreground); }
 .comp-task-feed__time { margin-left: auto; white-space: nowrap; flex: none; }
 .comp-task-feed__empty { padding: 48px 0; text-align: center; }
@@ -16,25 +16,30 @@
 .comp-task-feed__error { padding: 12px 0; }
 .comp-task-feed__loading { padding: 12px 0; text-align: center; }
 
-/* Comment: a card. */
-.comp-task-feed__comment { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); }
+/* Comment: a card. Avatar column 28px + 12px gap; the text column starts at 40px. */
+.comp-task-feed__comment { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; margin: 12px 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 12px; background: var(--background); }
 .comp-task-feed__comment--selected { border-color: var(--primary); }
-.comp-task-feed__avatar { grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
-.comp-task-feed__avatar--agent { background: color-mix(in srgb, #3b82f6 15%, transparent); color: #3b82f6; }
-.comp-task-feed__head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.comp-task-feed__avatar { grid-row: 1 / span 2; align-self: start; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.comp-task-feed__avatar--agent { background: color-mix(in srgb, #3b82f6 14%, transparent); color: #3b82f6; }
+.comp-task-feed__head { display: flex; align-items: baseline; gap: 6px; min-width: 0; line-height: 1.3; }
 .comp-task-feed__actor { font-weight: 600; }
-.comp-task-feed__ticket { color: var(--muted-foreground); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.comp-task-feed__ticket { justify-self: start; color: var(--muted-foreground); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.3; }
 .comp-task-feed__ticket:hover { color: var(--foreground); text-decoration: underline; }
 .comp-task-feed__body, .comp-task-feed__more, .comp-task-feed__actions, .comp-task-feed__reply-editor { grid-column: 2; }
-.comp-task-feed__body { margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.comp-task-feed__body { margin-top: 8px; line-height: 1.55; overflow-wrap: anywhere; }
+.comp-task-feed__body code { padding: 0 4px; border-radius: 4px; }
 .comp-task-feed__body--clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.comp-task-feed__more { justify-self: start; color: var(--muted-foreground); }
+.comp-task-feed__more { justify-self: start; margin-top: 4px; color: var(--muted-foreground); }
 .comp-task-feed__more:hover { color: var(--foreground); }
-.comp-task-feed__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.comp-task-feed__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; }
 
-/* Log entry, pipeline event, progress: one light line. */
-.comp-task-feed__log { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 3px 6px 3px 10px; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
-.comp-task-feed__log:hover, .comp-task-feed__log--selected { background: color-mix(in srgb, var(--foreground) 6%, transparent); }
-.comp-task-feed__log-mark { flex: none; width: 10px; text-align: center; }
+/* Log entry, pipeline event, progress: a light line, narrower than the cards (it starts where a
+   card's text starts), no panel. */
+.comp-task-feed__log { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-left: 28px; padding: 2px 8px; border-radius: 6px; color: var(--muted-foreground); opacity: 0.85; cursor: pointer; }
+.comp-task-feed__log:hover, .comp-task-feed__log--selected { opacity: 1; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.comp-task-feed__log-mark { flex: none; width: 8px; text-align: center; }
 .comp-task-feed__log-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.comp-task-feed__log-text b { color: var(--foreground); font-weight: 600; }
+.comp-task-feed__log-text b { font-weight: 500; color: color-mix(in srgb, var(--foreground) 80%, var(--muted-foreground)); }
+.comp-task-feed__fold { flex: none; padding: 0 6px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-feed__fold:hover, .comp-task-feed__fold[aria-expanded="true"] { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+.comp-task-feed__folded { margin-left: 16px; }

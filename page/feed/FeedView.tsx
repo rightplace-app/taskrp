@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FeedFilters, FeedItem } from "./feedApi";
 import { FeedRow } from "./FeedRow";
 import { byDay } from "./feedText";
+import { groupFeed } from "./groupFeed";
 import { useFeed } from "./useFeed";
 import "./feed.css";
 
@@ -24,7 +25,18 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask }: FeedView
   const scroller = useRef<HTMLDivElement>(null);
   const [atTop, setAtTop] = useState(true);
 
-  const days = useMemo(() => byDay(feed.items), [feed.items]);
+  // Progress reports fold to the newest per step unless the Progress filter asks for all of them.
+  const foldProgress = !(filters.kinds?.length === 1 && filters.kinds[0] === "progress");
+  const days = useMemo(
+    () => byDay(groupFeed(feed.items, { foldProgress }).map((entry) => ({ ...entry, at: entry.item.at }))),
+    [feed.items, foldProgress],
+  );
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const toggleFold = useCallback((id: string) => setUnfolded((open) => {
+    const next = new Set(open);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  }), []);
 
   const onScroll = useCallback(() => {
     const el = scroller.current;
@@ -71,10 +83,35 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask }: FeedView
             </div>
           )}
           {days.map((day) => (
-            <section key={`${day.label}:${day.items[0]?.id}`} className="comp-task-feed__day-group" aria-label={day.label}>
+            <section key={`${day.label}:${day.items[0]?.item.id}`} className="comp-task-feed__day-group" aria-label={day.label}>
               <h3 className="comp-task-feed__day">{day.label}</h3>
-              {day.items.map((item) => (
-                <FeedRow key={item.id} item={item} ticketPrefix={ticketPrefix} selected={selected === item.id} onOpen={open} />
+              {day.items.map(({ item, folded }) => (
+                <div key={item.id} className="comp-task-feed__entry">
+                  <FeedRow
+                    item={item}
+                    ticketPrefix={ticketPrefix}
+                    selected={selected === item.id}
+                    onOpen={open}
+                    fold={folded.length > 0 ? (
+                      <button
+                        type="button"
+                        className="comp-task-feed__fold"
+                        aria-expanded={unfolded.has(item.id)}
+                        title={unfolded.has(item.id) ? "Hide the earlier entries" : `Show ${folded.length} earlier ${folded.length === 1 ? "entry" : "entries"}`}
+                        onClick={(e) => { e.stopPropagation(); toggleFold(item.id); }}
+                      >
+                        +{folded.length}
+                      </button>
+                    ) : undefined}
+                  />
+                  {folded.length > 0 && unfolded.has(item.id) && (
+                    <div className="comp-task-feed__folded">
+                      {folded.map((older) => (
+                        <FeedRow key={older.id} item={older} ticketPrefix={ticketPrefix} selected={selected === older.id} onOpen={open} />
+                      ))}
+                    </div>
+                  )}
+                </div>
               ))}
             </section>
           ))}
