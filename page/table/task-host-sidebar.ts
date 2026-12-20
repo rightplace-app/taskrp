@@ -58,6 +58,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 export interface GroupSidebarInput {
   /** "All tasks" and "Archive" first, then the default group and the user's groups. */
   items: readonly { id: string; label: string; count: number; done?: number }[];
+  /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
   /** Whether the store offers groups. */
   canAdd: boolean;
@@ -104,7 +105,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           id: GROUPS_BLOCK,
           items: groupSidebarItems(items),
           ...folders?.block,
-          selected: isView(selected) ? [] : [selected],
+          selected: isView(selected) || !selected ? [] : [selected],
         },
       },
       ...(pipelines ? [{

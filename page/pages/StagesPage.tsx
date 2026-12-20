@@ -38,6 +38,8 @@ import { useTaskGroups } from "../table/useTaskGroups";
 import { confirmTaskDelete } from "../table/confirmDelete";
 
 const EMPTY_TASKS: Task[] = [];
+/** A shown pipeline is drawn without group boxes: its tickets may come from any group. */
+const NO_GRAPH_GROUPS: { id: string; title: string }[] = [];
 import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { ALL_TASKS, countDone, countTasks } from "../table/buildRows";
@@ -62,6 +64,7 @@ import { TaskSearchBar, useTaskSearch } from "../table/TaskSearchBar";
 import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
 import { TaskGraphView } from "../graph/TaskGraphView";
 import { usePipelines } from "../pipelines/usePipelines";
+import { pipelineTasks } from "../pipelines/pipelineTasks";
 import { PipelinePanel } from "../pipelines/PipelinePanel";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
 import { OutcomePicker } from "../pipelines/OutcomePicker";
@@ -2153,6 +2156,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     selected: pipelines.selectedId,
     canAdd: true,
     onSelect: (id) => pipelines.select(id),
+    onClear: () => { if (pipelines.selectedId) pipelines.select(null); },
     onNew: () => newPipelineRef.current(),
     menuItems: (id) => [{ label: "Close", onAction: () => { if (pipelines.selectedId === id) pipelines.select(null); } }],
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
@@ -2161,7 +2165,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   // Each group keeps its own open task, selection, Board place, view and scroll (groupViewState).
-  const viewGroup = taskGroups.group;
+  // A shown pipeline is the view's place (its own open task, scroll and view); a group otherwise.
+  const viewGroup = pipelines.selected ? `pipeline:${pipelines.selected.id}` : taskGroups.group;
+  // While a pipeline is shown, every view shows its tickets in step order, whatever their group.
+  const viewGroups = useMemo(() => {
+    const shown = pipelines.selected;
+    return shown ? { ...taskGroups, archive: false, inGroup: (tasks: Task[]) => pipelineTasks(tasks, shown), groupFor: () => undefined } : taskGroups;
+  }, [taskGroups, pipelines.selected]);
   const [focusedTaskId, setFocusedTaskId] = useAppletUiState<string | null>(ctx, scopedKey(groupScopedKey(`rp:stageFocused:${stageId}`, viewGroup)), null);
   // The Board's place in the task tree: ids from a top-level task down to the one whose subtasks it shows.
   const [boardPath, setBoardPath] = useAppletUiState<string[]>(ctx, scopedKey(groupScopedKey(`rp:stageBoardPath:${stageId}`, viewGroup)), []);
@@ -2297,7 +2307,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Global footer: how many tasks the current view shows. The table reports its
   // own count because it also narrows by the selected group.
   const [tableCount, setTableCount] = useState<number | null>(null);
-  const groupTasks = useMemo(() => taskGroups.inGroup(filteredTasks), [taskGroups, filteredTasks]);
+  const groupTasks = useMemo(() => viewGroups.inGroup(filteredTasks), [viewGroups, filteredTasks]);
   const graphGroups = useMemo(() => listGroups(taskGroups.groupsState).map((entry) => ({ id: entry.id, title: entry.title })), [taskGroups.groupsState]);
   const graphGroupOf = useCallback((rootId: string) => groupIdOfRoot(taskGroups.groupsState, rootId), [taskGroups.groupsState]);
   const shownCount = stageViewMode === "table" && tableCount !== null ? tableCount : countTasks(groupTasks);
@@ -2306,7 +2316,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     const workspaces = ctx.sdk?.workspaces;
     if (!hasStageLoaded || !workspaces?.setFooter) return;
     const text = `${shownCount} ${shownCount === 1 ? "task" : "tasks"}`;
-    const label = taskGroups.group === ALL_TASKS ? "All tasks"
+    const label = pipelines.selected ? `Pipeline ${pipelines.selected.title}`
+      : taskGroups.group === ALL_TASKS ? "All tasks"
       : taskGroups.group === ARCHIVE ? "Archive"
       : listGroups(taskGroups.groupsState).find((entry) => entry.id === taskGroups.group)?.title;
     const items: { text: string; title?: string; tone?: "muted"; progress?: { value: number; max: number } }[] = [{ text }];
@@ -2316,7 +2327,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       items.push({ text: `${doneCount}/${shownCount} done`, title: `${doneCount} of ${shownCount} done (${percent}%)`, tone: "muted", progress: { value: doneCount, max: shownCount } });
     }
     void Promise.resolve(workspaces.setFooter({ ...(label ? { label } : {}), items })).catch(() => {});
-  }, [ctx, hasStageLoaded, shownCount, doneCount, taskGroups.group, taskGroups.groupsState]);
+  }, [ctx, hasStageLoaded, shownCount, doneCount, taskGroups.group, taskGroups.groupsState, pipelines.selected]);
   useEffect(() => () => { void Promise.resolve(ctx.sdk?.workspaces?.setFooter?.(null)).catch(() => {}); }, [ctx]);
 
   // Container size tracking
@@ -2986,17 +2997,17 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                 <TaskSelectionContext.Provider value={selectedIds}>
                 <div ref={selection.rootRef} className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
                   {selectedIds.size > 0 && (
-                    <TaskSelectionBar count={selectedIds.size} archive={taskGroups.archive} statuses={STATUS_OPTIONS}
+                    <TaskSelectionBar count={selectedIds.size} archive={viewGroups.archive} statuses={STATUS_OPTIONS}
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
                   {!viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
                     <TaskGraphView
                       key={`graph:${viewGroup}`}
-                      stage={stage}
-                      groups={graphGroups}
+                      stage={pipelines.selected ? { ...stage, tasks: pipelineTasks(stage.tasks, pipelines.selected) } : stage}
+                      groups={pipelines.selected ? NO_GRAPH_GROUPS : graphGroups}
                       groupOf={graphGroupOf}
-                      focusGroup={viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? null : viewGroup}
+                      focusGroup={pipelines.selected || viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? null : viewGroup}
                       pipeline={pipelines.selected}
                       ticketPrefix={stage.ticketPrefix}
                       selectedTaskId={selectedTaskId ?? focusedTaskId}
@@ -3009,7 +3020,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     <KanbanView
                       key={`kanban:${viewGroup}`}
                       tasks={groupTasks}
-                      newTaskGroup={taskGroups.groupFor}
+                      newTaskGroup={viewGroups.groupFor}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labelsMap={labelsMap}
                       onFocus={selectTask}
@@ -3031,7 +3042,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     <TodoListView
                       key={`list:${viewGroup}`}
                       tasks={groupTasks}
-                      newTaskGroup={taskGroups.groupFor}
+                      newTaskGroup={viewGroups.groupFor}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labelsMap={labelsMap}
                       onFocus={selectTask}
@@ -3055,7 +3066,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onScrollChange={viewScroll.onTableScroll}
                       statusSections={splitByStatus ? TODO_STATUS_ORDER : null}
                       ticketPrefix={stage?.ticketPrefix}
-                      groups={taskGroups}
+                      groups={viewGroups}
                       selection={selection}
                       onCountChange={setTableCount}
                       tasks={filteredTasks}

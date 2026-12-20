@@ -44,6 +44,8 @@ export interface PipelineSidebar {
   selected: string | null;
   canAdd: boolean;
   onSelect(id: string): void;
+  /** A group or view was chosen: the pipeline is no longer shown. */
+  onClear(): void;
   onNew(): void;
   /** The row's context menu items. */
   menuItems(id: string): ContextMenuItem[];
@@ -54,6 +56,11 @@ export interface PipelineSidebar {
 export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar): TaskGroups {
   const ctx = useAppletCtx();
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
+  // Choosing a group or view ends a shown pipeline (one selection in the sidebar).
+  const selectGroup = useCallback((id: string) => {
+    pipelines?.onClear();
+    setSavedGroup(id);
+  }, [pipelines, setSavedGroup]);
   const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
   const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
@@ -105,8 +112,8 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const addGroup = useCallback(async () => {
     const created = await groupStore?.addGroup(groupStrings.newGroupTitle);
     await refreshGroups();
-    if (created) { setSavedGroup(created.id); setRenamingId(created.id); }
-  }, [groupStore, refreshGroups, setSavedGroup]);
+    if (created) { selectGroup(created.id); setRenamingId(created.id); }
+  }, [groupStore, refreshGroups, selectGroup]);
 
   const renameGroup = useCallback(async (groupId: string, title: string) => {
     setRenamingId(null);
@@ -168,7 +175,8 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
   const sidebarModel = useMemo(
     () => buildGroupSidebarModel({
-      items: groupItems, selected: group, canAdd: !!groupStore, renamingId, error: groupError,
+      // One selection in the sidebar: a shown pipeline takes it from the group.
+      items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
       ...(pipelines ? { pipelines: { rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd } } : {}),
     }),
@@ -186,7 +194,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         return;
       }
       if (groupStore && folders.handleAction(action, host)) return;
-      if (action.type === "select") setSavedGroup(action.id);
+      if (action.type === "select") selectGroup(action.id);
       else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();
       else if (action.type === "sectionAction" && action.id === ADD_FOLDER_ACTION) folders.startNewFolder(null);
       else if (action.type === "contextMenu" && groupStore && action.blockId === GROUPS_BLOCK && action.id === null) {
@@ -217,7 +225,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const rail = hostSidebar ? null : (
     <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
       {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
-      <TaskGroupRail items={railItems} selected={group} onSelect={setSavedGroup}
+      <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : group} onSelect={selectGroup}
         actions={groupStore ? { renamingId, onAdd: startAddGroup, onMenu: openGroupMenu, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
       <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
         setLiveNavWidth(save ? null : width);
@@ -226,5 +234,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     </nav>
   );
 
-  return { group, archive: group === ARCHIVE, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail, select: setSavedGroup };
+  return { group, archive: group === ARCHIVE, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail, select: selectGroup };
 }

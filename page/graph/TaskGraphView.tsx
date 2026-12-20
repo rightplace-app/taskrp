@@ -267,8 +267,8 @@ function Graph(props: TaskGraphViewProps) {
     groups,
     groupOf,
     focusGroup,
-    collapsed: mode === "groups",
-  }), [stage, groups, groupOf, focusGroup, mode]);
+    collapsed: mode === "groups" && !pipeline,
+  }), [stage, groups, groupOf, focusGroup, mode, pipeline]);
   const laid = useMemo(() => layoutGraph(model), [model]);
   const overlay: PipelineOverlay | null = useMemo(() => (pipeline ? pipelineOverlay(pipeline, now, reducedMotion) : null), [pipeline, now, reducedMotion]);
 
@@ -438,7 +438,7 @@ function Graph(props: TaskGraphViewProps) {
         <Background gap={20} size={1} className="comp-task-graph__background" />
         <Controls showInteractive={false} className="comp-task-graph__controls" />
         <Panel position="top-left" className="comp-task-graph__panel">
-          <SegmentedToggle
+          {!pipeline && <SegmentedToggle
             size="sm"
             aria-label="Show"
             value={mode}
@@ -447,7 +447,7 @@ function Graph(props: TaskGraphViewProps) {
               { value: "tickets", label: "Tickets", title: "Every ticket and its lines" },
               { value: "groups", label: "Groups", title: "Only the groups and the lines between them" },
             ]}
-          />
+          />}
           {overlay && overlay.state === "running" && (
             <button type="button" className={`comp-task-graph__follow${follow ? " is-on" : ""}`} aria-pressed={follow} onClick={() => setFollow((value) => !value)}>
               <GitBranch size={12} /> Follow agent
