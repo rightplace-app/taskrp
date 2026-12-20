@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FeedFilters, FeedItem } from "./feedApi";
 import { FeedRow } from "./FeedRow";
 import { byDay } from "./feedText";
-import { groupFeed } from "./groupFeed";
+import { groupFeed, type FeedEntry } from "./groupFeed";
 import { useFeed } from "./useFeed";
 import "./feed.css";
 
@@ -13,6 +13,18 @@ export interface FeedViewProps {
   resourceId: string | null | undefined;
   ticketPrefix?: string | null;
   onOpenTask: (taskId: string) => void;
+}
+
+/** Consecutive Log lines join one timeline thread; a comment card stands on its own between threads. */
+function threads(entries: readonly FeedEntry[]): ({ kind: "comment"; entry: FeedEntry } | { kind: "thread"; entries: FeedEntry[] })[] {
+  const out: ({ kind: "comment"; entry: FeedEntry } | { kind: "thread"; entries: FeedEntry[] })[] = [];
+  for (const entry of entries) {
+    const last = out[out.length - 1];
+    if (entry.item.kind === "comment") out.push({ kind: "comment", entry });
+    else if (last?.kind === "thread") last.entries.push(entry);
+    else out.push({ kind: "thread", entries: [entry] });
+  }
+  return out;
 }
 
 /** Ask for the next page this far before the end of the list. */
@@ -37,6 +49,35 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask }: FeedView
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   }), []);
+
+  const renderEntry = ({ item, folded }: FeedEntry) => (
+    <div key={item.id} className="comp-task-feed__entry">
+      <FeedRow
+        item={item}
+        ticketPrefix={ticketPrefix}
+        selected={selected === item.id}
+        onOpen={open}
+        fold={folded.length > 0 ? (
+          <button
+            type="button"
+            className="comp-task-feed__fold"
+            aria-expanded={unfolded.has(item.id)}
+            title={unfolded.has(item.id) ? "Hide the earlier entries" : `Show ${folded.length} earlier ${folded.length === 1 ? "entry" : "entries"}`}
+            onClick={(e) => { e.stopPropagation(); toggleFold(item.id); }}
+          >
+            +{folded.length}
+          </button>
+        ) : undefined}
+      />
+      {folded.length > 0 && unfolded.has(item.id) && (
+        <div className="comp-task-feed__folded">
+          {folded.map((older) => (
+            <FeedRow key={older.id} item={older} ticketPrefix={ticketPrefix} selected={selected === older.id} onOpen={open} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 
   const onScroll = useCallback(() => {
     const el = scroller.current;
@@ -85,34 +126,13 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask }: FeedView
           {days.map((day) => (
             <section key={`${day.label}:${day.items[0]?.item.id}`} className="comp-task-feed__day-group" aria-label={day.label}>
               <h3 className="comp-task-feed__day">{day.label}</h3>
-              {day.items.map(({ item, folded }) => (
-                <div key={item.id} className="comp-task-feed__entry">
-                  <FeedRow
-                    item={item}
-                    ticketPrefix={ticketPrefix}
-                    selected={selected === item.id}
-                    onOpen={open}
-                    fold={folded.length > 0 ? (
-                      <button
-                        type="button"
-                        className="comp-task-feed__fold"
-                        aria-expanded={unfolded.has(item.id)}
-                        title={unfolded.has(item.id) ? "Hide the earlier entries" : `Show ${folded.length} earlier ${folded.length === 1 ? "entry" : "entries"}`}
-                        onClick={(e) => { e.stopPropagation(); toggleFold(item.id); }}
-                      >
-                        +{folded.length}
-                      </button>
-                    ) : undefined}
-                  />
-                  {folded.length > 0 && unfolded.has(item.id) && (
-                    <div className="comp-task-feed__folded">
-                      {folded.map((older) => (
-                        <FeedRow key={older.id} item={older} ticketPrefix={ticketPrefix} selected={selected === older.id} onOpen={open} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
+              {threads(day.items).map((part) => part.kind === "comment"
+                ? renderEntry(part.entry)
+                : (
+                  <div key={`thread:${part.entries[0].item.id}`} className="comp-task-feed__thread">
+                    {part.entries.map(renderEntry)}
+                  </div>
+                ))}
             </section>
           ))}
           {feed.loadingMore && <div className="comp-task-feed__loading">Loading…</div>}

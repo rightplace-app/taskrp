@@ -104,7 +104,7 @@ function LogLine({ item, ticketPrefix, selected, onOpen, fold }: FeedRowProps) {
       onClick={() => onOpen(item)}
       onKeyDown={(e) => { if (e.key === "Enter") onOpen(item); }}
     >
-      <span className="comp-task-feed__log-mark" aria-hidden="true">{item.kind === "log" ? "•" : "›"}</span>
+      <span className={`comp-task-feed__log-mark comp-task-feed__log-mark--${item.kind}`} aria-hidden="true" />
       <span className="comp-task-feed__log-text">
         <b>{name}</b> {what}
         {key && <>{sep}<b>{key}</b>{item.task?.title ? ` ${item.task.title}` : ""}</>}
