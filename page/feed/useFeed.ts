@@ -38,8 +38,16 @@ export interface FeedState {
 }
 
 const PAGE = 50;
+const MAX_PAGE = 200;
 
-export function useFeed(ctx: unknown, resourceId: string | null | undefined, filters: FeedFilters): FeedState {
+export interface FeedOptions {
+  /** False until the saved place is read: the first load then knows how far to go. */
+  enabled?: boolean;
+  /** Load at least this many items at first (the count when the Feed was left). */
+  initialCount?: number;
+}
+
+export function useFeed(ctx: unknown, resourceId: string | null | undefined, filters: FeedFilters, { enabled = true, initialCount = 0 }: FeedOptions = {}): FeedState {
   const [items, setItems] = useState<FeedItem[]>([]);
   const [next, setNext] = useState<FeedCursor | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,13 +57,21 @@ export function useFeed(ctx: unknown, resourceId: string | null | undefined, fil
   const topSeen = useRef<string | null>(null);
   const seq = useRef(0);
   const filterKey = JSON.stringify(filters);
+  const initialRef = useRef(initialCount);
+  initialRef.current = initialCount;
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
 
   const readHead = useCallback(async (reset: boolean) => {
     const mine = ++seq.current;
     try {
-      const page = await listFeed(ctx, filtersRef.current, null, PAGE);
+      let page = await listFeed(ctx, filtersRef.current, null, reset ? Math.min(MAX_PAGE, Math.max(PAGE, initialRef.current)) : PAGE);
+      // Back to where the Feed was left: read on until that many items are here.
+      while (reset && page.next && page.items.length < initialRef.current) {
+        const more = await listFeed(ctx, filtersRef.current, page.next, MAX_PAGE);
+        if (mine !== seq.current) return;
+        page = { items: [...page.items, ...more.items], next: more.next };
+      }
       if (mine !== seq.current) return;
       setError(null);
       setItems((loaded) => {
@@ -82,11 +98,12 @@ export function useFeed(ctx: unknown, resourceId: string | null | undefined, fil
 
   // A new board or new filters start from the top.
   useEffect(() => {
+    if (!enabled) return;
     setLoading(true);
     setItems([]);
     setNext(null);
     void readHead(true);
-  }, [readHead, resourceId, filterKey]);
+  }, [readHead, resourceId, filterKey, enabled]);
 
   // Outside writes and the board's own saves.
   useEffect(() => {

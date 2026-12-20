@@ -94,3 +94,22 @@ describe("Agent app icons", () => {
     expect(agentIconSvg("codex")).toMatch(/^<svg/);
   });
 });
+
+import { feedRows } from "../../page/feed/feedRows";
+
+describe("Feed rows (virtual list)", () => {
+  it("are day headers, comment cards and threads of consecutive Log lines, with stable keys", () => {
+    const now = new Date(2026, 11, 19, 15).getTime();
+    const at = (h: number, d = 19) => new Date(2026, 11, d, h).getTime();
+    const entries = [
+      { item: item("l3", at(12)), folded: [] },
+      { item: item("l2", at(11)), folded: [] },
+      { item: { ...item("c1", at(10)), kind: "comment" as const }, folded: [] },
+      { item: item("l1", at(9)), folded: [] },
+      { item: item("y1", at(9, 18)), folded: [] },
+    ];
+    const rows = feedRows(entries, now);
+    expect(rows.map((r) => r.kind === "thread" ? `thread:${r.entries.length}` : r.kind)).toEqual(["day", "thread:2", "comment", "thread:1", "day", "thread:1"]);
+    expect(rows.map((r) => r.key)).toEqual(["day:Today:l3", "thread:l3", "c1", "thread:l1", "day:Yesterday:y1", "thread:y1"]);
+  });
+});

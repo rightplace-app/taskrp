@@ -1,11 +1,15 @@
 // The Feed view (docs/feed-design.md, mockup docs/mockups/feed-mockup.html): the board's comments and
 // Log as one timeline, shown in the main area when the sidebar's Feed row is selected.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ArrowUp } from "lucide-react";
+import { Button } from "@rightplace/ui";
 import type { FeedItem } from "./feedApi";
-import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { getAppletUiState, setAppletUiState, useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { EMPTY_FEED_TOOLBAR, FeedToolbar, hasFilters, toFilters, type FeedToolbarState } from "./FeedToolbar";
 import { FeedRow } from "./FeedRow";
-import { byDay, ticketKey } from "./feedText";
+import { ticketKey } from "./feedText";
+import { estimateRowHeight, feedRows, type FeedPlace } from "./feedRows";
 import { groupFeed, type FeedEntry } from "./groupFeed";
 import { useFeed } from "./useFeed";
 import { FeedReply, replyQuote } from "./FeedReply";
@@ -24,36 +28,40 @@ export interface FeedViewProps {
   groups: readonly { id: string; title: string }[];
 }
 
-/** Consecutive Log lines join one timeline thread; a comment card stands on its own between threads. */
-function threads(entries: readonly FeedEntry[]): ({ kind: "comment"; entry: FeedEntry } | { kind: "thread"; entries: FeedEntry[] })[] {
-  const out: ({ kind: "comment"; entry: FeedEntry } | { kind: "thread"; entries: FeedEntry[] })[] = [];
-  for (const entry of entries) {
-    const last = out[out.length - 1];
-    if (entry.item.kind === "comment") out.push({ kind: "comment", entry });
-    else if (last?.kind === "thread") last.entries.push(entry);
-    else out.push({ kind: "thread", entries: [entry] });
-  }
-  return out;
-}
-
-/** Ask for the next page this far before the end of the list. */
-const LOAD_AHEAD_PX = 600;
+/** Ask for the next page this many rows before the end of the list. */
+const LOAD_AHEAD_ROWS = 8;
+/** How far down the Feed must be before the back-to-top arrow shows. */
+const BACK_TO_TOP_AFTER_PX = 240;
+const SAVE_PLACE_MS = 300;
 
 export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: FeedViewProps) {
   // The filters are view state of this board (UI state, not board data).
   const [toolbar, setToolbar] = useAppletUiState<FeedToolbarState>(ctx as never, `rp:feedFilters:${resourceId ?? ""}`, EMPTY_FEED_TOOLBAR);
   const filters = useMemo(() => toFilters(toolbar ?? EMPTY_FEED_TOOLBAR), [toolbar]);
-  const feed = useFeed(ctx, resourceId, filters);
+  // Where the Feed was (first row in view, offset, items loaded): read before the first load, so
+  // the Feed loads that far and opens there again after switching tabs or views.
+  const placeKey = `rp:feedPlace:${resourceId ?? ""}`;
+  const [place, setPlace] = useState<FeedPlace | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void getAppletUiState<FeedPlace | null>(ctx as never, placeKey, null).catch(() => null).then((saved) => { if (live) setPlace(saved ?? null); });
+    return () => { live = false; };
+  }, [ctx, placeKey]);
+  const feed = useFeed(ctx, resourceId, filters, { enabled: place !== undefined, initialCount: place?.count ?? 0 });
   const [selected, setSelected] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [atTop, setAtTop] = useState(true);
 
   // Progress reports fold to the newest per step unless the Progress filter asks for all of them.
   const foldProgress = !(filters.kinds?.length === 1 && filters.kinds[0] === "progress");
-  const days = useMemo(
-    () => byDay(groupFeed(feed.items, { foldProgress }).map((entry) => ({ ...entry, at: entry.item.at }))),
-    [feed.items, foldProgress],
-  );
+  const rows = useMemo(() => feedRows(groupFeed(feed.items, { foldProgress })), [feed.items, foldProgress]);
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (index) => estimateRowHeight(rows[index]),
+    getItemKey: (index) => rows[index].key,
+    overscan: 6,
+  });
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const toggleFold = useCallback((id: string) => setUnfolded((open) => {
     const next = new Set(open);
@@ -130,20 +138,55 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
     </div>
   );
 
+  const [scrolledDown, setScrolledDown] = useState(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restored = useRef(false);
+  const savePlace = useCallback(() => {
+    const el = scroller.current;
+    const first = virtual.getVirtualItems().find((v) => v.end > (el?.scrollTop ?? 0));
+    if (!el || !first) return;
+    const next: FeedPlace | null = el.scrollTop < 8 ? null : { key: String(first.key), offset: Math.round(el.scrollTop - first.start), count: feed.items.length };
+    void setAppletUiState(ctx as never, placeKey, next).catch(() => {});
+  }, [virtual, ctx, placeKey, feed.items.length]);
+  const savePlaceRef = useRef(savePlace);
+  savePlaceRef.current = savePlace;
   const onScroll = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
     const top = el.scrollTop < 8;
     setAtTop(top);
+    setScrolledDown(el.scrollTop > BACK_TO_TOP_AFTER_PX);
     if (top) feed.markSeenTop();
-    if (feed.hasMore && !feed.loadingMore && el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_AHEAD_PX) feed.loadMore();
+    if (restored.current) {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => { saveTimer.current = null; savePlaceRef.current(); }, SAVE_PLACE_MS);
+    }
   }, [feed]);
+  // Leaving the Feed saves the place at once.
+  useEffect(() => () => { if (saveTimer.current) { clearTimeout(saveTimer.current); savePlaceRef.current(); } }, []);
 
-  // A short first page that does not fill the view: load on until it scrolls or ends.
+  // Back to the saved place once the items it needs are loaded (or nothing more comes).
+  useLayoutEffect(() => {
+    if (restored.current || place === undefined || feed.loading) return;
+    if (place && feed.items.length < place.count && feed.hasMore) return;
+    restored.current = true;
+    if (!place) return;
+    const index = rows.findIndex((row) => row.key === place.key);
+    if (index < 0) return;
+    virtual.scrollToIndex(index, { align: "start" });
+    requestAnimationFrame(() => {
+      const el = scroller.current;
+      const item = virtual.getVirtualItems().find((v) => v.index === index);
+      if (el && item) el.scrollTop = item.start + place.offset;
+    });
+  }, [place, feed.loading, feed.items.length, feed.hasMore, rows, virtual]);
+
+  // The next page when the last rows come into view (also when a short page does not fill the view).
+  const virtualItems = virtual.getVirtualItems();
+  const lastIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
   useEffect(() => {
-    const el = scroller.current;
-    if (el && feed.hasMore && !feed.loadingMore && el.scrollHeight <= el.clientHeight + LOAD_AHEAD_PX) feed.loadMore();
-  }, [feed.items, feed.hasMore, feed.loadingMore, feed]);
+    if (feed.hasMore && !feed.loadingMore && !feed.loading && lastIndex >= rows.length - LOAD_AHEAD_ROWS) feed.loadMore();
+  }, [lastIndex, rows.length, feed]);
 
   // At the top, new items simply appear; scrolled down, the pill says how many.
   useEffect(() => { if (atTop && feed.newCount > 0) feed.markSeenTop(); }, [atTop, feed.newCount, feed]);
@@ -184,21 +227,33 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
               <div className="comp-task-feed__empty-text">Comments and changes on tickets show here as they happen.</div>
             </div>
           )}
-          {days.map((day) => (
-            <section key={`${day.label}:${day.items[0]?.item.id}`} className="comp-task-feed__day-group" aria-label={day.label}>
-              <h3 className="comp-task-feed__day">{day.label}</h3>
-              {threads(day.items).map((part) => part.kind === "comment"
-                ? renderEntry(part.entry)
-                : (
-                  <div key={`thread:${part.entries[0].item.id}`} className="comp-task-feed__thread">
-                    {part.entries.map(renderEntry)}
-                  </div>
-                ))}
-            </section>
-          ))}
+          <div className="comp-task-feed__virtual" style={{ height: virtual.getTotalSize() }}>
+            {virtualItems.map((v) => {
+              const row = rows[v.index];
+              return (
+                <div key={v.key} data-index={v.index} ref={virtual.measureElement} className="comp-task-feed__vrow" style={{ transform: `translateY(${v.start}px)` }}>
+                  {row.kind === "day" ? <h3 className="comp-task-feed__day">{row.label}</h3>
+                    : row.kind === "comment" ? renderEntry(row.entry)
+                    : <div className="comp-task-feed__thread">{row.entries.map(renderEntry)}</div>}
+                </div>
+              );
+            })}
+          </div>
           {feed.loadingMore && <div className="comp-task-feed__loading">Loading…</div>}
         </div>
       </div>
+      {scrolledDown && (
+        <Button
+          variant="outline"
+          size="icon-lg"
+          className="comp-task-feed__back-to-top"
+          aria-label="Back to top"
+          title="Back to top"
+          onClick={() => { scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); feed.markSeenTop(); }}
+        >
+          <ArrowUp />
+        </Button>
+      )}
     </div>
   );
 }
