@@ -40,6 +40,8 @@ import { useTaskGroups } from "../table/useTaskGroups";
 import { confirmTaskDelete } from "../table/confirmDelete";
 
 const EMPTY_TASKS: Task[] = [];
+/** The detail panel's tabs, in order. */
+const DETAIL_TABS = ["overview", "details", "comment", "log", "attachments"];
 /** A shown pipeline is drawn without group boxes: its tickets may come from any group. */
 const NO_GRAPH_GROUPS: { id: string; title: string }[] = [];
 import { useTaskFilters } from "../table/useTaskFilters";
@@ -2245,12 +2247,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setDetailDockRaw(mode);
     setPopupOpen(true);
   }, [setDetailDockRaw]);
-  const [detailTab, setDetailTabRaw] = useState("overview");
-  const setDetailTab = useCallback((tab: string) => {
-    setDetailTabRaw(tab);
-    const taskId = focusedTaskIdRef.current;
-    if (taskId) void setAppletUiState<string>(ctx, scopedKey(TASK_TAB_PREFIX + taskId), tab);
-  }, [ctx]);
+  // The detail's tab is one choice for the board, kept across closing and reopening (owner, 2026-12-19).
+  const [savedDetailTab, setDetailTab] = useAppletUiState<string>(ctx, `rp:stageDetailTab:${ctx.resourceId}`, "overview");
+  const detailTab = DETAIL_TABS.includes(savedDetailTab) ? savedDetailTab : "overview";
   const [savedViewMode, setBoardViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, viewModeKey(ctx.resourceId), "table");
   // A group with no view of its own opens in the board's last choice (also what the loading skeleton shows).
   const [groupViewMode, setGroupViewMode] = useAppletUiState<TaskViewMode | null>(ctx, groupScopedKey(viewModeKey(ctx.resourceId), viewGroup), null);
@@ -2605,21 +2604,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   }, [ctx, allTaskIdsKey]);
   useEffect(() => { void refreshAttachmentCounts(); }, [refreshAttachmentCounts]);
 
-  // Restore the per-task detail tab when switching tasks.
-  // Each task remembers its own selected tab in applet state.
-  // Also prefetch the editor view state into the in-memory map so it's ready on first render.
-  const prevTaskIdRef = useRef(focusedTask?.id);
+  // Prefetch the editor view state of the opened task into the in-memory map so it's ready on first render.
   useEffect(() => {
-    if (focusedTask?.id === prevTaskIdRef.current) return;
-    prevTaskIdRef.current = focusedTask?.id;
-    if (!focusedTask?.id) { setDetailTabRaw("overview"); return; }
-    const taskId = focusedTask.id;
-    void readScoped<string>(TASK_TAB_PREFIX + taskId).then((saved) => {
-      // Tabs are the fixed set overview | details | comment | log | attachments; Overview opens first.
-      setDetailTabRaw(saved === "details" || saved === "comment" || saved === "log" || saved === "attachments" ? saved : "overview");
-    });
-    // Prefetch editor view state into in-memory cache for this task.
-    void getTaskViewStateAsync(focusedTask.id);
+    if (focusedTask?.id) void getTaskViewStateAsync(focusedTask.id);
   }, [ctx, focusedTask?.id, getTaskViewStateAsync]);
 
   // Map task ID → hierarchical number prefix (e.g. "1", "1.2", "1.2.1")
