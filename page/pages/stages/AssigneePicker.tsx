@@ -1,7 +1,17 @@
 import { useState, type ReactNode } from "react";
 import { Bot, User, UserX } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@rightplace/ui";
+import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { useAppletCtx } from "../../compat/appletCtx.js";
 import type { Task, TaskAssignee } from "../../compat/stageAtoms";
+
+/**
+ * The person using this device, as an assignee. RightPlace does not tell an Applet's page who
+ * is signed in yet, so the name is asked once and kept on this device; its id is the name, as
+ * for any typed name. Empty until the person gave it.
+ */
+const ME_KEY = "rp:taskAssigneeMe";
+const meOf = (name: string): TaskAssignee | null => (name.trim() ? { kind: "user", id: name.trim(), name: name.trim() } : null);
 
 /** Agents offered before any ticket names one. `id` is the agent's product id. */
 const AGENTS: TaskAssignee[] = [
@@ -32,8 +42,8 @@ export function AssigneeIcon({ assignee, size = 13 }: { assignee?: TaskAssignee;
 }
 
 /**
- * The menu that sets a ticket's assignee: nobody, a person or agent the board already knows, a
- * known agent, or a typed name. A typed name's id is the name itself until RightPlace tells the
+ * The menu that sets a ticket's assignee: nobody, the person themself ("Me"), a person or agent
+ * the board already knows, a known agent, or a typed name. A typed name's id is the name itself until RightPlace tells the
  * page who its people are.
  */
 export function AssigneePicker({ value, known, onChange, children }: {
@@ -44,9 +54,22 @@ export function AssigneePicker({ value, known, onChange, children }: {
   /** The trigger button. */
   children: ReactNode;
 }) {
+  const ctx = useAppletCtx();
+  const [myName, setMyName] = useAppletUiState<string>(ctx, ME_KEY, "");
+  const me = meOf(myName);
+  const [askingMe, setAskingMe] = useState(false);
+  const [meDraft, setMeDraft] = useState("");
   const [name, setName] = useState("");
   const [open, setOpen] = useState(false);
-  const options = [...known, ...AGENTS.filter((agent) => !known.some((entry) => keyOf(entry) === keyOf(agent)))];
+  const options = [...known, ...AGENTS.filter((agent) => !known.some((entry) => keyOf(entry) === keyOf(agent)))]
+    .filter((option) => !me || keyOf(option) !== keyOf(me));
+  const saveMe = () => {
+    const next = meOf(meDraft);
+    if (!next) return;
+    setMyName(next.name);
+    setAskingMe(false);
+    pick(next);
+  };
   const pick = (next: TaskAssignee | null) => { setOpen(false); setName(""); void onChange(next); };
   const typed = name.trim();
   const add = (kind: TaskAssignee["kind"]) => { if (typed) pick({ kind, id: typed, name: typed }); };
@@ -57,6 +80,25 @@ export function AssigneePicker({ value, known, onChange, children }: {
         <DropdownMenuCheckboxItem className="comp-task-assignee__option" checked={!value} onCheckedChange={() => pick(null)}>
           <AssigneeIcon />No assignee
         </DropdownMenuCheckboxItem>
+        {me ? (
+          <DropdownMenuCheckboxItem className="comp-task-assignee__option comp-task-assignee__me" checked={!!value && keyOf(value) === keyOf(me)}
+            onCheckedChange={() => pick(me)}>
+            <AssigneeIcon assignee={me} /><span>Me</span><span className="comp-task-assignee__me-name opacity-60">{me.name}</span>
+          </DropdownMenuCheckboxItem>
+        ) : askingMe ? (
+          <div className="comp-task-assignee__me-ask flex items-center gap-1 py-1 pl-[26px] pr-2" onKeyDown={(event) => event.stopPropagation()}>
+            <input autoFocus className="comp-task-assignee__name min-w-0 flex-1 rounded border border-border bg-transparent px-1.5 py-0.5" placeholder="Your name"
+              aria-label="Your name" value={meDraft} onChange={(event) => setMeDraft(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter") saveMe(); }} />
+            <button type="button" className="comp-task-assignee__add rounded px-1.5 py-0.5 hover:bg-foreground/[0.08] disabled:opacity-40" disabled={!meDraft.trim()}
+              onClick={saveMe}>Assign</button>
+          </div>
+        ) : (
+          <button type="button" className="comp-task-assignee__option comp-task-assignee__me flex w-full items-center gap-1.5 rounded py-1.5 pl-[26px] pr-2 text-left hover:bg-foreground/[0.06]"
+            onClick={() => setAskingMe(true)}>
+            <AssigneeIcon assignee={{ kind: "user", id: "", name: "" }} />Me…
+          </button>
+        )}
         {options.map((option) => (
           <DropdownMenuCheckboxItem key={keyOf(option)} className="comp-task-assignee__option" checked={!!value && keyOf(value) === keyOf(option)}
             onCheckedChange={() => pick(option)}>
