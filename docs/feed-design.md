@@ -255,6 +255,13 @@ reading every ticket's Log.
 
 ## 6. UI
 
+**Mockup:** [`docs/mockups/feed-mockup.html`](mockups/feed-mockup.html) (open in a browser; static
+data). The Feed reads like a social media timeline: posts (cards) with avatar, name, agent badge,
+ticket chip and time; a comment post shows its body and actions (React, Reply, Open); a single
+change is a compact post; bursts and earlier progress reports fold under the post; pipeline posts
+show the step strip. Reactions in the mockup are a proposal (see Decisions): they need a stored
+format.
+
 ### Sidebar
 
 In `VIEWS_BLOCK`, a new first item: `{ id: "feed", label: "Feed", icon: "Activity", trailing:

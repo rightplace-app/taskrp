@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task Feed — mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Mockup of the Task Applet Feed (docs/feed-design.md). Static data, no backend. */
+  :root {
+    --bg: #1c1c1f; --panel: #232327; --card: #2a2a2f; --line: #36363c; --fg: #ececef;
+    --muted: rgba(236,236,239,.72); --hover: rgba(255,255,255,.06); --accent: #5b8def;
+    --agent: #8b7cf6; --ok: #3fb67a; --warn: #e0a93b; --info: #4f8fe8; --bad: #e5604d;
+    --toolbar-height: 32px; --radius: 10px;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg);
+  }
+  :root.light { --bg:#f6f6f7; --panel:#ffffff; --card:#ffffff; --line:#e3e3e7; --fg:#1d1d21; --muted:rgba(29,29,33,.72); --hover:rgba(0,0,0,.05); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+  .app { display: grid; grid-template-columns: 232px 1fr auto; height: 100vh; }
+
+  /* Sidebar */
+  .comp-sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 8px; overflow: auto; }
+  .comp-sidebar__row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px; }
+  .comp-sidebar__row:hover { background: var(--hover); }
+  .comp-sidebar__row--active { background: var(--hover); font-weight: 600; }
+  .comp-sidebar__trail { margin-left: auto; color: var(--muted); }
+  .comp-sidebar__section { margin: 14px 8px 4px; color: var(--muted); font-weight: 600; }
+  .ico { width: 16px; text-align: center; opacity: .85; }
+
+  /* Feed */
+  .comp-task-feed { display: flex; flex-direction: column; min-width: 0; }
+  .comp-task-feed__toolbar { height: var(--toolbar-height); display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
+  .comp-task-feed__seg { display: inline-flex; background: var(--bg); border-radius: 6px; padding: 2px; }
+  .comp-task-feed__seg button { padding: 1px 10px; border-radius: 5px; color: var(--muted); }
+  .comp-task-feed__seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .comp-task-feed__drop { padding: 1px 8px; border-radius: 6px; color: var(--muted); }
+  .comp-task-feed__drop:hover { background: var(--hover); }
+  .comp-task-feed__chipfilter { display: none; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 6px; background: var(--hover); }
+  .comp-task-feed__theme { margin-left: auto; color: var(--muted); }
+  .comp-task-feed__scroll { overflow: auto; flex: 1; }
+  .comp-task-feed__list { max-width: 640px; margin: 0 auto; padding: 16px 16px 80px; }
+  .comp-task-feed__new-pill { position: sticky; top: 8px; margin: 0 auto 8px; display: block; background: var(--accent); color: #fff; padding: 4px 14px; border-radius: 999px; font-weight: 600; }
+  .comp-task-feed__day { color: var(--muted); font-weight: 600; margin: 18px 4px 8px; }
+
+  /* A post */
+  .comp-task-feed__post { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; display: grid; grid-template-columns: 36px 1fr; gap: 0 10px; }
+  .comp-task-feed__post--selected { outline: 2px solid var(--accent); }
+  .comp-task-feed__post--compact { padding: 8px 14px; background: transparent; border-style: dashed; }
+  .comp-task-feed__avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; position: relative; }
+  .comp-task-feed__post--compact .comp-task-feed__avatar { width: 24px; height: 24px; font-size: 12px; margin-left: 6px; }
+  .comp-task-feed__avatar--agent::after { content: "✦"; position: absolute; right: -3px; bottom: -3px; width: 15px; height: 15px; border-radius: 50%; background: var(--agent); border: 2px solid var(--card); font-size: 8px; display: grid; place-items: center; }
+  .comp-task-feed__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; }
+  .comp-task-feed__actor { font-weight: 650; }
+  .comp-task-feed__badge { font-size: 12px; padding: 0 6px; border-radius: 4px; background: rgba(139,124,246,.2); color: var(--fg); }
+  .comp-task-feed__verb, .comp-task-feed__time { color: var(--muted); }
+  .comp-task-feed__time { margin-left: auto; }
+  .comp-task-feed__ticket { display: inline-flex; gap: 6px; align-items: center; padding: 0 8px; border-radius: 6px; background: var(--hover); }
+  .comp-task-feed__ticket:hover { background: rgba(91,141,239,.18); }
+  .comp-task-feed__ticket b { font-weight: 650; }
+  .comp-task-feed__ticket, .comp-task-feed__action, .comp-task-feed__reaction, .comp-task-feed__seg button, .comp-task-feed__drop, .comp-task-feed__pill { white-space: nowrap; }
+  .comp-task-feed__ticket { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+  .comp-task-feed__ticket b { margin-right: 6px; }
+  .comp-task-feed__toolbar { overflow: hidden; }
+  .comp-task-feed__body { grid-column: 2; margin-top: 6px; }
+  .comp-task-feed__body p { margin: 4px 0; }
+  .comp-task-feed__body ul { margin: 4px 0; padding-left: 20px; }
+  .comp-task-feed__body--clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .comp-task-feed__more { color: var(--accent); }
+  .comp-task-feed__pill { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .comp-task-feed__changes { grid-column: 2; margin: 6px 0 0; padding: 0; list-style: none; }
+  .comp-task-feed__changes li { display: flex; gap: 8px; padding: 3px 0; color: var(--muted); }
+  .comp-task-feed__changes li span:first-child { color: var(--fg); }
+  .comp-task-feed__changes li time { margin-left: auto; }
+  .comp-task-feed__fold { grid-column: 2; margin-top: 6px; color: var(--muted); }
+  .comp-task-feed__fold:hover { color: var(--fg); }
+  .comp-task-feed__progress { grid-column: 2; margin-top: 8px; background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+  .comp-task-feed__bar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 6px; overflow: hidden; }
+  .comp-task-feed__bar i { display: block; height: 100%; background: var(--info); }
+  .comp-task-feed__steps { display: flex; gap: 4px; margin-top: 8px; }
+  .comp-task-feed__steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+
+  /* Reactions and reply */
+  .comp-task-feed__actions { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
+  .comp-task-feed__action { padding: 2px 8px; border-radius: 6px; color: var(--muted); }
+  .comp-task-feed__action:hover { background: var(--hover); color: var(--fg); }
+  .comp-task-feed__reaction { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+  .comp-task-feed__reaction[aria-pressed="true"] { border-color: var(--accent); background: rgba(91,141,239,.16); }
+  .comp-task-feed__picker { display: none; gap: 2px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
+  .comp-task-feed__picker button { padding: 0 4px; border-radius: 6px; }
+  .comp-task-feed__picker button:hover { background: var(--hover); }
+  .comp-task-feed__reply-editor { grid-column: 2; display: none; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .comp-task-feed__reply-editor textarea { width: 100%; min-height: 64px; background: transparent; color: var(--fg); border: 0; resize: vertical; padding: 8px 10px; font: inherit; outline: none; }
+  .comp-task-feed__reply-bar { display: flex; justify-content: flex-end; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
+  .btn { padding: 2px 12px; border-radius: 6px; }
+  .btn--primary { background: var(--accent); color: #fff; }
+  .btn--ghost:hover { background: var(--hover); }
+  .comp-task-feed__note { grid-column: 2; margin-top: 6px; color: var(--muted); font-style: italic; }
+
+  /* Detail panel */
+  .comp-detail { width: 0; overflow: hidden; background: var(--panel); border-left: 1px solid var(--line); }
+  .comp-detail--open { width: 380px; }
+  .comp-detail__head { height: var(--toolbar-height); display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); gap: 8px; }
+  .comp-detail__tabs { display: flex; gap: 2px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  .comp-detail__tabs span { padding: 1px 10px; border-radius: 5px; color: var(--muted); }
+  .comp-detail__tabs .on { background: var(--hover); color: var(--fg); }
+  .comp-detail__body { padding: 12px; }
+  .comp-detail__entry { padding: 8px; border-radius: 8px; margin-bottom: 6px; border: 1px solid var(--line); }
+  .comp-detail__entry--hl { background: rgba(91,141,239,.16); border-color: var(--accent); }
+  .mock-note { position: fixed; left: 244px; bottom: 10px; background: var(--panel); border: 1px solid var(--line); padding: 6px 10px; border-radius: 8px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar: Feed is the first row, above All tasks -->
+  <nav class="comp-sidebar">
+    <div class="comp-sidebar__row comp-sidebar__row--active"><span class="ico">≋</span>Feed</div>
+    <div class="comp-sidebar__row"><span class="ico">▤</span>All tasks<span class="comp-sidebar__trail">248</span></div>
+    <div class="comp-sidebar__row"><span class="ico">⌸</span>Archive<span class="comp-sidebar__trail">31</span></div>
+    <div class="comp-sidebar__section">Pipelines</div>
+    <div class="comp-sidebar__row"><span class="ico" style="color:var(--info)">▶</span>Release 0.22</div>
+    <div class="comp-sidebar__row"><span class="ico">◌</span>Feed</div>
+    <div class="comp-sidebar__section">Groups</div>
+    <div class="comp-sidebar__row"><span class="ico">◔</span>HQ<span class="comp-sidebar__trail">12/20</span></div>
+    <div class="comp-sidebar__row"><span class="ico">◕</span>[개발] Task applet<span class="comp-sidebar__trail">96/110</span></div>
+    <div class="comp-sidebar__row"><span class="ico">◑</span>[개발] Core UI<span class="comp-sidebar__trail">8/15</span></div>
+    <div class="comp-sidebar__row"><span class="ico">◔</span>[개발] docs<span class="comp-sidebar__trail">3/9</span></div>
+  </nav>
+
+  <!-- Feed -->
+  <main class="comp-task-feed">
+    <div class="comp-task-feed__toolbar">
+      <div class="comp-task-feed__seg" id="kinds">
+        <button aria-pressed="true" data-k="all">All</button>
+        <button aria-pressed="false" data-k="comment">Comments</button>
+        <button aria-pressed="false" data-k="log">Changes</button>
+        <button aria-pressed="false" data-k="pipeline">Pipelines</button>
+        <button aria-pressed="false" data-k="progress">Progress</button>
+      </div>
+      <button class="comp-task-feed__drop">All groups ▾</button>
+      <button class="comp-task-feed__drop">Everyone ▾</button>
+      <span class="comp-task-feed__chipfilter" id="chipfilter"><b id="chipname">TASK-41</b><button onclick="clearTicket()">×</button></span>
+      <button class="comp-task-feed__theme" onclick="document.documentElement.classList.toggle('light')">◐ Theme</button>
+    </div>
+    <div class="comp-task-feed__scroll">
+      <div class="comp-task-feed__list" id="list">
+        <button class="comp-task-feed__new-pill">↑ 3 new</button>
+
+        <div class="comp-task-feed__day">Today</div>
+
+        <!-- Comment: a result -->
+        <article class="comp-task-feed__post" data-kind="comment" data-ticket="TASK-251">
+          <div class="comp-task-feed__avatar comp-task-feed__avatar--agent" style="background:#c46a3b">C</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Claude Code</span><span class="comp-task-feed__badge">agent</span>
+            <span class="comp-task-feed__verb">commented on</span>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-251','comment')"><b>TASK-251</b>Backend: listFeed method</button>
+            <time class="comp-task-feed__time" title="Sat 19 Dec 2026 14:32">14:32</time>
+          </div>
+          <div class="comp-task-feed__body comp-task-feed__body--clamp">
+            <p><b>Result</b> — <code style="font-family:inherit">listFeed</code> merges comments, Log and pipeline events, newest first.</p>
+            <ul><li>Changed: <code style="font-family:inherit">backend/src/feed.rs</code>, manifest entry, 9 tests (commit 4e1c0a2)</li>
+            <li>Left: nothing. One page on the 250-ticket fixture takes 11 ms.</li>
+            <li>Paging over equal timestamps checked: no gap, no repeat.</li></ul>
+          </div>
+          <div class="comp-task-feed__actions">
+            <button class="comp-task-feed__reaction" aria-pressed="true" onclick="toggleReact(this)">👍 <span>1</span></button>
+            <button class="comp-task-feed__reaction" aria-pressed="false" onclick="toggleReact(this)">🎉 <span>2</span></button>
+            <button class="comp-task-feed__action" onclick="togglePicker(this)">☺ React</button>
+            <span class="comp-task-feed__picker"><button>👍</button><button>🎉</button><button>👀</button><button>✅</button><button>❤️</button></span>
+            <button class="comp-task-feed__action" onclick="toggleReply(this)">↩ Reply</button>
+            <button class="comp-task-feed__action" onclick="openTicket(this,'TASK-251','comment')">Open</button>
+          </div>
+          <div class="comp-task-feed__reply-editor">
+            <textarea>&gt; Claude Code: Result — listFeed merges comments, Log and pipeline events…&#10;&#10;</textarea>
+            <div class="comp-task-feed__reply-bar"><button class="btn btn--ghost" onclick="toggleReply(this)">Cancel</button><button class="btn btn--primary" onclick="toggleReply(this)">Reply</button></div>
+          </div>
+        </article>
+
+        <!-- Burst of changes, one actor, one ticket -->
+        <article class="comp-task-feed__post" data-kind="log" data-ticket="TASK-251">
+          <div class="comp-task-feed__avatar comp-task-feed__avatar--agent" style="background:#c46a3b">C</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Claude Code</span><span class="comp-task-feed__badge">agent</span>
+            <span class="comp-task-feed__verb">moved</span>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-251','log')"><b>TASK-251</b>Backend: listFeed method</button>
+            <span class="comp-task-feed__verb">to</span>
+            <span class="comp-task-feed__pill"><span class="dot" style="background:var(--ok)"></span>Done</span>
+            <time class="comp-task-feed__time">14:31</time>
+          </div>
+          <button class="comp-task-feed__fold" onclick="toggleFold(this)">▸ 3 more changes in 9 minutes</button>
+          <ul class="comp-task-feed__changes" hidden>
+            <li><span>changed status to In Progress</span><time>14:22</time></li>
+            <li><span>assigned it to Claude Code</span><time>14:22</time></li>
+            <li><span>set priority to High</span><time>14:23</time></li>
+          </ul>
+        </article>
+
+        <!-- Pipeline progress: latest report only, earlier ones folded -->
+        <article class="comp-task-feed__post" data-kind="progress" data-ticket="TASK-252">
+          <div class="comp-task-feed__avatar comp-task-feed__avatar--agent" style="background:#2f8f83">X</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Codex</span><span class="comp-task-feed__badge">agent</span>
+            <span class="comp-task-feed__verb">is running step 3 of</span><b>Feed</b>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-252','overview')"><b>TASK-252</b>Sidebar item and Feed view shell</button>
+            <time class="comp-task-feed__time">14:29</time>
+          </div>
+          <div class="comp-task-feed__progress">
+            <div>Running page tests (34/52)</div>
+            <div class="comp-task-feed__bar"><i style="width:65%"></i></div>
+            <div class="comp-task-feed__steps"><span style="background:var(--ok)"></span><span style="background:var(--ok)"></span><span style="background:var(--info)"></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          </div>
+          <button class="comp-task-feed__fold" onclick="toggleFold(this)">▸ 6 earlier reports</button>
+          <ul class="comp-task-feed__changes" hidden>
+            <li><span>Running page tests (12/52)</span><time>14:24</time></li>
+            <li><span>Sidebar model test green</span><time>14:18</time></li>
+            <li><span>Wiring FeedView into StagesPage</span><time>14:12</time></li>
+            <li><span>Reading task-host-sidebar.ts</span><time>14:06</time></li>
+            <li><span>Started</span><time>14:04</time></li>
+            <li><span>Checking out main</span><time>14:03</time></li>
+          </ul>
+        </article>
+
+        <!-- Comment: a blocker -->
+        <article class="comp-task-feed__post" data-kind="comment" data-ticket="TASK-218">
+          <div class="comp-task-feed__avatar comp-task-feed__avatar--agent" style="background:#c46a3b">C</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Claude Code</span><span class="comp-task-feed__badge">agent</span>
+            <span class="comp-task-feed__verb">commented on</span>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-218','comment')"><b>TASK-218</b>Caller identity in the Log</button>
+            <time class="comp-task-feed__time">13:05</time>
+          </div>
+          <div class="comp-task-feed__body">
+            <p><span class="comp-task-feed__pill" style="border-color:var(--bad)"><span class="dot" style="background:var(--bad)"></span>Blocked</span>
+            Core does not pass <code style="font-family:inherit">scope.caller</code> yet. · Needs: a 라코인 desktop build with the Core change (from Ryan).</p>
+          </div>
+          <div class="comp-task-feed__actions">
+            <button class="comp-task-feed__reaction" aria-pressed="false" onclick="toggleReact(this)">👀 <span>1</span></button>
+            <button class="comp-task-feed__action" onclick="togglePicker(this)">☺ React</button>
+            <span class="comp-task-feed__picker"><button>👍</button><button>🎉</button><button>👀</button><button>✅</button><button>❤️</button></span>
+            <button class="comp-task-feed__action" onclick="toggleReply(this)">↩ Reply</button>
+            <button class="comp-task-feed__action" onclick="openTicket(this,'TASK-218','comment')">Open</button>
+          </div>
+          <div class="comp-task-feed__reply-editor">
+            <textarea>&gt; Claude Code: Blocked — Core does not pass scope.caller yet.&#10;&#10;</textarea>
+            <div class="comp-task-feed__reply-bar"><button class="btn btn--ghost" onclick="toggleReply(this)">Cancel</button><button class="btn btn--primary" onclick="toggleReply(this)">Reply</button></div>
+          </div>
+        </article>
+
+        <!-- Pipeline event -->
+        <article class="comp-task-feed__post" data-kind="pipeline" data-ticket="TASK-250">
+          <div class="comp-task-feed__avatar comp-task-feed__avatar--agent" style="background:#c46a3b">C</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Claude Code</span><span class="comp-task-feed__badge">agent</span>
+            <span class="comp-task-feed__verb">passed step 1 of</span><b>Feed</b>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-250','overview')"><b>TASK-250</b>Pipelines write the ticket Log</button>
+            <time class="comp-task-feed__time">11:48</time>
+          </div>
+          <div class="comp-task-feed__steps" style="grid-column:2"><span style="background:var(--ok)"></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        </article>
+
+        <!-- A person's reply -->
+        <article class="comp-task-feed__post" data-kind="comment" data-ticket="TASK-250">
+          <div class="comp-task-feed__avatar" style="background:#3c6fd1">R</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Ryan</span>
+            <span class="comp-task-feed__verb">commented on</span>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-250','comment')"><b>TASK-250</b>Pipelines write the ticket Log</button>
+            <time class="comp-task-feed__time">11:20</time>
+          </div>
+          <div class="comp-task-feed__body"><p style="color:var(--muted)">&gt; Claude Code: Result — start, pass and send-back now write…</p><p>좋아. 이대로 F2 진행해.</p></div>
+          <div class="comp-task-feed__actions">
+            <button class="comp-task-feed__reaction" aria-pressed="false" onclick="toggleReact(this)">✅ <span>1</span></button>
+            <button class="comp-task-feed__action" onclick="togglePicker(this)">☺ React</button>
+            <span class="comp-task-feed__picker"><button>👍</button><button>🎉</button><button>👀</button><button>✅</button><button>❤️</button></span>
+            <button class="comp-task-feed__action" onclick="toggleReply(this)">↩ Reply</button>
+          </div>
+          <div class="comp-task-feed__reply-editor"><textarea>&gt; Ryan: 좋아. 이대로 F2 진행해.&#10;&#10;</textarea><div class="comp-task-feed__reply-bar"><button class="btn btn--ghost" onclick="toggleReply(this)">Cancel</button><button class="btn btn--primary" onclick="toggleReply(this)">Reply</button></div></div>
+        </article>
+
+        <!-- Single change by a person: compact post -->
+        <article class="comp-task-feed__post comp-task-feed__post--compact" data-kind="log" data-ticket="TASK-38">
+          <div class="comp-task-feed__avatar" style="background:#3c6fd1">R</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Ryan</span>
+            <span class="comp-task-feed__verb">moved</span>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-38','log')"><b>TASK-38</b>Group ring colors</button>
+            <span class="comp-task-feed__verb">to</span>
+            <span class="comp-task-feed__pill"><span class="dot" style="background:var(--warn)"></span>Review</span>
+            <time class="comp-task-feed__time">09:12</time>
+          </div>
+        </article>
+
+        <div class="comp-task-feed__day">Yesterday</div>
+
+        <article class="comp-task-feed__post comp-task-feed__post--compact" data-kind="log" data-ticket="TASK-249">
+          <div class="comp-task-feed__avatar comp-task-feed__avatar--agent" style="background:#c46a3b">C</div>
+          <div class="comp-task-feed__head">
+            <span class="comp-task-feed__actor">Claude Code</span>
+            <span class="comp-task-feed__verb">created</span>
+            <button class="comp-task-feed__ticket" onclick="openTicket(this,'TASK-249','log')"><b>TASK-249</b>Feed</button>
+            <span class="comp-task-feed__verb">with 10 subtasks</span>
+            <time class="comp-task-feed__time">22:40</time>
+          </div>
+        </article>
+
+        <div class="comp-task-feed__day" style="text-align:center">Loading…</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Detail panel, opened next to the Feed -->
+  <aside class="comp-detail" id="detail">
+    <div class="comp-detail__head"><b id="d-key">TASK-251</b><span id="d-title" style="color:var(--muted)">Backend: listFeed method</span><button style="margin-left:auto" onclick="closeDetail()">×</button></div>
+    <div class="comp-detail__tabs"><span data-t="overview">Overview</span><span data-t="comment">Comment</span><span data-t="log">Log</span><span>Attachments</span></div>
+    <div class="comp-detail__body" id="d-body"></div>
+  </aside>
+</div>
+<div class="mock-note">Mockup · static data · click a ticket, Reply, React, “N more changes”, the kind filter</div>
+
+<script>
+  const list = document.getElementById('list');
+  document.querySelectorAll('#kinds button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#kinds button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    const k = b.dataset.k;
+    list.querySelectorAll('.comp-task-feed__post').forEach(p => {
+      p.hidden = !(k === 'all' || p.dataset.kind === k);
+      if (k === 'progress' && p.dataset.kind === 'progress') { const f = p.querySelector('.comp-task-feed__changes'); f.hidden = false; }
+    });
+  });
+  function toggleFold(btn) {
+    const ul = btn.nextElementSibling; ul.hidden = !ul.hidden;
+    btn.textContent = (ul.hidden ? '▸ ' : '▾ ') + btn.textContent.slice(2);
+  }
+  function toggleReply(el) {
+    const post = el.closest('.comp-task-feed__post'); const ed = post.querySelector('.comp-task-feed__reply-editor');
+    const open = ed.style.display === 'block'; ed.style.display = open ? 'none' : 'block';
+    if (!open) { const t = ed.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  }
+  function togglePicker(el) { const p = el.nextElementSibling; p.style.display = p.style.display === 'inline-flex' ? 'none' : 'inline-flex'; }
+  function toggleReact(el) {
+    const on = el.getAttribute('aria-pressed') === 'true'; const n = el.querySelector('span');
+    el.setAttribute('aria-pressed', String(!on)); n.textContent = String(Number(n.textContent) + (on ? -1 : 1));
+  }
+  function openTicket(el, key, tab) {
+    document.querySelectorAll('.comp-task-feed__post--selected').forEach(p => p.classList.remove('comp-task-feed__post--selected'));
+    const post = el.closest('.comp-task-feed__post'); post.classList.add('comp-task-feed__post--selected');
+    const title = post.querySelector('.comp-task-feed__ticket').childNodes[1].textContent;
+    document.getElementById('d-key').textContent = key; document.getElementById('d-title').textContent = title;
+    document.querySelectorAll('.comp-detail__tabs span').forEach(s => s.classList.toggle('on', s.dataset.t === tab));
+    const body = document.getElementById('d-body');
+    body.innerHTML = tab === 'comment'
+      ? '<div class="comp-detail__entry">Earlier comment…</div><div class="comp-detail__entry comp-detail__entry--hl">' + (post.querySelector('.comp-task-feed__body')?.innerHTML || '') + '</div>'
+      : tab === 'log'
+      ? '<div class="comp-detail__entry">created the item</div><div class="comp-detail__entry comp-detail__entry--hl">' + post.querySelector('.comp-task-feed__head').innerText.replace(/\n/g,' ') + '</div>'
+      : '<div class="comp-detail__entry">Status, assignee, dates, relations, pipeline step …</div>';
+    document.getElementById('detail').classList.add('comp-detail--open');
+    document.getElementById('chipname').textContent = key; document.getElementById('chipfilter').style.display = 'inline-flex';
+  }
+  function closeDetail() { document.getElementById('detail').classList.remove('comp-detail--open'); }
+  function clearTicket() { document.getElementById('chipfilter').style.display = 'none'; }
+</script>
+</body>
+</html>
