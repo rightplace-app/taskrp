@@ -54,6 +54,11 @@ Loop until done:
      The steps from there to this one start again (attempt + 1) and their
      tickets go back to In Progress.
    Then `rprp agent task done "<result>"`.
+   After `passStep` or `failStep`, post one result comment on the step's ticket when the step
+   produced a meaningful result (skill `manage-task-activity`): what came out (for `failStep`,
+   the reason and what the rerun will change). A blocker gets a Blocked comment.
+   `reportStep` messages are live status; the Feed shows them folded to the latest per step, so
+   they never replace a result comment. Step changes write the ticket's Log by themselves.
 
 The pipeline becomes `done` by itself when every step is passed, skipped or
 canceled. `pausePipeline`, `resumePipeline` and `cancelPipeline` take

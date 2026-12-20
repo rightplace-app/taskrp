@@ -25,6 +25,49 @@ Assign a task with `updateTask`:
 `"input": { "assignee": { "kind": "agent", "id": "claude-code", "name": "Claude Code" } }`
 (`kind` `user` for a person; `null` clears it).
 
+## Report results and blockers (comments) and state (status)
+
+The board's Feed shows every ticket's comments and Log in one stream. The person reads it to see
+what you did, so follow these rules whenever you work on a ticket:
+
+**State goes through status.** Move the ticket with `updateTask` `"input":{"status":…}`: to
+`in-progress` when you start, `review` when only the person can check or decide what is left,
+`done` when it is finished and verified. The backend writes the Log entry ("changed status to
+Review") with your name; do not also `appendLog` it.
+
+**Comments are for results and blockers only.** Post an `addComment` on the ticket when you have
+- a meaningful **result**: something finished, decided or found that the person should know
+  (what changed, commit sha or file, what is left), or
+- a **blocker**: you cannot go on without something; say what you need from whom.
+Do not comment that you started, for each command, file or test run, or to restate a status
+change. No result and no blocker means no comment.
+
+Write it for the person, short, in this shape:
+
+    **Result** — <one line: what came out of the work>
+    - Changed: <what; commit sha or file, if any>
+    - Left: <what is still open, or "nothing">
+
+    **Blocked** — <what stops you> · Needs: <what, from whom>
+
+Always pass `"author":"<your product name, e.g. Claude Code>"` and `"authorKind":"agent"`.
+
+**`appendLog` is for facts the status does not show**: a commit pushed, a release made, a build
+installed (`"action":"custom"`, one line, e.g. "pushed 3f2a1c9 to main"). Never log what a comment
+or a status change already says.
+
+**Reactions instead of "OK" comments.** To acknowledge a comment, react with
+`@rightplace/task.reactComment` `{"taskId":"…","commentId":"…","emoji":"✅","author":"<your name>"}`
+(one of 👍 🎉 👀 ✅ ❤️; `"on":false` removes it). A reaction is not a Feed entry.
+
+## Read the Feed
+
+To see what happened on the board (your own and others' work), call
+`@rightplace/task.listFeed` `{"limit":50}`: comments, Log entries, pipeline events and progress
+reports, newest first. Narrow it with `kinds` (`comment`, `log`, `pipeline`, `progress`),
+`groupIds`, `taskIds`, `actor` (`{"kind":"agent"}` or `{"name":"Codex"}`); page with `before` =
+the previous result's `next`. Use it when you resume work instead of reading every ticket's Log.
+
 ## Record what you did (activity log)
 
 ```sh
@@ -66,7 +109,7 @@ rprp call '@rightplace/task.addComment' --args '{
 1. Resolve `projectId` + `stageId` + the target `taskId` via
    `@rightplace/task.getStage` (each task carries its `id`).
 2. Call `appendLog` (to record activity) or `addComment` (to discuss).
-3. The stage UI's Log / Comment tabs reflect the new entry on next open.
+3. The open page (table, detail panel and Feed) shows the new entry at once.
 
 ## Attachments
 
@@ -107,7 +150,7 @@ rprp call '@rightplace/task.commentSummaries' --args '{ "taskIds": ["<id1>","<id
 
 ## Notes
 
-- Title / status / label edits made in the UI are logged automatically as the
-  user ("You") — don't double-log those; use `appendLog` only for work the log
-  wouldn't otherwise capture.
+- Title / status / label edits are logged automatically with whoever made them —
+  don't double-log those; see "Report results and blockers" for when to comment
+  and when to `appendLog`.
 - `editComment` / `deleteComment` exist for fixing your own comments by id.

@@ -27,6 +27,11 @@ rprp call '@rightplace/task.updateTask' --args '{
 
 An empty `input` (`{}`) is rejected, not silently accepted.
 
+Changing `status` writes the ticket's Log entry with your `author` (pass
+`"author":"<your product name, e.g. Claude Code>"`), and the board's Feed shows it. Move the status
+as the work moves (`in-progress` → `review` / `done`) rather than describing it in a comment;
+comment only for a meaningful result or a blocker (skill `manage-task-activity`).
+
 ## Steps
 
 1. **Resolve the Task Resource.** The user's board is a Task Resource; use the `resourceId` the context gives (`rprp context`), or list the project's Resources. Never hardcode.

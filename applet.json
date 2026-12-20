@@ -3932,7 +3932,7 @@
     {
       "id": "manage-task-activity",
       "title": "Comment on a Task & Record Activity",
-      "description": "Use when the user says \"comment on this task\", \"leave a note on the task\", \"log what you did\", or when you (the agent) want to record progress onto a stage task. Adds comments (markdown) and writes activity-log entries via @rightplace/task.addComment / @rightplace/task.appendLog, keyed by taskId.",
+      "description": "Use whenever you work on a ticket, and when the user says \"comment on this task\", \"log what you did\" or asks what happened on the board. State goes through updateTask status (the backend writes the Log); comments only for meaningful results and blockers (addComment); reactComment to acknowledge; listFeed reads the board's Feed (comments, Log, pipeline events).",
       "path": "skills/manage-task-activity.md",
       "requires": [
         {
@@ -3949,6 +3949,12 @@
         },
         {
           "method": "@rightplace/task.listComments"
+        },
+        {
+          "method": "@rightplace/task.reactComment"
+        },
+        {
+          "method": "@rightplace/task.listFeed"
         }
       ]
     },
