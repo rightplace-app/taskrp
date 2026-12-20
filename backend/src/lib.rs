@@ -2,6 +2,8 @@
 mod dates;
 mod db;
 mod feed;
+mod reactions;
+use reactions::react_comment;
 use feed::list_feed;
 mod folders;
 mod groups;
@@ -58,6 +60,7 @@ rp_applet_guest::methods! {
     moveTask => move_task,
     addComment => add_comment,
     editComment => edit_comment,
+    reactComment => react_comment,
     deleteComment => delete_comment,
     listComments => list_comments,
     appendLog => append_log,
@@ -281,6 +284,7 @@ fn shape_comment(v: &Value) -> R {
     }
     out_num(o, "createdAt", &mut out)?;
     out_num(o, "updatedAt", &mut out)?;
+    out.insert("reactions".into(), reactions::grouped(v));
     Ok(Value::Object(out))
 }
 

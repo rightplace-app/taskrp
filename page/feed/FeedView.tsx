@@ -9,6 +9,8 @@ import { byDay, ticketKey } from "./feedText";
 import { groupFeed, type FeedEntry } from "./groupFeed";
 import { useFeed } from "./useFeed";
 import { FeedReply, replyQuote } from "./FeedReply";
+import { FeedReactions, toggled } from "./FeedReactions";
+import { reactComment, type Reaction } from "./feedApi";
 import { addComment } from "../lib/taskActivity";
 import "./feed.css";
 
@@ -73,6 +75,18 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
     setDrafts(({ [item.id]: _sent, ...rest }) => rest);
   }, [ctx]);
 
+  // Reactions (F11): shown at once, confirmed by the board; a fresh read replaces them.
+  const [reacted, setReacted] = useState<Record<string, Reaction[]>>({});
+  useEffect(() => setReacted({}), [feed.items]);
+  const react = useCallback((item: FeedItem, emoji: string, on: boolean) => {
+    if (!item.taskId) return;
+    const before = reacted[item.id] ?? item.comment?.reactions ?? [];
+    setReacted((all) => ({ ...all, [item.id]: toggled(before, emoji, on) }));
+    void reactComment(ctx, item.taskId, item.id, emoji, on)
+      .then((res) => setReacted((all) => ({ ...all, [item.id]: res.reactions })))
+      .catch(() => setReacted(({ [item.id]: _failed, ...rest }) => rest));
+  }, [ctx, reacted]);
+
   const renderEntry = ({ item, folded }: FeedEntry) => (
     <div key={item.id} className="comp-task-feed__entry">
       <FeedRow
@@ -81,7 +95,10 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
         selected={selected === item.id}
         onOpen={open}
         actions={item.kind === "comment" && item.taskId ? (
-          <button type="button" className="comp-task-feed__action" aria-expanded={replyOpen === item.id} onClick={() => startReply(item)}>Reply</button>
+          <>
+            <FeedReactions reactions={reacted[item.id] ?? item.comment?.reactions ?? []} onToggle={(emoji, on) => react(item, emoji, on)} />
+            <button type="button" className="comp-task-feed__action" aria-expanded={replyOpen === item.id} onClick={() => startReply(item)}>Reply</button>
+          </>
         ) : undefined}
         after={replyOpen === item.id ? (
           <FeedReply

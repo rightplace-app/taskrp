@@ -13,6 +13,9 @@ import {
 } from "../../lib/taskActivity";
 import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdown";
 import { useFocusEntry } from "../../lib/focusEntry";
+import { agentApp, agentIconSvg } from "../../lib/agentIcons";
+import { FeedReactions, toggled } from "../../feed/FeedReactions";
+import { reactComment } from "../../feed/feedApi";
 
 /** Relative time from a millisecond epoch. */
 function relTime(ms: number): string {
@@ -145,12 +148,20 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
               data-rp-label={c.body}
               data-rp-source={stageId}
             >
-              <span
-                className={`comp-task-comments__avatar shrink-0 flex items-center justify-center w-6 h-6 rounded-full text-[10px] font-semibold mt-0.5 ${c.authorKind === "agent" ? "bg-blue-500/15 text-blue-500" : "bg-foreground/[0.08]"}`}
-                title={actorLabel(c)}
-              >
-                {authorInitial(actorLabel(c))}
-              </span>
+              {agentIconSvg(agentApp(c.actor ?? { kind: c.authorKind, name: c.author })) ? (
+                <span
+                  className="comp-task-comments__avatar comp-task-comments__avatar--app shrink-0 flex items-center justify-center w-6 h-6 rounded-full mt-0.5 bg-foreground/[0.05] [&>svg]:w-3.5 [&>svg]:h-3.5"
+                  title={actorLabel(c)}
+                  dangerouslySetInnerHTML={{ __html: agentIconSvg(agentApp(c.actor ?? { kind: c.authorKind, name: c.author })) ?? "" }}
+                />
+              ) : (
+                <span
+                  className={`comp-task-comments__avatar shrink-0 flex items-center justify-center w-6 h-6 rounded-full text-[10px] font-semibold mt-0.5 ${c.authorKind === "agent" ? "bg-blue-500/15 text-blue-500" : "bg-foreground/[0.08]"}`}
+                  title={actorLabel(c)}
+                >
+                  {authorInitial(actorLabel(c))}
+                </span>
+              )}
               <div className="comp-task-comments__body flex-1 min-w-0">
                 <div className="comp-task-comments__meta flex items-center gap-1.5">
                   <span className="comp-task-comments__author font-medium">{actorLabel(c)}</span>
@@ -200,6 +211,15 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                     dangerouslySetInnerHTML={{ __html: renderMarkdown(c.body) }}
                   />
                 )}
+                <div className="comp-task-comments__reactions comp-task-feed__actions">
+                  <FeedReactions
+                    reactions={c.reactions ?? []}
+                    onToggle={(emoji, on) => {
+                      setComments((all) => all.map((x) => x.id === c.id ? { ...x, reactions: toggled(x.reactions ?? [], emoji, on) } : x));
+                      void reactComment(ctx, taskId, c.id, emoji, on).then(() => reload()).catch(() => reload());
+                    }}
+                  />
+                </div>
               </div>
             </div>
           ))

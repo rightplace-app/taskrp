@@ -67,3 +67,30 @@ describe("Feed reply", () => {
     expect(replyQuote("Ryan", "x".repeat(200)).length).toBeLessThan(140);
   });
 });
+
+import { toggled } from "../../page/feed/FeedReactions";
+
+describe("Feed reactions", () => {
+  it("toggle mine at once, in the picker's order", () => {
+    const start = [{ emoji: "🎉", count: 1, mine: false, names: ["Codex"] }];
+    const added = toggled(start, "👍", true);
+    expect(added).toEqual([{ emoji: "👍", count: 1, mine: true, names: ["You"] }, ...start]);
+    expect(toggled(added, "👍", false)).toEqual(start);
+    expect(toggled(start, "🎉", true)[0]).toEqual({ emoji: "🎉", count: 2, mine: true, names: ["Codex", "You"] });
+  });
+});
+
+import { agentApp, agentIconSvg } from "../../page/lib/agentIcons";
+
+describe("Agent app icons", () => {
+  it("know the agent app from Core's product or the name", () => {
+    expect(agentApp({ kind: "agent", name: "Claude (calendar-gantt)" })).toBe("claude-code");
+    expect(agentApp({ kind: "agent", name: "Codex" })).toBe("codex");
+    expect(agentApp({ kind: "agent", name: "x", agent: { product: "opencode" } })).toBe("opencode");
+    expect(agentApp({ kind: "agent", name: "Grok Build" })).toBe("grok");
+    expect(agentApp({ kind: "agent", name: "Hermes" })).toBe("hermes");
+    expect(agentApp({ kind: "agent", name: "Agent" })).toBeNull();
+    expect(agentApp({ kind: "user", name: "Claude" })).toBeNull();
+    expect(agentIconSvg("codex")).toMatch(/^<svg/);
+  });
+});

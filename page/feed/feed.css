@@ -62,3 +62,15 @@
 .comp-task-feed__reply-editor { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .comp-task-feed__reply-bar { display: flex; justify-content: flex-end; gap: 6px; }
 .comp-task-feed__reply-error { color: var(--destructive); }
+.comp-task-feed__reaction { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; }
+.comp-task-feed__reaction:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.comp-task-feed__reaction--mine { border-color: color-mix(in srgb, var(--primary) 60%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.comp-task-feed__reaction-count { color: var(--muted-foreground); }
+.comp-task-feed__picker { display: inline-flex; gap: 2px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 999px; }
+.comp-task-feed__picker button { padding: 0 4px; border-radius: 6px; }
+.comp-task-feed__picker button:hover, .comp-task-feed__picker button[aria-pressed="true"] { background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+/* Agent app icons (Claude Code, Codex, Grok, OpenCode, Hermes): the avatar of a comment, the mark of a timeline line. */
+.comp-task-feed__avatar--app { background: color-mix(in srgb, var(--foreground) 5%, transparent); color: var(--foreground); }
+.comp-task-feed__avatar--app svg { width: 16px; height: 16px; }
+.comp-task-feed__log-mark--app { width: 13px; height: 13px; border-radius: 3px; background: var(--background); color: var(--foreground); box-shadow: 0 0 0 2px var(--background); display: inline-flex; margin: 0 -3px; }
+.comp-task-feed__log-mark--app svg { width: 13px; height: 13px; }

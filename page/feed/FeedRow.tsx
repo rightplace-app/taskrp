@@ -6,6 +6,7 @@ import { actorLabel } from "../lib/taskActivity";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import type { FeedItem } from "./feedApi";
 import { pipelineText, ticketKey, timeLabel } from "./feedText";
+import { agentApp, agentIconSvg } from "../lib/agentIcons";
 
 export interface FeedRowProps {
   item: FeedItem;
@@ -37,6 +38,8 @@ export function FeedRow(props: FeedRowProps) {
 function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: FeedRowProps) {
   const name = actorLabel({ author: item.actor.name, actor: item.actor });
   const agent = item.actor.kind === "agent";
+  // An agent's comment shows its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes).
+  const appIcon = agentIconSvg(agentApp(item.actor));
   const ticket = ticketText(item, ticketPrefix);
   const body = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -51,12 +54,13 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
       data-rp-id={item.id}
       data-rp-type="task.feed.comment"
     >
-      <span
-        className={`comp-task-feed__avatar ${agent ? "comp-task-feed__avatar--agent" : ""}`}
-        aria-hidden="true"
-      >
-        {(name.trim()[0] ?? "?").toUpperCase()}
-      </span>
+      {appIcon ? (
+        <span className="comp-task-feed__avatar comp-task-feed__avatar--app" aria-hidden="true" dangerouslySetInnerHTML={{ __html: appIcon }} />
+      ) : (
+        <span className={`comp-task-feed__avatar ${agent ? "comp-task-feed__avatar--agent" : ""}`} aria-hidden="true">
+          {(name.trim()[0] ?? "?").toUpperCase()}
+        </span>
+      )}
       <div className="comp-task-feed__head">
         <span className="comp-task-feed__actor">{name}</span>
         {agent && <span className="comp-task-feed__muted">· agent</span>}
@@ -87,6 +91,8 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
 function LogLine({ item, ticketPrefix, selected, onOpen, fold }: FeedRowProps) {
   const name = actorLabel({ author: item.actor.name, actor: item.actor });
   const key = ticketKey(ticketPrefix, item.task?.number);
+  // On the timeline an agent's line carries its app's icon instead of the dot.
+  const logIcon = agentIconSvg(agentApp(item.actor));
   const what = item.kind === "log"
     ? item.log?.action === "created" ? "created" : item.log?.message ?? ""
     : pipelineText(item);
@@ -104,7 +110,9 @@ function LogLine({ item, ticketPrefix, selected, onOpen, fold }: FeedRowProps) {
       onClick={() => onOpen(item)}
       onKeyDown={(e) => { if (e.key === "Enter") onOpen(item); }}
     >
-      <span className={`comp-task-feed__log-mark comp-task-feed__log-mark--${item.kind}`} aria-hidden="true" />
+      {logIcon
+        ? <span className="comp-task-feed__log-mark comp-task-feed__log-mark--app" aria-hidden="true" dangerouslySetInnerHTML={{ __html: logIcon }} />
+        : <span className={`comp-task-feed__log-mark comp-task-feed__log-mark--${item.kind}`} aria-hidden="true" />}
       <span className="comp-task-feed__log-text">
         <b>{name}</b> {what}
         {key && <>{sep}<b>{key}</b>{item.task?.title ? ` ${item.task.title}` : ""}</>}

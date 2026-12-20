@@ -5,6 +5,16 @@ import type { TaskActor } from "../lib/taskActivity";
 /** The sidebar's Feed row: shown above All tasks. */
 export const FEED = "feed";
 
+/** A comment's reactions, grouped by emoji (F11). */
+export interface Reaction { emoji: string; count: number; mine: boolean; names: string[] }
+
+export const REACTION_EMOJI = ["👍", "🎉", "👀", "✅", "❤️"] as const;
+
+/** Adds (`on`) or removes the person's reaction; returns the comment's reactions. */
+export function reactComment(ctx: unknown, taskId: string, commentId: string, emoji: string, on: boolean): Promise<{ reactions: Reaction[] }> {
+  return (ctx as MethodCtx).methods["@rightplace/task.reactComment"]({ taskId, commentId, emoji, on, author: "You", authorKind: "user" }) as Promise<{ reactions: Reaction[] }>;
+}
+
 export type FeedKind = "comment" | "log" | "pipeline" | "progress";
 
 export interface FeedTask {
@@ -23,7 +33,7 @@ export interface FeedItem {
   taskId: string | null;
   task: FeedTask | null;
   actor: TaskActor;
-  comment?: { body: string; edited: boolean };
+  comment?: { body: string; edited: boolean; reactions?: Reaction[] };
   log?: { action: string; message: string };
   pipeline?: {
     id: string;

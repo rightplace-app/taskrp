@@ -116,6 +116,7 @@
       "@rightplace/task.appendLog",
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
+      "@rightplace/task.reactComment",
       "@rightplace/task.markRead",
       "@rightplace/task.commentSummaries",
       "@rightplace/task.listAttachments",
@@ -858,6 +859,10 @@
           },
           "updatedAt": {
             "type": "number"
+          },
+          "reactions": {
+            "type": "array",
+            "description": "Reactions grouped by emoji: emoji, count, mine (by the person), names."
           }
         },
         "required": [
@@ -946,6 +951,10 @@
           },
           "updatedAt": {
             "type": "number"
+          },
+          "reactions": {
+            "type": "array",
+            "description": "Reactions grouped by emoji: emoji, count, mine (by the person), names."
           }
         },
         "required": [
@@ -958,6 +967,74 @@
           "updatedAt"
         ],
         "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.reactComment",
+      "category": "activity",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "React to a comment with one of 👍 🎉 👀 ✅ ❤️ (on: true adds, false removes; one per emoji per author). Agents may react ✅ to acknowledge a comment instead of writing an \"OK\" comment. Does not mark the comment edited.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "string"
+          },
+          "emoji": {
+            "type": "string",
+            "enum": [
+              "👍",
+              "🎉",
+              "👀",
+              "✅",
+              "❤️"
+            ]
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Default true."
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "taskId",
+          "commentId",
+          "emoji"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "reactions": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "reactions"
+        ]
       },
       "tags": [
         "kind:action",
@@ -1070,6 +1147,10 @@
             },
             "updatedAt": {
               "type": "number"
+            },
+            "reactions": {
+              "type": "array",
+              "description": "Reactions grouped by emoji: emoji, count, mine (by the person), names."
             }
           },
           "required": [
@@ -3671,6 +3752,7 @@
     "@rightplace/task.appendLog",
     "@rightplace/task.listLog",
     "@rightplace/task.listFeed",
+    "@rightplace/task.reactComment",
     "@rightplace/task.commentSummaries",
     "@rightplace/task.listAttachments",
     "@rightplace/task.addAttachment",

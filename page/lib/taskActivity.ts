@@ -26,6 +26,8 @@ export interface TaskComment {
   actor?: TaskActor;
   createdAt: number;
   updatedAt: number;
+  /** Grouped by emoji (Feed F11). */
+  reactions?: { emoji: string; count: number; mine: boolean; names: string[] }[];
 }
 
 export interface TaskLogEntry {

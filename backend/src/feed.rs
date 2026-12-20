@@ -133,7 +133,7 @@ fn item(row: &Value) -> Res<Value> {
     match kind.as_str() {
         "comment" => {
             let edited = record["updatedAt"].as_i64().zip(record["createdAt"].as_i64()).is_some_and(|(u, c)| u > c);
-            out["comment"] = json!({"body": record["body"], "edited": edited});
+            out["comment"] = json!({"body": record["body"], "edited": edited, "reactions": crate::reactions::grouped(&record)});
         }
         "log" => out["log"] = json!({"action": record["action"], "message": record["message"]}),
         _ => {

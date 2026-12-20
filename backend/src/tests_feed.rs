@@ -153,7 +153,7 @@ fn list_feed_merges_filters_and_pages() {
     assert_eq!(progress["taskId"], "other");
     assert_eq!(progress["actor"], json!({"kind":"agent","name":"Codex"}));
     let comment = all["items"].as_array().unwrap().iter().find(|i| i["kind"] == "comment").unwrap();
-    assert_eq!(comment["comment"], json!({"body":"**Result** — done","edited":false}));
+    assert_eq!(comment["comment"], json!({"body":"**Result** — done","edited":false,"reactions":[]}));
     assert_eq!(comment["task"]["groupId"], "g1", "a subtask's group is its root's group");
     let review = all["items"].as_array().unwrap().iter().find(|i| i["log"]["message"] == "changed status to Review").unwrap();
     assert_eq!(review["actor"], json!({"kind":"user","name":"Ryan"}));
@@ -224,4 +224,41 @@ fn feed_page_timing() {
         let page = feed(p.clone());
         println!("listFeed {p}: {} items in {:?}", page["items"].as_array().unwrap().len(), start.elapsed());
     }
+}
+
+#[test]
+fn reactions_toggle_per_actor_and_leave_the_comment_unedited() {
+    board();
+    add("t");
+    at(1_000);
+    uuid("c1");
+    call("addComment", json!({"taskId":"t","body":"done","author":"Claude Code"})).unwrap();
+    at(2_000);
+    let react = |emoji: &str, on: bool, who: Value| {
+        let mut p = json!({"taskId":"t","commentId":"c1","emoji":emoji,"on":on});
+        for (k, v) in who.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        call("reactComment", p).unwrap()["reactions"].clone()
+    };
+    let me = json!({"author":"You","authorKind":"user"});
+    let codex = json!({"author":"Codex"});
+    react("👍", true, me.clone());
+    react("👍", true, me.clone());
+    react("🎉", true, codex.clone());
+    let r = react("👍", true, codex.clone());
+    assert_eq!(r, json!([
+        {"emoji":"👍","count":2,"mine":true,"names":["You","Codex"]},
+        {"emoji":"🎉","count":1,"mine":false,"names":["Codex"]},
+    ]), "one per emoji per actor, in the picker's order");
+    let r = react("👍", false, me.clone());
+    assert_eq!(r[0], json!({"emoji":"👍","count":1,"mine":false,"names":["Codex"]}));
+    assert!(call("reactComment", json!({"taskId":"t","commentId":"c1","emoji":"🙂"})).is_err(), "only the picker's emoji");
+    assert!(call("reactComment", json!({"taskId":"t","commentId":"nope","emoji":"👍"})).is_err());
+    let listed = &call("listComments", json!({"taskId":"t"})).unwrap()[0];
+    assert_eq!(listed["updatedAt"], listed["createdAt"], "a reaction is not an edit");
+    assert_eq!(listed["reactions"][1]["emoji"], "🎉");
+    let item = &feed(json!({"kinds":["comment"]}))["items"][0];
+    assert_eq!(item["comment"]["edited"], false);
+    assert_eq!(item["comment"]["reactions"][0]["count"], 1);
 }
