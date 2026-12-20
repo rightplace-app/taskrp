@@ -18,6 +18,8 @@ export interface StepMark {
   progress: string | null;
   /** Minutes since the last update of a running step, when stalled. */
   stalledMinutes?: number;
+  /** The open decision a waiting step waits on. */
+  decision?: { id: string; question: string } | null;
 }
 
 export interface ReturnArrow {
@@ -49,7 +51,9 @@ export interface PipelineOverlay {
   counts: { passed: number; total: number };
 }
 
-export function stepIsStalled(step: Pick<PipelineStep, "storedState" | "heartbeatAt">, nowSec: number): boolean {
+export function stepIsStalled(step: Pick<PipelineStep, "storedState" | "heartbeatAt"> & { state?: StepState }, nowSec: number): boolean {
+  // A step waiting for the person's decision sends no updates meanwhile: never stalled.
+  if (step.state === "waiting") return false;
   return step.storedState === "running" && typeof step.heartbeatAt === "number" && nowSec - step.heartbeatAt > STALLED_AFTER_SEC;
 }
 
@@ -69,13 +73,14 @@ export function pipelineOverlay(pipeline: Pipeline, nowSec: number, reducedMotio
       runnerKind: step.runnerKind,
       progress: step.progress,
       ...(stalled ? { stalledMinutes: Math.floor((nowSec - (step.heartbeatAt ?? nowSec)) / 60) } : {}),
+      ...(step.decision ? { decision: step.decision } : {}),
     };
   });
   const byTask = new Map(steps.map((mark) => [mark.taskId, mark]));
   const byStep = new Map(steps.map((mark) => [mark.stepId, mark]));
   const live = steps.filter((mark) => mark.state !== "canceled");
   const path: Array<[string, string]> = live.slice(1).map((mark, index) => [live[index].taskId, mark.taskId]);
-  const running = steps.find((mark) => mark.state === "running" || mark.state === "stalled") ?? null;
+  const running = steps.find((mark) => mark.state === "running" || mark.state === "stalled" || mark.state === "waiting") ?? null;
   const returns: ReturnArrow[] = [];
   for (const event of pipeline.events) {
     if (event.kind !== "went_back" || !event.stepId || !event.backTo) continue;
@@ -112,7 +117,7 @@ export function stepCounts(steps: readonly { state: StepState }[]): { passed: nu
 /** A step's state in words, the same everywhere (panel, Graph, sidebar). A stored `pending` step is
  *  "Queued": it waits its turn, as a Todo ticket does (owner, 2026-12-19). */
 export const STEP_STATE_LABEL: Record<string, string> = {
-  pending: "Queued", running: "Running", passed: "Passed", failed: "Failed", canceled: "Canceled", skipped: "Skipped", stalled: "No update",
+  pending: "Queued", running: "Running", passed: "Passed", failed: "Failed", canceled: "Canceled", skipped: "Skipped", stalled: "No update", waiting: "Waiting for decision",
 };
 
 /** The runner chip's text: "Claude Code · working", "Claude Code · no update for 12 min". */

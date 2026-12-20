@@ -2,8 +2,9 @@
 import type { Readiness } from "../compat/stageAtoms";
 
 export type PipelineState = "draft" | "running" | "paused" | "done" | "failed" | "canceled";
-/** Stored states plus the derived `skipped` (a branch not taken) and `stalled` (no update for 10 minutes). */
-export type StepState = "pending" | "running" | "passed" | "failed" | "canceled" | "skipped" | "stalled";
+/** Stored states plus the derived `skipped` (a branch not taken), `stalled` (no update for 10 minutes)
+ *  and `waiting` (running, with an open decision for the person: docs/decisions-design.md). */
+export type StepState = "pending" | "running" | "passed" | "failed" | "canceled" | "skipped" | "stalled" | "waiting";
 
 export interface PipelineStep {
   stepId: string;
@@ -21,6 +22,8 @@ export interface PipelineStep {
   heartbeatAt: number | null;
   /** The ticket's readiness; `finished` for a done or canceled ticket. */
   readiness: Readiness | { state: "finished"; reasons: [] };
+  /** The open decision a waiting step waits on. */
+  decision?: { id: string; question: string } | null;
 }
 
 export interface PipelineEvent {

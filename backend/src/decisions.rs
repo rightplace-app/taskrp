@@ -9,6 +9,10 @@ use bound::Bound;
 /// 010: decisions. Additive: older builds ignore the table.
 pub const DECISIONS_MIGRATION: &str = "CREATE TABLE decisions (task_id TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(task_id,id));";
 
+/// Device DB 002: the decisions this device has shown a notification for (never synced), so a
+/// reload or another open page does not notify again.
+pub const NOTIFIED_MIGRATION: &str = "CREATE TABLE decision_notified (id TEXT PRIMARY KEY, at INTEGER NOT NULL);";
+
 const KINDS: [&str; 4] = ["choice", "multi", "form", "text"];
 const FIELD_TYPES: [&str; 7] = ["text", "longtext", "number", "slider", "date", "toggle", "select"];
 const QUESTION_MAX: usize = 300;
@@ -889,4 +893,38 @@ pub fn cancel_linked(ctx: &Ctx, pipeline_id: &str, steps: Option<&[String]>, who
         }
     }
     Ok(writes)
+}
+
+// ---------------------------------------------------------------------------
+// Notifications (DEC5)
+
+/// `claimDecisionNotices {ids}` → `{fresh}`: the ids this device has not notified yet, now
+/// recorded as notified (device DB only).
+pub fn claim_decision_notices(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = str_list(&o, "ids")?;
+    if ids.len() > 500 {
+        return Err(params_invalid());
+    }
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |_| {
+        let seen: Vec<String> = db::query_in(
+            ctx,
+            db::DEVICE_DB,
+            "SELECT id FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))",
+            json!([json!(ids).to_string()]),
+        )?
+        .iter()
+        .map(|r| to_js_string(&r["id"]))
+        .collect();
+        let fresh: Vec<String> = ids.into_iter().filter(|id| !seen.contains(id)).collect();
+        let at = now();
+        let writes: Vec<Value> =
+            fresh.iter().map(|id| db::stmt("INSERT OR IGNORE INTO decision_notified(id,at) VALUES(?,?)", json!([id, at]))).collect();
+        if !writes.is_empty() {
+            db::batch_in(ctx, db::DEVICE_DB, writes)?;
+        }
+        Ok(json!({ "fresh": fresh }))
+    })?)
 }

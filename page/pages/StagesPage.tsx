@@ -72,6 +72,9 @@ import { usePipelines } from "../pipelines/usePipelines";
 import { pipelineTasks } from "../pipelines/pipelineTasks";
 import { PipelinePanel } from "../pipelines/PipelinePanel";
 import { FeedView } from "../feed/FeedView";
+import { DecisionsView } from "../decisions/DecisionsView";
+import { DECISIONS, useDecisionNotices } from "../decisions/decisionsApi";
+import { TaskDecisionsSection } from "../decisions/TaskDecisionsSection";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
 import { OutcomePicker } from "../pipelines/OutcomePicker";
 import { SubtaskPicker } from "../pipelines/SubtaskPicker";
@@ -2169,6 +2172,19 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
   /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */
   const feedShown = taskGroups.feed && !pipelines.selected;
+  /** The sidebar's Decisions row is selected (docs/decisions-design.md). */
+  const decisionsShown = taskGroups.decisions && !pipelines.selected;
+  const pipelineTitles = useMemo(() => new Map(pipelines.list.map((p) => [p.id, p.title])), [pipelines.list]);
+  // A decision opened from a pipeline step, a notification or a Feed line: shown and highlighted.
+  const [decisionFocus, setDecisionFocus] = useState<string | null>(null);
+  const openDecision = useCallback((id: string) => {
+    taskGroups.select(DECISIONS);
+    // A new value each time, so opening the same decision again scrolls to it again.
+    setDecisionFocus(null);
+    setTimeout(() => setDecisionFocus(id), 0);
+  }, [taskGroups]);
+  // A new question from an agent: one system notification on this device.
+  useDecisionNotices(ctx, ctx.resourceId, stage?.ticketPrefix);
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);
   const [activeTab, setActiveTab] = useAppletUiState<string>(ctx, `rp:stageActiveTab:${ctx.resourceId}`, "tasks");
   // Each group keeps its own open task, selection, Board place, view and scroll (groupViewState).
@@ -2327,6 +2343,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       : taskGroups.group === ALL_TASKS ? "All tasks"
       : taskGroups.group === ARCHIVE ? "Archive"
       : taskGroups.feed ? "Feed"
+      : taskGroups.decisions ? "Decisions"
       : listGroups(taskGroups.groupsState).find((entry) => entry.id === taskGroups.group)?.title;
     const items: { text: string; title?: string; tone?: "muted"; progress?: { value: number; max: number } }[] = [{ text }];
     // `progress` is plain data: a host without the bar ignores it and still shows "M/N done".
@@ -2425,12 +2442,17 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   }, [selectTask, setFocusedTaskId]);
   // A Feed item opens its ticket on the tab that holds it, the entry in view (Feed F7).
   const [detailFocus, setDetailFocus] = useState<{ taskId: string; entryId: string } | null>(null);
-  const openFeedItem = useCallback((item: { taskId: string | null; kind: string; id: string }) => {
+  const openFeedItem = useCallback((item: { taskId: string | null; kind: string; id: string; log?: { action: string; decisionId?: string } }) => {
     if (!item.taskId) return;
+    // "asked" and "edited the question" open the card; an answered or canceled one opens the ticket.
+    if (item.log?.decisionId && (item.log.action === "decision_asked" || item.log.action === "decision_edited")) {
+      openDecision(item.log.decisionId);
+      return;
+    }
     openTask(item.taskId);
     setDetailTab(item.kind === "comment" ? "comment" : item.kind === "log" ? "log" : "overview");
     setDetailFocus(item.kind === "comment" || item.kind === "log" ? { taskId: item.taskId, entryId: item.id } : null);
-  }, [openTask, setDetailTab]);
+  }, [openTask, setDetailTab, openDecision]);
 
   const flushContentSave = useCallback(() => {
     if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
@@ -2897,6 +2919,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         onNativeDrop: handleEditorNativeDrop,
       }}
       relationsSlot={stage ? (
+        <>
+        <TaskDecisionsSection ctx={ctx} resourceId={ctx.resourceId} taskId={focusedTask.id} ticketPrefix={stage.ticketPrefix}
+          onOpenPipeline={(id) => { pipelines.select(id); setStageViewMode("graph"); }} />
         <TaskRelationsSection
           task={focusedTask}
           stage={stage}
@@ -2905,6 +2930,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
           onOpenTask={openTask}
           onSelectPipeline={(id) => { pipelines.select(id); setStageViewMode("graph"); }}
         />
+        </>
       ) : null}
       onOpenTask={openTask}
       ticketOf={(task) => ticketLabel(stage?.ticketPrefix, task.number)}
@@ -2992,7 +3018,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
             <TabsContent value="tasks" className={TAB_CONTENT_CLASS} forceMount>
               <div className="stage-tasks absolute inset-0 flex flex-col">
                   {/* Toolbar — spans the views and the docked detail, which sit below it; the Feed has its own */}
-                  {!feedShown && <StageToolbar
+                  {!feedShown && !decisionsShown && <StageToolbar
                     searchQuery={searchQuery}
                     onSearchQueryChange={setSearchQuery}
                     searchOpen={taskSearch.open}
@@ -3023,7 +3049,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
-                  {feedShown ? (
+                  {decisionsShown ? (
+                    <DecisionsView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} pipelineTitles={pipelineTitles} focusId={decisionFocus}
+                      onOpenTicket={openTask} onOpenPipeline={(id) => pipelines.select(id)} />
+                  ) : feedShown ? (
                     <FeedView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} onOpenItem={openFeedItem} groups={graphGroups} />
                   ) : !viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
                     <TaskGraphView
@@ -3147,7 +3176,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   )}
                 </div>
                 {pipelines.selected && stage && (
-                  <PipelinePanel pipeline={pipelines.selected} stage={stage} onClose={() => pipelines.select(null)} onOpenTask={openTask} />
+                  <PipelinePanel pipeline={pipelines.selected} stage={stage} onClose={() => pipelines.select(null)} onOpenTask={openTask} onOpenDecision={openDecision} />
                 )}
                 </div>
                 </TaskSelectionContext.Provider>

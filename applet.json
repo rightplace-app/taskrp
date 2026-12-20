@@ -23,7 +23,7 @@
   "color": "#64748b",
   "category": "Operations",
   "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
-  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range.",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range.",
   "maturity": "stable",
   "systemApplet": false,
   "resourceTypes": [
@@ -69,6 +69,7 @@
     "resource_sync:read",
     "resource_sync:manage",
     "context_ids:create",
+    "notifications:send",
     "clipboard:write"
   ],
   "nativeCapabilities": {
@@ -118,6 +119,7 @@
       "@rightplace/task.appendLog",
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
+      "@rightplace/task.claimDecisionNotices",
     "@rightplace/task.answerDecision",
     "@rightplace/task.askDecision",
     "@rightplace/task.getDecision",
@@ -1567,6 +1569,50 @@
       ]
     },
     {
+      "name": "@rightplace/task.claimDecisionNotices",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "For the board page: which of these decision ids this device has not shown a notification for yet (they are then recorded; device-only, never synced).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "fresh": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "fresh"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.answerDecision",
       "category": "decisions",
       "permission": "stage:write",
@@ -1595,16 +1641,25 @@
                 }
               },
               "other": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "values": {
                 "type": "object"
               },
               "text": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "note": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -4446,6 +4501,7 @@
     "@rightplace/task.appendLog",
     "@rightplace/task.listLog",
     "@rightplace/task.listFeed",
+    "@rightplace/task.claimDecisionNotices",
     "@rightplace/task.askDecision",
     "@rightplace/task.answerDecision",
     "@rightplace/task.getDecision",
@@ -4657,6 +4713,29 @@
         },
         {
           "method": "@rightplace/task.listFeed"
+        }
+      ]
+    },
+    {
+      "id": "ask-decision",
+      "title": "Ask the Person to Decide",
+      "description": "Use when the next step needs the person's judgement (\"do A or B?\", a value, a design pick) that you cannot settle from the request, the code or a sensible default: ask a Decision on the ticket (choice, multi, form or text; recommended option first; at most 4 options), wait for the answer without spending tokens, then continue. Also for decision tickets in a pipeline (fromOutcome).",
+      "path": "skills/ask-decision.md",
+      "requires": [
+        {
+          "method": "@rightplace/task.askDecision"
+        },
+        {
+          "method": "@rightplace/task.getDecision"
+        },
+        {
+          "method": "@rightplace/task.listDecisions"
+        },
+        {
+          "method": "@rightplace/task.cancelDecision"
+        },
+        {
+          "method": "@rightplace/task.editDecision"
         }
       ]
     },

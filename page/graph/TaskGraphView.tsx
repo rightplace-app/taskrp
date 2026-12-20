@@ -106,6 +106,7 @@ function WorkingOutline({ width, height, stalled }: { width: number; height: num
 
 /** The second line of a card: who runs it, what it waits on, what was chosen, or only its number. */
 function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string | undefined, ticketOfNumber?: (number: number) => string | undefined): { text: string; tone: string } {
+  if (mark?.state === "waiting") return { text: "Waiting for your decision", tone: "running" };
   if (mark && (mark.state === "running" || mark.state === "stalled")) {
     const chip = runnerChip(mark);
     return { text: mark.progress && mark.state === "running" ? `${chip.replace(" · working", "")} · ${mark.progress}` : chip, tone: mark.state === "stalled" ? "stalled" : "running" };

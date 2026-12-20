@@ -36,7 +36,7 @@ const BOARD_DB: &str = "tasks";
 pub const DEVICE_DB: &str = "device";
 const DEVICE_SCHEMA: &str = "CREATE TABLE read_marks (task_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL);";
 
-fn query_in(ctx: &Ctx, database: &str, sql: &str, params: Value) -> Res<Vec<Value>> {
+pub fn query_in(ctx: &Ctx, database: &str, sql: &str, params: Value) -> Res<Vec<Value>> {
     match ctx.op("resourceDb.query", json!({"database":database,"sql":sql,"params":params}))? {
         Value::Array(rows) => Ok(rows),
         _ => fail("task_query_invalid"),
@@ -109,7 +109,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
             json!({"database":BOARD_DB,"migrations":[
                 {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION},{"id":"010","sql":crate::decisions::DECISIONS_MIGRATION}]}),
         )?;
-        ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
+        ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION}]}))?;
         carry_read_marks(ctx)?;
         if query(ctx, "SELECT id FROM board", json!([]))?.is_empty() {
             let title = entry.resource["name"].as_str().unwrap_or("Tasks");

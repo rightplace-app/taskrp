@@ -1,0 +1,220 @@
+// The answer form of one decision (docs/decisions-design.md section 3, mockup
+// docs/mockups/decisions-mockup.html): choice and multi as option rows (image options as tiles)
+// with a free-text Other always last, form as labelled fields, text as a text area.
+import { useEffect, useState } from "react";
+import { Input, Switch, Textarea } from "@rightplace/ui";
+import { stageFileUrl } from "../host";
+import type { Decision, DecisionAnswer, DecisionField } from "./decisionsApi";
+
+export interface Draft {
+  optionIds: string[];
+  otherOn: boolean;
+  other: string;
+  values: Record<string, unknown>;
+  text: string;
+  note: string;
+}
+
+export function emptyDraft(d: Decision): Draft {
+  const values: Record<string, unknown> = {};
+  for (const f of d.fields ?? []) {
+    if (f.default !== undefined && f.default !== null) values[f.id] = f.default;
+    else if (f.type === "toggle") values[f.id] = false;
+  }
+  return { optionIds: [], otherOn: false, other: "", values, text: "", note: "" };
+}
+
+/** A field's problem in the page, before sending (the backend checks again). */
+export function fieldProblem(f: DecisionField, v: unknown): string | null {
+  const empty = v === undefined || v === null || (typeof v === "string" && v.trim() === "");
+  if (empty) return f.required ? "Required." : null;
+  if (f.type === "number" || f.type === "slider") {
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isFinite(n)) return "Enter a number.";
+    if (f.min != null && n < f.min) return f.max != null ? `Between ${f.min} and ${f.max}.` : `At least ${f.min}.`;
+    if (f.max != null && n > f.max) return f.min != null ? `Between ${f.min} and ${f.max}.` : `At most ${f.max}.`;
+    if (f.step != null) {
+      const k = (n - (f.min ?? 0)) / f.step;
+      if (Math.abs(k - Math.round(k)) > 1e-9) return `In steps of ${f.step}.`;
+    }
+  }
+  if (f.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return "Pick a date.";
+  return null;
+}
+
+/** The answer to send, or null while the draft cannot be sent. */
+export function draftAnswer(d: Decision, draft: Draft): DecisionAnswer | null {
+  const note = draft.note.trim();
+  // Only the parts that are there: the method's schema takes strings, never null.
+  const withNote = <T extends object>(a: T): T & { note?: string } => (note ? { ...a, note } : a);
+  if (d.kind === "choice" || d.kind === "multi") {
+    const other = draft.otherOn ? draft.other.trim() : "";
+    if (draft.otherOn && !other) return null;
+    const count = draft.optionIds.length + (other ? 1 : 0);
+    const min = d.kind === "choice" ? 1 : d.min ?? 1;
+    const max = d.kind === "choice" ? 1 : d.max ?? (d.options?.length ?? 0) + 1;
+    if (count < min || count > max) return null;
+    return withNote({ optionIds: draft.optionIds, ...(other ? { other } : {}) });
+  }
+  if (d.kind === "form") {
+    const values: Record<string, unknown> = {};
+    for (const f of d.fields ?? []) {
+      const v = draft.values[f.id];
+      if (fieldProblem(f, v)) return null;
+      if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) continue;
+      values[f.id] = f.type === "number" || f.type === "slider" ? Number(v) : v;
+    }
+    return withNote({ values });
+  }
+  const text = draft.text.trim();
+  return text ? withNote({ text }) : null;
+}
+
+function OptionImage({ path, alt }: { path: string; alt: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let made: string | null = null;
+    stageFileUrl(path).then((u) => { made = u; if (live) setUrl(u); else URL.revokeObjectURL(u); }).catch(() => {});
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [path]);
+  return url ? <img className="comp-task-decision__img" src={url} alt={alt} /> : <span className="comp-task-decision__img comp-task-decision__img--empty" />;
+}
+
+export interface DecisionFormProps {
+  decision: Decision;
+  draft: Draft;
+  onDraft: (next: Draft) => void;
+  /** The field the backend refused, with its message. */
+  invalid?: { field: string; message: string } | null;
+  disabled?: boolean;
+}
+
+export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }: DecisionFormProps) {
+  const set = (patch: Partial<Draft>) => onDraft({ ...draft, ...patch });
+  if (d.kind === "choice" || d.kind === "multi") {
+    const multi = d.kind === "multi";
+    const options = d.options ?? [];
+    const pick = (id: string) => {
+      if (!multi) return set({ optionIds: [id], otherOn: false });
+      const on = draft.optionIds.includes(id);
+      set({ optionIds: on ? draft.optionIds.filter((x) => x !== id) : [...draft.optionIds, id] });
+    };
+    const toggleOther = (on: boolean) => set(multi ? { otherOn: on } : { otherOn: on, optionIds: on ? [] : draft.optionIds });
+    const images = options.some((o) => o.image);
+    const mark = (on: boolean) => multi
+      ? <input type="checkbox" checked={on} readOnly tabIndex={-1} aria-hidden="true" className="comp-task-decision__mark" />
+      : <input type="radio" checked={on} readOnly tabIndex={-1} aria-hidden="true" className="comp-task-decision__mark" />;
+    return (
+      <div className="comp-task-decision__form" role={multi ? "group" : "radiogroup"} aria-label={d.question}>
+        {multi && <div className="comp-task-decision__hint">{d.min === d.max ? `Choose ${d.min}` : `Choose ${d.min ?? 1}–${d.max ?? options.length + 1}`}</div>}
+        {images ? (
+          <div className="comp-task-decision__tiles">
+            {options.map((o, i) => {
+              const on = draft.optionIds.includes(o.id);
+              return (
+                <button key={o.id} type="button" disabled={disabled} aria-pressed={on}
+                  className={`comp-task-decision__tile${on ? " comp-task-decision__tile--on" : ""}`} onClick={() => pick(o.id)}>
+                  {o.image ? <OptionImage path={o.image} alt={o.label} /> : <span className="comp-task-decision__img comp-task-decision__img--empty" />}
+                  <span className="comp-task-decision__tile-label">
+                    <span className="comp-task-decision__key">{i + 1}</span>{o.label}
+                    {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
+                  </span>
+                  {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
+                </button>
+              );
+            })}
+          </div>
+        ) : options.map((o, i) => {
+          const on = draft.optionIds.includes(o.id);
+          return (
+            <button key={o.id} type="button" disabled={disabled} role={multi ? "checkbox" : "radio"} aria-checked={on}
+              className={`comp-task-decision__option${on ? " comp-task-decision__option--on" : ""}`} onClick={() => pick(o.id)}>
+              {mark(on)}
+              <span className="comp-task-decision__option-label">
+                <span className="comp-task-decision__key">{i + 1}</span>{o.label}
+                {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
+              </span>
+              {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
+            </button>
+          );
+        })}
+        <div className={`comp-task-decision__option comp-task-decision__option--other${draft.otherOn ? " comp-task-decision__option--on" : ""}`}>
+          <button type="button" disabled={disabled} role={multi ? "checkbox" : "radio"} aria-checked={draft.otherOn}
+            className="comp-task-decision__other-pick" onClick={() => toggleOther(!draft.otherOn)}>
+            {mark(draft.otherOn)}
+            <span className="comp-task-decision__option-label"><span className="comp-task-decision__key">{options.length + 1}</span>Other</span>
+          </button>
+          <Input
+            className="comp-task-decision__other"
+            data-decision-other=""
+            disabled={disabled}
+            value={draft.other}
+            placeholder="Type your own answer"
+            onChange={(e) => set({ other: e.target.value, otherOn: e.target.value.trim() !== "" || draft.otherOn, ...(multi ? {} : { optionIds: e.target.value.trim() !== "" ? [] : draft.optionIds }) })}
+          />
+        </div>
+        {invalid && <div className="comp-task-decision__error">{invalid.message}</div>}
+      </div>
+    );
+  }
+  if (d.kind === "form") {
+    return (
+      <div className="comp-task-decision__form">
+        {(d.fields ?? []).map((f) => {
+          const v = draft.values[f.id];
+          const touched = v !== undefined && v !== "" && v !== null;
+          const problem = (touched || invalid?.field === f.id) ? fieldProblem(f, v) ?? (invalid?.field === f.id ? invalid.message : null) : null;
+          const setValue = (value: unknown) => set({ values: { ...draft.values, [f.id]: value } });
+          const id = `decision-${d.id}-${f.id}`;
+          return (
+            <div key={f.id} className={`comp-task-decision__field${problem ? " comp-task-decision__field--error" : ""}`}>
+              {f.type !== "toggle" && (
+                <label className="comp-task-decision__label" htmlFor={id}>
+                  {f.label}{f.required && <span className="comp-task-decision__muted"> *</span>}
+                  {f.type === "slider" && <span className="comp-task-decision__muted"> {String(v ?? f.min ?? "")}{f.unit ? ` ${f.unit}` : ""}</span>}
+                </label>
+              )}
+              {f.type === "text" && <Input id={id} disabled={disabled} value={String(v ?? "")} placeholder={f.placeholder} onChange={(e) => setValue(e.target.value)} />}
+              {f.type === "longtext" && <Textarea id={id} disabled={disabled} value={String(v ?? "")} placeholder={f.placeholder} onChange={(e) => setValue(e.target.value)} />}
+              {f.type === "number" && (
+                <div className="comp-task-decision__number">
+                  <Input id={id} type="number" disabled={disabled} value={v === undefined || v === null ? "" : String(v)}
+                    min={f.min ?? undefined} max={f.max ?? undefined} step={f.step ?? undefined}
+                    onChange={(e) => setValue(e.target.value === "" ? undefined : Number(e.target.value))} />
+                  {f.unit && <span className="comp-task-decision__muted">{f.unit}</span>}
+                </div>
+              )}
+              {f.type === "slider" && (
+                <input id={id} type="range" className="comp-task-decision__slider" disabled={disabled}
+                  min={f.min ?? 0} max={f.max ?? 100} step={f.step ?? 1} value={Number(v ?? f.min ?? 0)}
+                  onChange={(e) => setValue(Number(e.target.value))} />
+              )}
+              {f.type === "date" && <Input id={id} type="date" disabled={disabled} value={String(v ?? "")} onChange={(e) => setValue(e.target.value || undefined)} />}
+              {f.type === "toggle" && (
+                <label className="comp-task-decision__toggle" htmlFor={id}>
+                  <Switch id={id} disabled={disabled} checked={v === true} onCheckedChange={(on: boolean) => setValue(on)} />
+                  {f.label}
+                </label>
+              )}
+              {f.type === "select" && (
+                <select id={id} className="comp-task-decision__select" disabled={disabled} value={String(v ?? "")} onChange={(e) => setValue(e.target.value || undefined)}>
+                  <option value="">Choose…</option>
+                  {(f.options ?? []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              )}
+              {f.help && <span className="comp-task-decision__help">{f.help}</span>}
+              {problem && <span className="comp-task-decision__error">{problem}</span>}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <div className="comp-task-decision__form">
+      <Textarea className="comp-task-decision__text" disabled={disabled} value={draft.text} placeholder={d.placeholder ?? "Your answer"} onChange={(e) => set({ text: e.target.value })} />
+      {invalid && <div className="comp-task-decision__error">{invalid.message}</div>}
+    </div>
+  );
+}

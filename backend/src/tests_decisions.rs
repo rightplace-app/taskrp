@@ -518,3 +518,28 @@ fn sending_steps_back_cancels_only_their_decisions() {
     assert_eq!(call("getDecision", json!({"id": "D2"})).unwrap()["cancelReason"], "sent back: tests fail");
     assert_eq!(call("getDecision", json!({"id": "D1"})).unwrap()["state"], "open", "D1 was asked on T1, not sent back");
 }
+
+// ---------------------------------------------------------------------------
+// DEC5: notices and the Feed
+
+#[test]
+fn each_decision_is_notified_once_per_device() {
+    board();
+    let fresh = |ids: Value| call("claimDecisionNotices", json!({"ids": ids})).unwrap()["fresh"].clone();
+    assert_eq!(fresh(json!(["D1", "D2"])), json!(["D1", "D2"]));
+    assert_eq!(fresh(json!(["D1", "D2", "D3"])), json!(["D3"]));
+    assert_eq!(fresh(json!([])), json!([]));
+}
+
+#[test]
+fn feed_log_lines_carry_the_decision_id() {
+    board();
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    set_caller(None);
+    let feed = call("listFeed", json!({"kinds": ["log"]})).unwrap();
+    let line = feed["items"].as_array().unwrap().iter().find(|i| i["log"]["action"] == "decision_asked").unwrap();
+    assert_eq!(line["log"]["decisionId"], "D1");
+    assert_eq!(line["actor"]["name"], "Claude Code");
+}

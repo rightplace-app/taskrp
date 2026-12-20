@@ -1,0 +1,88 @@
+/* Decisions (docs/decisions-design.md, mockup docs/mockups/decisions-mockup.html). Same rules as the
+   Feed: few graphics, default text size (rule 10), opacity >= 0.7 (rule 11), no transitions
+   (rule 12), no monospace (rule 13). */
+.comp-task-decisions { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; }
+.comp-task-decisions__toolbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none; overflow: hidden; white-space: nowrap; }
+.comp-task-decisions__scroll { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--background); }
+.comp-task-decisions__list { max-width: 680px; margin: 0 auto; padding: 8px 20px 64px; }
+.comp-task-decisions__empty { padding: 48px 0; text-align: center; }
+.comp-task-decisions__empty-title { font-weight: 600; }
+.comp-task-decisions__empty-text, .comp-task-decisions__loading, .comp-task-decisions__error { color: var(--muted-foreground); }
+.comp-task-decisions__loading, .comp-task-decisions__error { padding: 12px 0; }
+
+.comp-task-decision { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; margin: 16px 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 12px; background: var(--background); }
+.comp-task-decision--highlight { border-color: var(--primary); }
+.comp-task-decision--closed { margin: 8px 0; padding: 10px 16px; }
+.comp-task-decision > :not(.comp-task-decision__avatar) { grid-column: 2; min-width: 0; }
+.comp-task-decision__avatar { grid-row: 1 / span 2; align-self: start; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.comp-task-decision__avatar--agent { background: color-mix(in srgb, #3b82f6 14%, transparent); color: #3b82f6; }
+.comp-task-decision__avatar--app svg { width: 28px; height: 28px; }
+.comp-task-decision__head { display: flex; align-items: baseline; gap: 6px; line-height: 1.3; }
+.comp-task-decision__actor { font-weight: 600; }
+.comp-task-decision__muted, .comp-task-decision__time, .comp-task-decision__hint, .comp-task-decision__help, .comp-task-decision__option-detail { color: var(--muted-foreground); }
+.comp-task-decision__time { margin-left: auto; white-space: nowrap; flex: none; }
+.comp-task-decision__menu { padding: 0 6px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-decision__menu:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); }
+.comp-task-decision__sub { color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.comp-task-decision__link { color: var(--muted-foreground); text-align: left; }
+.comp-task-decision__link:hover { color: var(--foreground); text-decoration: underline; }
+.comp-task-decision__question { margin-top: 10px; font-weight: 600; overflow-wrap: anywhere; }
+.comp-task-decision--closed .comp-task-decision__question { margin-top: 4px; }
+.comp-task-decision__detail { margin-top: 2px; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
+.comp-task-decision__detail p { margin: 4px 0; }
+.comp-task-decision__notice { margin-top: 8px; color: var(--foreground); font-weight: 500; }
+.comp-task-decision__answer { margin-top: 2px; overflow-wrap: anywhere; }
+.comp-task-decision__form { margin-top: 10px; display: flex; flex-direction: column; gap: 2px; }
+.comp-task-decision__hint { margin-bottom: 4px; }
+
+/* Option rows: a radio or check mark, the label, the detail under it. */
+.comp-task-decision__option { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 8px; align-items: baseline; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; text-align: left; }
+.comp-task-decision__option:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.comp-task-decision__option--on { border-color: var(--primary); }
+.comp-task-decision__option-detail { grid-column: 2; }
+.comp-task-decision__mark { margin: 0; pointer-events: none; accent-color: var(--primary); }
+.comp-task-decision__key { margin-right: 6px; color: var(--muted-foreground); }
+.comp-task-decision__option--other { cursor: default; }
+.comp-task-decision__other-pick { display: contents; text-align: left; }
+.comp-task-decision__other { grid-column: 2; margin-top: 4px; }
+
+/* Image options: tiles, two a row (one when narrow). */
+.comp-task-decision__tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 4px; }
+.comp-task-decision__tile { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
+.comp-task-decision__tile:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.comp-task-decision__tile--on { border-color: var(--primary); }
+.comp-task-decision__img { display: block; width: 100%; height: 140px; object-fit: contain; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+
+/* Form fields: label above, help and error under. */
+.comp-task-decision__field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-width: 420px; }
+.comp-task-decision__field--error input, .comp-task-decision__field--error select { border-color: var(--destructive, #e5484d); }
+.comp-task-decision__label { font-weight: 500; }
+.comp-task-decision__number { display: flex; align-items: center; gap: 8px; }
+.comp-task-decision__slider { width: 100%; accent-color: var(--primary); }
+.comp-task-decision__toggle { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+.comp-task-decision__select { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); }
+.comp-task-decision__text { min-height: 80px; }
+.comp-task-decision__error { color: var(--destructive, #e5484d); }
+
+.comp-task-decision__bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.comp-task-decision__note { flex: 1; min-width: 0; }
+
+/* Narrow: one column, the Answer bar stays at the card's bottom while the form scrolls. */
+@container (max-width: 640px) {
+  .comp-task-decision { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .comp-task-decision__avatar { display: none; }
+  .comp-task-decision > :not(.comp-task-decision__avatar) { grid-column: 1; }
+  .comp-task-decision__tiles { grid-template-columns: minmax(0, 1fr); }
+  .comp-task-decision__bar { position: sticky; bottom: 0; padding: 8px 0 2px; background: var(--background); flex-wrap: wrap; }
+}
+.comp-task-decisions__scroll { container-type: inline-size; }
+@container (max-width: 640px) {
+  .comp-task-decisions__list { padding: 8px 10px 48px; }
+}
+
+/* A ticket's decisions in its Overview. */
+.comp-task-decisions-section { margin: 12px 0; }
+.comp-task-decisions-section__title { font-weight: 600; margin-bottom: 4px; }
+.comp-task-decisions-section .comp-task-decision { margin: 8px 0; }
+.comp-task-decisions-section__toggle { color: var(--muted-foreground); }
+.comp-task-decisions-section__toggle:hover { color: var(--foreground); }

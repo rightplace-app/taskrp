@@ -58,3 +58,6 @@
 /* Below the views in their column: it takes its own height, so a view (Calendar, Table, Graph) is never covered. */
 .comp-task-pipeline__menu-item { display: flex; align-items: center; gap: 6px; }
 .comp-task-pipeline__menu-item--danger { color: var(--destructive); }
+/* A step waiting for the person's decision: the question, opening the Decisions card. */
+.comp-task-pipeline__decision { display: block; max-width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-weight: 500; }
+.comp-task-pipeline__decision:hover { text-decoration: underline; }

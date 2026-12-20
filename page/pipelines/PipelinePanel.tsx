@@ -45,9 +45,11 @@ export interface PipelinePanelProps {
   stage: Stage;
   onClose: () => void;
   onOpenTask: (taskId: string) => void;
+  /** Opens the decision a waiting step waits on (the Decisions view, the card in view). */
+  onOpenDecision?: (decisionId: string) => void;
 }
 
-export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: PipelinePanelProps) {
+export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDecision }: PipelinePanelProps) {
   const api = useBoundStageApi();
   const confirm = useConfirm();
   const reducedMotion = useReducedMotion();
@@ -128,7 +130,7 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: Pipeline
       <ol className="comp-task-pipeline__lane">
         {overlay.steps.map((mark) => {
           const task = findTask(stage.tasks, mark.taskId);
-          const running = mark.state === "running" || mark.state === "stalled";
+          const running = mark.state === "running" || mark.state === "stalled" || mark.state === "waiting";
           const back = overlay.returns.filter((arrow) => arrow.toTaskId === mark.taskId).at(-1);
           return (
             <li key={mark.stepId} className={`comp-task-pipeline__step comp-task-pipeline__step--${mark.state}${running && overlay.animate ? " is-working" : ""}`}
@@ -146,7 +148,12 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: Pipeline
                 {task?.title ?? pipeline.steps.find((step) => step.stepId === mark.stepId)?.title ?? "A removed ticket"}
               </button>
               {running && <div className={`comp-task-pipeline__runner${mark.state === "stalled" ? " is-stalled" : ""}`} title={runnerChip(mark)}>{runnerChip(mark)}</div>}
-              {running && mark.progress && <div className="comp-task-pipeline__progress" title={mark.progress}>{mark.progress}</div>}
+              {running && mark.progress && mark.state !== "waiting" && <div className="comp-task-pipeline__progress" title={mark.progress}>{mark.progress}</div>}
+              {mark.state === "waiting" && mark.decision && (
+                <button type="button" className="comp-task-pipeline__decision" title={mark.decision.question} onClick={() => onOpenDecision?.(mark.decision!.id)}>
+                  {mark.decision.question}
+                </button>
+              )}
               {back?.reason && mark.state === "pending" && <div className="comp-task-pipeline__went-back" title={back.reason}><RotateCcw size={11} /> {back.reason}</div>}
               <div className="comp-task-pipeline__step-actions">
                 {live && mark.state === "pending" && stepReady(mark.stepId) && !overlay.running && <Button size="xs" variant="outline" onClick={() => run(api.startStep(pipeline.id, mark.stepId))}>Start</Button>}

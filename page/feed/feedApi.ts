@@ -34,7 +34,7 @@ export interface FeedItem {
   task: FeedTask | null;
   actor: TaskActor;
   comment?: { body: string; edited: boolean; reactions?: Reaction[] };
-  log?: { action: string; message: string };
+  log?: { action: string; message: string; decisionId?: string };
   pipeline?: {
     id: string;
     title: string;

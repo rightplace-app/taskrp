@@ -135,7 +135,12 @@ fn item(row: &Value) -> Res<Value> {
             let edited = record["updatedAt"].as_i64().zip(record["createdAt"].as_i64()).is_some_and(|(u, c)| u > c);
             out["comment"] = json!({"body": record["body"], "edited": edited, "reactions": crate::reactions::grouped(&record)});
         }
-        "log" => out["log"] = json!({"action": record["action"], "message": record["message"]}),
+        "log" => {
+            out["log"] = json!({"action": record["action"], "message": record["message"]});
+            if let Some(d) = record["meta"]["decisionId"].as_str() {
+                out["log"]["decisionId"] = json!(d);
+            }
+        }
         _ => {
             out["pipeline"] = json!({
                 "id": row["pipeline_id"], "title": row["pipeline_title"], "event": record["kind"],
