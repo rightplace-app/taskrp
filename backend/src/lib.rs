@@ -1,4 +1,5 @@
 //! Task operations use the bound Resource database. Only attachment bytes use project files.
+mod dates;
 mod db;
 mod folders;
 mod groups;
@@ -18,6 +19,7 @@ use pipelines::{
     cancel_pipeline, create_pipeline, fail_step, get_pipeline, list_pipelines, next_step, pass_step, pause_pipeline, report_step,
     resume_pipeline, start_pipeline, start_step, update_pipeline,
 };
+use dates::list_scheduled;
 use relations::{add_relation, list_relations, remove_relation, set_outcome_options, set_relation_condition};
 
 use bound::{
@@ -80,6 +82,7 @@ rp_applet_guest::methods! {
     removeRelation => remove_relation,
     setRelationCondition => set_relation_condition,
     listRelations => list_relations,
+    listScheduled => list_scheduled,
     setOutcomeOptions => set_outcome_options,
     createPipeline => create_pipeline,
     updatePipeline => update_pipeline,
@@ -522,6 +525,7 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
     if let Some(priority) = priority_param(&input)? {
         patch.insert("priority".into(), priority.map_or(Value::Null, |p| json!(p)));
     }
+    let date_patch = dates::patch(&input)?;
     let requested_outcome = match input.get("outcome") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -563,6 +567,7 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         for (k, v) in patch {
             task[&k] = v;
         }
+        dates::apply(task, date_patch)?;
         // Outcome rules (plan W2): a decision ticket is done only with one of its options.
         // Checked only when the status changes or an outcome is passed, so an edit of another field
         // never fails on options added after the ticket was done.
@@ -588,7 +593,7 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
             query(ctx, "SELECT id,name FROM labels", json!([]))?.iter().map(|l| (to_js_string(&l["id"]), to_js_string(&l["name"]))).collect()
         };
         let log: Vec<Value> =
-            actor::changes(&before, task, &labels, &options).into_iter().map(|(action, message)| actor::entry(&task_id, action, message, &who)).collect();
+            actor::changes(&before, task, &labels, &options).into_iter().chain(dates::changes(&before, task)).map(|(action, message)| actor::entry(&task_id, action, message, &who)).collect();
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(at);
         db::save_logged(ctx, entry, &original, &stage, &log)?;
@@ -1256,3 +1261,5 @@ mod tests;
 mod tests_globals;
 #[cfg(test)]
 mod tests_relations;
+#[cfg(test)]
+mod tests_dates;

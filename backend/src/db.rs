@@ -107,7 +107,7 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         ctx.op(
             "resourceDb.migrate",
             json!({"database":BOARD_DB,"migrations":[
-                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION}]}),
+                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION}]}),
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA}]}))?;
         carry_read_marks(ctx)?;
@@ -187,7 +187,7 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
     if board["ticketPrefix"].is_null() {
         board.as_object_mut().unwrap().remove("ticketPrefix");
     }
-    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number,priority,outcome,assignee FROM tasks ORDER BY rank,id",json!([]))?;
+    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number,priority,outcome,assignee,start_date AS startDate,start_time AS startTime,due_date AS dueDate,due_time AS dueTime FROM tasks ORDER BY rank,id",json!([]))?;
     let mut options = crate::relations::all_options(ctx)?;
     let mut aliases: HashMap<String, Vec<Value>> = HashMap::new();
     for row in query(ctx, "SELECT task_id, number FROM task_number_aliases ORDER BY task_id, number", json!([]))? {
@@ -213,7 +213,7 @@ pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
             fields.remove("number");
         }
         // Only a prioritized task carries priority; only a decided one its outcome.
-        for key in ["priority", "outcome"] {
+        for key in ["priority", "outcome", "startDate", "startTime", "dueDate", "dueTime"] {
             if fields.get(key).is_some_and(Value::is_null) {
                 fields.remove(key);
             }
@@ -342,7 +342,7 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
         let prev = before.get(id);
         let prior = prev.map_or(&Value::Null, |x| x.2);
         if prev.is_none_or(|(p, i, _)| *p != parent || *i != rank)
-            || ["title", "status", "content", "groupId", "updatedAt", "archivedAt", "priority", "outcome", "assignee"]
+            || ["title", "status", "content", "groupId", "updatedAt", "archivedAt", "priority", "outcome", "assignee", "startDate", "startTime", "dueDate", "dueTime"]
                 .iter()
                 .any(|k| prior[*k] != t[*k])
         {
@@ -351,8 +351,9 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
             } else {
                 None
             };
-            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at,priority,outcome,assignee) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at,priority=excluded.priority,outcome=excluded.outcome,assignee=excluded.assignee",
-                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null),t.get("priority").cloned().unwrap_or(Value::Null),t.get("outcome").cloned().unwrap_or(Value::Null),t.get("assignee").filter(|a| a.is_object()).map_or(Value::Null, |a| json!(a.to_string()))])));
+            writes.push(stmt("INSERT INTO tasks(id,parent_id,group_id,rank,title,status,content,created_at,updated_at,archived_at,priority,outcome,assignee,start_date,start_time,due_date,due_time) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,group_id=excluded.group_id,rank=excluded.rank,title=excluded.title,status=excluded.status,content=excluded.content,updated_at=excluded.updated_at,archived_at=excluded.archived_at,priority=excluded.priority,outcome=excluded.outcome,assignee=excluded.assignee,start_date=excluded.start_date,start_time=excluded.start_time,due_date=excluded.due_date,due_time=excluded.due_time",
+                json!([id,parent,group,rank,t["title"],t["status"],t["content"],t["createdAt"],t["updatedAt"],t.get("archivedAt").cloned().unwrap_or(Value::Null),t.get("priority").cloned().unwrap_or(Value::Null),t.get("outcome").cloned().unwrap_or(Value::Null),t.get("assignee").filter(|a| a.is_object()).map_or(Value::Null, |a| json!(a.to_string())),
+                    t.get("startDate").cloned().unwrap_or(Value::Null),t.get("startTime").cloned().unwrap_or(Value::Null),t.get("dueDate").cloned().unwrap_or(Value::Null),t.get("dueTime").cloned().unwrap_or(Value::Null)])));
             // A new task takes the next ticket number in the same commit.
             if prev.is_none() {
                 writes.push(stmt(&format!("UPDATE tasks SET number={NEXT_NUMBER} WHERE id=? AND number IS NULL"), json!([id])));
