@@ -47,3 +47,10 @@
 .comp-task-feed__fold { flex: none; padding: 0 6px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-feed__fold:hover, .comp-task-feed__fold[aria-expanded="true"] { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); }
 .comp-task-feed__folded { margin-left: 18px; }
+.comp-task-feed__menu { display: inline-flex; align-items: center; gap: 4px; max-width: 200px; padding: 2px 8px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-feed__menu:hover, .comp-task-feed__menu--active { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+.comp-task-feed__menu-label, .comp-task-feed__ticket-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.comp-task-feed__ticket-filter { display: inline-flex; align-items: center; gap: 4px; max-width: 240px; padding: 2px 4px 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.comp-task-feed__ticket-filter button { display: inline-flex; padding: 2px; border-radius: 4px; }
+.comp-task-feed__ticket-filter button:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+.comp-task-feed__clear { margin-top: 8px; color: var(--primary); }

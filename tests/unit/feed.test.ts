@@ -45,3 +45,16 @@ describe("Feed words", () => {
     expect(days.map((d) => [d.label, d.items.length])).toEqual([["Today", 2], ["Yesterday", 1]]);
   });
 });
+
+import { EMPTY_FEED_TOOLBAR, hasFilters, toFilters } from "../../page/feed/FeedToolbar";
+
+describe("Feed filters", () => {
+  it("turn the toolbar into listFeed filters", () => {
+    expect(toFilters(EMPTY_FEED_TOOLBAR)).toEqual({});
+    expect(hasFilters(EMPTY_FEED_TOOLBAR)).toBe(false);
+    const state = { kind: "comment" as const, groupId: "g1", who: "name:Codex", ticket: { taskId: "t1", label: "TASK-1" } };
+    expect(toFilters(state)).toEqual({ kinds: ["comment"], groupIds: ["g1"], taskIds: ["t1"], actor: { name: "Codex" } });
+    expect(toFilters({ ...EMPTY_FEED_TOOLBAR, who: "agent" })).toEqual({ actor: { kind: "agent" } });
+    expect(hasFilters({ ...EMPTY_FEED_TOOLBAR, who: "user" })).toBe(true);
+  });
+});

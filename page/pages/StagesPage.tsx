@@ -3014,7 +3014,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
                   {feedShown ? (
-                    <FeedView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} onOpenTask={openTask} />
+                    <FeedView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} onOpenTask={openTask} groups={graphGroups} />
                   ) : !viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
                     <TaskGraphView
                       key={`graph:${viewGroup}`}

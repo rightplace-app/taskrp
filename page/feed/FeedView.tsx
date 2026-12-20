@@ -1,9 +1,11 @@
 // The Feed view (docs/feed-design.md, mockup docs/mockups/feed-mockup.html): the board's comments and
 // Log as one timeline, shown in the main area when the sidebar's Feed row is selected.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FeedFilters, FeedItem } from "./feedApi";
+import type { FeedItem } from "./feedApi";
+import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { EMPTY_FEED_TOOLBAR, FeedToolbar, hasFilters, toFilters, type FeedToolbarState } from "./FeedToolbar";
 import { FeedRow } from "./FeedRow";
-import { byDay } from "./feedText";
+import { byDay, ticketKey } from "./feedText";
 import { groupFeed, type FeedEntry } from "./groupFeed";
 import { useFeed } from "./useFeed";
 import "./feed.css";
@@ -13,6 +15,8 @@ export interface FeedViewProps {
   resourceId: string | null | undefined;
   ticketPrefix?: string | null;
   onOpenTask: (taskId: string) => void;
+  /** The board's groups, for the Group filter. */
+  groups: readonly { id: string; title: string }[];
 }
 
 /** Consecutive Log lines join one timeline thread; a comment card stands on its own between threads. */
@@ -30,8 +34,10 @@ function threads(entries: readonly FeedEntry[]): ({ kind: "comment"; entry: Feed
 /** Ask for the next page this far before the end of the list. */
 const LOAD_AHEAD_PX = 600;
 
-export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask }: FeedViewProps) {
-  const [filters] = useState<FeedFilters>({});
+export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask, groups }: FeedViewProps) {
+  // The filters are view state of this board (UI state, not board data).
+  const [toolbar, setToolbar] = useAppletUiState<FeedToolbarState>(ctx as never, `rp:feedFilters:${resourceId ?? ""}`, EMPTY_FEED_TOOLBAR);
+  const filters = useMemo(() => toFilters(toolbar ?? EMPTY_FEED_TOOLBAR), [toolbar]);
   const feed = useFeed(ctx, resourceId, filters);
   const [selected, setSelected] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -97,14 +103,18 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask }: FeedView
   // At the top, new items simply appear; scrolled down, the pill says how many.
   useEffect(() => { if (atTop && feed.newCount > 0) feed.markSeenTop(); }, [atTop, feed.newCount, feed]);
 
+  const [openTicket, setOpenTicket] = useState<{ taskId: string; label: string } | null>(null);
+  const names = useMemo(() => [...new Set(feed.items.map((item) => item.actor.name))].sort((a, b) => a.localeCompare(b)), [feed.items]);
   const open = useCallback((item: FeedItem) => {
     setSelected(item.id);
+    const key = ticketKey(ticketPrefix, item.task?.number);
+    if (item.taskId && key) setOpenTicket({ taskId: item.taskId, label: item.task?.title ? `${key} ${item.task.title}` : key });
     if (item.taskId) onOpenTask(item.taskId);
-  }, [onOpenTask]);
+  }, [onOpenTask, ticketPrefix]);
 
   return (
     <div className="comp-task-feed">
-      <div className="comp-task-feed__toolbar" style={{ height: "var(--toolbar-height)" }} />
+      <FeedToolbar state={toolbar ?? EMPTY_FEED_TOOLBAR} onChange={setToolbar} groups={groups} names={names} openTicket={openTicket} />
       <div ref={scroller} className="comp-task-feed__scroll" onScroll={onScroll}>
         {!atTop && feed.newCount > 0 && (
           <button
@@ -117,7 +127,13 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenTask }: FeedView
         )}
         <div className="comp-task-feed__list">
           {feed.error != null && <div className="comp-task-feed__error" role="alert">Could not load the Feed: {String(feed.error)}</div>}
-          {!feed.loading && feed.items.length === 0 && feed.error == null && (
+          {!feed.loading && feed.items.length === 0 && feed.error == null && hasFilters(toolbar ?? EMPTY_FEED_TOOLBAR) && (
+            <div className="comp-task-feed__empty">
+              <div className="comp-task-feed__empty-title">No activity matches these filters</div>
+              <button type="button" className="comp-task-feed__clear" onClick={() => setToolbar(EMPTY_FEED_TOOLBAR)}>Clear filters</button>
+            </div>
+          )}
+          {!feed.loading && feed.items.length === 0 && feed.error == null && !hasFilters(toolbar ?? EMPTY_FEED_TOOLBAR) && (
             <div className="comp-task-feed__empty">
               <div className="comp-task-feed__empty-title">Nothing here yet</div>
               <div className="comp-task-feed__empty-text">Comments and changes on tickets show here as they happen.</div>
