@@ -294,19 +294,156 @@ detail panel works as from the table).
   "Clear filters" button.
 - Error: the sidebar notice / inline error line the table uses; the last loaded items stay.
 
-## 7. Implementation outline (for the ticket)
+## 7. Work breakdown (pipeline)
 
-1. Backend: `listFeed` in a new `backend/src/feed.rs`; manifest entry in `applet.json`
-   (`listFeed` `:read`); tests in
-   `backend/src/tests_feed.rs` (three sources merged and ordered, keyset paging without gaps or
-   repeats at equal times, filters, progress items separable by kind).
-2. Pipelines write the ticket Log entry for the status changes they make, with
-   the step's actor (`actor::entry`), in the same commit.
-3. Page: sidebar item, `FeedView`, bursts and day headers, filters, open-at-entry in the
-   detail panel (Comment/Log tab focus by entry id), `useAppletQuery` + `@rightplace/task.updated`.
-4. Skills: the text in section 5.
-5. Verify in the app (rule 47): with the Feed open, `rprp execute` an `addComment` and an
-   `updateTask` status change on a fixture board and see both appear without reload, the burst fold, the click to the comment; measure `listFeed` on a 250-ticket fixture.
+The Feed is built as a pipeline of tickets on the board: parent ticket "Feed" at the root of
+"[개발] Task applet", one subtask per step below, ordered by `blocks` relations so
+`createPipeline` proposes this order. One step = one small commit (rules in `.git/rp-common-rules.md`).
+
+```
+F1 Pipeline Log ─▶ F2 listFeed ─▶ F3 Sidebar + shell ─▶ F4 Rows, paging, live ─┬▶ F5 Bursts + progress fold ─┐
+                        │                                                    ├▶ F6 Filters ─────────────────┤
+                        │                                                    ├▶ F7 Open at entry ───────────┤
+                        │                                                    └▶ F8 Reply ───────────────────┼▶ F10 Verify in app
+                        └▶ F9 Skills ───────────────────────────────────────────────────────────────────────┘
+```
+
+Steps F5-F8 only need F4 and touch different files (`groupFeed.ts`, `FeedToolbar.tsx`, the detail
+panels, `FeedReply.tsx`); `FeedRow.tsx` is shared, so they run one after another.
+
+### Feed F1 · Pipelines write the ticket Log for their status changes
+
+Priority high. After: -.
+
+**Goal.** A pipeline step that changes a ticket's status leaves the same Log entry a manual change does, with the step's actor.
+
+**Files.** `backend/src/pipelines.rs` (`start_step` ~l.426, `pass_step` ~l.505, `fail_step` ~l.552), `backend/src/actor.rs`, tests in `backend/src/tests.rs` (or a new `tests_pipeline_log.rs`).
+
+**Do.**
+- Where a step runs `UPDATE tasks SET status=…`, also insert an `activity` row in the same `writes` batch: `actor::entry(task, "status", "changed status to In Progress|Done", &who)`; for a decision with an outcome also `("outcome", "decided \"<label>\"")`.
+- Only when the status really changes (the UPDATE's `WHERE status NOT IN (…)` guard): read the status first and skip the entry when it is unchanged.
+- `failStep`: one entry per ticket sent back to In Progress (the steps from `backToStepId` to this one).
+- Pipeline `author`/`authorKind` → `actor` `{kind,name}` (same rule as `actor::of`).
+
+**Done when.** Unit tests: start/pass/fail each write exactly one status entry per changed ticket with the right actor; no entry when nothing changed; a send-back over three steps writes three. `cargo test` green. In the app: run one step of a fixture pipeline via `rprp execute`; the ticket's Log tab shows "Claude Code changed status to Done".
+
+### Feed F2 · Backend: listFeed method
+
+Priority high. After: F1.
+
+**Goal.** One `:read` method that returns the board's comments, Log entries, pipeline events and progress reports as one page of the Feed.
+
+**Files.** new `backend/src/feed.rs` (+ `mod feed;` and the method table in `lib.rs`), `applet.json` (method `@rightplace/task.listFeed`, `:read`, params/returns schema), new `backend/src/tests_feed.rs`.
+
+**Do.** As in section 3 of `docs/feed-design.md`:
+- Params `{resourceId, before?:{at,id}, limit? (default 50, max 200), kinds?: ["comment","log","pipeline","progress"], groupIds?, taskIds?, actor?: {kind}|{name}}`; result `{items, next}`.
+- One SQL `UNION ALL` over `comments` (`$.createdAt`), `activity` (`$.createdAt`, skip `action = 'comment'`), `pipeline_events` (`$.at`; `kind='progress'` → item kind `progress`, else `pipeline`; `LEFT JOIN pipeline_steps` for the ticket, `LEFT JOIN pipelines` for title), then `LEFT JOIN tasks` for number/key/title/groupId/status/archived. Keyset `(at,id) < (before.at, before.id)`, `ORDER BY at DESC, id DESC LIMIT limit+1`.
+- Group filter: a subtask's group is its root's group (reuse the existing root/group helper).
+- Actor from `actor` with the `author`/`authorKind` fallback; pipeline items carry `{id,title,event,stepId,stepRank,reason|message}`.
+- Shape comments/log with the existing `shape_comment` / `shape_log`.
+
+**Done when.** Tests: three sources merged newest first; paging over equal times has no gap and no repeat; each filter alone and combined; progress separable by kind; deleted comment gone; a subtask's items match its root's group. Measure on a generated 250-ticket × 100-entry fixture: one page under 50 ms (write the number in this ticket). `rprp execute --id @rightplace/task.listFeed` on a fixture board returns a page.
+
+### Feed F3 · Sidebar item and Feed view shell
+
+Priority medium. After: F2.
+
+**Goal.** "Feed" is the first sidebar row (above All tasks); selecting it shows the Feed view in the main area.
+
+**Files.** `page/table/task-host-sidebar.ts` (`FEED = "feed"`, `isView`, `VIEWS_BLOCK` order Feed / All tasks / Archive, icon `Activity`, no trailing count), `page/table/useTaskGroups.tsx` / `groups.ts` (the `feed` selection like `ALL_TASKS`), `page/pages/StagesPage.tsx` (when `viewGroup === FEED`: render `FeedView`, hide the Table/Board/Graph/Calendar/Gantt tabs, footer label "Feed"), new `page/feed/FeedView.tsx`, `page/feed/feed.css`, `page/feed/feedApi.ts` (typed `listFeed` call).
+
+**Do.** Toolbar row (`comp-task-feed__toolbar`, `var(--toolbar-height)`), empty list area, empty state "Nothing here yet" / "Comments and changes on tickets show here as they happen.", error line as the table's. The detail panel stays available next to the Feed (same layout as the table).
+
+**Done when.** Unit test for the sidebar model order and selection. In the app: the Feed row is above All tasks; clicking it shows the empty Feed; switching back to a group restores the table; the selection survives a reload.
+
+### Feed F4 · Feed rows, paging and live refresh
+
+Priority high. After: F3.
+
+**Goal.** The Feed lists every item newest first, loads older items on scroll, and shows outside writes without a reload.
+
+**Files.** `page/feed/FeedView.tsx`, new `page/feed/FeedRow.tsx`, `page/feed/useFeed.ts`, `page/feed/feed.css`; reuse `actorLabel` / agent mark from `page/lib/taskActivity.ts` and the Log panel.
+
+**Do.**
+- Row per kind: comment (actor · "commented on" · ticket chip · time; markdown body clamped to 4 lines with "Show more"; "edited"), log (actor · message · chip), pipeline (actor · event in words · chip or pipeline name), progress (actor · step · message). Day headers Today / Yesterday / date; `HH:mm` with full date-time tooltip.
+- `useFeed`: `useAppletQuery` over the first page (`ctx.sdk.dataChanges`) + `ctx.events.on("@rightplace/task.updated")`; refresh re-reads page 1 and merges by id, keeps older pages; infinite scroll asks the next page 600 px before the end with a "Loading…" row.
+- Scrolled down when new items arrive: keep position, show a "N new" pill (`comp-task-feed__new-pill`) that scrolls to the top.
+- UI rules 5, 6, 10, 11, 12, 13, 15 (BEM classes as listed in the doc, section 6).
+
+**Done when.** Unit tests for the merge (no duplicates, order kept) and day grouping. In the app with the Feed open: `rprp execute` an `addComment` and an `updateTask` status change on a fixture board appear at the top without reload; scrolling loads older items to the end of the list.
+
+### Feed F5 · Bursts and progress folding
+
+Priority medium. After: F4.
+
+**Goal.** Consecutive changes by one actor on one ticket fold into a burst; progress reports show only the latest per step.
+
+**Files.** new `page/feed/groupFeed.ts` (pure) + `page/feed/groupFeed.test.ts`, `page/feed/FeedRow.tsx`.
+
+**Do.**
+- Burst: same actor name + same ticket, each item within 10 minutes of the previous one, nobody else in between → one row "Claude Code · TASK-41 · 4 changes ▸" showing the newest message; a comment inside is always shown in full; chevron expands to the items. Bursts across a page boundary join when the next page arrives.
+- Progress: by default one row per running step with its newest report, "N earlier reports ▸" expands them; with the Progress kind filter every report is its own row (no folding).
+- Later: when Core passes `actor.agent.conversation`, the burst key adds it (leave a seam, no code now).
+
+**Done when.** Tests: burst breaks on another actor, another ticket, a gap > 10 min; comments never hidden; progress folding per step; page-boundary join. In the app: a pipeline step with several reports shows one progress row; several quick edits fold.
+
+### Feed F6 · Feed filters
+
+Priority medium. After: F4.
+
+**Goal.** Narrow the Feed by kind, group, who and ticket.
+
+**Files.** new `page/feed/FeedToolbar.tsx`, `page/feed/useFeed.ts`, view state like the table's other view settings (`useAppletUiState`, key `rp:feedFilters:<resourceId>`; UI state only, not board data).
+
+**Do.** Kind segmented control All · Comments · Changes · Pipelines · Progress; Group dropdown (board groups); Who dropdown (People, Agents, then names seen in loaded items); Ticket filter set by clicking a ticket chip ("TASK-41 ×" in the toolbar). Filters go to `listFeed` so a page fills with matches. Empty result: "No activity matches these filters" + "Clear filters".
+
+**Done when.** In the app: each filter narrows the list and paging still works; clearing restores all; the filter survives switching away and back.
+
+### Feed F7 · Open an item in the detail panel at its entry
+
+Priority medium. After: F4.
+
+**Goal.** Clicking a Feed item opens the ticket's detail panel next to the Feed on the tab that holds the item, with the item highlighted.
+
+**Files.** `page/pages/StagesPage.tsx` (`openTask` with an optional focus `{tab, entryId}`), `page/pages/stages/CommentPanel.tsx` and `LogPanel.tsx` (prop `focusId`: scroll into view, selected background 2 s, no transition), `page/feed/FeedRow.tsx`.
+
+**Do.** Comment → Comment tab at that comment (and `markRead` as today); log → Log tab at that entry; pipeline / progress → Overview; the pipeline name on a pipeline row selects that pipeline in the sidebar. Archived tickets open marked Archived.
+
+**Done when.** In the app: clicking each kind opens the right tab with the entry visible and highlighted; the Feed keeps its scroll position.
+
+### Feed F8 · Reply to a comment from the Feed
+
+Priority medium. After: F4.
+
+**Goal.** A comment item can be answered in the Feed.
+
+**Files.** `page/feed/FeedRow.tsx`, new `page/feed/FeedReply.tsx` (reuse the Comment tab's editor component).
+
+**Do.** "Reply" under a comment's body opens an inline editor (`comp-task-feed__reply-editor`) prefilled with `> <author>: <first line>`; Send calls `addComment` on that ticket as the person (`"author":"You","authorKind":"user"`); the new comment appears at the top (live refresh). Escape / Cancel closes; an unsent draft stays while the Feed is open. No reply on log, pipeline or progress items. Comments have no threads: a reply is a new comment on the ticket.
+
+**Done when.** In the app: replying adds the comment to the ticket (visible in its Comment tab and at the top of the Feed); cancel leaves nothing.
+
+### Feed F9 · Skills: results and blockers as comments, status as the Log, listFeed
+
+Priority medium. After: F2.
+
+**Goal.** Agents report on tickets the way the Feed expects.
+
+**Files.** `skills/manage-task-activity.md`, `skills/update-task.md`, `skills/run-task-pipeline.md` (text in `docs/feed-design.md` section 5).
+
+**Do.** State through `updateTask` status (Log written by the backend; no `appendLog` duplicate); comments only for meaningful results (**Result** / Changed / Left) and blockers (**Blocked** / Needs), always with `author`; `appendLog` only for facts status does not show; reading the board with `listFeed`; pipelines: result comment after `passStep`/`failStep` when meaningful, `reportStep` is the live progress.
+
+**Done when.** The three skills carry the text; a dry run by an agent on a fixture ticket produces status Log entries plus one Result comment and nothing else.
+
+### Feed F10 · Verify the Feed in the app
+
+Priority high. After: F5, F6, F7, F8, F9.
+
+**Goal.** The whole Feed works in the real app (rule 47) before release.
+
+**Do.** On a fixture board (not the owner's board) in a dev build on 라코인: Feed row above All tasks; comments, Log, pipeline events and progress appear live from `rprp execute` writes; bursts and progress folding; every filter; click to the entry; reply; empty states; scroll loading; `listFeed` timing on the 250-ticket fixture. Screenshots with `rprp ui screenshot`. Fix defects found (each in its own commit) and list them here.
+
+**Done when.** Every check above passes, recorded here with commit shas; status `review` for the owner's look.
 
 ## Decisions (owner, 2026-12-19)
 
