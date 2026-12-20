@@ -1,12 +1,12 @@
 /* The task search: the left part of the task views' header, with its close button. */
 .comp-task-search {
   display: flex;
-  flex: 1;
+  flex: 0 1 420px;
   align-items: center;
   gap: 4px;
   min-width: 160px;
 }
 .comp-task-search__field { position: relative; flex: 1; min-width: 0; }
 /* The input's room for the icon is set here too: the page has no Tailwind build of its own. */
-.comp-task-search__input { height: 32px; padding-left: 32px; font-size: inherit; }
+.comp-task-search__input { height: 28px; padding-left: 30px; font-size: inherit; }
 .comp-task-search__close { flex: none; }

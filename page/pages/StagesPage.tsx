@@ -523,89 +523,94 @@ function StageToolbar({
         </button>
       )}
 
-      {/* Label filter */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterLabels.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
-          >
-            <Tag size={11} className="opacity-50" />
-            Labels
-            {filterLabels.length > 0 && (
-              <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-semibold bg-foreground/10 rounded-full">
-                {filterLabels.length}
-              </span>
-            )}
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="comp-stage-toolbar__label-filter w-48">
-          {labels.length === 0 ? (
-            <div className="px-2 py-2 text-muted-foreground opacity-50">No labels yet</div>
-          ) : (
-            labels.map((lbl) => {
-              const isActive = filterLabels.includes(lbl.id);
-              return (
-                <DropdownMenuCheckboxItem
-                  key={lbl.id}
-                  checked={isActive}
-                  onCheckedChange={() => {
-                    onFilterLabelsChange(
-                      isActive ? filterLabels.filter((id) => id !== lbl.id) : [...filterLabels, lbl.id],
-                    );
-                  }}
-                  onSelect={(e) => e.preventDefault()}
-                 
-                >
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0 mr-1.5" style={{ backgroundColor: lbl.color }} />
-                  {lbl.name}
-                </DropdownMenuCheckboxItem>
-              );
-            })
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {/* Status filter */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterStatuses.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
-          >
-            <CircleDot size={11} className="opacity-50" />
-            Status
-            {filterStatuses.length > 0 && (
-              <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-semibold bg-foreground/10 rounded-full">
-                {filterStatuses.length}
-              </span>
-            )}
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="comp-stage-toolbar__status-filter w-40">
-          {STATUS_OPTIONS.map((opt) => {
-            const isActive = filterStatuses.includes(opt.value);
-            const Icon = STATUS_ICON[opt.value] ?? Circle;
-            const cls = STATUS_COLOR[opt.value] ?? "opacity-30";
-            return (
-              <DropdownMenuCheckboxItem
-                key={opt.value}
-                checked={isActive}
-                onCheckedChange={() => {
-                  onFilterStatusesChange(
-                    isActive ? filterStatuses.filter((s) => s !== opt.value) : [...filterStatuses, opt.value],
-                  );
-                }}
-                onSelect={(e) => e.preventDefault()}
-               
+      {/* Label and status filters: the search field takes their room while it is open */}
+      {!searchOpen && (
+        <>
+          {/* Label filter */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterLabels.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
               >
-                <Icon size={12} className={`shrink-0 mr-1.5 ${cls}`} />
-                {opt.label}
-              </DropdownMenuCheckboxItem>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
+                <Tag size={11} className="opacity-50" />
+                Labels
+                {filterLabels.length > 0 && (
+                  <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-semibold bg-foreground/10 rounded-full">
+                    {filterLabels.length}
+                  </span>
+                )}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="comp-stage-toolbar__label-filter w-48">
+              {labels.length === 0 ? (
+                <div className="px-2 py-2 text-muted-foreground opacity-50">No labels yet</div>
+              ) : (
+                labels.map((lbl) => {
+                  const isActive = filterLabels.includes(lbl.id);
+                  return (
+                    <DropdownMenuCheckboxItem
+                      key={lbl.id}
+                      checked={isActive}
+                      onCheckedChange={() => {
+                        onFilterLabelsChange(
+                          isActive ? filterLabels.filter((id) => id !== lbl.id) : [...filterLabels, lbl.id],
+                        );
+                      }}
+                      onSelect={(e) => e.preventDefault()}
+                 
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0 mr-1.5" style={{ backgroundColor: lbl.color }} />
+                      {lbl.name}
+                    </DropdownMenuCheckboxItem>
+                  );
+                })
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Status filter */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterStatuses.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
+              >
+                <CircleDot size={11} className="opacity-50" />
+                Status
+                {filterStatuses.length > 0 && (
+                  <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-semibold bg-foreground/10 rounded-full">
+                    {filterStatuses.length}
+                  </span>
+                )}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="comp-stage-toolbar__status-filter w-40">
+              {STATUS_OPTIONS.map((opt) => {
+                const isActive = filterStatuses.includes(opt.value);
+                const Icon = STATUS_ICON[opt.value] ?? Circle;
+                const cls = STATUS_COLOR[opt.value] ?? "opacity-30";
+                return (
+                  <DropdownMenuCheckboxItem
+                    key={opt.value}
+                    checked={isActive}
+                    onCheckedChange={() => {
+                      onFilterStatusesChange(
+                        isActive ? filterStatuses.filter((s) => s !== opt.value) : [...filterStatuses, opt.value],
+                      );
+                    }}
+                    onSelect={(e) => e.preventDefault()}
+               
+                  >
+                    <Icon size={12} className={`shrink-0 mr-1.5 ${cls}`} />
+                    {opt.label}
+                  </DropdownMenuCheckboxItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
 
       {/* Clear filters */}
       {hasActiveFilters && (
