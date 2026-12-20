@@ -1295,6 +1295,185 @@
       ]
     },
     {
+      "name": "@rightplace/task.listFeed",
+      "category": "activity",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The board's Feed: comments, Log entries, pipeline events and pipeline progress reports of every ticket as one stream, newest first. Page with before = the previous result's next. Use it to see what happened on the board (your own and others' work).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "before": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "id"
+            ],
+            "additionalProperties": false,
+            "description": "The previous page's next cursor."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Items per page (default 50)."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "comment",
+                "log",
+                "pipeline",
+                "progress"
+              ]
+            },
+            "minItems": 1,
+            "description": "Default: all kinds."
+          },
+          "groupIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tickets of these groups (a subtask belongs to its top-level ticket's group; 'tasks' is the built-in group)."
+          },
+          "taskIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "agent"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Only items by people or agents (kind) or by one name."
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "comment",
+                    "log",
+                    "pipeline",
+                    "progress"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "taskId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "task": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "description": "number, title, groupId, status, archived"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "actor": {
+                  "type": "object",
+                  "description": "Who did it: kind (user or agent) and name."
+                },
+                "comment": {
+                  "type": "object",
+                  "description": "For a comment: body (markdown) and edited."
+                },
+                "log": {
+                  "type": "object",
+                  "description": "For a Log entry: action and message."
+                },
+                "pipeline": {
+                  "type": "object",
+                  "description": "For a pipeline event or progress report: id, title, event, stepId, stepRank, message, reason, outcome, backTo."
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "at",
+                "taskId",
+                "task",
+                "actor"
+              ]
+            }
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
       "name": "@rightplace/task.markRead",
       "category": "activity",
       "permission": "stage:write",

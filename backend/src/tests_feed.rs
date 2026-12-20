@@ -5,12 +5,13 @@ use crate::tests::{call, sql};
 use rp_applet_guest::testing::set_op_handler;
 use rusqlite::Connection;
 
-fn board() {
+fn board() -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!(
         "task-feed-{}-{}.db",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ));
+    let file = path.clone();
     set_op_handler(move |op, p| match op {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(Value::Null),
@@ -26,6 +27,7 @@ fn board() {
     });
     TEST_NOW.with(|n| n.set(1_700_000_000_000));
     call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    file
 }
 
 fn uuid(id: &str) {
@@ -100,4 +102,126 @@ fn pipeline_steps_write_the_ticket_log() {
     assert_eq!(&log("c")[1..], ["Claude Code: changed status to Done", "Claude Code: decided \"Ship it\""]);
     let entry = &call("listLog", json!({"taskId":"c"})).unwrap()[2];
     assert_eq!(entry["actor"], json!({"kind":"agent","name":"Claude Code"}));
+}
+
+fn at(ms: i64) {
+    TEST_NOW.with(|n| n.set(ms));
+}
+
+fn feed(p: Value) -> Value {
+    call("listFeed", p).unwrap()
+}
+
+/// `kind:id` of each item, newest first.
+fn ids(page: &Value) -> Vec<String> {
+    page["items"].as_array().unwrap().iter().map(|i| format!("{}:{}", i["kind"].as_str().unwrap(), i["id"].as_str().unwrap())).collect()
+}
+
+#[test]
+fn list_feed_merges_filters_and_pages() {
+    board();
+    uuid("g1");
+    call("addGroup", json!({"input":{"title":"Work"}})).unwrap();
+    at(1_000);
+    add("root");
+    call("moveTaskToGroup", json!({"taskId":"root","groupId":"g1"})).unwrap();
+    uuid("child");
+    call("addTask", json!({"input":{"title":"child","parentId":"root"}})).unwrap();
+    add("other");
+    at(2_000);
+    uuid("c1");
+    call("addComment", json!({"taskId":"child","body":"**Result** — done","author":"Claude Code"})).unwrap();
+    at(3_000);
+    uuid("s1");
+    call("updateTask", json!({"taskId":"other","input":{"status":"review"},"author":"Ryan","authorKind":"user"})).unwrap();
+    at(4_000);
+    uuid("p1");
+    call("createPipeline", json!({"title":"Run","taskIds":["other"]})).unwrap();
+    call("startPipeline", json!({"pipelineId":"p1"})).unwrap();
+    at(5_000);
+    call("startStep", json!({"pipelineId":"p1","stepId":"other","author":"Codex"})).unwrap();
+    at(6_000);
+    call("reportStep", json!({"pipelineId":"p1","stepId":"other","message":"tests 3/9","author":"Codex"})).unwrap();
+
+    let all = feed(json!({}));
+    let kinds: Vec<&str> = all["items"].as_array().unwrap().iter().map(|i| i["kind"].as_str().unwrap()).collect();
+    assert_eq!(&kinds[..4], ["progress", "pipeline", "log", "pipeline"], "newest first: report, step_started, its status Log, created/started");
+    assert!(all["next"].is_null());
+    let progress = &all["items"][0];
+    assert_eq!(progress["pipeline"]["message"], "tests 3/9");
+    assert_eq!(progress["pipeline"]["title"], "Run");
+    assert_eq!(progress["taskId"], "other");
+    assert_eq!(progress["actor"], json!({"kind":"agent","name":"Codex"}));
+    let comment = all["items"].as_array().unwrap().iter().find(|i| i["kind"] == "comment").unwrap();
+    assert_eq!(comment["comment"], json!({"body":"**Result** — done","edited":false}));
+    assert_eq!(comment["task"]["groupId"], "g1", "a subtask's group is its root's group");
+    let review = all["items"].as_array().unwrap().iter().find(|i| i["log"]["message"] == "changed status to Review").unwrap();
+    assert_eq!(review["actor"], json!({"kind":"user","name":"Ryan"}));
+    assert_eq!(review["task"]["groupId"], "g1", "a new top-level ticket goes to the home group, here the only group");
+
+    // Filters.
+    assert_eq!(ids(&feed(json!({"kinds":["comment"]}))), ["comment:c1"]);
+    assert!(ids(&feed(json!({"kinds":["progress"]}))).iter().all(|i| i.starts_with("progress:")));
+    assert!(feed(json!({"groupIds":["g1"]}))["items"].as_array().unwrap().iter().all(|i| i["task"]["groupId"] == "g1"));
+    assert!(feed(json!({"taskIds":["other"]}))["items"].as_array().unwrap().iter().all(|i| i["taskId"] == "other"));
+    assert!(feed(json!({"actor":{"kind":"user"}}))["items"].as_array().unwrap().iter().all(|i| i["actor"]["kind"] == "user"));
+    assert_eq!(feed(json!({"actor":{"name":"Codex"}}))["items"].as_array().unwrap().len(), 3, "step started, its status Log entry, the report");
+    for bad in [json!({"limit":0}), json!({"limit":201}), json!({"kinds":["x"]}), json!({"kinds":[]}), json!({"before":{"at":1}}), json!({"actor":{}})] {
+        assert!(call("listFeed", bad).is_err());
+    }
+
+    // Paging walks every item once, also across equal times.
+    let mut seen = Vec::new();
+    let mut before = Value::Null;
+    loop {
+        let mut p = json!({"limit":2});
+        if !before.is_null() {
+            p["before"] = before.clone();
+        }
+        let page = feed(p);
+        seen.extend(ids(&page));
+        before = page["next"].clone();
+        if before.is_null() {
+            break;
+        }
+    }
+    assert_eq!(seen, ids(&all));
+
+    // A deleted comment leaves the Feed; an edited one says so.
+    at(7_000);
+    call("editComment", json!({"taskId":"child","commentId":"c1","body":"edited"})).unwrap();
+    assert_eq!(feed(json!({"kinds":["comment"]}))["items"][0]["comment"]["edited"], true);
+    call("deleteComment", json!({"taskId":"child","commentId":"c1"})).unwrap();
+    assert!(feed(json!({"kinds":["comment"]}))["items"].as_array().unwrap().is_empty());
+}
+
+/// Timing of one Feed page on a 250-ticket board with 100 Log entries and 4 comments per ticket.
+/// `cargo test --release feed_page_timing -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn feed_page_timing() {
+    let file = board();
+    for t in 0..250 {
+        add(&format!("t{t}"));
+    }
+    let db = Connection::open(&file).unwrap();
+    db.execute_batch("BEGIN").unwrap();
+    for t in 0..250 {
+        for e in 0..104 {
+            let (table, rec) = if e < 100 {
+                ("activity", json!({"id": format!("l{t}-{e}"), "taskId": format!("t{t}"), "action": "custom", "message": format!("step {e}"),
+                    "author": "Agent", "authorKind": "agent", "actor": {"kind":"agent","name":"Agent"}, "createdAt": 1_000_000 + t * 1000 + e}))
+            } else {
+                ("comments", json!({"id": format!("c{t}-{e}"), "taskId": format!("t{t}"), "body": "a comment",
+                    "author": "Agent", "authorKind": "agent", "createdAt": 1_000_000 + t * 1000 + e, "updatedAt": 1_000_000 + t * 1000 + e}))
+            };
+            db.execute(&format!("INSERT INTO {table}(task_id,id,record) VALUES(?1,?2,?3)"), (format!("t{t}"), rec["id"].as_str().unwrap(), rec.to_string())).unwrap();
+        }
+    }
+    db.execute_batch("COMMIT").unwrap();
+    for p in [json!({}), json!({"kinds":["comment"]}), json!({"groupIds":["tasks"]}), json!({"before":{"at":1_100_000,"id":"l100-0"}})] {
+        let start = std::time::Instant::now();
+        let page = feed(p.clone());
+        println!("listFeed {p}: {} items in {:?}", page["items"].as_array().unwrap().len(), start.elapsed());
+    }
 }

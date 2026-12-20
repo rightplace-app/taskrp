@@ -1,6 +1,8 @@
 //! Task operations use the bound Resource database. Only attachment bytes use project files.
 mod dates;
 mod db;
+mod feed;
+use feed::list_feed;
 mod folders;
 mod groups;
 use db::{mutate_task_aux, query, stmt};
@@ -60,6 +62,7 @@ rp_applet_guest::methods! {
     listComments => list_comments,
     appendLog => append_log,
     listLog => list_log,
+    listFeed => list_feed,
     markRead => mark_read,
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,
