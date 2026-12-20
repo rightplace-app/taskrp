@@ -49,7 +49,7 @@ export interface PipelineSidebar {
   onNew(): void;
   /** The row's context menu items. */
   menuItems(id: string): ContextMenuItem[];
-  /** "Start pipeline from this group" in a group's menu. */
+  /** "Start pipeline" in a group's menu. */
   startFromGroup(groupId: string, title: string): void;
 }
 
@@ -140,7 +140,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
 
   const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
     { label: groupStrings.copyContext, icon: Copy, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
-    ...(pipelines ? [{ label: "Start pipeline from this group", icon: Play, onAction: () => pipelines.startFromGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "Pipeline") }] : []),
+    ...(pipelines ? [{ label: "Start pipeline", icon: Play, onAction: () => pipelines.startFromGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "Pipeline") }] : []),
     ...(groupId !== DEFAULT_GROUP.id || deletionTarget(groupsState, groupId) ? [separator] : []),
     ...(groupId !== DEFAULT_GROUP.id ? [{ label: groupStrings.rename, onAction: () => setRenamingId(groupId) }] : []),
     // The only group stays.

@@ -1,4 +1,4 @@
-// "Start pipeline from here" in every ticket menu (Table, List, Board, Graph) and group menu:
+// "Start pipeline" in every ticket menu (Table, List, Board, Graph) and group menu:
 // the board page provides the action, the menus only read it.
 import { createContext, useContext } from "react";
 import { Play } from "lucide-react";
@@ -17,5 +17,5 @@ export function usePipelineActions(): PipelineActions | null {
 
 /** The menu item, or nothing when the board offers no pipelines. */
 export function startPipelineItem(actions: PipelineActions | null, source: PipelineSource): ContextMenuItem[] {
-  return actions ? [{ label: "Start pipeline from here", icon: Play, onAction: () => actions.start(source) }] : [];
+  return actions ? [{ label: "Start pipeline", icon: Play, onAction: () => actions.start(source) }] : [];
 }

@@ -112,7 +112,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         type: "section" as const,
         id: "task-pipelines-section",
         label: "Pipelines",
-        emptyText: "No pipelines yet",
+        emptyText: "Right-click a group to start one",
         ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
         content: {
           type: "list" as const,

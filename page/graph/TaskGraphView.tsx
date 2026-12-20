@@ -408,10 +408,10 @@ function Graph(props: TaskGraphViewProps) {
     event.preventDefault();
     const raw = node.id.slice(2);
     const items: ContextMenuItem[] = node.id.startsWith("g:")
-      ? [{ label: "Start pipeline from this group", icon: Play, onAction: () => onStartPipeline({ groupIds: [raw] }) }]
+      ? [{ label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ groupIds: [raw] }) }]
       : [
           { label: "Open", onAction: () => onOpen(raw) },
-          { label: "Start pipeline from here", icon: Play, onAction: () => onStartPipeline({ taskIds: [raw] }) },
+          { label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ taskIds: [raw] }) },
           ...(onCopyTask ? [{ label: "Copy context", icon: Copy, onAction: () => onCopyTask(raw) }] : []),
         ];
     onContextMenu({ x: event.clientX, y: event.clientY, items });

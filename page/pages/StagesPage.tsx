@@ -2171,7 +2171,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const pipelineSidebar = useMemo<PipelineSidebar>(() => ({
     rows: pipelineRows,
     selected: pipelines.selectedId,
-    canAdd: true,
+    // No + on the Pipelines block: a pipeline starts from a group's or a ticket's menu (owner, 2026-12-19).
+    canAdd: false,
     onSelect: (id) => pipelines.select(id),
     onClear: () => { if (pipelines.selectedId) pipelines.select(null); },
     onNew: () => newPipelineRef.current(),
