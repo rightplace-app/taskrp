@@ -1,7 +1,7 @@
 // The Calendar view's month layout (Calendar parent design, 2026-12-19): whole weeks from the
 // locale's first day; "on" and "due" tasks are one-day chips, ranges are bars across days that
 // wrap at the end of a week. Pure, so it is tested without a page.
-import { addDays, dayNumber } from "../compat/gantt/dates";
+import { addDays, dayNumber, minutesOf } from "../compat/gantt/dates";
 import { scheduleOf, type ScheduleKind } from "../lib/taskDates";
 import type { Task } from "../compat/stageAtoms";
 
@@ -111,4 +111,68 @@ export function layoutMonth(month: string, entries: CalendarEntry[], weekStart: 
 /** Every entry on `day`, in lane order. */
 export function entriesOn(day: string, entries: CalendarEntry[]): CalendarEntry[] {
   return entries.filter((e) => e.first <= day && e.last >= day).sort(laneOrder);
+}
+
+/** The first day of the week holding `day`, weeks starting on `weekStart` (0 Sunday). */
+export function weekStartOf(day: string, weekStart: number): string {
+  const n = dayNumber(day)!;
+  const lead = (((new Date(n * 86_400_000).getUTCDay() - weekStart) % 7) + 7) % 7;
+  return addDays(day, -lead);
+}
+
+/** A piece of an entry on one day of the Week view, in minutes of that day. */
+export interface TimedPiece {
+  entry: CalendarEntry;
+  from: number;
+  to: number;
+  lane: number;
+  /** A deadline (a due time without a start that day): drawn with a flag. */
+  due: boolean;
+}
+
+export interface WeekDay {
+  day: string;
+  /** Entries on the day with no time that day (and the middle days of ranges). */
+  allDay: CalendarEntry[];
+  timed: TimedPiece[];
+  /** Lanes the timed pieces need (at least 1). */
+  lanes: number;
+}
+
+const HOUR = 60;
+const DAY_END = 24 * 60;
+
+/** Where `entry` sits on `day`: a span of minutes, or null for all day. */
+function piece(entry: CalendarEntry, day: string): { from: number; to: number; due: boolean } | null {
+  const { task } = entry;
+  const start = entry.first === day && entry.kind !== "due" ? minutesOf(task.startTime) : null;
+  const end = entry.last === day && entry.kind !== "on" ? minutesOf(task.dueTime) : null;
+  if (entry.kind === "on") return start === null ? null : { from: start, to: Math.min(DAY_END, start + HOUR), due: false };
+  if (entry.kind === "due") return end === null ? null : { from: Math.max(0, end - HOUR / 2), to: end, due: true };
+  if (start === null && end === null) return null;
+  const from = start ?? 0;
+  const to = end ?? DAY_END;
+  return to > from ? { from, to, due: false } : { from, to: Math.min(DAY_END, from + HOUR / 2), due: false };
+}
+
+/** The seven days from `start` with their all-day entries and timed pieces in lanes. */
+export function layoutWeek(start: string, entries: CalendarEntry[]): WeekDay[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(start, i);
+    const allDay: CalendarEntry[] = [];
+    const spans: Omit<TimedPiece, "lane">[] = [];
+    for (const entry of entriesOn(day, entries)) {
+      const p = piece(entry, day);
+      if (p) spans.push({ entry, ...p });
+      else allDay.push(entry);
+    }
+    spans.sort((a, b) => a.from - b.from || b.to - a.to);
+    const laneEnds: number[] = [];
+    const timed = spans.map((s) => {
+      let lane = laneEnds.findIndex((end) => end <= s.from);
+      if (lane === -1) { lane = laneEnds.length; laneEnds.push(s.to); } else laneEnds[lane] = s.to;
+      return { ...s, lane };
+    });
+    return { day, allDay, timed, lanes: Math.max(1, laneEnds.length) };
+  });
 }

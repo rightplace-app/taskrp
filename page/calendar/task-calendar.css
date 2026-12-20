@@ -25,3 +25,9 @@
 .comp-task-calendar__item--done .comp-task-calendar__title, .comp-task-calendar__item--canceled .comp-task-calendar__title { text-decoration: line-through; }
 .comp-task-calendar__item--overdue { --cal-tone: var(--color-red-500, #ef4444); }
 .comp-task-calendar__item--overdue .comp-task-calendar__title { color: var(--color-red-500, #ef4444); }
+.comp-task-calendar__day { cursor: default; }
+.comp-task-calendar__day--selected { background: color-mix(in srgb, var(--foreground) 5%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--foreground) 35%, transparent); }
+.comp-task-calendar-week__track { background-image: repeating-linear-gradient(to right, color-mix(in srgb, var(--border) 35%, transparent) 0 1px, transparent 1px 56px); }
+.comp-task-calendar-week__row--selected .comp-task-calendar-week__track { background-color: color-mix(in srgb, var(--foreground) 4%, transparent); }
+.comp-task-calendar-week__date--selected .comp-task-calendar-week__date-label:not(.bg-red-500) { background: var(--foreground); color: var(--background); font-weight: 600; }
+.comp-task-calendar-week__block, .comp-task-calendar-week__chip { cursor: pointer; text-align: left; }

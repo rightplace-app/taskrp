@@ -3,9 +3,10 @@
 // delete page/compat/gantt and import the same names from "@rightplace/gantt". Change the rules there, not here.
 // The Gantt chart's data contract and its pure layout. Nothing here knows any Applet (CLAUDE.md
 // rule 69): an Applet maps its own records to rows, items and links, and writes edits back itself.
-import { addDays, dayNumber, endPoint, minutesOf, startPoint, type GanttTime } from "./dates";
+import { addDays, dayNumber, dayString, endPoint, minutesOf, startPoint, type GanttTime } from "./dates";
 
-export type GanttZoom = "day" | "week" | "month";
+/** "hour": one column per hour (times matter); the others one column per day. */
+export type GanttZoom = "hour" | "day" | "week" | "month";
 
 /** Colour of an item, as a theme tone. */
 export type GanttTone = "neutral" | "info" | "success" | "warning" | "danger" | "muted";
@@ -66,7 +67,42 @@ export interface GanttLink {
 }
 
 /** Width of one day in pixels at each zoom. */
-export const DAY_WIDTH: Record<GanttZoom, number> = { day: 56, week: 22, month: 6 };
+export const DAY_WIDTH: Record<GanttZoom, number> = { hour: 960, day: 56, week: 22, month: 6 };
+
+/** Minutes one drag step moves at each zoom: 15 minutes at Hour, a whole day otherwise. */
+export const STEP_MINUTES: Record<GanttZoom, number> = { hour: 15, day: 1440, week: 1440, month: 1440 };
+
+/** A time as minutes since 1970-01-01 00:00. An all-day start is 00:00, an all-day end 24:00 of its day. */
+export function timeAbs(t: GanttTime, isEnd: boolean): number {
+  return (dayNumber(t.date) ?? 0) * 1440 + (minutesOf(t.time) ?? (isEnd ? 1440 : 0));
+}
+
+/** Minutes since 1970 back to a date and time. Midnight is all day: a start on that day, an end on the day before. */
+export function timeFromAbs(m: number, isEnd: boolean): GanttTime {
+  if (m % 1440 === 0) return { date: dayString(m / 1440 - (isEnd ? 1 : 0)), time: null };
+  const day = Math.floor(m / 1440);
+  const min = m - day * 1440;
+  return { date: dayString(day), time: `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}` };
+}
+
+/**
+ * The item's start and end after a drag of `minutes` (Hour zoom): moving shifts both ends; resizing
+ * moves one end and keeps at least 15 minutes. A milestone moves its point (its time is set).
+ */
+export function dragResultMinutes(item: GanttItem, mode: DragMode, minutes: number): { start: GanttTime; end: GanttTime } {
+  if (item.kind === "milestone") {
+    const point = (dayNumber(item.end.date) ?? 0) * 1440 + (minutesOf(item.end.time) ?? 720) + minutes;
+    const at = timeFromAbs(point, false);
+    const end = at.time ? at : { ...at, time: "00:00" };
+    return { start: end, end };
+  }
+  let s = timeAbs(item.start, false);
+  let e = timeAbs(item.end, true);
+  if (mode === "move") { s += minutes; e += minutes; }
+  else if (mode === "start") s = Math.min(s + minutes, e - 15);
+  else e = Math.max(e + minutes, s + 15);
+  return { start: timeFromAbs(s, false), end: timeFromAbs(e, true) };
+}
 
 export interface VisibleRow {
   row: GanttRow;
@@ -161,14 +197,41 @@ export interface AxisCell {
 const MONTH = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
 const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
 const SHORT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+const DAY_FULL = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const HOUR = new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" });
 
 /** The two header rows for days `first..last` at `zoom`. Weeks start on `weekStart` (0 Sunday). */
-export function axisCells(first: number, last: number, zoom: GanttZoom, today: string, weekStart = 1): { months: AxisCell[]; ticks: AxisCell[] } {
-  const dayWidth = DAY_WIDTH[zoom];
+/** What the axis ticks mark at a width of `dayWidth` pixels per day. */
+export type AxisScale = "hour" | "day" | "week";
+
+export function axisScale(dayWidth: number): AxisScale {
+  return dayWidth >= 240 ? "hour" : dayWidth >= 14 ? "day" : "week";
+}
+
+/**
+ * The two header rows for days `first..last` at `dayWidth` pixels a day: days over hours (hour
+ * scale), or months over days or weeks. Labels are thinned out so they never overlap.
+ */
+export function axisCells(first: number, last: number, dayWidth: number, today: string, weekStart = 1): { months: AxisCell[]; ticks: AxisCell[] } {
+  const scale = axisScale(dayWidth);
   const now = dayNumber(today);
   const months: AxisCell[] = [];
   const ticks: AxisCell[] = [];
   let monthStart = first;
+  if (scale === "hour") {
+    const hourWidth = dayWidth / 24;
+    const every = [1, 2, 3, 4, 6, 12].find((n) => n * hourWidth >= 44) ?? 12;
+    for (let day = first; day <= last; day += 1) {
+      const date = new Date(day * 86_400_000);
+      months.push({ key: `d${day}`, left: (day - first) * dayWidth, width: dayWidth, label: DAY_FULL.format(date), today: day === now });
+      for (let h = 0; h < 24; h += every) {
+        ticks.push({ key: `h${day}:${h}`, left: (day - first) * dayWidth + h * hourWidth, width: every * hourWidth, label: HOUR.format(new Date(Date.UTC(2000, 0, 1, h))) });
+      }
+    }
+    return { months, ticks };
+  }
+  const weekEvery = Math.max(1, Math.ceil(52 / (7 * dayWidth)));
+  let weekCount = 0;
   for (let day = first; day <= last + 1; day += 1) {
     const date = new Date(day * 86_400_000);
     const end = day > last || (date.getUTCDate() === 1 && day !== first);
@@ -179,13 +242,31 @@ export function axisCells(first: number, last: number, zoom: GanttZoom, today: s
     if (day > last) break;
     const wd = date.getUTCDay();
     const weekend = wd === 0 || wd === 6;
-    if (zoom === "day") {
-      ticks.push({ key: `d${day}`, left: (day - first) * dayWidth, width: dayWidth, label: `${WEEKDAY.format(date)} ${date.getUTCDate()}`, weekend, today: day === now });
-    } else if (zoom === "week") {
-      ticks.push({ key: `d${day}`, left: (day - first) * dayWidth, width: dayWidth, label: String(date.getUTCDate()), weekend, today: day === now });
+    if (scale === "day") {
+      const label = dayWidth >= 52 ? `${WEEKDAY.format(date)} ${date.getUTCDate()}` : String(date.getUTCDate());
+      ticks.push({ key: `d${day}`, left: (day - first) * dayWidth, width: dayWidth, label, weekend, today: day === now });
     } else if (wd === weekStart) {
-      ticks.push({ key: `w${day}`, left: (day - first) * dayWidth, width: 7 * dayWidth, label: SHORT.format(date) });
+      if (weekCount % weekEvery === 0) ticks.push({ key: `w${day}`, left: (day - first) * dayWidth, width: 7 * weekEvery * dayWidth, label: SHORT.format(date) });
+      weekCount += 1;
     }
   }
   return { months, ticks };
+}
+
+/** A visible range: first and last day shown (inclusive). */
+export interface GanttRange {
+  from: string;
+  to: string;
+}
+
+/** The range a zoom preset shows around `day`: Time one day, Day two weeks, Week nine weeks, Month six months. */
+export function presetRange(zoom: GanttZoom, day: string): GanttRange {
+  const [before, after] = zoom === "hour" ? [0, 0] : zoom === "day" ? [3, 10] : zoom === "week" ? [7, 55] : [14, 166];
+  return { from: addDays(day, -before), to: addDays(day, after) };
+}
+
+/** The preset a range is closest to (for the toolbar). */
+export function zoomOf(range: GanttRange): GanttZoom {
+  const days = (dayNumber(range.to) ?? 0) - (dayNumber(range.from) ?? 0) + 1;
+  return days <= 3 ? "hour" : days <= 28 ? "day" : days <= 100 ? "week" : "month";
 }

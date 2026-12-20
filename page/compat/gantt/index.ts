@@ -4,7 +4,7 @@
 // @rightplace/gantt: a light Gantt chart for every Applet (owner decision D-G1, 2026-12-19).
 export { Gantt, type GanttProps } from "./Gantt";
 export {
-  DAY_WIDTH, axisCells, dayDelta, dragResult, itemBox, timelineRange, visibleRows,
-  type AxisCell, type DragMode, type GanttAnchor, type GanttItem, type GanttLink, type GanttRow, type GanttTone, type GanttZoom, type VisibleRow,
+  DAY_WIDTH, STEP_MINUTES, axisCells, axisScale, dayDelta, dragResult, dragResultMinutes, itemBox, presetRange, timeAbs, timeFromAbs, timelineRange, visibleRows, zoomOf,
+  type AxisCell, type AxisScale, type DragMode, type GanttRange, type GanttAnchor, type GanttItem, type GanttLink, type GanttRow, type GanttTone, type GanttZoom, type VisibleRow,
 } from "./layout";
 export { addDays, dayNumber, dayString, endPoint, minutesOf, startPoint, todayString, weekday, type GanttTime } from "./dates";

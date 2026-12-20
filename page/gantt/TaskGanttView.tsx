@@ -1,12 +1,12 @@
 // Gantt view (Gantt parent design, 2026-12-19): the task tree as rows, dates as bars and
 // milestones on the shared Gantt chart. The chart only draws and reports; this view maps tasks to
 // rows and items and writes edits back through updateTask.
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 // Temporary copy until the installed Core UI kit serves "@rightplace/gantt" (see page/compat/gantt).
-import { Gantt, type GanttTime, type GanttZoom } from "../compat/gantt";
+import { Gantt, addDays, dayNumber, presetRange, timeAbs, todayString, zoomOf, type GanttRange, type GanttTime, type GanttZoom } from "../compat/gantt";
 import type { Task, TaskRelation, UpdateTaskInput } from "../compat/stageAtoms";
 import { scheduleOf } from "../lib/taskDates";
 import { ticketLabel } from "../lib/ticketNumber";
@@ -29,40 +29,51 @@ export interface TaskGanttViewProps {
   onDatesChange: (taskId: string, input: UpdateTaskInput) => Promise<void>;
 }
 
+/** The days shown (null: two weeks around today). Kept per group with the view state. */
 interface GanttViewState {
-  zoom: GanttZoom;
-  date: string | null;
+  range: GanttRange | null;
 }
 
 const ZOOMS: { value: GanttZoom; label: string }[] = [
+  { value: "hour", label: "Time" },
   { value: "day", label: "Day" },
   { value: "week", label: "Week" },
   { value: "month", label: "Month" },
 ];
 
-export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, ticketPrefix, showArchived, selectedTaskId, onSelect, onOpen, onDatesChange }: TaskGanttViewProps) {
+export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, ticketPrefix, showArchived, selectedTaskId, onOpen, onDatesChange }: TaskGanttViewProps) {
   const ctx = useAppletCtx();
-  const [view, setView] = useAppletUiState<GanttViewState>(ctx, stateKey, { zoom: "week", date: null });
+  const [view, setView] = useAppletUiState<GanttViewState>(ctx, stateKey, { range: null });
+  const today = todayString();
+  const range = view.range ?? presetRange("day", today);
+  const setRange = (next: GanttRange) => setView({ ...view, range: next });
+  /** The middle day of the range: a preset keeps it in view. */
+  const center = addDays(range.from, Math.floor(((dayNumber(range.to) ?? 0) - (dayNumber(range.from) ?? 0)) / 2));
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `${stateKey}:collapsed`, []);
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
-  const [todayRequest, setTodayRequest] = useState(0);
   const model = useMemo(
     () => buildGanttModel({ tasks, groups, groupOf, relations, collapsed, showArchived: !!showArchived, ticketLabel: (n) => ticketLabel(ticketPrefix, n) ?? undefined }),
     [tasks, groups, groupOf, relations, collapsed, showArchived, ticketPrefix],
   );
 
+  // A drag writes dates, and times too (the Time zoom moves in 15 minutes). A one-day "on" task
+  // or a deadline that was moved stays what it is; a resize turns an "on" day into a range.
   const onItemChange = useCallback((id: string, start: GanttTime, end: GanttTime) => {
     const task = model.taskById.get(id);
     if (!task) return;
     const kind = scheduleOf(task).kind;
-    if (kind === "due") { void onDatesChange(id, { dueDate: end.date }); return; }
-    if (kind === "on" && start.date === end.date) { void onDatesChange(id, { startDate: start.date }); return; }
-    // A range, or an "on" day stretched into one.
-    void onDatesChange(id, { startDate: start.date, dueDate: end.date });
+    if (kind === "due") { void onDatesChange(id, { dueDate: end.date, dueTime: end.time ?? null }); return; }
+    if (kind === "on") {
+      const before = { start: timeAbs({ date: task.startDate!, time: task.startTime }, false), end: timeAbs({ date: task.startDate! }, true) };
+      const moved = timeAbs(start, false) - before.start === timeAbs(end, true) - before.end;
+      if (moved) { void onDatesChange(id, { startDate: start.date, startTime: start.time ?? null }); return; }
+    }
+    void onDatesChange(id, { startDate: start.date, startTime: start.time ?? null, dueDate: end.date, dueTime: end.time ?? null });
   }, [model, onDatesChange]);
 
   const onCreateRange = useCallback((rowId: string, start: GanttTime, end: GanttTime) => {
-    void onDatesChange(rowId, start.date === end.date ? { startDate: start.date } : { startDate: start.date, dueDate: end.date });
+    const oneDay = start.date === end.date && !start.time && !end.time;
+    void onDatesChange(rowId, oneDay ? { startDate: start.date } : { startDate: start.date, startTime: start.time ?? null, dueDate: end.date, dueTime: end.time ?? null });
   }, [onDatesChange]);
 
   const onRowToggle = useCallback((rowId: string) => {
@@ -74,9 +85,10 @@ export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, tic
   return (
     <div className="comp-task-gantt absolute inset-0 flex flex-col">
       <div className="comp-task-gantt__bar flex items-center gap-2 px-3 border-b border-border/30 shrink-0" style={{ height: "var(--toolbar-height)" }}>
-        <SegmentedToggle size="md" className="comp-task-gantt__zoom" aria-label="Zoom" value={view.zoom}
-          onChange={(zoom) => setView({ ...view, zoom: zoom as GanttZoom })} options={ZOOMS} />
-        <button type="button" className="comp-task-gantt__today px-2 h-6 rounded border border-border/50 hover:bg-foreground/[0.06]" onClick={() => setTodayRequest((n) => n + 1)}>Today</button>
+        <SegmentedToggle size="md" className="comp-task-gantt__zoom" aria-label="Range" value={zoomOf(range)}
+          onChange={(zoom) => setRange(presetRange(zoom as GanttZoom, zoom === "hour" ? today : center))} options={ZOOMS} />
+        <button type="button" className="comp-task-gantt__today inline-flex items-center justify-center h-6 px-2 rounded border border-border/50 leading-none hover:bg-foreground/[0.06]"
+          onClick={() => setRange(presetRange(zoomOf(range), today))}>Today</button>
         <span className="comp-task-gantt__summary ml-auto text-muted-foreground">
           {model.scheduledCount} scheduled{model.conflictCount > 0 ? ` · ${model.conflictCount} conflict${model.conflictCount > 1 ? "s" : ""}` : ""}
         </span>
@@ -85,16 +97,14 @@ export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, tic
         rows={model.rows}
         items={model.items}
         links={model.links}
-        zoom={view.zoom}
-        initialDate={view.date}
-        onVisibleDateChange={(date) => { if (date !== view.date) setView({ ...view, date }); }}
-        todayRequest={todayRequest}
+        range={range}
+        onRangeChange={setRange}
         selectedItemId={selectedTaskId}
-        onItemClick={(id) => onSelect(model.taskById.has(id) ? id : id.replace(/^summary:/, ""))}
+        onItemClick={(id) => { const taskId = id.replace(/^summary:/, ""); if (model.taskById.has(taskId)) onOpen(taskId); }}
         onItemChange={onItemChange}
         onCreateRange={onCreateRange}
         onRowToggle={onRowToggle}
-        onRowClick={(rowId, event) => { if (!model.taskById.has(rowId)) return; if (event.detail >= 2) onOpen(rowId); else onSelect(rowId); }}
+        onRowClick={(rowId) => { if (model.taskById.has(rowId)) onOpen(rowId); }}
         emptyLabel="No tasks"
         className="comp-task-gantt__chart"
       />

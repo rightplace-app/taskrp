@@ -60,3 +60,25 @@ describe("gantt model", () => {
     expect(m.items[0].tone).toBe("danger");
   });
 });
+
+describe("calendar week layout", () => {
+  it("puts timed pieces at their minutes in lanes and the rest all day", async () => {
+    const { calendarEntries: entriesOf, layoutWeek, weekStartOf } = await import("../../page/calendar/calendarModel");
+    const { entries } = entriesOf([
+      t("meet", { startDate: "2026-12-21", startTime: "09:00" }),
+      t("call", { startDate: "2026-12-21", startTime: "09:30" }),
+      t("deadline", { dueDate: "2026-12-21", dueTime: "17:00" }),
+      t("allday", { startDate: "2026-12-21" }),
+      t("span", { startDate: "2026-12-20", startTime: "22:00", dueDate: "2026-12-22", dueTime: "10:00" }),
+    ]);
+    expect(weekStartOf("2026-12-23", 0)).toBe("2026-12-20");
+    const days = layoutWeek("2026-12-20", entries);
+    const mon = days[1];
+    expect(mon.allDay.map((e) => e.task.id).sort()).toEqual(["allday", "span"]);
+    expect(mon.timed.map((p) => [p.entry.task.id, p.from, p.to, p.lane, p.due])).toEqual([
+      ["meet", 540, 600, 0, false], ["call", 570, 630, 1, false], ["deadline", 990, 1020, 0, true],
+    ]);
+    expect(days[0].timed.map((p) => [p.entry.task.id, p.from, p.to])).toEqual([["span", 1320, 1440]]);
+    expect(days[2].timed.map((p) => [p.entry.task.id, p.from, p.to])).toEqual([["span", 0, 600]]);
+  });
+});

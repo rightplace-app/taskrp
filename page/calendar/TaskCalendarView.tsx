@@ -4,12 +4,15 @@
 // due, and a task from the "No date" list dropped on a day is set "on" that day.
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { CalendarX2, ChevronLeft, ChevronRight, Flag, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, SegmentedToggle } from "@rightplace/ui";
+import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { useAppletCtx } from "../compat/appletCtx.js";
+import { CalendarWeekView } from "./CalendarWeekView";
 import type { Task, UpdateTaskInput } from "../compat/stageAtoms";
 import { addDays, dayNumber, todayString } from "../compat/gantt/dates";
 import { datePatch, isOverdue, localeWeekStart, shiftDates } from "../lib/taskDates";
 import { ticketLabel } from "../lib/ticketNumber";
-import { calendarEntries, entriesOn, flattenTasks, layoutMonth, shiftMonth, type CalendarEntry } from "./calendarModel";
+import { calendarEntries, entriesOn, flattenTasks, layoutMonth, shiftMonth, weekStartOf, type CalendarEntry } from "./calendarModel";
 import "./task-calendar.css";
 
 export interface TaskCalendarViewProps {
@@ -23,6 +26,7 @@ export interface TaskCalendarViewProps {
   ticketPrefix?: string;
   selectedTaskId: string | null;
   onSelect: (taskId: string) => void;
+  /** A click on an entry opens its detail (owner, 2026-12-19). */
   onOpen: (taskId: string) => void;
   /** Saves new dates (`updateTask` input). */
   onDatesChange: (taskId: string, input: UpdateTaskInput) => Promise<void>;
@@ -38,7 +42,10 @@ type Drag =
 
 /** The day under a point: the week row under it and the column of the point. */
 function dayAt(x: number, y: number): string | null {
-  const week = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-cal-week]");
+  const target = document.elementFromPoint(x, y);
+  const weekRow = target?.closest<HTMLElement>("[data-cal-day]");
+  if (weekRow) return weekRow.dataset.calDay!;
+  const week = target?.closest<HTMLElement>("[data-cal-week]");
   if (!week) return null;
   const rect = week.getBoundingClientRect();
   const col = Math.min(6, Math.max(0, Math.floor(((x - rect.left) / rect.width) * 7)));
@@ -54,7 +61,14 @@ function dragged(entry: CalendarEntry, drag: Drag | null): CalendarEntry {
   return { ...entry, last: drag.day < entry.first ? entry.first : drag.day };
 }
 
-export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDateOpen, onNoDateOpenChange, showArchived, ticketPrefix, selectedTaskId, onSelect, onOpen, onDatesChange }: TaskCalendarViewProps) {
+/** "Dec 20 – 26, 2026" for the week from `first`. */
+function weekTitle(first: string): string {
+  const a = new Date(dayNumber(first)! * 86_400_000);
+  const b = new Date((dayNumber(first)! + 6) * 86_400_000);
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).formatRange(a, b);
+}
+
+export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDateOpen, onNoDateOpenChange, showArchived, ticketPrefix, selectedTaskId, onOpen, onDatesChange }: TaskCalendarViewProps) {
   const today = todayString();
   const month = monthProp ?? today.slice(0, 7);
   const weekStart = useMemo(() => localeWeekStart(), []);
@@ -63,16 +77,30 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
   const dragRef = useRef<Drag | null>(null);
   const shown = useMemo(() => entries.map((entry) => dragged(entry, drag)), [entries, drag]);
   const weeks = useMemo(() => layoutMonth(month, shown, weekStart, MAX_LANES), [month, shown, weekStart]);
+  // Month or Week, and the selected day (a click on a day), per board.
+  const ctx = useAppletCtx();
+  const [mode, setMode] = useAppletUiState<"month" | "week">(ctx, `rp:stageCalendarMode:${ctx.resourceId}`, "month");
+  const [selectedDay, setSelectedDay] = useAppletUiState<string | null>(ctx, `rp:stageCalendarDay:${ctx.resourceId}`, null);
+  const weekFirst = weekStartOf(selectedDay ?? today, weekStart);
+  const selectDay = (day: string) => {
+    setSelectedDay(day);
+    if (day.slice(0, 7) !== month) onMonthChange(day.slice(0, 7));
+  };
+  const step = (delta: number) => {
+    if (mode === "month") { onMonthChange(shiftMonth(month, delta)); return; }
+    selectDay(addDays(selectedDay ?? today, 7 * delta));
+  };
+  const goToday = () => { setSelectedDay(today); onMonthChange(today.slice(0, 7)); };
 
   const finish = (current: Drag | null) => {
     if (!current) return;
     if (current.kind === "place") {
-      if (!current.moved) onSelect(current.task.id);
+      if (!current.moved) onOpen(current.task.id);
       else if (current.day) void onDatesChange(current.task.id, { startDate: current.day });
       return;
     }
     const { task } = current.entry;
-    if (!current.moved) { onSelect(task.id); return; }
+    if (!current.moved) { onOpen(task.id); return; }
     const delta = dayNumber(current.day)! - dayNumber(current.origin)!;
     if (delta === 0) return;
     const next = dragged(current.entry, current);
@@ -145,10 +173,13 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
   return (
     <div className="comp-task-calendar absolute inset-0 flex flex-col">
       <div className="comp-task-calendar__bar flex items-center gap-1 px-3 border-b border-border/30 shrink-0" style={{ height: "var(--toolbar-height)" }}>
-        <button type="button" className="comp-task-calendar__nav flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06]" aria-label="Previous month" onClick={() => onMonthChange(shiftMonth(month, -1))}><ChevronLeft size={14} /></button>
-        <button type="button" className="comp-task-calendar__nav flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06]" aria-label="Next month" onClick={() => onMonthChange(shiftMonth(month, 1))}><ChevronRight size={14} /></button>
-        <span className="comp-task-calendar__month font-semibold px-1">{MONTH.format(new Date(dayNumber(`${month}-01`)! * 86_400_000))}</span>
-        <button type="button" className="comp-task-calendar__today px-2 h-6 rounded border border-border/50 hover:bg-foreground/[0.06]" onClick={() => onMonthChange(today.slice(0, 7))}>Today</button>
+        <SegmentedToggle size="md" className="comp-task-calendar__mode" aria-label="Calendar range" value={mode}
+          onChange={(value) => setMode(value as "month" | "week")}
+          options={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }]} />
+        <button type="button" className="comp-task-calendar__nav inline-flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06]" aria-label={mode === "month" ? "Previous month" : "Previous week"} onClick={() => step(-1)}><ChevronLeft size={14} /></button>
+        <button type="button" className="comp-task-calendar__nav inline-flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06]" aria-label={mode === "month" ? "Next month" : "Next week"} onClick={() => step(1)}><ChevronRight size={14} /></button>
+        <span className="comp-task-calendar__month font-semibold px-1">{mode === "month" ? MONTH.format(new Date(dayNumber(`${month}-01`)! * 86_400_000)) : weekTitle(weekFirst)}</span>
+        <button type="button" className="comp-task-calendar__today inline-flex items-center justify-center h-6 px-2 rounded border border-border/50 leading-none hover:bg-foreground/[0.06]" onClick={goToday}>Today</button>
         <button type="button" className={`comp-task-calendar__nodate-toggle ml-auto flex items-center gap-1 px-2 h-6 rounded hover:bg-foreground/[0.06] ${noDateOpen ? "bg-foreground/[0.06]" : ""}`}
           onClick={() => onNoDateOpenChange(!noDateOpen)} aria-pressed={noDateOpen}>
           {noDateOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}No date
@@ -156,6 +187,10 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
         </button>
       </div>
       <div className="comp-task-calendar__body flex flex-1 min-h-0">
+        {mode === "week" ? (
+          <CalendarWeekView start={weekFirst} entries={entries} selectedDay={selectedDay} onSelectDay={selectDay}
+            selectedTaskId={selectedTaskId} onOpen={onOpen} ticketPrefix={ticketPrefix} statusClass={statusClass} />
+        ) : (
         <div className="comp-task-calendar__grid flex flex-col flex-1 min-w-0 overflow-auto select-none">
           <div className="comp-task-calendar__weekdays grid grid-cols-7 border-b border-border/30 shrink-0">
             {weeks[0]?.days.map((day) => (
@@ -170,8 +205,9 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
                   const hidden = week.hidden[col];
                   return (
                     <div key={day} data-date={day}
-                      className={`comp-task-calendar__day relative border-r border-border/20 ${inMonth ? "" : "comp-task-calendar__day--outside bg-foreground/[0.02]"} ${dropDay === day ? "comp-task-calendar__day--drop" : ""}`}>
-                      <span className={`comp-task-calendar__date inline-flex items-center justify-center min-w-6 h-5 mt-0.5 ml-1 px-1 rounded-full ${day === today ? "comp-task-calendar__date--today bg-red-500 text-white font-semibold" : inMonth ? "" : "text-muted-foreground"}`}>
+                      className={`comp-task-calendar__day relative border-r border-border/20 ${inMonth ? "" : "comp-task-calendar__day--outside bg-foreground/[0.02]"} ${dropDay === day ? "comp-task-calendar__day--drop" : ""} ${selectedDay === day ? "comp-task-calendar__day--selected" : ""}`}
+                      onClick={() => selectDay(day)}>
+                      <span className={`comp-task-calendar__date inline-flex items-center justify-center min-w-6 h-5 mt-0.5 ml-1 px-1 rounded-full cursor-pointer ${day === today ? "comp-task-calendar__date--today bg-red-500 text-white font-semibold" : selectedDay === day ? "comp-task-calendar__date--selected bg-foreground text-background font-semibold" : inMonth ? "hover:bg-foreground/[0.08]" : "text-muted-foreground hover:bg-foreground/[0.08]"}`}>
                         {day.endsWith("-01") ? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(dayNumber(day)! * 86_400_000)) : Number(day.slice(8, 10))}
                       </span>
                       {hidden.length > 0 && (
@@ -183,7 +219,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
                             {entriesOn(day, shown).map((entry) => (
                               <DropdownMenuItem key={entry.task.id} className={`comp-task-calendar__day-item flex items-center gap-1.5 ${statusClass(entry.task)}`}
                                 data-rp-id={entry.task.id} data-rp-type="task.item" data-rp-label={entry.task.title}
-                                onSelect={() => onSelect(entry.task.id)}>
+                                onSelect={() => onOpen(entry.task.id)}>
                                 <span className="comp-task-calendar__dot shrink-0" />{chip(entry)}
                               </DropdownMenuItem>
                             ))}
@@ -206,7 +242,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
                     title={`${ticketLabel(ticketPrefix, task.number) ?? ""} ${task.title}`.trim()}
                     data-rp-id={task.id} data-rp-type="task.item" data-rp-label={task.title}
                     onPointerDown={(e) => startDrag(e, seg.entry, "move")}
-                    onDoubleClick={() => onOpen(task.id)}>
+>
                     {isRange && seg.startsHere && <span className="comp-task-calendar__handle comp-task-calendar__handle--start" onPointerDown={(e) => startDrag(e, seg.entry, "start")} />}
                     {chip(seg.entry)}
                     {isRange && seg.endsHere && <span className="comp-task-calendar__handle comp-task-calendar__handle--end" onPointerDown={(e) => startDrag(e, seg.entry, "end")} />}
@@ -216,6 +252,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
             </div>
           ))}
         </div>
+        )}
         {noDateOpen && (
           <aside className="comp-task-calendar__nodate flex flex-col w-64 shrink-0 border-l border-border/30 min-h-0">
             <div className="comp-task-calendar__nodate-head flex items-center gap-1.5 px-3 py-1.5 text-muted-foreground">
@@ -228,7 +265,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
                   className={`comp-task-calendar__nodate-item flex items-center gap-1.5 px-2 h-7 rounded cursor-grab hover:bg-foreground/[0.05] ${statusClass(task)} ${selectedTaskId === task.id ? "bg-foreground/[0.06]" : ""}`}
                   data-rp-id={task.id} data-rp-type="task.item" data-rp-label={task.title}
                   onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); begin({ kind: "place", task, day: null, x: e.clientX, y: e.clientY, moved: false }); }}
-                  onDoubleClick={() => onOpen(task.id)}>
+>
                   <span className="comp-task-calendar__dot shrink-0" />
                   <span className="comp-task-calendar__title truncate">{task.title || "Untitled"}</span>
                   {typeof task.number === "number" && <span className="comp-task-calendar__number ml-auto shrink-0 text-muted-foreground">{ticketLabel(ticketPrefix, task.number)}</span>}
