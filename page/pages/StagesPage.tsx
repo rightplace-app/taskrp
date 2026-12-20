@@ -63,6 +63,7 @@ import { isTextEditingTarget, hasSelectionModifier, TaskSelectionContext, TASK_I
 import { confirmTasksDelete } from "../table/confirmDelete";
 import { groupScopedKey, useViewScroll } from "../table/groupViewState";
 import { TaskSearchBar, useTaskSearch } from "../table/TaskSearchBar";
+import { ViewModeSwitcher, type ViewModeOption } from "../table/ViewModeSwitcher";
 import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
 import { TaskGraphView } from "../graph/TaskGraphView";
 import { usePipelines } from "../pipelines/usePipelines";
@@ -467,6 +468,16 @@ const TABLE_STATUSES: StatusVisual[] = STATUS_OPTIONS.map((option) => ({
   className: STATUS_COLOR[option.value] ?? "opacity-70",
 }));
 
+// The header's views, in switcher order.
+const VIEW_MODE_OPTIONS: ViewModeOption<TaskViewMode>[] = [
+  { mode: "table", label: "Table", Icon: Table2 },
+  { mode: "list", label: "List", Icon: List },
+  { mode: "kanban", label: "Board", Icon: Columns3 },
+  { mode: "calendar", label: "Calendar", Icon: Calendar },
+  { mode: "gantt", label: "Gantt", Icon: GanttChartSquare },
+  { mode: "graph", label: "Graph", Icon: Network },
+];
+
 interface StageToolbarProps {
   searchQuery: string;
   onSearchQueryChange: (query: string) => void;
@@ -644,81 +655,13 @@ function StageToolbar({
         />
       )}
 
-      {/* View mode toggle — right side */}
-      <div className={`comp-stage-toolbar__view-toggle ${splitByStatus !== null ? "" : "ml-auto "}flex rounded-md bg-foreground/[0.05] p-0.5 gap-0.5`}>
-        <button
-          type="button"
-          onClick={() => onViewModeChange("table")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
-            viewMode === "table"
-              ? "bg-background shadow-sm text-foreground"
-              : "text-foreground/40 hover:text-foreground/60"
-          }`}
-        >
-          <Table2 size={12} className="shrink-0" />
-          Table
-        </button>
-        <button
-          type="button"
-          onClick={() => onViewModeChange("list")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
-            viewMode === "list"
-              ? "bg-background shadow-sm text-foreground"
-              : "text-foreground/40 hover:text-foreground/60"
-          }`}
-        >
-          <List size={12} className="shrink-0" />
-          List
-        </button>
-        <button
-          type="button"
-          onClick={() => onViewModeChange("kanban")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
-            viewMode === "kanban"
-              ? "bg-background shadow-sm text-foreground"
-              : "text-foreground/40 hover:text-foreground/60"
-          }`}
-        >
-          <Columns3 size={12} className="shrink-0" />
-          Board
-        </button>
-        <button
-          type="button"
-          onClick={() => onViewModeChange("calendar")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
-            viewMode === "calendar"
-              ? "bg-background shadow-sm text-foreground"
-              : "text-foreground/40 hover:text-foreground/60"
-          }`}
-        >
-          <Calendar size={12} className="shrink-0" />
-          Calendar
-        </button>
-        <button
-          type="button"
-          onClick={() => onViewModeChange("gantt")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
-            viewMode === "gantt"
-              ? "bg-background shadow-sm text-foreground"
-              : "text-foreground/40 hover:text-foreground/60"
-          }`}
-        >
-          <GanttChartSquare size={12} className="shrink-0" />
-          Gantt
-        </button>
-        <button
-          type="button"
-          onClick={() => onViewModeChange("graph")}
-          className={`comp-stage-toolbar__view-btn flex items-center gap-1 px-2 py-0.5 rounded font-medium truncate whitespace-nowrap ${
-            viewMode === "graph"
-              ? "bg-background shadow-sm text-foreground"
-              : "text-foreground/40 hover:text-foreground/60"
-          }`}
-        >
-          <Network size={12} className="shrink-0" />
-          Graph
-        </button>
-      </div>
+      {/* View mode switcher — right side: icon buttons, the view's name in a tooltip on hover */}
+      <ViewModeSwitcher
+        className={splitByStatus !== null ? "" : "ml-auto"}
+        options={VIEW_MODE_OPTIONS}
+        value={viewMode}
+        onChange={onViewModeChange}
+      />
     </div>
   );
 }

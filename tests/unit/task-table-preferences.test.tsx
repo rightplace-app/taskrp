@@ -34,9 +34,11 @@ describe("resolveViewMode", () => {
 
   it("the toolbar buttons store table / list / kanban; List never stores the old 'todo' (a deliberate choice must survive)", () => {
     const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../page/pages/StagesPage.tsx"), "utf8");
-    expect(source).toContain('onViewModeChange("table")');
-    expect(source).toContain('onViewModeChange("list")');
-    expect(source).toContain('onViewModeChange("kanban")');
+    // The switcher's buttons come from VIEW_MODE_OPTIONS; each stores its mode as is.
+    expect(source).toContain('{ mode: "table", label: "Table"');
+    expect(source).toContain('{ mode: "list", label: "List"');
+    expect(source).toContain('{ mode: "kanban", label: "Board"');
+    expect(source).not.toContain('mode: "todo"');
     expect(source).not.toContain('onViewModeChange("todo")');
   });
 });
