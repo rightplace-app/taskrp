@@ -1,14 +1,14 @@
 # Decisions: an agent asks, the person answers, the agent continues
 
-Status: design, not implemented (2026-12-19). Owner order: when an agent needs the owner's
+Status: design, not implemented (2026-12-19). **Owner approved all recommendations on 2026-12-19**
+(D1-D9 option (a) each, and the new stored formats in section 8). Owner order: when an agent needs the owner's
 judgement ("do A or B?") it posts a **Decision** on a ticket and **waits**; the person answers it
 in place (the Decisions view, the ticket, a notification); the agent gets the answer and goes on.
 Decisions are designed **together with pipelines** (owner, 2026-12-19): a running pipeline step
 may need a decision, and a decision ticket in a pipeline is answered through the same card.
 
-The owner's open questions are in [Decisions for the owner](#9-decisions-for-the-owner). New stored
-formats are listed in [section 8](#8-new-stored-formats-owner-approval-needed); nothing is built
-before the owner approves them.
+The owner's decisions are in [Decisions for the owner](#9-decisions-for-the-owner); the new stored
+formats in [section 8](#8-new-stored-formats-owner-approval-needed) are approved.
 
 ## 1. What exists today (traced)
 
@@ -258,6 +258,8 @@ No new pipeline event kinds: the Log and the decisions table carry it (D1).
 
 ## 8. New stored formats (owner approval needed)
 
+Approved by the owner on 2026-12-19, as listed.
+
 1. **Table `decisions`** (board DB, migration `009`, added to `sync.databases[tasks].tables.include`):
    `decisions(task_id TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(task_id,id))`,
    the same `(task_id, id, record)` shape as `comments` and `activity`. `record`:
@@ -274,7 +276,8 @@ No new pipeline event kinds: the Log and the decisions table carry it (D1).
 
 ## 9. Decisions for the owner
 
-Recommended answer first.
+Recommended answer first. **Decided 2026-12-19: the owner chose the recommended (a) for every one
+(D1-D9).**
 
 - **D1 Storage.** (a) one synced `decisions` table as in section 8 (recommended); (b) store the
   question in a comment record (`comments.record.decision`), no table, but answering edits a
