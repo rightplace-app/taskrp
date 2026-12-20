@@ -23,6 +23,8 @@ export interface PipelineSidebarRow {
   stepCount: number;
   passedCount: number;
   currentTitle?: string;
+  /** The current step's stored state; "pending" reads "Queued". */
+  currentState?: string;
   runner?: string | null;
   progress?: string | null;
   /** A running step with no update for 10 minutes. */
@@ -40,7 +42,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
     : row.note
       ? row.note
       : running && row.currentTitle
-        ? [row.runner ? `${row.runner}: ${row.currentTitle}` : row.currentTitle, row.progress].filter(Boolean).join(" · ")
+        ? [row.runner ? `${row.runner}: ${row.currentTitle}` : row.currentState === "pending" ? `Queued: ${row.currentTitle}` : row.currentTitle, row.progress].filter(Boolean).join(" · ")
         : row.currentTitle ?? (row.state === "draft" ? "Draft" : row.state);
   return {
     id: row.id,

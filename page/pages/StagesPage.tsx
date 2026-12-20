@@ -2167,7 +2167,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         id: row.id, title: row.title, state: row.state,
         // Skipped (a branch not taken) and canceled steps are not counted: 3/3, not 3/4.
         ...(full ? (({ passed, total }) => ({ stepCount: total, passedCount: passed }))(stepCounts(full.steps)) : { stepCount: row.stepCount, passedCount: row.passedCount }),
-        ...(row.currentStep ? { currentTitle: row.currentStep.title, runner: row.currentStep.runner, progress: row.currentStep.progress } : {}),
+        ...(row.currentStep ? { currentTitle: row.currentStep.title, currentState: row.currentStep.state, runner: row.currentStep.runner, progress: row.currentStep.progress } : {}),
         ...(running && stepIsStalled(running, nowSec) ? { stalled: true } : {}),
         ...(backIndex > 0 && row.state === "running" ? { note: `Went back to step ${backIndex}` } : {}),
       };

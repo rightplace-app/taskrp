@@ -109,6 +109,12 @@ export function stepCounts(steps: readonly { state: StepState }[]): { passed: nu
   return { passed: counted.filter((step) => step.state === "passed").length, total: counted.length };
 }
 
+/** A step's state in words, the same everywhere (panel, Graph, sidebar). A stored `pending` step is
+ *  "Queued": it waits its turn, as a Todo ticket does (owner, 2026-12-19). */
+export const STEP_STATE_LABEL: Record<string, string> = {
+  pending: "Queued", running: "Running", passed: "Passed", failed: "Failed", canceled: "Canceled", skipped: "Skipped", stalled: "No update",
+};
+
 /** The runner chip's text: "Claude Code · working", "Claude Code · no update for 12 min". */
 export function runnerChip(mark: StepMark): string {
   const who = mark.runner || (mark.runnerKind === "user" ? "Someone" : "An agent");

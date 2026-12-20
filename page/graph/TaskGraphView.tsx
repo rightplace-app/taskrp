@@ -16,7 +16,7 @@ import { useBoundStageApi } from "../compat/useBoundStageApi";
 import type { Stage, Task } from "../compat/stageAtoms";
 import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, STATUS_CLASS, STATUS_ICON } from "../pages/stages/statusMeta";
 import { buildGraph, groupNodeId, layoutGraph, taskNodeId, type GraphEdge, type GraphGroup, type LaidOutNode } from "./graphModel";
-import { formatDuration, pipelineOverlay, runnerChip, type PipelineOverlay, type StepMark } from "./pipelineOverlay";
+import { formatDuration, pipelineOverlay, runnerChip, STEP_STATE_LABEL, type PipelineOverlay, type StepMark } from "./pipelineOverlay";
 import type { Pipeline } from "../pipelines/pipelineTypes";
 import "./task-graph.css";
 
@@ -149,7 +149,7 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
       <Handle type="source" id="ret-s" position={Position.Bottom} className="comp-task-graph__handle comp-task-graph__handle--hidden" isConnectable={false} />
       <Handle type="target" id="ret-t" position={Position.Bottom} className="comp-task-graph__handle comp-task-graph__handle--hidden" isConnectable={false} />
       {running && animate && <WorkingOutline width={node.width} height={node.height} stalled={mark!.state === "stalled"} />}
-      {mark && <span className={`comp-task-graph__step comp-task-graph__step--${mark.state}`} title={`Step ${mark.index}`}>{mark.index}</span>}
+      {mark && <span className={`comp-task-graph__step comp-task-graph__step--${mark.state}`} title={`Step ${mark.index} · ${STEP_STATE_LABEL[mark.state] ?? mark.state}`}>{mark.index}</span>}
       {mark && mark.attempt > 1 && <span className="comp-task-graph__attempt" title={`Attempt ${mark.attempt}`}>{ordinal(mark.attempt)} try</span>}
       <div className="comp-task-graph__title-row">
         <StatusIcon size={14} className={`comp-task-graph__status shrink-0 ${statusClass}`} />

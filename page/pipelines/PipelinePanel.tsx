@@ -7,12 +7,13 @@ import { Button, Input, Modal, Select, SelectContent, SelectItem, SelectTrigger,
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import type { Stage, Task } from "../compat/stageAtoms";
 import { askOutcome } from "../lib/outcomePrompt";
-import { formatDuration, pipelineOverlay, runnerChip, type StepMark } from "../graph/pipelineOverlay";
+import { formatDuration, pipelineOverlay, runnerChip, STEP_STATE_LABEL, type StepMark } from "../graph/pipelineOverlay";
+import { STATUS_COLOR, STATUS_ICON } from "../pages/stages/statusMeta";
 import type { Pipeline } from "./pipelineTypes";
 import "./pipelines.css";
 
 const STATE_LABEL: Record<string, string> = { draft: "Draft", running: "Running", paused: "Paused", done: "Done", failed: "Failed", canceled: "Canceled" };
-const STEP_LABEL: Record<string, string> = { pending: "Waiting", running: "Running", passed: "Passed", failed: "Failed", canceled: "Canceled", skipped: "Skipped", stalled: "No update" };
+const STEP_LABEL = STEP_STATE_LABEL;
 
 function findTask(tasks: readonly Task[], id: string): Task | undefined {
   for (const task of tasks) {
@@ -30,6 +31,9 @@ function errorText(error: unknown): string {
   if (text.includes("outcome_required")) return "Choose the decision's outcome to pass this step.";
   return text;
 }
+
+/** Queued is drawn as Todo is: the same circle and colour. */
+const QueuedIcon = STATUS_ICON.todo;
 
 function useReducedMotion(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -115,7 +119,10 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask }: Pipeline
               data-rp-id={mark.taskId} data-rp-type="task.item" data-rp-label={task?.title ?? mark.stepId}>
               <div className="comp-task-pipeline__step-top">
                 <span className="comp-task-pipeline__step-number">{mark.index}</span>
-                <span className="comp-task-pipeline__step-state">{STEP_LABEL[mark.state] ?? mark.state}</span>
+                <span className="comp-task-pipeline__step-state">
+                  {mark.state === "pending" && <QueuedIcon size={12} className={`shrink-0 ${STATUS_COLOR.todo}`} />}
+                  {STEP_LABEL[mark.state] ?? mark.state}
+                </span>
                 {mark.attempt > 1 && <span className="comp-task-pipeline__attempt" title={`Attempt ${mark.attempt}`}>×{mark.attempt}</span>}
                 {mark.state === "passed" && <Check size={12} className="comp-task-pipeline__passed" />}
               </div>
