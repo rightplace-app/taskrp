@@ -16,7 +16,7 @@ import { PaneDivider, panelSize } from "./PaneDivider";
 import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, PIPELINES_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED } from "../feed/feedApi";
-import { DECISIONS, useOpenDecisionCount } from "../decisions/decisionsApi";
+import { DECISIONS, useDecisionCounts } from "../decisions/decisionsApi";
 import type { GroupStore } from "./GroupStore";
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
@@ -59,6 +59,8 @@ export interface PipelineSidebar {
   startFromGroup(groupId: string, title: string): void;
   /** Rows were dragged before the row `beforeId` (null: to the end). Absent = the order cannot be changed. */
   onReorder?(ids: string[], beforeId: string | null): void;
+  /** The pipelines are not read yet: the block shows skeleton rows. */
+  loading?: boolean;
 }
 
 export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar): TaskGroups {
@@ -100,11 +102,19 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   // Counts leave archived tasks out; Archive counts the archived tasks with their subtasks.
   const activeTasks = useMemo(() => withoutArchived(allTasks), [allTasks]);
   // Open decisions: the Decisions row's count (hidden at 0).
-  const openDecisions = useOpenDecisionCount(ctx, ctx.resourceId);
+  const decisionCounts = useDecisionCounts(ctx, ctx.resourceId);
+  const openDecisions = decisionCounts.open;
+  // Decisions sits at the top only while one waits for an answer; otherwise below All tasks, with
+  // "All answered" beside it once there were any (owner, 2026-12-21).
+  const decisionsItem: RailItem = {
+    id: DECISIONS, label: "Decisions", count: openDecisions, noCount: openDecisions === 0, Icon: MessageCircleQuestion, view: true,
+    ...(openDecisions === 0 && decisionCounts.closed > 0 ? { note: "All answered" } : {}),
+  };
   const groupItems = useMemo<RailItem[]>(() => [
-    { id: DECISIONS, label: "Decisions", count: openDecisions, noCount: openDecisions === 0, Icon: MessageCircleQuestion, view: true },
+    ...(openDecisions > 0 ? [decisionsItem] : []),
     { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true },
     { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
+    ...(openDecisions > 0 ? [] : [decisionsItem]),
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
     ...listGroups(groupsState).map((entry) => ({
       id: entry.id, label: entry.title, count: countInGroup(activeTasks, entry.id, groupsState), Icon: Rows3,
@@ -113,7 +123,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         return { done: counts.done, review: counts.review, inProgress: counts.inProgress };
       })(),
     })),
-  ], [allTasks, activeTasks, groupsState, openDecisions]);
+  ], [allTasks, activeTasks, groupsState, openDecisions, decisionCounts.closed]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
 
@@ -181,6 +191,8 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     void groupStore.changeFolders(change).then(refreshGroups).catch((error) => setGroupError(String(error)));
   }, [groupStore, refreshGroups]);
   const hostFeatures = ctx.sdk?.workspaces?.capabilities?.sidebarFeatures;
+  // The two-line pipeline rows with the chevron on the right (owner, 2026-12-21), where the host draws them.
+  const flatPipelines = ["itemIndent", "itemToggle", "progressBar", "itemLabelLines"].every((feature) => hostFeatures?.includes(feature) === true);
   const folders = useSidebarFolders({
     blockId: GROUPS_BLOCK,
     state: folderState,
@@ -220,9 +232,13 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       // One selection in the sidebar: a shown pipeline takes it from the group.
       items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
-      ...(pipelines ? { pipelines: { rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, reorderable: !!pipelines.onReorder && hostFeatures?.includes("treeReorder") === true } } : {}),
+      ...(pipelines ? { pipelines: {
+        rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, loading: pipelines.loading === true,
+        flat: flatPipelines,
+        reorderable: !!pipelines.onReorder && hostFeatures?.includes(flatPipelines ? "listReorder" : "treeReorder") === true,
+      } } : {}),
     }),
-    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, hostFeatures, pipelineOpen],
+    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, flatPipelines],
   );
   const { hostSidebar } = useSidebarHost({
     ctx,
@@ -231,6 +247,10 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       // Folder rows, their menus, drops and inline edits.
       if (pipelines && action.type === "select" && action.blockId === PIPELINES_BLOCK) { pipelines.onSelect(action.id); return; }
       if (pipelines && action.type === "expand" && action.blockId === PIPELINES_BLOCK) { setPipelineOpen(action.expanded); return; }
+      if (pipelines && action.type === "toggle" && action.blockId === PIPELINES_BLOCK) {
+        setPipelineOpen(action.open ? [...new Set([...pipelineOpen, action.id])] : pipelineOpen.filter((id) => id !== action.id));
+        return;
+      }
       if (pipelines && action.type === "sectionAction" && action.id === NEW_PIPELINE_ACTION) { pipelines.onNew(); return; }
       if (pipelines && action.type === "contextMenu" && action.blockId === PIPELINES_BLOCK) {
         if (action.id) host.presentMenu(action.token, pipelines.menuItems(action.id));

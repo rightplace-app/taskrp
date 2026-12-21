@@ -2205,6 +2205,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     },
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
     onReorder: (ids, beforeId) => { void pipelineApi.reorderPipelines(ids, beforeId).then(() => pipelines.refresh()).catch(() => void pipelines.refresh()); },
+    loading: !pipelines.loaded,
   }), [pipelineRows, pipelines, copyPipeline]);
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
   /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */

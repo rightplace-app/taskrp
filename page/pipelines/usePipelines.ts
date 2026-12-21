@@ -25,6 +25,8 @@ export interface PipelinesState {
   selectedId: string | null;
   selected: Pipeline | null;
   error: string | null;
+  /** The first read has answered (the sidebar shows skeleton rows until then). */
+  loaded: boolean;
   select(id: string | null): void;
   refresh(): Promise<void>;
 }
@@ -36,6 +38,7 @@ export function usePipelines(): PipelinesState {
   const [selectedId, setSelectedId] = useAppletUiState<string | null>(ctx, `rp:taskPipelineSelected:${ctx.resourceId}`, null);
   const [details, setDetails] = useState<Map<string, Pipeline>>(new Map());
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const sequence = useRef(0);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
@@ -51,8 +54,9 @@ export function usePipelines(): PipelinesState {
       setList(rows);
       setDetails(new Map(full.map((pipeline) => [pipeline.id, pipeline])));
       setError(null);
+      setLoaded(true);
     } catch (cause) {
-      if (mine === sequence.current) setError(String(cause));
+      if (mine === sequence.current) { setError(String(cause)); setLoaded(true); }
     }
   }, [api]);
 
@@ -67,5 +71,5 @@ export function usePipelines(): PipelinesState {
     setSelectedId(id);
   }, [setSelectedId]);
 
-  return { list, details, selectedId: selected ? selectedId : null, selected, error, select, refresh };
+  return { list, details, selectedId: selected ? selectedId : null, selected, error, loaded, select, refresh };
 }

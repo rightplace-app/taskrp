@@ -152,15 +152,24 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
 
 /** The number of open decisions on the board (the sidebar count). */
 export function useOpenDecisionCount(ctx: unknown, resourceId: string | null | undefined): number {
-  const [count, setCount] = useState(0);
+  return useDecisionCounts(ctx, resourceId).open;
+}
+
+/** Open and answered (closed) decisions of the board, read again on every board change. */
+export function useDecisionCounts(ctx: unknown, resourceId: string | null | undefined): { open: number; closed: number } {
+  const [counts, setCounts] = useState({ open: 0, closed: 0 });
   const seq = useRef(0);
   const reload = useCallback(() => {
     const mine = ++seq.current;
-    listDecisions(ctx, "open", { limit: 1 }).then((page) => { if (mine === seq.current) setCount(page.total ?? page.items.length); }).catch(() => {});
+    Promise.all([listDecisions(ctx, "open", { limit: 1 }), listDecisions(ctx, "closed", { limit: 1 })])
+      .then(([open, closed]) => {
+        if (mine === seq.current) setCounts({ open: open.total ?? open.items.length, closed: closed.total ?? closed.items.length });
+      })
+      .catch(() => {});
   }, [ctx]);
   useEffect(() => { reload(); }, [reload, resourceId]);
   useBoardChanges(ctx, resourceId, reload);
-  return count;
+  return counts;
 }
 
 /** "Claude Code" for an agent, the account's name or "You" for the person. */
