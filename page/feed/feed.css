@@ -81,3 +81,14 @@
 .comp-task-feed__virtual { position: relative; width: 100%; }
 .comp-task-feed__vrow { position: absolute; top: 0; left: 0; width: 100%; display: flow-root; }
 .comp-task-feed__back-to-top { position: absolute; right: 16px; bottom: 16px; z-index: 30; border-radius: 9999px; background: var(--background); box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+
+/* New items at the top (owner, 2026-12-21): the rows below slide down, the new one fades in from
+   above and glows blue for two seconds. */
+.comp-task-feed--sliding .comp-task-feed__vrow { transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.comp-task-feed__entry.is-arriving { animation: comp-task-feed-arrive 320ms cubic-bezier(0.2, 0.8, 0.2, 1), comp-task-feed-glow 2000ms ease-out; border-radius: 8px; }
+@keyframes comp-task-feed-arrive { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes comp-task-feed-glow { from { background: color-mix(in srgb, #3b82f6 14%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .comp-task-feed--sliding .comp-task-feed__vrow { transition: none; }
+  .comp-task-feed__entry.is-arriving { animation: comp-task-feed-glow 2000ms ease-out; }
+}

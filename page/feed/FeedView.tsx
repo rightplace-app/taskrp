@@ -33,6 +33,9 @@ const LOAD_AHEAD_ROWS = 8;
 /** How far down the Feed must be before the back-to-top arrow shows. */
 const BACK_TO_TOP_AFTER_PX = 240;
 const SAVE_PLACE_MS = 300;
+/** A new item at the top slides in, and its blue glow fades over this long (owner, 2026-12-21, option B). */
+const ARRIVE_GLOW_MS = 2000;
+const ARRIVE_SLIDE_MS = 320;
 
 export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: FeedViewProps) {
   // The filters are view state of this board (UI state, not board data).
@@ -63,6 +66,31 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
     overscan: 6,
   });
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+
+  // New items (owner, 2026-12-21: B and C). At the top they slide in, pushing the rest down, with a
+  // short blue glow; scrolled down, the rows in view stay put and the pill says how many are new.
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(new Set());
+  const [sliding, setSliding] = useState(false);
+  const seenIds = useRef<Set<string> | null>(null);
+  const atTopRef = useRef(true);
+  const anchor = useRef<{ key: string; offset: number } | null>(null);
+  useEffect(() => {
+    if (feed.loading) return;
+    const ids = feed.items.map((item) => item.id);
+    if (!seenIds.current) { seenIds.current = new Set(ids); return; }
+    const fresh = ids.filter((id) => !seenIds.current!.has(id));
+    for (const id of ids) seenIds.current.add(id);
+    // Only items that came in at the top (newer than what was shown), not a loaded older page.
+    const top = fresh.filter((id) => ids.indexOf(id) < fresh.length);
+    if (top.length === 0 || !atTopRef.current) return;
+    setArrived((now) => new Set([...now, ...top]));
+    setSliding(true);
+    const slide = setTimeout(() => setSliding(false), ARRIVE_SLIDE_MS + 40);
+    const glow = setTimeout(() => setArrived((now) => { const next = new Set(now); for (const id of top) next.delete(id); return next; }), ARRIVE_GLOW_MS + 100);
+    return () => { clearTimeout(slide); clearTimeout(glow); };
+  }, [feed.items, feed.loading]);
+  // Filters or another board: start over without animating what loads.
+  useEffect(() => { seenIds.current = null; }, [resourceId, filters]);
   const toggleFold = useCallback((id: string) => setUnfolded((open) => {
     const next = new Set(open);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -96,7 +124,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
   }, [ctx, reacted]);
 
   const renderEntry = ({ item, folded, mode }: FeedEntry) => (
-    <div key={item.id} className="comp-task-feed__entry">
+    <div key={item.id} className={`comp-task-feed__entry${arrived.has(item.id) ? " is-arriving" : ""}`}>
       <FeedRow
         item={item}
         ticketPrefix={ticketPrefix}
@@ -156,13 +184,28 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
     if (!el) return;
     const top = el.scrollTop < 8;
     setAtTop(top);
+    atTopRef.current = top;
+    // The row at the top of the view and how far into it: kept in view when new items come in above.
+    const first = virtual.getVirtualItems().find((v) => v.end > el.scrollTop);
+    anchor.current = !top && first ? { key: String(first.key), offset: el.scrollTop - first.start } : null;
     setScrolledDown(el.scrollTop > BACK_TO_TOP_AFTER_PX);
     if (top) feed.markSeenTop();
     if (restored.current) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => { saveTimer.current = null; savePlaceRef.current(); }, SAVE_PLACE_MS);
     }
-  }, [feed]);
+  }, [feed, virtual]);
+  // Scrolled down: new rows above do not move what is being read (option C).
+  useLayoutEffect(() => {
+    const kept = anchor.current;
+    if (atTopRef.current || !kept || !restored.current) return;
+    const index = rows.findIndex((row) => row.key === kept.key);
+    if (index < 0) return;
+    const el = scroller.current;
+    const now = virtual.getVirtualItems().find((v) => v.index === index);
+    const start = now?.start ?? virtual.getOffsetForIndex(index, "start")?.[0];
+    if (el && typeof start === "number" && Math.abs(el.scrollTop - (start + kept.offset)) > 1) el.scrollTop = start + kept.offset;
+  }, [rows, virtual]);
   // Leaving the Feed saves the place at once.
   useEffect(() => () => { if (saveTimer.current) { clearTimeout(saveTimer.current); savePlaceRef.current(); } }, []);
 
@@ -202,7 +245,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
   }, [onOpenItem, ticketPrefix]);
 
   return (
-    <div className="comp-task-feed">
+    <div className={`comp-task-feed${sliding ? " comp-task-feed--sliding" : ""}`}>
       <FeedToolbar state={toolbar ?? EMPTY_FEED_TOOLBAR} onChange={setToolbar} groups={groups} names={names} openTicket={openTicket} />
       <div ref={scroller} className="comp-task-feed__scroll" onScroll={onScroll}>
         {!atTop && feed.newCount > 0 && (
@@ -211,7 +254,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
             className="comp-task-feed__new-pill"
             onClick={() => { scroller.current?.scrollTo({ top: 0 }); feed.markSeenTop(); }}
           >
-            {feed.newCount} new
+            ↑ {feed.newCount} new
           </button>
         )}
         <div className="comp-task-feed__list">
