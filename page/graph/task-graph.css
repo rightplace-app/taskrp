@@ -29,8 +29,8 @@
 .comp-task-graph__node--quiet { border-style: dashed; background: transparent; color: var(--muted-foreground); }
 .comp-task-graph__node--outside { border-style: dashed; }
 .comp-task-graph__node--running { border: 1.5px solid #6366f1; }
-.comp-task-graph__node--done { background: color-mix(in srgb, #10b981 12%, var(--card, var(--background))); border-color: color-mix(in srgb, #10b981 45%, var(--border)); }
-.comp-task-graph__node--done .comp-task-graph__title { color: color-mix(in srgb, #10b981 55%, var(--foreground)); }
+.comp-task-graph__node--done { background: color-mix(in srgb, #10b981 5%, var(--card, var(--background))); border-color: color-mix(in srgb, #10b981 30%, var(--border)); }
+.comp-task-graph__node--done .comp-task-graph__title { color: color-mix(in srgb, #10b981 35%, var(--foreground)); }
 .comp-task-graph__node--failed { background: color-mix(in srgb, var(--destructive) 10%, var(--card, var(--background))); border-color: color-mix(in srgb, var(--destructive) 50%, var(--border)); }
 .comp-task-graph__node--queued { border-style: dashed; border-color: color-mix(in srgb, var(--foreground) 30%, var(--border)); background: transparent; }
 .comp-task-graph__node--queued .comp-task-graph__title { color: var(--muted-foreground); }
