@@ -50,6 +50,9 @@ const kept = new Map<string, { revision: number; draft: Draft; touched: boolean 
 const keptFor = (d: Decision) => { const k = kept.get(d.id); return k && k.revision === d.revision ? k : null; };
 export const forgetDraft = (id: string) => { kept.delete(id); };
 
+/** The cancel reason of a skipped question (the backend and the skill read it). */
+const SKIPPED = "Skipped";
+
 const MESSAGES: Record<string, string> = {
   decision_changed: "The question changed. Read it again and answer.",
   decision_not_open: "This question is closed.",
@@ -116,10 +119,13 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       setBusy(false);
     }
   };
-  const cancel = async () => {
+  const cancel = async (reason?: string) => {
     setBusy(true);
-    try { await cancelDecision(ctx, d.id); forgetDraft(d.id); onDone?.(); } catch (cause) { setError({ code: errorCode(cause), field: null }); } finally { setBusy(false); }
+    setError(null);
+    try { await cancelDecision(ctx, d.id, reason); forgetDraft(d.id); onDone?.(); } catch (cause) { setError({ code: errorCode(cause), field: null }); } finally { setBusy(false); }
   };
+  // Skip: the agent decides itself; a note goes along (skill ask-decision section 4).
+  const skip = () => cancel(draft.note.trim() ? `${SKIPPED}: ${draft.note.trim()}` : SKIPPED);
 
   // Number keys pick an option (the next number focuses Other); ⌘/Ctrl+Enter sends (in a batch, the view does).
   const root = useRef<HTMLElement>(null);
@@ -148,7 +154,9 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const closedLine = d.state === "answered"
     ? <><span className="comp-task-decision__muted">{actorName(d.answeredBy)} answered:</span> {answerSummary(d)}</>
     : d.state === "canceled"
-      ? <><span className="comp-task-decision__muted">Canceled by {actorName(d.canceledBy)}{d.cancelReason ? ":" : ""}</span> {d.cancelReason ?? ""}</>
+      ? d.cancelReason?.startsWith(SKIPPED)
+        ? <><span className="comp-task-decision__muted">Skipped by {actorName(d.canceledBy)}{d.cancelReason.length > SKIPPED.length ? ":" : ""}</span> {d.cancelReason.slice(SKIPPED.length + 2)}</>
+        : <><span className="comp-task-decision__muted">Canceled by {actorName(d.canceledBy)}{d.cancelReason ? ":" : ""}</span> {d.cancelReason ?? ""}</>
       : <span className="comp-task-decision__muted">Expired without an answer</span>;
   const closedAt = d.answeredAt ?? d.canceledAt ?? d.expiresAt ?? d.askedAt;
 
@@ -206,6 +214,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <TextareaAutosize className="comp-task-decision__note" minRows={1} maxRows={10} maxLength={2000} aria-label="Note"
               autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
               value={draft.note} disabled={busy} placeholder="Add a note (optional)" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+            <Button size="lg" variant="ghost" className="comp-task-decision__send" title="Let the agent decide" disabled={busy} onClick={() => void skip()}>Skip</Button>
             <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>
           {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}

@@ -90,7 +90,12 @@ in `rprp agent wait --follow` as `[@rightplace/task] Decision … answered …`.
 - The backend already wrote "answered …" with the person's name to the Log:
   do not comment the answer again. If it changes the plan, post one
   **Result** comment saying what you will do (skill `manage-task-activity`).
-- `canceled` / `expired`: do not guess; report **Blocked** in a comment.
+- `canceled` with a `cancelReason` that starts with `Skipped`: the person leaves
+  this one to you. Go on with your recommended option (follow the words after
+  "Skipped:" if there are any), and say in one **Result** comment what you
+  chose. If the step cannot be undone, spends money, publishes or deletes
+  something, a skip is not permission: leave that part out and say so.
+- Any other `canceled`, and `expired`: do not guess; report **Blocked** in a comment.
 
 ## 5. Change or withdraw
 

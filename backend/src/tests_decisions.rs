@@ -578,3 +578,33 @@ fn the_answer_is_posted_to_the_asking_agents_connection() {
     call("answerDecision", json!({"id": "D2", "revision": 1, "answer": {"text": "x"}, "author": "You", "authorKind": "user"})).unwrap();
     assert_eq!(POSTED.with(|p| p.borrow().len()), 1);
 }
+
+#[test]
+fn a_skip_by_the_person_is_logged_and_told_to_the_agent() {
+    board();
+    POSTED.with(|p| p.borrow_mut().clear());
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    person("page");
+    let long = format!("Skipped: {}", "x".repeat(2000));
+    let d = call("cancelDecision", json!({"id": "D1", "reason": long})).unwrap();
+    assert_eq!((d["state"].as_str(), d["cancelReason"].as_str().map(str::len)), (Some("canceled"), Some(2009)));
+    agent("c1");
+    uuid("D2");
+    ask(json!({"dedupeKey": "two"})).unwrap();
+    person("page");
+    call("cancelDecision", json!({"id": "D2", "reason": "Skipped"})).unwrap();
+    let log = call("listLog", json!({"taskId": "T1"})).unwrap();
+    assert!(log.as_array().unwrap().iter().any(|e| e["action"] == "decision_canceled" && e["message"] == "skipped the question"), "{log}");
+    let posted = POSTED.with(|p| p.borrow().clone());
+    assert_eq!(posted.len(), 2);
+    let text = posted[1]["text"].as_str().unwrap();
+    assert!(text.starts_with("Decision D2 skipped (you decide"), "{text}");
+    // The agent's own withdrawal is not told back to it.
+    agent("c1");
+    uuid("D3");
+    ask(json!({"dedupeKey": "three"})).unwrap();
+    call("cancelDecision", json!({"id": "D3", "reason": "obsolete"})).unwrap();
+    assert_eq!(POSTED.with(|p| p.borrow().len()), 2);
+}

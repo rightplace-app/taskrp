@@ -1995,7 +1995,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Withdraw an open decision that is no longer needed (the asker, or a person). The reason goes to the ticket's Log.",
+      "description": "Withdraw an open decision that is no longer needed (the asker, or a person). The reason goes to the ticket's Log. A reason that starts with \"Skipped\" is the person's Skip: the agent decides itself.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

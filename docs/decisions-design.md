@@ -335,6 +335,9 @@ Answering several at once (owner, 2026-12-21): in the Decisions view a chosen an
 (green edge, "Ready to submit"), and the card's own **Answer** sends just that one; **Submit answers** in the toolbar, or ⌘/Ctrl+Enter, sends them one
 after another. A refused answer stays on its card and does not stop the others. Unsent answers are
 kept while the page is open. The note grows with its text, up to 10 lines.
+**Skip** (owner, 2026-12-21) closes the question and leaves it to the agent: a cancel by the person
+whose reason starts with "Skipped" (then ": " and the note). The Log says "skipped the question" and
+the waiting agent is told, as it is for a person's cancel.
 
 Answer forms: `choice` = clickable rows without radio circles (label, "Recommended" muted, detail; a
 chosen row is tinted with a check, a second click takes it back), Other row with a text
