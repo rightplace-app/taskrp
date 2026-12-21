@@ -1012,7 +1012,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
         <span className="stage-todo__item-attachment shrink-0 ml-1"><AttachmentBadge taskId={task.id} /></span>
         <span className="stage-todo__item-comments shrink-0 ml-1"><CommentBadge taskId={task.id} /></span>
         {typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
-        <OpenTaskButton taskId={task.id} onOpen={onOpen} />
+        <OpenTaskButton taskId={task.id} onOpen={onOpen} floating />
       </div>
     </div>
   );

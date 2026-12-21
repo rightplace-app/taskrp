@@ -35,3 +35,12 @@
 .comp-task-restore:hover {
   background: color-mix(in srgb, var(--foreground) 8%, var(--background));
 }
+
+/* The list view: over the row's bottom-right corner, taking no column of its own. */
+.comp-task-open--float {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  z-index: 2;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--foreground) 12%, transparent);
+}
