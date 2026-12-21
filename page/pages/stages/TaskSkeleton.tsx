@@ -11,9 +11,9 @@ export function useStoredViewMode(ctx: Parameters<typeof getAppletUiState>[0] & 
   const [mode, setMode] = useState<TaskViewMode | null>(null);
   useEffect(() => {
     let current = true;
-    getAppletUiState<string>(ctx, viewModeKey(ctx.resourceId), "table")
+    getAppletUiState<string>(ctx, viewModeKey(ctx.resourceId), "list")
       .then((saved) => { if (current) setMode(resolveViewMode(saved)); })
-      .catch(() => { if (current) setMode("table"); });
+      .catch(() => { if (current) setMode("list"); });
     return () => { current = false; };
   }, [ctx]);
   return mode;

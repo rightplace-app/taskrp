@@ -487,8 +487,8 @@ const TABLE_STATUSES: StatusVisual[] = STATUS_OPTIONS.map((option) => ({
 
 // The header's views, in switcher order.
 const VIEW_MODE_OPTIONS: ViewModeOption<TaskViewMode>[] = [
-  { mode: "table", label: "Table", Icon: Table2 },
   { mode: "list", label: "List", Icon: List },
+  { mode: "table", label: "Table", Icon: Table2 },
   { mode: "kanban", label: "Board", Icon: Columns3 },
   { mode: "calendar", label: "Calendar", Icon: Calendar },
   { mode: "gantt", label: "Gantt", Icon: GanttChartSquare },
@@ -2332,10 +2332,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // The detail's tab is one choice for the board, kept across closing and reopening (owner, 2026-12-19).
   const [savedDetailTab, setDetailTab] = useAppletUiState<string>(ctx, `rp:stageDetailTab:${ctx.resourceId}`, "overview");
   const detailTab = DETAIL_TABS.includes(savedDetailTab) ? savedDetailTab : "overview";
-  const [savedViewMode, setBoardViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, viewModeKey(ctx.resourceId), "table");
+  const [savedViewMode, setBoardViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, viewModeKey(ctx.resourceId), "list");
   // A group with no view of its own opens in the board's last choice (also what the loading skeleton shows).
   const [groupViewMode, setGroupViewMode] = useAppletUiState<TaskViewMode | null>(ctx, groupScopedKey(viewModeKey(ctx.resourceId), viewGroup), null);
-  // The Table is the default. A saved "todo" is the old List view's name and default value, so it counts as no choice (resolveViewMode); List is stored as "list".
+  // List is the default (resolveViewMode).
   const stageViewMode = resolveViewMode(groupViewMode ?? savedViewMode);
   // Table and List: one section per status or all together, per group and view. The List splits by default, the Table not.
   const [splitByStatus, setSplitByStatus] = useAppletUiState<boolean>(ctx, `${groupScopedKey(`rp:stageStatusSplit:${ctx.resourceId}`, viewGroup)}:${resolveViewMode(groupViewMode ?? savedViewMode)}`, resolveViewMode(groupViewMode ?? savedViewMode) === "list");

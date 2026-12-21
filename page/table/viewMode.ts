@@ -1,16 +1,15 @@
 export type TaskViewMode = "table" | "list" | "kanban" | "graph" | "calendar" | "gantt";
 
 /**
- * The stored view of a board → the view to show. Table is the default.
- * "todo" is the old List view's stored name and also the old default value, so it cannot tell a deliberate List
- * choice from "only List existed": it counts as no choice and opens the Table. A deliberate List choice is stored
- * as "list" (the toolbar's List button writes "list"), a Board choice as "kanban".
+ * The stored view of a board → the view to show. List is the default (owner, 2026-12-21; the Table before).
+ * A view is stored only when the person chose it, so a board or group left on "table" stays there. "todo" is the
+ * old List view's stored name.
  */
 export function resolveViewMode(saved: string | null | undefined): TaskViewMode {
   if (saved === "kanban") return "kanban";
-  if (saved === "list") return "list";
+  if (saved === "table") return "table";
   if (saved === "graph") return "graph";
   if (saved === "calendar") return "calendar";
   if (saved === "gantt") return "gantt";
-  return "table";
+  return "list";
 }
