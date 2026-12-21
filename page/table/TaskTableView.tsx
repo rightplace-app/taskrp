@@ -16,7 +16,7 @@ import { confirmTaskDelete } from "./confirmDelete";
 import { isArchived } from "./archive";
 import { listGroups } from "./groups";
 import { groupStrings } from "./groupStrings";
-import { useCopyContext } from "../compat/copyContext";
+import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import { OpenTaskButton } from "./OpenTaskButton";
 import { RestoreTaskButton } from "./RestoreTaskButton";
 import type { TaskStore } from "./TaskStore";
@@ -94,6 +94,7 @@ export function TaskTableView(props: Props) {
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
   const confirm = useConfirm();
   const { copyTask } = useCopyContext();
+  const contextRecipe = useContextRecipes();
   const { groupStore, groupsState, refreshGroups, setGroupError, groupFor, inGroup } = groups;
   const statusByValue = useMemo(() => new Map(statuses.map((status) => [status.value, status])), [statuses]);
 
@@ -447,7 +448,7 @@ export function TaskTableView(props: Props) {
             rowClassName={(row) => (row.section ? "comp-task-table__row--section" : row.draft ? "comp-task-table__row--draft"
               : selection?.ids.has(row.id) ? "comp-task-table__row--selected"
               : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
-            rowAnchor={(row) => (row.section ? { type: "stage.task-section", label: statusByValue.get(row.section.status)?.label ?? row.section.status } : row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title })}
+            rowAnchor={(row) => (row.section ? { type: "stage.task-section", label: statusByValue.get(row.section.status)?.label ?? row.section.status } : row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title, context: contextRecipe.task({ id: row.id, title: row.title }) })}
             emptyMessage={filtering ? "No tasks match." : "No tasks yet."}
             initialScrollTop={initialScroll?.top} initialScrollLeft={initialScroll?.left} onScrollChange={onScrollChange}
           />

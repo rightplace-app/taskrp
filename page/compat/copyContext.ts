@@ -72,6 +72,21 @@ export const contextLine = (name: string, rpid: string) => `“${name}” (${rpi
 /** The same facts without an rpid, for a host that cannot make one. */
 export const contextText = (input: ContextRequest) => `“${input.title}”\n${input.text}`;
 
+/** The `data-rp-context` value of an item: the same request its "Copy context" makes, so a drag
+ *  onto Agent Chat (or any drop target) gives the same rpid. */
+export function useContextRecipes() {
+  const ctx = useAppletCtx();
+  return useMemo(() => {
+    const board = (): Board => ({ resourceId: ctx.resourceId ?? "", ...(ctx.projectId ? { projectId: ctx.projectId } : {}) });
+    const recipe = ({ kind, title, refs, text, ttlSeconds }: ContextRequest) => JSON.stringify({ kind, title, refs, text, ttlSeconds });
+    return {
+      task: (task: { id: string; title: string }) => recipe(taskContext(board(), task)),
+      group: (id: string, title: string) => recipe(groupContext(board(), { id, title })),
+      pipeline: (id: string, title: string) => recipe(pipelineContext(board(), { id, title })),
+    };
+  }, [ctx]);
+}
+
 export function useCopyContext() {
   const ctx = useAppletCtx();
   const confirm = useConfirm();
