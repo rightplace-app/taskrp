@@ -3868,6 +3868,65 @@
       ]
     },
     {
+      "name": "@rightplace/task.createSubPipeline",
+      "category": "pipelines",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Make a draft sub-pipeline of a step (docs/sub-pipelines-design.md): its steps are the step ticket's open subtasks (or the subtasks named in taskIds). Starting it needs the parent running and starts the parent step; when it is done the parent step passes by itself. Up to 3 levels (sub_pipeline_too_deep); one live sub per step (step_has_sub_pipeline).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stepId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "taskIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "pipelineId",
+          "stepId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.updatePipeline",
       "category": "pipelines",
       "permission": "stage:write",
@@ -4625,6 +4684,7 @@
     "@rightplace/task.groupStatus",
     "@rightplace/task.setOutcomeOptions",
     "@rightplace/task.createPipeline",
+    "@rightplace/task.createSubPipeline",
     "@rightplace/task.updatePipeline",
     "@rightplace/task.startPipeline",
     "@rightplace/task.pausePipeline",
@@ -4896,6 +4956,9 @@
       "requires": [
         {
           "method": "@rightplace/task.createPipeline"
+        },
+        {
+          "method": "@rightplace/task.createSubPipeline"
         },
         {
           "method": "@rightplace/task.updatePipeline"

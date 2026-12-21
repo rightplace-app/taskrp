@@ -97,6 +97,25 @@ canceled. `pausePipeline`, `resumePipeline` and `cancelPipeline` take
 `{"pipelineId":"…"}`; cancel frees its tickets for another pipeline. Ask the
 user before canceling.
 
+## Sub-pipelines
+
+When one step is itself a long piece of work with its own tickets, make it a
+sub-pipeline: its steps are the step ticket's subtasks (add them with
+`addTask` and `"parentId"` first), and the person can open it from the step.
+- `@rightplace/task.createSubPipeline` `{"pipelineId":"…","stepId":"…"}`
+  (optional `"title"`, and `"taskIds"` to take only some subtasks) makes a
+  draft. Refused: `pipeline_empty` (no open subtasks), `step_has_sub_pipeline`
+  (one per step), `sub_pipeline_too_deep` (3 levels at most).
+- `startPipeline` on the sub (its parent must be running, else
+  `parent_not_running`) also starts the parent step.
+- `nextStep` on the parent returns `subPipelineId` with that step: run the
+  sub with the same loop (`nextStep`, `startStep`, `reportStep`, `passStep`
+  on the sub's id).
+- When the sub is done the parent step passes by itself; `passStep` on the
+  parent step is refused `step_has_sub_pipeline` until then. Then go back to
+  `nextStep` on the parent.
+- Canceling, archiving or deleting a pipeline does the same to its subs.
+
 ## Fix a running pipeline
 
 To add, remove or reorder steps of a running pipeline, pause it, change it,

@@ -9,7 +9,7 @@ const PROGRESS_MAX: usize = 500;
 const EVENTS_RETURNED: i64 = 200;
 
 fn pipeline_row(ctx: &Ctx, id: &str) -> Res<Value> {
-    query(ctx, "SELECT id,title,state,created_at,started_at,ended_at,archived_at FROM pipelines WHERE id=?", json!([id]))?
+    query(ctx, "SELECT id,title,state,created_at,started_at,ended_at,archived_at,parent_pipeline_id,parent_step_id FROM pipelines WHERE id=?", json!([id]))?
         .pop()
         .map_or_else(|| fail_with("pipeline_not_found", json!({"pipelineId": id})), Ok)
 }
@@ -20,6 +20,78 @@ fn steps_of(ctx: &Ctx, id: &str) -> Res<Vec<Value>> {
         "SELECT step_id,task_id,title_snapshot,rank,state,attempt,runner,runner_kind,progress,heartbeat_at FROM pipeline_steps WHERE pipeline_id=? ORDER BY rank,step_id",
         json!([id]),
     )
+}
+
+/// Most levels of pipelines, the top one counted (owner decision S3, docs/sub-pipelines-design.md).
+const MAX_DEPTH: usize = 3;
+
+/// Migration 011: a pipeline can be the sub-pipeline of a step of another one (owner decision S4).
+pub const SUB_PIPELINES_MIGRATION: &str =
+    "ALTER TABLE pipelines ADD COLUMN parent_pipeline_id TEXT;\nALTER TABLE pipelines ADD COLUMN parent_step_id TEXT;";
+
+/// 1 for a top-level pipeline, 2 for its sub, and so on.
+fn depth(ctx: &Ctx, id: &str) -> Res<usize> {
+    let mut n = 1;
+    let mut current = pipeline_row(ctx, id)?;
+    while let Some(parent) = current["parent_pipeline_id"].as_str().map(str::to_owned) {
+        n += 1;
+        if n > MAX_DEPTH + 1 {
+            break;
+        }
+        current = pipeline_row(ctx, &parent)?;
+    }
+    Ok(n)
+}
+
+/// The live sub-pipeline of a step: not canceled and not archived.
+fn live_sub(ctx: &Ctx, pipeline: &str, step: &str) -> Res<Option<Value>> {
+    Ok(query(
+        ctx,
+        "SELECT id,title,state FROM pipelines WHERE parent_pipeline_id=? AND parent_step_id=? AND state!='canceled' AND archived_at IS NULL",
+        json!([pipeline, step]),
+    )?
+    .pop())
+}
+
+/// Every pipeline below this one (subs, their subs, ...), nearest first.
+fn descendants(ctx: &Ctx, id: &str) -> Res<Vec<Value>> {
+    let mut out = Vec::new();
+    let mut queue = vec![id.to_owned()];
+    while let Some(parent) = queue.pop() {
+        for row in query(ctx, "SELECT id,state,archived_at FROM pipelines WHERE parent_pipeline_id=?", json!([parent]))? {
+            queue.push(to_js_string(&row["id"]));
+            out.push(row);
+        }
+    }
+    Ok(out)
+}
+
+/// The sub-pipeline summary a parent step shows: progress, and whether a step of it went back.
+fn sub_summary(ctx: &Ctx, sub: &Value) -> Res<Value> {
+    let id = to_js_string(&sub["id"]);
+    let steps = steps_of(ctx, &id)?;
+    let passed = steps.iter().filter(|s| s["state"] == "passed").count();
+    let total = steps.iter().filter(|s| s["state"] != "canceled").count();
+    let failed = steps.iter().any(|s| s["state"] != "passed" && s["attempt"].as_i64().unwrap_or(1) > 1);
+    Ok(json!({"pipelineId": id, "title": sub["title"], "state": sub["state"], "passed": passed, "total": total, "failed": failed}))
+}
+
+/// Direct subtasks of a ticket in the board tree.
+fn children_of(board: &Value, id: &str) -> Vec<String> {
+    fn find<'a>(tasks: &'a Value, id: &str) -> Option<&'a Value> {
+        for t in tasks.as_array().into_iter().flatten() {
+            if t["id"] == id {
+                return Some(t);
+            }
+            if let Some(found) = find(&t["children"], id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    find(&board["tasks"], id)
+        .map(|t| t["children"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(str::to_owned)).collect())
+        .unwrap_or_default()
 }
 
 /// Tasks held by a pipeline that is not canceled, by a step that is not canceled: task id → (pipeline id, title).
@@ -117,6 +189,10 @@ fn shape(ctx: &Ctx, board: &Value, id: &str) -> Res<Value> {
     let now = now_sec();
     // A running step with an open decision waits for the person (never stalled meanwhile).
     let waiting = crate::decisions::open_by_step(ctx, id)?;
+    let mut subs = std::collections::HashMap::new();
+    for sub in query(ctx, "SELECT id,title,state,parent_step_id FROM pipelines WHERE parent_pipeline_id=? AND state!='canceled' AND archived_at IS NULL", json!([id]))? {
+        subs.insert(to_js_string(&sub["parent_step_id"]), sub_summary(ctx, &sub)?);
+    }
     let steps: Vec<Value> = steps_of(ctx, id)?
         .into_iter()
         .map(|s| {
@@ -133,10 +209,12 @@ fn shape(ctx: &Ctx, board: &Value, id: &str) -> Res<Value> {
             json!({"stepId": s["step_id"], "taskId": task, "title": s["title_snapshot"], "rank": s["rank"],
                    "state": derived, "storedState": stored, "attempt": s["attempt"], "runner": s["runner"],
                    "runnerKind": s["runner_kind"], "progress": s["progress"], "heartbeatAt": s["heartbeat_at"],
-                   "readiness": readiness, "decision": decision})
+                   "readiness": readiness, "decision": decision, "sub": subs.get(&to_js_string(&s["step_id"])).cloned()})
         })
         .collect();
     p["waitingCount"] = json!(steps.iter().filter(|s| s["state"] == "waiting").count());
+    p["parentPipelineId"] = p["parent_pipeline_id"].clone();
+    p["parentStepId"] = p["parent_step_id"].clone();
     let events: Vec<Value> = query(
         ctx,
         "SELECT record FROM (SELECT id,record FROM pipeline_events WHERE pipeline_id=? ORDER BY id DESC LIMIT ?) ORDER BY id",
@@ -262,6 +340,63 @@ pub fn create_pipeline(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
+/// `createSubPipeline {pipelineId, stepId, title?, taskIds?}`: a draft sub-pipeline of a step,
+/// made of the step ticket's open subtasks (docs/sub-pipelines-design.md).
+pub fn create_sub_pipeline(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let parent = req_str(&o, "pipelineId")?;
+    let step_id = req_str(&o, "stepId")?;
+    let title = opt_str(&o, "title")?.map(|t| trim(&t).to_owned()).filter(|t| !t.is_empty());
+    let task_ids = ids_param(&o, "taskIds")?;
+    let who = author(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(with_bound_stage(ctx, &rid, |entry, board| {
+        let p = pipeline_row(ctx, &parent)?;
+        require_state(&p, &["draft", "running", "paused"], "pipeline_state_invalid")?;
+        let steps = steps_of(ctx, &parent)?;
+        let s = step(&steps, &step_id)?;
+        if !matches!(s["state"].as_str(), Some("pending" | "running")) {
+            return fail_with("step_not_ready", json!({"state": s["state"]}));
+        }
+        if let Some(sub) = live_sub(ctx, &parent, &step_id)? {
+            return fail_with("step_has_sub_pipeline", json!({"subPipelineId": sub["id"]}));
+        }
+        if depth(ctx, &parent)? >= MAX_DEPTH {
+            return fail_with("sub_pipeline_too_deep", json!({"max": MAX_DEPTH}));
+        }
+        let ticket = to_js_string(&s["task_id"]);
+        let subtasks = children_of(&board, &ticket);
+        for t in &task_ids {
+            if !subtasks.contains(t) {
+                return fail_with("task_not_found", json!({"taskId": t}));
+            }
+        }
+        let wanted = if task_ids.is_empty() { subtasks } else { task_ids.clone() };
+        let ids: Vec<String> = relations::nodes(&board["tasks"])
+            .into_iter()
+            .filter(|n| wanted.contains(&n.id) && !n.archived && !finished(&n.status))
+            .map(|n| n.id)
+            .collect();
+        if ids.is_empty() {
+            return fail("pipeline_empty");
+        }
+        check_free(ctx, &ids, None)?;
+        let order = relations::proposal_order(&board["tasks"], &load_relations(ctx)?, &ids);
+        let id = new_uuid();
+        let title = title.unwrap_or_else(|| title_of(&board, &ticket));
+        let mut writes = vec![db::stmt(
+            "INSERT INTO pipelines(id,title,state,created_at,parent_pipeline_id,parent_step_id) VALUES(?,?,'draft',?,?,?)",
+            json!([id, title, now_sec(), parent, step_id]),
+        )];
+        writes.extend(step_writes(&id, &board, &order));
+        writes.push(event(ctx, &id, record("created", &who, json!({"steps": order.len(), "parentPipelineId": parent, "parentStepId": step_id})))?);
+        writes.push(event(ctx, &parent, record("sub_pipeline_created", &who, json!({"stepId": step_id, "subPipelineId": id})))?);
+        db::commit_with(ctx, entry, writes, None)?;
+        shape(ctx, &board, &id)
+    })?)
+}
+
 pub fn update_pipeline(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -305,6 +440,9 @@ pub fn update_pipeline(ctx: &Ctx, params: Value) -> R {
             let added: Vec<&String> = order.iter().filter(|t| !before.contains(t)).collect();
             for s in &existing {
                 if removed.contains(&&to_js_string(&s["task_id"])) {
+                    if let Some(sub) = live_sub(ctx, &id, &to_js_string(&s["step_id"]))? {
+                        return fail_with("step_has_sub_pipeline", json!({"subPipelineId": sub["id"], "taskId": s["task_id"]}));
+                    }
                     // Only a pending step gets here: removing it releases its ticket.
                     writes.push(db::stmt("DELETE FROM pipeline_steps WHERE pipeline_id=? AND step_id=?", json!([id, s["step_id"]])));
                 }
@@ -357,6 +495,30 @@ fn transition(ctx: &Ctx, params: Value, from: &[&str], to: &str, kind: &str) -> 
         let p = pipeline_row(ctx, &id)?;
         require_state(&p, from, "pipeline_state_invalid")?;
         let now = now_sec();
+        let mut parent_writes = Vec::new();
+        if to == "running" {
+            if let (Some(parent), Some(parent_step)) = (p["parent_pipeline_id"].as_str(), p["parent_step_id"].as_str()) {
+                // A sub runs inside its parent's running step (owner decision S2).
+                require_state(&pipeline_row(ctx, parent)?, &["running"], "parent_not_running")?;
+                let parent_steps = steps_of(ctx, parent)?;
+                let ps = step(&parent_steps, parent_step)?;
+                if ps["state"] == "pending" {
+                    let task = to_js_string(&ps["task_id"]);
+                    parent_writes.push(db::stmt(
+                        "UPDATE pipeline_steps SET state='running',runner=?,runner_kind=?,progress=NULL,heartbeat_at=? WHERE pipeline_id=? AND step_id=?",
+                        json!([who.name, who.kind, now, parent, parent_step]),
+                    ));
+                    parent_writes.push(db::stmt(
+                        "UPDATE tasks SET status='in-progress',outcome=NULL,updated_at=? WHERE id=? AND status NOT IN ('done','canceled')",
+                        json!([now, task]),
+                    ));
+                    if !matches!(relations::nodes(&board["tasks"]).iter().find(|n| n.id == task).map(|n| n.status.as_str()), Some("done" | "canceled")) {
+                        parent_writes.extend(status_log(ctx, &board, &task, "in-progress", None, &who)?);
+                    }
+                    parent_writes.push(event(ctx, parent, record("step_started", &who, json!({"stepId": parent_step, "subPipelineId": id})))?);
+                }
+            }
+        }
         let mut writes = vec![match to {
             "running" if p["started_at"].is_null() => {
                 db::stmt("UPDATE pipelines SET state='running',started_at=? WHERE id=?", json!([now, id]))
@@ -373,7 +535,18 @@ fn transition(ctx: &Ctx, params: Value, from: &[&str], to: &str, kind: &str) -> 
             // Their open decisions are no longer needed.
             let actor = json!({"kind": who.kind, "name": who.name});
             writes.extend(crate::decisions::cancel_linked(ctx, &id, None, &actor, "pipeline canceled")?);
+            // Its unfinished sub-pipelines are canceled with it.
+            for sub in descendants(ctx, &id)? {
+                if matches!(sub["state"].as_str(), Some("draft" | "running" | "paused")) {
+                    let sid = to_js_string(&sub["id"]);
+                    writes.push(db::stmt("UPDATE pipelines SET state='canceled',ended_at=? WHERE id=?", json!([now, sid])));
+                    writes.push(db::stmt("UPDATE pipeline_steps SET state='canceled' WHERE pipeline_id=? AND state!='passed'", json!([sid])));
+                    writes.extend(crate::decisions::cancel_linked(ctx, &sid, None, &actor, "parent pipeline canceled")?);
+                    writes.push(event(ctx, &sid, record("canceled", &who, json!({"byParent": id})))?);
+                }
+            }
         }
+        writes.extend(parent_writes);
         writes.push(event(ctx, &id, record(kind, &who, json!({})))?);
         db::commit_with(ctx, entry, writes, None)?;
         shape(ctx, &board, &id)
@@ -422,8 +595,12 @@ fn set_archived(ctx: &Ctx, params: Value, archive: bool) -> R {
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |entry, board| {
         let p = pipeline_row(ctx, &id)?;
+        let subs = descendants(ctx, &id)?;
         if archive {
             require_idle(&p)?;
+            for sub in &subs {
+                require_idle(sub)?;
+            }
         } else if p["state"] != "canceled" {
             let held: Vec<String> = steps_of(ctx, &id)?
                 .iter()
@@ -435,10 +612,15 @@ fn set_archived(ctx: &Ctx, params: Value, archive: bool) -> R {
         if p["archived_at"].is_null() != archive {
             return shape(ctx, &board, &id);
         }
-        let writes = vec![
-            db::stmt("UPDATE pipelines SET archived_at=? WHERE id=?", json!([if archive { json!(now_sec()) } else { Value::Null }, id])),
+        let stamp = if archive { json!(now_sec()) } else { Value::Null };
+        let mut writes = vec![
+            db::stmt("UPDATE pipelines SET archived_at=? WHERE id=?", json!([stamp, id])),
             event(ctx, &id, record(if archive { "archived" } else { "restored" }, &who, json!({})))?,
         ];
+        // Its sub-pipelines go and come back with it.
+        for sub in &subs {
+            writes.push(db::stmt("UPDATE pipelines SET archived_at=? WHERE id=?", json!([stamp, sub["id"]])));
+        }
         db::commit_with(ctx, entry, writes, None)?;
         shape(ctx, &board, &id)
     })?)
@@ -453,16 +635,17 @@ pub fn delete_pipeline(ctx: &Ctx, params: Value) -> R {
     Ok(with_bound_stage(ctx, &rid, |entry, _| {
         let p = pipeline_row(ctx, &id)?;
         require_idle(&p)?;
-        db::commit_with(
-            ctx,
-            entry,
-            vec![
-                db::stmt("DELETE FROM pipeline_events WHERE pipeline_id=?", json!([id])),
-                db::stmt("DELETE FROM pipeline_steps WHERE pipeline_id=?", json!([id])),
-                db::stmt("DELETE FROM pipelines WHERE id=?", json!([id])),
-            ],
-            None,
-        )?;
+        let subs = descendants(ctx, &id)?;
+        for sub in &subs {
+            require_idle(sub)?;
+        }
+        let mut writes = Vec::new();
+        for pid in std::iter::once(json!(id)).chain(subs.iter().map(|s| s["id"].clone())) {
+            writes.push(db::stmt("DELETE FROM pipeline_events WHERE pipeline_id=?", json!([pid])));
+            writes.push(db::stmt("DELETE FROM pipeline_steps WHERE pipeline_id=?", json!([pid])));
+            writes.push(db::stmt("DELETE FROM pipelines WHERE id=?", json!([pid])));
+        }
+        db::commit_with(ctx, entry, writes, None)?;
         Ok(json!({"deleted": id}))
     })?)
 }
@@ -472,9 +655,23 @@ pub fn list_pipelines(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
-        let rows = query(ctx, &format!("SELECT id,title,state,created_at,started_at,ended_at,archived_at FROM pipelines ORDER BY {}", crate::order::PIPELINE_ORDER), json!([]))?;
+        let rows = query(ctx, &format!("SELECT id,title,state,created_at,started_at,ended_at,archived_at,parent_pipeline_id,parent_step_id FROM pipelines ORDER BY {}", crate::order::PIPELINE_ORDER), json!([]))?;
+        let parents: std::collections::HashMap<String, String> = rows
+            .iter()
+            .filter_map(|r| r["parent_pipeline_id"].as_str().map(|p| (to_js_string(&r["id"]), p.to_owned())))
+            .collect();
         let mut out = Vec::new();
         for mut p in rows {
+            let mut level = 1;
+            let mut at = to_js_string(&p["id"]);
+            while let Some(up) = parents.get(&at) {
+                level += 1;
+                at = up.clone();
+                if level > MAX_DEPTH + 1 {
+                    break;
+                }
+            }
+            p["depth"] = json!(level);
             let steps = steps_of(ctx, &to_js_string(&p["id"]))?;
             let passed = steps.iter().filter(|s| s["state"] == "passed").count();
             let current = steps.iter().find(|s| s["state"] == "running").or_else(|| steps.iter().find(|s| s["state"] == "pending"));
@@ -514,15 +711,23 @@ pub fn next_step(ctx: &Ctx, params: Value) -> R {
             return Ok(json!({"state": p["state"]}));
         }
         let steps = p["steps"].as_array().cloned().unwrap_or_default();
+        // A step with a live sub-pipeline is worked inside that sub: its id comes with the step.
+        let with_sub = |s: &Value| {
+            let mut out = json!({"state": "running", "step": s});
+            if let Some(sub) = s["sub"]["pipelineId"].as_str() {
+                out["subPipelineId"] = json!(sub);
+            }
+            out
+        };
         if let Some(s) = steps.iter().find(|s| s["storedState"] == "running") {
-            return Ok(json!({"state": "running", "step": s}));
+            return Ok(with_sub(s));
         }
         let open: Vec<&Value> = steps.iter().filter(|s| s["state"] == "pending").collect();
         if open.is_empty() {
             return Ok(json!({"state": "running", "done": true}));
         }
         if let Some(s) = open.iter().find(|s| matches!(s["readiness"]["state"].as_str(), Some("ready" | "finished"))) {
-            return Ok(json!({"state": "running", "step": s}));
+            return Ok(with_sub(s));
         }
         Ok(json!({"state": "running", "waitingOn": open.iter().map(|s| json!({"stepId": s["stepId"], "taskId": s["taskId"], "readiness": s["readiness"]})).collect::<Vec<_>>()}))
     })?)
@@ -640,6 +845,9 @@ pub fn pass_step(ctx: &Ctx, params: Value) -> R {
     c.rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &c.rid, |entry, mut board| {
         let s = running_step(ctx, &c)?;
+        if let Some(sub) = live_sub(ctx, &c.pipeline, &c.step)?.filter(|sub| sub["state"] != "done") {
+            return fail_with("step_has_sub_pipeline", json!({"subPipelineId": sub["id"]}));
+        }
         let task = to_js_string(&s["task_id"]);
         let stored = relations::nodes(&board["tasks"]).into_iter().find(|n| n.id == task).and_then(|n| n.outcome);
         let outcome = resolve_outcome(
@@ -655,21 +863,44 @@ pub fn pass_step(ctx: &Ctx, params: Value) -> R {
             event(ctx, &c.pipeline, record("step_passed", &c.who, json!({"stepId": c.step, "outcome": outcome})))?,
         ];
         writes.extend(status_log(ctx, &board, &task, "done", outcome.as_deref(), &c.who)?);
-        // Done when every other step is passed, canceled or skipped once this one passed.
         set_in_tree(&mut board["tasks"], &task, "done", outcome.as_deref());
-        let ready = relations::readiness(&board["tasks"], &load_relations(ctx)?);
-        let all_done = steps_of(ctx, &c.pipeline)?.iter().all(|x| {
-            x["step_id"] == c.step.as_str()
-                || matches!(x["state"].as_str(), Some("passed" | "canceled"))
-                || (x["state"] == "pending" && ready.get(&to_js_string(&x["task_id"])).is_some_and(|r| r["state"] == "skipped"))
-        });
-        if all_done {
-            writes.push(db::stmt("UPDATE pipelines SET state='done',ended_at=? WHERE id=?", json!([now, c.pipeline])));
-            writes.push(event_at(ctx, &c.pipeline, record("done", &c.who, json!({})), 1)?);
-        }
+        finish_up(ctx, &mut board, &c.pipeline, &c.step, &c.who, now, &mut writes)?;
         db::commit_with(ctx, entry, writes, None)?;
         shape(ctx, &board, &c.pipeline)
     })?)
+}
+
+/// After `step` of `pipeline` passed: the pipeline is done when every other step is passed,
+/// canceled or skipped; a done sub-pipeline then passes its parent step, up the chain (S2).
+fn finish_up(ctx: &Ctx, board: &mut Value, pipeline: &str, step: &str, who: &Author, now: i64, writes: &mut Vec<Value>) -> Res<()> {
+    let ready = relations::readiness(&board["tasks"], &load_relations(ctx)?);
+    let all_done = steps_of(ctx, pipeline)?.iter().all(|x| {
+        x["step_id"] == step
+            || matches!(x["state"].as_str(), Some("passed" | "canceled"))
+            || (x["state"] == "pending" && ready.get(&to_js_string(&x["task_id"])).is_some_and(|r| r["state"] == "skipped"))
+    });
+    if !all_done {
+        return Ok(());
+    }
+    writes.push(db::stmt("UPDATE pipelines SET state='done',ended_at=? WHERE id=?", json!([now, pipeline])));
+    writes.push(event_at(ctx, pipeline, record("done", who, json!({})), 1)?);
+    let p = pipeline_row(ctx, pipeline)?;
+    let (Some(parent), Some(parent_step)) = (p["parent_pipeline_id"].as_str(), p["parent_step_id"].as_str()) else {
+        return Ok(());
+    };
+    let parent_steps = steps_of(ctx, parent)?;
+    let Ok(ps) = self::step(&parent_steps, parent_step) else { return Ok(()) };
+    if !matches!(ps["state"].as_str(), Some("pending" | "running")) {
+        return Ok(());
+    }
+    let task = to_js_string(&ps["task_id"]);
+    let outcome = relations::nodes(&board["tasks"]).into_iter().find(|n| n.id == task).and_then(|n| n.outcome);
+    writes.push(db::stmt("UPDATE pipeline_steps SET state='passed',heartbeat_at=? WHERE pipeline_id=? AND step_id=?", json!([now, parent, parent_step])));
+    writes.push(db::stmt("UPDATE tasks SET status='done',updated_at=? WHERE id=?", json!([now, task])));
+    writes.extend(status_log(ctx, board, &task, "done", outcome.as_deref(), who)?);
+    writes.push(event(ctx, parent, record("step_passed", who, json!({"stepId": parent_step, "subPipelineId": pipeline})))?);
+    set_in_tree(&mut board["tasks"], &task, "done", outcome.as_deref());
+    finish_up(ctx, board, parent, parent_step, who, now, writes)
 }
 
 /// The failed step and every step from `backToStepId` up to it return to pending with one more

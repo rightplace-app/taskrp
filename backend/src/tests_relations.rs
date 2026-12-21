@@ -487,3 +487,85 @@ fn a_running_step_of_a_paused_pipeline_is_reopened_and_moved() {
     pipeline_call("resumePipeline", json!({"pipelineId":"p1"}));
     assert_eq!(pipeline_call("nextStep", json!({"pipelineId":"p1"}))["step"]["taskId"], "n");
 }
+
+#[test]
+fn a_sub_pipeline_runs_inside_its_parent_step() {
+    let _db = board();
+    for id in ["a", "b", "z"] {
+        add(id, json!({}));
+    }
+    for (id, parent) in [("b1", "b"), ("b2", "b"), ("b3", "b"), ("z1", "z")] {
+        add(id, json!({"parentId": parent}));
+    }
+    call("updateTask", json!({"taskId":"b3","input":{"status":"done"}})).unwrap();
+    uuid("p1");
+    call("createPipeline", json!({"title":"Run","taskIds":["a","b"]})).unwrap();
+    // Only a step's own open subtasks; a ticket elsewhere is refused.
+    assert!(code(call("createSubPipeline", json!({"pipelineId":"p1","stepId":"b","taskIds":["z1"]}))).contains("task_not_found"));
+    assert!(code(call("createSubPipeline", json!({"pipelineId":"p1","stepId":"a"}))).contains("pipeline_empty"), "a has no subtasks");
+    uuid("s1");
+    let sub = pipeline_call("createSubPipeline", json!({"pipelineId":"p1","stepId":"b","author":"Claude Code"}));
+    assert_eq!(step_ids(&sub), ["b1", "b2"], "the done subtask is left out");
+    assert_eq!((sub["state"].as_str(), sub["parentPipelineId"].as_str(), sub["parentStepId"].as_str()), (Some("draft"), Some("p1"), Some("b")));
+    assert_eq!(sub["title"], "b");
+    assert!(code(call("createSubPipeline", json!({"pipelineId":"p1","stepId":"b"}))).contains("step_has_sub_pipeline"));
+    let parent = pipeline_call("getPipeline", json!({"pipelineId":"p1"}));
+    assert_eq!(parent["steps"][1]["sub"]["pipelineId"], "s1");
+    assert_eq!((parent["steps"][1]["sub"]["passed"].as_i64(), parent["steps"][1]["sub"]["total"].as_i64()), (Some(0), Some(2)));
+    let listed = pipeline_call("listPipelines", json!({}));
+    let row = listed.as_array().unwrap().iter().find(|p| p["id"] == "s1").unwrap().clone();
+    assert_eq!((row["depth"].as_i64(), row["parent_step_id"].as_str()), (Some(2), Some("b")));
+
+    // The sub starts only inside a running parent, and starts the parent step.
+    assert!(code(call("startPipeline", json!({"pipelineId":"s1"}))).contains("parent_not_running"));
+    pipeline_call("startPipeline", json!({"pipelineId":"p1"}));
+    pipeline_call("startStep", json!({"pipelineId":"p1","stepId":"a"}));
+    pipeline_call("passStep", json!({"pipelineId":"p1","stepId":"a"}));
+    assert_eq!(pipeline_call("nextStep", json!({"pipelineId":"p1"}))["subPipelineId"], "s1");
+    pipeline_call("startPipeline", json!({"pipelineId":"s1","author":"Claude Code"}));
+    let parent = pipeline_call("getPipeline", json!({"pipelineId":"p1"}));
+    assert_eq!((parent["steps"][1]["state"].as_str(), parent["steps"][1]["runner"].as_str()), (Some("running"), Some("Claude Code")));
+    assert_eq!(status("b"), "in-progress");
+    // The parent step is passed by its sub, never by hand.
+    assert!(code(call("passStep", json!({"pipelineId":"p1","stepId":"b"}))).contains("step_has_sub_pipeline"));
+    // A sub step that goes back shows on the parent step.
+    pipeline_call("startStep", json!({"pipelineId":"s1","stepId":"b1"}));
+    pipeline_call("failStep", json!({"pipelineId":"s1","stepId":"b1","backToStepId":"b1","reason":"tests fail"}));
+    assert_eq!(pipeline_call("getPipeline", json!({"pipelineId":"p1"}))["steps"][1]["sub"]["failed"], true);
+    for s in ["b1", "b2"] {
+        pipeline_call("startStep", json!({"pipelineId":"s1","stepId":s}));
+        pipeline_call("passStep", json!({"pipelineId":"s1","stepId":s}));
+    }
+    // The sub is done, so the parent step passed and the parent is done too.
+    assert_eq!(pipeline_call("getPipeline", json!({"pipelineId":"s1"}))["state"], "done");
+    let parent = pipeline_call("getPipeline", json!({"pipelineId":"p1"}));
+    assert_eq!((parent["state"].as_str(), parent["steps"][1]["state"].as_str()), (Some("done"), Some("passed")));
+    assert_eq!(status("b"), "done");
+    let kinds: Vec<String> = parent["events"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap_or_default().to_owned()).collect();
+    assert!(kinds.ends_with(&["step_passed".to_owned(), "done".to_owned()]), "{kinds:?}");
+}
+
+#[test]
+fn sub_pipelines_are_three_levels_deep_and_go_with_their_parent() {
+    let _db = board();
+    add("a", json!({}));
+    add("a1", json!({"parentId":"a"}));
+    add("a11", json!({"parentId":"a1"}));
+    add("a111", json!({"parentId":"a11"}));
+    uuid("p1");
+    call("createPipeline", json!({"title":"Top","taskIds":["a"]})).unwrap();
+    uuid("s1");
+    pipeline_call("createSubPipeline", json!({"pipelineId":"p1","stepId":"a"}));
+    uuid("s2");
+    pipeline_call("createSubPipeline", json!({"pipelineId":"s1","stepId":"a1"}));
+    assert!(code(call("createSubPipeline", json!({"pipelineId":"s2","stepId":"a11"}))).contains("sub_pipeline_too_deep"));
+    // A step with a live sub is not removed from its pipeline.
+    assert!(code(call("updatePipeline", json!({"pipelineId":"s1","stepTaskIds":[]}))).contains("pipeline_empty"));
+    // Canceling the top cancels the subs; archive and delete take them along.
+    pipeline_call("cancelPipeline", json!({"pipelineId":"p1"}));
+    assert_eq!(pipeline_call("getPipeline", json!({"pipelineId":"s2"}))["state"], "canceled");
+    pipeline_call("archivePipeline", json!({"pipelineId":"p1"}));
+    assert!(!pipeline_call("getPipeline", json!({"pipelineId":"s1"}))["archived_at"].is_null());
+    pipeline_call("deletePipeline", json!({"pipelineId":"p1"}));
+    assert!(code(call("getPipeline", json!({"pipelineId":"s2"}))).contains("pipeline_not_found"));
+}

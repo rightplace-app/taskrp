@@ -25,7 +25,7 @@ use order::{reorder_groups, reorder_pipelines};
 mod pipelines;
 mod relations;
 use pipelines::{
-    archive_pipeline, cancel_pipeline, create_pipeline, delete_pipeline, restore_pipeline, fail_step, reopen_step, get_pipeline, list_pipelines, next_step, pass_step, pause_pipeline, report_step,
+    archive_pipeline, cancel_pipeline, create_pipeline, create_sub_pipeline, delete_pipeline, restore_pipeline, fail_step, reopen_step, get_pipeline, list_pipelines, next_step, pass_step, pause_pipeline, report_step,
     resume_pipeline, start_pipeline, start_step, update_pipeline,
 };
 use dates::list_scheduled;
@@ -100,6 +100,7 @@ rp_applet_guest::methods! {
     groupStatus => group_status,
     setOutcomeOptions => set_outcome_options,
     createPipeline => create_pipeline,
+    createSubPipeline => create_sub_pipeline,
     updatePipeline => update_pipeline,
     startPipeline => start_pipeline,
     pausePipeline => pause_pipeline,
