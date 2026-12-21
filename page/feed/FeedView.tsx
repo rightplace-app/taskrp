@@ -11,6 +11,7 @@ import { FeedRow } from "./FeedRow";
 import { ticketKey } from "./feedText";
 import { estimateRowHeight, feedRows, type FeedPlace } from "./feedRows";
 import { groupFeed, sweepText, type FeedEntry } from "./groupFeed";
+import { FeedSkeleton } from "./FeedSkeleton";
 import { useFeed } from "./useFeed";
 import { FeedReply, replyQuote } from "./FeedReply";
 import { FeedReactions, toggled } from "./FeedReactions";
@@ -259,6 +260,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
         )}
         <div className="comp-task-feed__list">
           {feed.error != null && <div className="comp-task-feed__error" role="alert">Could not load the Feed: {String(feed.error)}</div>}
+          {feed.loading && feed.items.length === 0 && feed.error == null && <FeedSkeleton />}
           {!feed.loading && feed.items.length === 0 && feed.error == null && hasFilters(toolbar ?? EMPTY_FEED_TOOLBAR) && (
             <div className="comp-task-feed__empty">
               <div className="comp-task-feed__empty-title">No activity matches these filters</div>
@@ -283,7 +285,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
               );
             })}
           </div>
-          {feed.loadingMore && <div className="comp-task-feed__loading">Loading…</div>}
+          {feed.loadingMore && <FeedSkeleton more />}
         </div>
       </div>
       {scrolledDown && (

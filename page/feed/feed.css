@@ -12,9 +12,8 @@
 .comp-task-feed__time { margin-left: auto; white-space: nowrap; flex: none; }
 .comp-task-feed__empty { padding: 48px 0; text-align: center; }
 .comp-task-feed__empty-title { font-weight: 600; }
-.comp-task-feed__empty-text, .comp-task-feed__error, .comp-task-feed__loading { color: var(--muted-foreground); }
+.comp-task-feed__empty-text, .comp-task-feed__error { color: var(--muted-foreground); }
 .comp-task-feed__error { padding: 12px 0; }
-.comp-task-feed__loading { padding: 12px 0; text-align: center; }
 
 /* Comment: a card. Avatar column 28px + 12px gap; the text column starts at 40px. */
 .comp-task-feed__comment { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; margin: 20px 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 12px; background: var(--background); }
@@ -92,3 +91,11 @@
   .comp-task-feed--sliding .comp-task-feed__vrow { transition: none; }
   .comp-task-feed__entry.is-arriving { animation: comp-task-feed-glow 2000ms ease-out; }
 }
+
+/* Loading placeholder (FeedSkeleton): the bars and their shimmer come from task-skeleton.css. */
+.comp-task-feed-skeleton__avatar { grid-row: 1 / span 2; width: 28px; height: 28px; }
+.comp-task-feed-skeleton__head { display: flex; align-items: center; gap: 6px; height: 16px; }
+.comp-task-feed-skeleton__time { display: inline-flex; margin-left: auto; }
+.comp-task-feed-skeleton__ticket { display: flex; align-items: center; height: 14px; }
+.comp-task-feed-skeleton__body { display: flex; flex-direction: column; gap: 9px; }
+.comp-task-feed-skeleton__line { display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 16px; }
