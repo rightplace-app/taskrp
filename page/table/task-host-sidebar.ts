@@ -67,7 +67,7 @@ export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: R
   const add = (row: PipelineSidebarRow, level: number) => {
     const children = childrenOf.get(row.id) ?? [];
     const running = row.state === "running";
-    const meta = [`${row.passedCount}/${row.stepCount}`, ...(running && typeof row.quietSec === "number" ? [agoText(row.quietSec)] : [])].join(" · ");
+    const meta = `${row.passedCount}/${row.stepCount}`;
     out.push({
       id: row.id,
       label: row.title,
@@ -75,6 +75,9 @@ export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: R
       ...(running ? { iconTone: runningTone(row) } : {}),
       ...(row.problem ? { badges: [{ text: row.problem, tone: "amber" as const }] } : {}),
       description: meta,
+      // The last update at the right end of the second line; the name shimmers while an agent is on it (under 10 minutes quiet).
+      ...(running && typeof row.quietSec === "number" ? { trailing: agoText(row.quietSec) } : {}),
+      ...(running && !row.problem && (row.quietSec ?? 0) < 600 ? { shimmer: true } : {}),
       progress: { value: row.passedCount, max: Math.max(1, row.stepCount), style: "bar" },
       ...(level > 0 ? { indent: Math.min(level, 4) } : {}),
       ...(children.length > 0 ? { toggle: open.has(row.id) ? "open" as const : "closed" as const } : {}),
@@ -143,6 +146,8 @@ export interface GroupSidebarInput {
   selected: string;
   /** Whether the store offers groups. */
   canAdd: boolean;
+  /** The host draws `unread` (sidebarFeatures itemUnread); else the Feed's dot is a small blue badge. */
+  unreadDot?: boolean;
   renamingId: string | null;
   error: string | null;
   /** The Groups tree with its folders (`useSidebarFolders` over `groupSidebarItems`); absent = the groups as a flat list. */
@@ -170,7 +175,8 @@ function ringOf(item: GroupSidebarInput["items"][number]) {
 const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
   if (isView(item.id)) {
     // The Feed is a stream, not a set of tasks: no count.
-    if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { badges: [{ text: "•", tone: "blue" as const, title: "New since you last looked" }] } : {}) };
+    // The Core's unread dot (sidebarFeatures itemUnread); an older host ignores it.
+    if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { unread: true } : {}) };
     // Decisions: the open count, none when nothing waits for an answer.
     if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { trailing: String(item.count) } : item.note ? { trailing: item.note } : {}) };
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
@@ -193,13 +199,19 @@ export function groupSidebarItems(items: GroupSidebarInput["items"]): SidebarIte
   return items.filter((item) => !isView(item.id)).map(toItem);
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
+  const viewItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
+    const row = toItem(item);
+    if (unreadDot || !row.unread) return row;
+    const { unread: _dot, ...rest } = row;
+    return { ...rest, badges: [{ text: "•", tone: "blue", title: "New since you last looked" }] };
+  };
   const editing = renamingId ? { blockId: GROUPS_BLOCK, kind: "rename" as const, id: renamingId } : folders?.editing;
   return {
     ...(error ? { notice: { text: error, tone: "attention" } } : {}),
     body: [
-      { type: "list", id: VIEWS_BLOCK, items: views.map(toItem), selected: isView(selected) ? [selected] : [] },
+      { type: "list", id: VIEWS_BLOCK, items: views.map(viewItem), selected: isView(selected) ? [selected] : [] },
       // Layout A: the views, then Pipelines and Groups as sections under thin dividers (a host
       // without "blockDivider" drops the lines and keeps the sections).
       { type: "divider", id: "task-divider-views" },

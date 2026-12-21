@@ -242,6 +242,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     () => buildGroupSidebarModel({
       // One selection in the sidebar: a shown pipeline takes it from the group.
       items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
+      unreadDot: hostFeatures?.includes("itemUnread") === true,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
       ...(pipelines ? { pipelines: {
         rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, loading: pipelines.loading === true,
