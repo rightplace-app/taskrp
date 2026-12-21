@@ -29,6 +29,11 @@
 .comp-task-graph__node--quiet { border-style: dashed; background: transparent; color: var(--muted-foreground); }
 .comp-task-graph__node--outside { border-style: dashed; }
 .comp-task-graph__node--running { border: 1.5px solid #6366f1; }
+.comp-task-graph__node--done { background: color-mix(in srgb, #10b981 12%, var(--card, var(--background))); border-color: color-mix(in srgb, #10b981 45%, var(--border)); }
+.comp-task-graph__node--done .comp-task-graph__title { color: color-mix(in srgb, #10b981 55%, var(--foreground)); }
+.comp-task-graph__node--failed { background: color-mix(in srgb, var(--destructive) 10%, var(--card, var(--background))); border-color: color-mix(in srgb, var(--destructive) 50%, var(--border)); }
+.comp-task-graph__node--queued { border-style: dashed; border-color: color-mix(in srgb, var(--foreground) 30%, var(--border)); background: transparent; }
+.comp-task-graph__node--queued .comp-task-graph__title { color: var(--muted-foreground); }
 .comp-task-graph__node--running.is-stalled { border-color: #f59e0b; }
 .comp-task-graph__title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .comp-task-graph__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -42,6 +47,7 @@
 .comp-task-graph__step--running { background: #6366f1; border-color: #6366f1; color: #fff; }
 .comp-task-graph__step--stalled { background: #f59e0b; border-color: #f59e0b; color: #fff; }
 .comp-task-graph__step--passed { background: #10b981; border-color: #10b981; color: #fff; }
+.comp-task-graph__step--failed { background: var(--destructive); border-color: var(--destructive); color: #fff; }
 .comp-task-graph__attempt { position: absolute; top: 5px; right: 8px; font-size: 11px; color: #b45309; }
 
 /* Groups: a cluster box behind its tickets, or one node in the Groups view. */

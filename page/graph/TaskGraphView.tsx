@@ -129,6 +129,10 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
   const { node, mark, animate, selected, ticket, resourceId } = data;
   const running = !!mark && (mark.state === "running" || mark.state === "stalled");
   const quiet = node.readiness === "skipped" || node.status === "canceled" || mark?.state === "skipped";
+  // Option A (owner, 2026-12-20): finished steps get a green card, queued steps a dashed one, failed a red one.
+  const done = !quiet && (mark ? mark.state === "passed" : node.kind !== "decision" && node.status === "done");
+  const failed = mark?.state === "failed";
+  const queued = !quiet && mark?.state === "pending";
   const StatusIcon = node.kind === "decision" ? Diamond : STATUS_ICON[node.status ?? "todo"] ?? Circle;
   const statusClass = node.kind === "decision" ? "comp-task-graph__decision-mark" : STATUS_CLASS[node.status ?? "todo"] ?? "";
   const PriorityIcon = node.priority && LOUD_PRIORITY.has(node.priority) ? PRIORITY_ICON[node.priority] : null;
@@ -137,6 +141,9 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
     "comp-task-graph__node",
     `comp-task-graph__node--${node.kind}`,
     quiet ? "comp-task-graph__node--quiet" : "",
+    done ? "comp-task-graph__node--done" : "",
+    failed ? "comp-task-graph__node--failed" : "",
+    queued ? "comp-task-graph__node--queued" : "",
     running ? `comp-task-graph__node--running${mark!.state === "stalled" ? " is-stalled" : ""}` : "",
     node.outside ? "comp-task-graph__node--outside" : "",
     node.loose ? "comp-task-graph__node--loose" : "",
