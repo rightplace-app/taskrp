@@ -6,7 +6,7 @@
 //     group ("Tasks"). That read rule is what makes deleting a group safe: nothing is ever deleted.
 //   - The default group cannot be renamed or added. It exists while it holds a task or while there is no other
 //     group (the backend says so in `defaultGroup`); deleting it moves its tasks to the first group.
-import type { SidebarFolderState } from "../compat/sidebarFolders";
+import { applySidebarFolderChange, sidebarFoldersIn, type SidebarFolderChange, type SidebarFolderState } from "../compat/sidebarFolders";
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, DEFAULT_GROUP } from "./buildRows";
 
@@ -32,6 +32,15 @@ export function folderStateOf(state: GroupsState): SidebarFolderState {
     placement: state.placement ?? {},
     folderOrder: {},
   };
+}
+
+/** The state after a change to its folders, as the backend stores it. `newId` names a created folder. */
+export function changeFolders(state: GroupsState, change: SidebarFolderChange, newId?: string): GroupsState {
+  const next = applySidebarFolderChange(folderStateOf(state), change, newId);
+  // As the backend returns them: every folder after its earlier siblings.
+  const ordered = (parentId: string | null): NonNullable<GroupsState["folders"]> =>
+    sidebarFoldersIn(next, parentId).flatMap((folder) => [{ id: folder.id, title: folder.name, parentId }, ...ordered(folder.id)]);
+  return { ...state, folders: ordered(null), placement: next.placement };
 }
 
 export const EMPTY_GROUPS: GroupsState = { groups: [], assignment: {} };

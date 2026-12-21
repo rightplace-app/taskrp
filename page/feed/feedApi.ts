@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useBoardChanges } from "../decisions/decisionsApi";
+import { useBoardChanges } from "../lib/boardChanges";
 // The board's Feed (docs/feed-design.md): one stream of comments, Log entries, pipeline events and
 // progress reports, read with `@rightplace/task.listFeed`.
 import type { TaskActor } from "../lib/taskActivity";
@@ -84,6 +84,6 @@ export function useFeedNewest(ctx: unknown, resourceId: string | null | undefine
     listFeed(ctx, {}, null, 1).then((page) => { if (mine === seq.current) setNewest(page.items[0]?.at ?? 0); }).catch(() => {});
   }, [ctx]);
   useEffect(() => { reload(); }, [reload, resourceId]);
-  useBoardChanges(ctx, resourceId, reload);
+  useBoardChanges(ctx, reload);
   return newest;
 }

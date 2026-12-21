@@ -1,10 +1,12 @@
 // The board's pipelines (plan W6): the list for the sidebar block and the selected pipeline in
-// full. Both are read again whenever the board changes (every pipeline method commits through
-// the board, which sends `@rightplace/task.updated`), so a step an agent passes shows here too.
-import { useCallback, useEffect, useRef, useState } from "react";
+// full. Both are read again whenever the board changes, here or on another device
+// (`lib/boardChanges`), so a step an agent passes shows here too.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
+import { useBoardChanges } from "../lib/boardChanges";
+import { moveRows, oneAtATime, PendingChanges } from "../lib/pendingChanges";
 import type { Pipeline, PipelineSummary } from "./pipelineTypes";
 
 /** The pipeline (not canceled) a ticket is a step of, with its step. */
@@ -29,6 +31,8 @@ export interface PipelinesState {
   loaded: boolean;
   select(id: string | null): void;
   refresh(): Promise<void>;
+  /** Rows dragged before `beforeId` (null: to the end): shown at once, then stored. */
+  reorder(ids: string[], beforeId: string | null): void;
 }
 
 export function usePipelines(): PipelinesState {
@@ -39,37 +43,57 @@ export function usePipelines(): PipelinesState {
   const [details, setDetails] = useState<Map<string, Pipeline>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const sequence = useRef(0);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
+  /** The list as last read, and the moves not in it yet. */
+  const read = useRef<PipelineSummary[]>([]);
+  const [moves] = useState(() => new PendingChanges<PipelineSummary[]>());
+  /** Finished pipelines already read in full, by their list row: read again only when the row changed. */
+  const finished = useRef(new Map<string, { row: string; full: Pipeline }>());
 
-  const refresh = useCallback(async () => {
-    const mine = ++sequence.current;
+  const refresh = useMemo(() => oneAtATime(async () => {
     try {
+      const stored = moves.readBegins();
       const rows = await api.listPipelines();
-      const id = selectedRef.current;
-      const wanted = rows.filter((row) => row.state !== "canceled" || row.id === id);
-      const full = await Promise.all(wanted.map((row) => api.getPipeline(row.id)));
-      if (mine !== sequence.current) return;
-      setList(rows);
+      stored();
+      read.current = rows;
+      // The list shows at once; the steps of each pipeline follow.
+      setList(moves.over(rows));
+      setLoaded(true);
+      const wanted = rows.filter((row) => row.state !== "canceled" || row.id === selectedRef.current);
+      const full = await Promise.all(wanted.map(async (row) => {
+        const key = JSON.stringify(row);
+        const kept = finished.current.get(row.id);
+        if (kept?.row === key) return kept.full;
+        const pipeline = await api.getPipeline(row.id);
+        if (row.state === "done") finished.current.set(row.id, { row: key, full: pipeline });
+        else finished.current.delete(row.id);
+        return pipeline;
+      }));
       setDetails(new Map(full.map((pipeline) => [pipeline.id, pipeline])));
       setError(null);
-      setLoaded(true);
     } catch (cause) {
-      if (mine === sequence.current) { setError(String(cause)); setLoaded(true); }
+      setError(String(cause));
+      setLoaded(true);
     }
-  }, [api]);
+  }), [api, moves]);
+
+  const reorder = useCallback((ids: string[], beforeId: string | null) => {
+    const move = moves.add((rows) => moveRows(rows, ids, beforeId));
+    setList(moves.over(read.current));
+    void api.reorderPipelines(ids, beforeId)
+      .then(() => { move.stored = true; })
+      .catch((cause) => { moves.drop(move); setList(moves.over(read.current)); setError(String(cause)); })
+      .then(refresh);
+  }, [api, moves, refresh]);
 
   useEffect(() => { void refresh(); }, [refresh, selectedId]);
   const selected = (selectedId && details.get(selectedId)) || null;
-  useEffect(() => ctx.events.on("@rightplace/task.updated", (payload) => {
-    const event = payload as { resourceId?: string } | null;
-    if (event?.resourceId === ctx.resourceId) void refresh();
-  }), [ctx, refresh]);
+  useBoardChanges(ctx, () => void refresh());
 
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
   }, [setSelectedId]);
 
-  return { list, details, selectedId: selected ? selectedId : null, selected, error, loaded, select, refresh };
+  return { list, details, selectedId: selected ? selectedId : null, selected, error, loaded, select, refresh, reorder };
 }

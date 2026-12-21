@@ -2,6 +2,7 @@
 // answers here. Read and written with `@rightplace/task.*Decision*`.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getAppletUiState, setAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
+import { useBoardChanges } from "../lib/boardChanges";
 import type { TaskActor } from "../lib/taskActivity";
 
 /** The sidebar's Decisions row: shown above the Feed, with the open count. */
@@ -105,29 +106,6 @@ export function errorField(error: unknown): string | null {
   return e?.details?.field ?? e?.data?.details?.field ?? null;
 }
 
-type EventCtx = {
-  events?: { on(name: string, cb: (payload: unknown) => void): () => void };
-  sdk?: { dataChanges?: { subscribe(listener: () => void): Promise<() => void> } };
-};
-
-/** Calls `refresh` after the board's own saves and outside writes (`rprp execute`, MCP). */
-export function useBoardChanges(ctx: unknown, resourceId: string | null | undefined, refresh: () => void) {
-  const ref = useRef(refresh);
-  ref.current = refresh;
-  useEffect(() => {
-    const host = ctx as EventCtx;
-    let active = true;
-    const run = () => { if (active) ref.current(); };
-    const offEvent = host.events?.on("@rightplace/task.updated", (payload) => {
-      const event = payload as { resourceId?: string } | null;
-      if (!event || event.resourceId === resourceId) run();
-    });
-    let offChanges: (() => void) | undefined;
-    void host.sdk?.dataChanges?.subscribe(run).then((off) => { if (active) offChanges = off; else off(); }).catch(() => {});
-    return () => { active = false; offEvent?.(); offChanges?.(); };
-  }, [ctx, resourceId]);
-}
-
 /** Decisions read at once; the next ones come when the list is scrolled to its end (owner, 2026-12-21). */
 const PAGE = 100;
 /** How often open questions are read again, to see whether their askers still wait. */
@@ -188,7 +166,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     setLoadingMore(true);
     reload();
   }, [next, loading, loadingMore, items.length, reload]);
-  useBoardChanges(ctx, resourceId, reload);
+  useBoardChanges(ctx, reload);
   const anyOpen = items.some((d) => d.state === "open");
   useEffect(() => {
     if (!anyOpen) return;
@@ -223,7 +201,7 @@ export function useDecisionCounts(ctx: unknown, resourceId: string | null | unde
       .catch(() => {});
   }, [ctx]);
   useEffect(() => { reload(); }, [reload, resourceId]);
-  useBoardChanges(ctx, resourceId, reload);
+  useBoardChanges(ctx, reload);
   return counts;
 }
 
@@ -325,7 +303,7 @@ export function useDecisionNotices(ctx: unknown, resourceId: string | null | und
     }).catch(() => {});
   }, [ctx, ticketPrefix]);
   useEffect(() => { check(); }, [check, resourceId]);
-  useBoardChanges(ctx, resourceId, check);
+  useBoardChanges(ctx, check);
   // Answers that arrived from another device go to the agent waiting on this one. Called only for
   // one not passed on yet: the call is itself a board change, so calling on each would never end.
   const relayed = useRef(new Set<string>());
@@ -338,5 +316,5 @@ export function useDecisionNotices(ctx: unknown, resourceId: string | null | und
     }).catch(() => {});
   }, [ctx]);
   useEffect(() => { relay(); }, [relay, resourceId]);
-  useBoardChanges(ctx, resourceId, relay);
+  useBoardChanges(ctx, relay);
 }

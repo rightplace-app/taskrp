@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@rightplace/ui";
 import { Upload, File as FileIcon, Image as ImageIcon, Trash2, ExternalLink, Loader2 } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
+import { useBoardChanges } from "../../lib/boardChanges";
 import { useBoundStageApi } from "../../compat/useBoundStageApi";
 import { openStageFile, stageFileUrl } from "../../host.js";
 import {
@@ -36,9 +37,14 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
   const [thumbs, setThumbs] = useState<Map<string, string>>(new Map());
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const shown = useRef("");
   const reload = useCallback(async () => {
     try {
       const list = await listAttachments(ctx, taskId);
+      // Read after every board change: the pictures are made again only when the files changed.
+      const files = JSON.stringify([taskId, list]);
+      if (files === shown.current) return;
+      shown.current = files;
       setItems(list);
       const next = new Map<string, string>();
       for (const a of list) {
@@ -52,6 +58,7 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
   }, [ctx, taskId, projectId, stageId]);
 
   useEffect(() => { setLoading(true); void reload(); }, [reload]);
+  useBoardChanges(ctx, () => void reload());
 
   const onPick = useCallback(async (files: FileList | null) => {
     if (!files?.length) return;

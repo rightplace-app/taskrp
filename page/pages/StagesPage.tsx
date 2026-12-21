@@ -69,6 +69,8 @@ import { TaskSearchBar, useTaskSearch } from "../table/TaskSearchBar";
 import { ViewModeSwitcher, type ViewModeOption } from "../table/ViewModeSwitcher";
 import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
 import { TaskGraphView } from "../graph/TaskGraphView";
+import { useBoardChanges } from "../lib/boardChanges";
+import { oneAtATime } from "../lib/pendingChanges";
 import { usePipelines } from "../pipelines/usePipelines";
 import { pipelineTasks } from "../pipelines/pipelineTasks";
 import { PipelinePanel } from "../pipelines/PipelinePanel";
@@ -2124,17 +2126,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return () => { window.removeEventListener("stage-activity-written", written); window.removeEventListener("stage-activity-error", failed); };
   }, [ctx.resourceId]);
 
-  useEffect(() => ctx.events.on("@rightplace/task.updated", (payload) => {
-    const event = payload as { resourceId?: string } | null;
-    if (!event || event.resourceId !== ctx.resourceId || !activeRef) return;
-    setLogVersion((v) => v + 1);
-    const seq = ++loadSeqRef.current;
-    void loadStageUnified(activeRef.projectId, activeRef.stageId).then((value) => {
-      if (seq !== loadSeqRef.current) return;
-      setLoadError(null);
-      setStage(value);
-    }).catch((cause) => { if (seq === loadSeqRef.current) setLoadError(String(cause)); });
-  }), [ctx, activeRef, loadStageUnified]);
   const projects = useProjectsSnapshot(ctx);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
@@ -2221,7 +2212,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       ];
     },
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
-    onReorder: (ids, beforeId) => { void pipelineApi.reorderPipelines(ids, beforeId).then(() => pipelines.refresh()).catch(() => void pipelines.refresh()); },
+    onReorder: pipelines.reorder,
     loading: !pipelines.loaded,
   }), [pipelineRows, pipelines, copyPipeline]);
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
@@ -2889,17 +2880,18 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     reloadLabels();
   }, [activeRef?.projectId]);
 
-  // Another device's changes to this board (Resource sync): read the board and labels again.
-  useEffect(() => {
-    const sync = (ctx.sdk as { resourceSync?: { onChanged?: (cb: () => void) => Promise<() => void> } } | undefined)?.resourceSync;
-    let stop: (() => void) | undefined;
-    let live = true;
-    void sync?.onChanged?.(() => {
-      void reload();
-      void reloadLabels();
-    })?.then((off) => { if (live) stop = off; else off(); }).catch(() => {});
-    return () => { live = false; stop?.(); };
-  }, [ctx, reload, reloadLabels]);
+  // The board changed, here or on another device: the tickets and what is drawn on them. One re-read at
+  // a time; the views with data of their own (groups, pipelines, Feed, Decisions) re-read themselves.
+  const rereadBoard = useRef<() => Promise<void>>(async () => {});
+  rereadBoard.current = async () => {
+    setLogVersion((v) => v + 1);
+    await Promise.all([
+      reload().then(() => setLoadError(null)).catch((cause) => setLoadError(String(cause))),
+      reloadLabels(), refreshCommentSummary(), refreshAttachmentCounts(),
+    ]);
+  };
+  const [boardChanged] = useState(() => oneAtATime(() => rereadBoard.current()));
+  useBoardChanges(ctx, () => void boardChanged());
 
   // Labels edited in the Task settings (another frame) reach the board here.
   useEffect(() => {

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Button, Textarea } from "@rightplace/ui";
 import { Send, Pencil, Trash2, Check, X, MessageSquare, Loader2 } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
+import { useBoardChanges } from "../../lib/boardChanges";
 import {
   actorLabel,
   listComments,
@@ -91,6 +92,9 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
     // Opening the Comment tab marks it read, clearing the card badge.
     void markRead(ctx, taskId).then(() => onChange?.());
   }, [reload, ctx, taskId, onChange]);
+
+  // Comments of other people, agents and devices appear while the tab is open; a draft or an edit stays.
+  useBoardChanges(ctx, () => void reload());
 
   const submit = useCallback(async () => {
     const body = draft.trim();

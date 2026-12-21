@@ -1,13 +1,8 @@
-// Loads the Feed page by page and keeps it current: an outside write (`ctx.sdk.dataChanges`, also
-// from `rprp execute`) or the board's own `@rightplace/task.updated` re-reads the first page and
-// merges it by id; older pages already loaded stay.
+// Loads the Feed page by page and keeps it current: a change to the board (`lib/boardChanges`)
+// re-reads the first page and merges it by id; older pages already loaded stay.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useBoardChanges } from "../lib/boardChanges";
 import { listFeed, type FeedCursor, type FeedFilters, type FeedItem } from "./feedApi";
-
-type EventCtx = {
-  events?: { on(name: string, cb: (payload: unknown) => void): () => void };
-  sdk?: { dataChanges?: { subscribe(listener: () => void): Promise<() => void> } };
-};
 
 /** Newest first, by `at` then `id` (the backend's order). */
 export function compareItems(a: FeedItem, b: FeedItem): number {
@@ -105,21 +100,7 @@ export function useFeed(ctx: unknown, resourceId: string | null | undefined, fil
     void readHead(true);
   }, [readHead, resourceId, filterKey, enabled]);
 
-  // Outside writes and the board's own saves.
-  useEffect(() => {
-    const host = ctx as EventCtx;
-    let active = true;
-    const refresh = () => { if (active) void readHead(false); };
-    const offEvent = host.events?.on("@rightplace/task.updated", (payload) => {
-      const event = payload as { resourceId?: string } | null;
-      if (!event || event.resourceId === resourceId) refresh();
-    });
-    let offChanges: (() => void) | undefined;
-    void host.sdk?.dataChanges?.subscribe(refresh).then((off) => {
-      if (active) offChanges = off; else off();
-    }).catch(() => {});
-    return () => { active = false; offEvent?.(); offChanges?.(); };
-  }, [ctx, resourceId, readHead]);
+  useBoardChanges(ctx, () => void readHead(false));
 
   const loadMore = useCallback(() => {
     if (!next || loadingMore) return;

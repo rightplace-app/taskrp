@@ -9,7 +9,8 @@ import { useAppletCtx } from "../compat/appletCtx.js";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, countStatuses, countTasks, DEFAULT_GROUP } from "./buildRows";
-import { countInGroup, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups, tasksInGroup, type GroupsState } from "./groups";
+import { changeFolders as changeFoldersIn, countInGroup, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups, tasksInGroup, type GroupsState } from "./groups";
+import { moveRows, PendingChanges } from "../lib/pendingChanges";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
@@ -84,18 +85,32 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
   const request = useRef(0);
+  /** The groups as last read, and the moves not in them yet. */
+  const readGroups = useRef<GroupsState>(EMPTY_GROUPS);
+  const [moves] = useState(() => new PendingChanges<GroupsState>());
   const refreshGroups = useCallback(async () => {
     const sequence = ++request.current;
+    const stored = moves.readBegins();
     try {
       const loaded = groupStore ? await groupStore.load() : EMPTY_GROUPS;
       if (sequence === request.current) {
-        setGroupsState(loaded);
+        stored();
+        readGroups.current = loaded;
+        setGroupsState(moves.over(loaded));
         setGroupError(null);
       }
     } catch (error) {
       if (sequence === request.current) setGroupError(String(error));
     }
-  }, [groupStore]);
+  }, [groupStore, moves]);
+  /** Shows a change at once and stores it; a refused one goes back. */
+  const showThenStore = useCallback((apply: (state: GroupsState) => GroupsState, store: () => Promise<unknown>) => {
+    const move = moves.add(apply);
+    setGroupsState(moves.over(readGroups.current));
+    void store()
+      .then(() => { move.stored = true; return refreshGroups(); })
+      .catch((error) => { moves.drop(move); setGroupsState(moves.over(readGroups.current)); setGroupError(String(error)); });
+  }, [moves, refreshGroups]);
   useEffect(() => {
     void refreshGroups();
     return () => { request.current++; };
@@ -200,8 +215,9 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const sidebarGroups = useMemo(() => groupSidebarItems(groupItems, contexts), [groupItems, contexts]);
   const changeFolders = useCallback((change: SidebarFolderChange) => {
     if (!groupStore) return;
-    void groupStore.changeFolders(change).then(refreshGroups).catch((error) => setGroupError(String(error)));
-  }, [groupStore, refreshGroups]);
+    // A new folder shows once the board has given it an id.
+    showThenStore((state) => change.type === "createFolder" ? state : changeFoldersIn(state, change), () => groupStore.changeFolders(change));
+  }, [groupStore, showThenStore]);
   const hostFeatures = ctx.sdk?.workspaces?.capabilities?.sidebarFeatures;
   // The two-line pipeline rows with the chevron on the right (owner, 2026-12-21), where the host draws them.
   const flatPipelines = ["itemIndent", "itemToggle", "progressBar"].every((feature) => hostFeatures?.includes(feature) === true);
@@ -232,11 +248,15 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       ? beforeRow
       : beforeRow === null ? null : groups.find((id) => inFolder(id) && !moved.includes(id)) ?? null;
     const refile = moved.filter((id) => !inFolder(id));
-    void (async () => {
-      if (refile.length) await groupStore.changeFolders({ type: "moveItems", ids: refile, folderId });
+    const file = { type: "moveItems" as const, ids: refile, folderId };
+    showThenStore((state) => {
+      const filed = refile.length ? changeFoldersIn(state, file) : state;
+      return { ...filed, groups: moveRows(filed.groups, moved, before) };
+    }, async () => {
+      if (refile.length) await groupStore.changeFolders(file);
       await groupStore.reorderGroups(moved, before);
-    })().then(refreshGroups).catch((error) => setGroupError(String(error)));
-  }, [groupStore, groupsState.groups, folderState, folders, refreshGroups]);
+    });
+  }, [groupStore, groupsState.groups, folderState, folders, showThenStore]);
 
   // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
   const sidebarModel = useMemo(
