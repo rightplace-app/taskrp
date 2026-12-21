@@ -331,10 +331,10 @@ monospace (rule 13), toolbar `var(--toolbar-height)` (rule 15).
 - Keyboard: `1`-`4` pick an option, the next number focuses Other, `⌘Enter` sends.
 - Empty: "No open decisions" / "When an agent needs your call, it shows here."
 
-Answering several at once (owner, 2026-12-21): in the Decisions view a card only collects its answer
-(green edge, "Ready to submit"); **Submit answers** in the toolbar, or ⌘/Ctrl+Enter, sends them one
+Answering several at once (owner, 2026-12-21): in the Decisions view a chosen answer waits on its card
+(green edge, "Ready to submit"), and the card's own **Answer** sends just that one; **Submit answers** in the toolbar, or ⌘/Ctrl+Enter, sends them one
 after another. A refused answer stays on its card and does not stop the others. Unsent answers are
-kept while the page is open. In a ticket's Overview the card keeps its own **Answer** button.
+kept while the page is open. The note grows with its text, up to 10 lines.
 
 Answer forms: `choice` = clickable rows without radio circles (label, "Recommended" muted, detail; a
 chosen row is tinted with a check, a second click takes it back), Other row with a text

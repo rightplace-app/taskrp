@@ -1,10 +1,11 @@
 // One decision as a card (mockup docs/mockups/decisions-mockup.html): who asked and when, the
 // ticket (and pipeline step), the question and its detail, the answer form, a note and Answer.
 // An answered, canceled or expired decision is the same card, read-only and short. In the Decisions
-// view (`batch`) the card only collects the answer; the view's Submit answers button sends them all.
+// view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
+import TextareaAutosize from "react-textarea-autosize";
 import { Check } from "lucide-react";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input } from "@rightplace/ui";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
@@ -26,7 +27,7 @@ export interface DecisionCardProps {
   onDone?: () => void;
   /** Inside the ticket's own Overview: no ticket line. */
   hideTicket?: boolean;
-  /** Collect the answer instead of sending it (owner, 2026-12-21: answer several, submit once). */
+  /** Report the answer, to submit several at once (owner, 2026-12-21); Answer still sends this one. */
   batch?: DecisionBatch;
 }
 
@@ -81,7 +82,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     }
   }, [d]);
   const answer = useMemo(() => draftAnswer(d, draft), [d, draft]);
-  const ready = open && touched && !!answer;
+  const ready = open && touched && !!answer && !sending;
   const change = (next: Draft) => { setDraft(next); setTouched(true); setError(null); batch?.onEdit(d.id); };
   useEffect(() => {
     if (open && (touched || draft.note)) kept.set(d.id, { revision: d.revision, draft, touched });
@@ -101,6 +102,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     if (!answer || busy) return;
     setBusy(true);
     setError(null);
+    batch?.onEdit(d.id);
     try {
       await answerDecision(ctx, d, answer);
       forgetDraft(d.id);
@@ -200,9 +202,11 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             invalid={error?.code === "decision_answer_invalid" ? { field: error.field ?? "", message: MESSAGES.decision_answer_invalid } : null}
           />
           <div className="comp-task-decision__bar">
-            <Input className="comp-task-decision__note" value={draft.note} disabled={busy} placeholder="Add a note (optional)" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
-            {!batch && <Button size="sm" disabled={!answer || busy} onClick={() => void send()}>Answer</Button>}
-            {batch && !touched && answer && <Button size="sm" variant="outline" disabled={busy} onClick={() => change(draft)}>Use these values</Button>}
+            {/* One line until there is more to say; Enter adds a line. */}
+            <TextareaAutosize className="comp-task-decision__note" minRows={1} maxRows={10} maxLength={2000} aria-label="Note"
+              autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+              value={draft.note} disabled={busy} placeholder="Add a note (optional)" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+            <Button size="default" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>
           {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>

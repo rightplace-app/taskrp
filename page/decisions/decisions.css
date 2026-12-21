@@ -31,7 +31,7 @@
 .comp-task-decision__detail { margin-top: 2px; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
 .comp-task-decision__detail p { margin: 4px 0; }
 .comp-task-decision__notice { margin-top: 8px; color: var(--foreground); font-weight: 500; }
-.comp-task-decision__answer { margin-top: 2px; overflow-wrap: anywhere; }
+.comp-task-decision__answer { margin-top: 2px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .comp-task-decision__form { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .comp-task-decision__hint { margin-bottom: 4px; }
 
@@ -50,7 +50,7 @@
 .comp-task-decision__option--other:focus-within { border-color: #6366f1; }
 
 /* Answered on the card, not sent yet. */
-.comp-task-decision--ready { border-color: color-mix(in srgb, #10b981 45%, var(--border)); background: color-mix(in srgb, #10b981 4%, var(--background)); }
+.comp-task-decision--ready { border-color: color-mix(in srgb, #10b981 45%, var(--border)); }
 .comp-task-decision__ready { display: inline-flex; align-items: center; gap: 3px; align-self: center; margin-left: 4px; color: #059669; white-space: nowrap; }
 .comp-task-decisions__submit { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .comp-task-decisions__progress { color: var(--muted-foreground); }
@@ -73,8 +73,10 @@
 .comp-task-decision__text { min-height: 80px; }
 .comp-task-decision__error { color: var(--destructive, #e5484d); }
 
-.comp-task-decision__bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.comp-task-decision__note { flex: 1; min-width: 0; }
+.comp-task-decision__bar { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.comp-task-decision__note { flex: 1; min-width: 0; box-sizing: border-box; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; line-height: 1.4; resize: none; outline: none; }
+.comp-task-decision__note:focus { border-color: #6366f1; }
+.comp-task-decision__note::placeholder { color: var(--muted-foreground); }
 
 /* Narrow: one column, the Answer bar stays at the card's bottom while the form scrolls. */
 @container (max-width: 640px) {
