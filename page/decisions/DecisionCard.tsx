@@ -1,5 +1,6 @@
 // One decision as a card, with as few words as it can (owner, 2026-12-21): the question first, who
-// asked, on which machine and the ticket in one quiet line, the detail, the answer form, a note.
+// asked (its session's name) and on which machine, the group and ticket it is about, the detail, the
+// answer form, a note.
 // An answered, canceled or expired decision is the same card, read-only and short. In the Decisions
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -106,8 +107,6 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const machine = agent ? askedOn(d) : null;
   const appIcon = agentIconSvg(agentApp(d.askedBy));
   const key = ticketKey(ticketPrefix, d.task?.number);
-  // The number is enough on the card; the title is its tooltip.
-  const ticket = key || (d.task?.title ?? "");
   const ticketTitle = [key, d.task?.title].filter(Boolean).join(" ");
 
   const send = async () => {
@@ -186,7 +185,6 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       <div className="comp-task-decision__head">
         <span className="comp-task-decision__actor">{name}</span>
         {machine && <span className={`comp-task-decision__machine${d.askedHere === false ? " comp-task-decision__machine--other" : ""}`} title={machine}>{machine}</span>}
-        {ticket && !hideTicket && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title={ticketTitle} onClick={() => onOpenTicket?.(d.taskId)}>{ticket}</button>}
         {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
         {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
         {lost && (
@@ -213,6 +211,11 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
           </DropdownMenu>
         )}
       </div>
+      {ticketTitle && !hideTicket && (
+        <button type="button" className="comp-task-decision__link comp-task-decision__place" title={`Open ${ticketTitle}`} onClick={() => onOpenTicket?.(d.taskId)}>
+          {d.task?.group ? `${d.task.group} › ` : ""}{ticketTitle}
+        </button>
+      )}
       <div className="comp-task-decision__question">{d.question}</div>
       {folded ? null : open ? (
         <>

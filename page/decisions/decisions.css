@@ -27,6 +27,8 @@
 /* Another machine: the answer goes there, so it must be seen. */
 .comp-task-decision__machine--other { color: #b45309; font-weight: 500; }
 .dark .comp-task-decision__machine--other { color: #f59e0b; }
+/* Where the question comes from: the whole title, wrapped when long. */
+.comp-task-decision__place { justify-self: start; overflow-wrap: anywhere; line-height: 1.35; }
 .comp-task-decision__ticket { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-decision__link { color: var(--muted-foreground); text-align: left; }
 .comp-task-decision__link:hover { color: var(--foreground); text-decoration: underline; }

@@ -18,7 +18,8 @@ const SVG: Record<string, string> = {
  */
 export function agentApp(actor: { kind?: string; name?: string; agent?: { product?: string } } | null | undefined): string | null {
   if (!actor || actor.kind !== "agent") return null;
-  const key = `${actor.agent?.product ?? ""} ${actor.name ?? ""}`.toLowerCase();
+  // The name can be a session's title ("Codex notes" in Claude Code), so the product decides when known.
+  const key = (actor.agent?.product || actor.name || "").toLowerCase();
   if (key.includes("claude")) return "claude-code";
   if (key.includes("codex")) return "codex";
   if (key.includes("grok") || key.includes("cursor")) return "grok";

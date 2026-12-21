@@ -701,3 +701,20 @@ fn decisions_are_read_page_by_page() {
     }
     assert_eq!(seen, (0..12).map(|i| format!("D{i:02}")).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_decision_names_its_tickets_group_through_the_parents() {
+    board();
+    uuid("G1");
+    call("addGroup", json!({"input": {"title": "Release"}})).unwrap();
+    call("moveTaskToGroup", json!({"taskId": "T1", "groupId": "G1"})).unwrap();
+    uuid("T1a");
+    call("addTask", json!({"input": {"title": "Sub", "parentId": "T1"}})).unwrap();
+    agent("c1");
+    uuid("D1");
+    let d = call("askDecision", json!({"taskId": "T1a", "kind": "text", "question": "Q?"})).unwrap();
+    assert_eq!((d["task"]["title"].as_str(), d["task"]["group"].as_str()), (Some("Sub"), Some("Release")));
+    uuid("D2");
+    let d = call("askDecision", json!({"taskId": "T2", "kind": "text", "question": "Q?"})).unwrap();
+    assert_eq!(d["task"]["group"], "Tasks");
+}

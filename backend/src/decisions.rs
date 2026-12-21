@@ -415,6 +415,17 @@ pub fn log(task_id: &str, action: &str, message: String, who: &Value, decision_i
 }
 
 /// The record as methods return it: `state` as of now, with the ticket.
+/// A ticket with its group's title: the group of its top-level ancestor, else the home group.
+const TASK_PLACE_SQL: &str = "
+WITH RECURSIVE up(id, parent_id, group_id) AS (
+  SELECT id, parent_id, group_id FROM tasks WHERE id=?1
+  UNION SELECT t.id, t.parent_id, t.group_id FROM tasks t JOIN up ON t.id = up.parent_id
+)
+SELECT t.number AS number, t.title AS title, t.status AS status,
+       coalesce((SELECT g.title FROM up JOIN groups g ON g.id = up.group_id WHERE up.parent_id IS NULL),
+                (SELECT title FROM groups WHERE id='tasks'), 'Tasks') AS grp
+  FROM tasks t WHERE t.id=?1";
+
 fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
     let mut out = rec.clone();
     out["state"] = json!(state_now(rec));
@@ -423,8 +434,9 @@ fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
         (Some(asked), Some(here)) => json!(asked == here),
         _ => Value::Null,
     };
-    let task = query(ctx, "SELECT number,title,status FROM tasks WHERE id=?", json!([rec["taskId"]]))?;
-    out["task"] = task.first().map_or(Value::Null, |t| json!({"number": t["number"], "title": t["title"], "status": t["status"]}));
+    let task = query(ctx, TASK_PLACE_SQL, json!([rec["taskId"]]))?;
+    out["task"] =
+        task.first().map_or(Value::Null, |t| json!({"number": t["number"], "title": t["title"], "status": t["status"], "group": t["grp"]}));
     Ok(out)
 }
 

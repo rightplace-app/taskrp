@@ -325,7 +325,9 @@ monospace (rule 13), toolbar `var(--toolbar-height)` (rule 15).
 
 ### Fewer words (owner, 2026-12-21: "글이 너무 많아"); this wins over the lines below
 
-One line for who asked, the ticket number and the age (the title and full times are tooltips); no
+Who asked is the conversation's own title as its program shows it (`rprp` reads it for Claude Code and
+Codex), with the machine and the age; under it `Group › #443 Ticket title`, because a question without
+its place cannot be answered (owner, 2026-12-21). Full times are tooltips. No
 "agent", "asked", "Ready to submit" (a green check) or "x of y answered"; everything the agent wrote is
 shown, nothing folds (the skill keeps it short); a single choice has no hint, several say "Choose any";
 "Note", "Other", "Submit (2)". The asking skill limits what agents write.

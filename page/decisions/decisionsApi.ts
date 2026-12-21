@@ -65,7 +65,7 @@ export interface Decision {
   canceledBy?: DecisionActor | null;
   canceledAt?: number | null;
   cancelReason?: string | null;
-  task?: { number: number | null; title: string | null; status: string | null } | null;
+  task?: { number: number | null; title: string | null; status: string | null; group?: string | null } | null;
   /** The asker waited for the answer and stopped (no read for 2 minutes, known on its own device only). */
   lostConnection?: boolean;
 }

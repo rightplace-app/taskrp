@@ -18,6 +18,7 @@ export function DecisionsSkeleton({ closed, more }: { closed: boolean; more?: bo
         <div key={i} className={`comp-task-decision${closed ? " comp-task-decision--closed" : ""}`}>
           <span className="comp-task-skeleton__dot comp-task-decision__avatar" />
           <div className="comp-task-decisions-skeleton__row"><Bar width="96px" /><span className="comp-task-decisions-skeleton__time"><Bar width="64px" small /></span></div>
+          <div className="comp-task-decisions-skeleton__row"><Bar width={i % 2 ? "44%" : "56%"} small /></div>
           <div className="comp-task-decisions-skeleton__question"><Bar width={i % 2 ? "58%" : "72%"} /></div>
           {closed ? <div className="comp-task-decisions-skeleton__row"><Bar width={i % 2 ? "46%" : "34%"} /></div> : (
             <div className="comp-task-decision__form">
