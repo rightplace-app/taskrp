@@ -32,25 +32,34 @@
 .comp-task-decision__detail p { margin: 4px 0; }
 .comp-task-decision__notice { margin-top: 8px; color: var(--foreground); font-weight: 500; }
 .comp-task-decision__answer { margin-top: 2px; overflow-wrap: anywhere; }
-.comp-task-decision__form { margin-top: 10px; display: flex; flex-direction: column; gap: 2px; }
+.comp-task-decision__form { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .comp-task-decision__hint { margin-bottom: 4px; }
 
-/* Option rows: a radio or check mark, the label, the detail under it. */
-.comp-task-decision__option { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 8px; align-items: baseline; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; text-align: left; }
+/* Option rows: the whole row is the choice (no radio circles); a chosen one is tinted with a check. */
+.comp-task-decision__option { position: relative; display: block; box-sizing: border-box; width: 100%; padding: 8px 34px 8px 10px; border: 1px solid var(--border); border-radius: 8px; text-align: left; cursor: pointer; }
 .comp-task-decision__option:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
-.comp-task-decision__option--on { border-color: var(--primary); }
-.comp-task-decision__option-detail { grid-column: 2; }
-.comp-task-decision__mark { margin: 0; pointer-events: none; accent-color: var(--primary); }
-.comp-task-decision__key { margin-right: 6px; color: var(--muted-foreground); }
-.comp-task-decision__option--other { cursor: default; }
-.comp-task-decision__other-pick { display: contents; text-align: left; }
-.comp-task-decision__other { grid-column: 2; margin-top: 4px; }
+.comp-task-decision__option--on, .comp-task-decision__option--on:hover { border-color: #6366f1; background: color-mix(in srgb, #6366f1 10%, transparent); }
+.comp-task-decision__option-label, .comp-task-decision__option-detail { display: block; overflow-wrap: anywhere; }
+.comp-task-decision__option--on .comp-task-decision__option-label { font-weight: 500; }
+.comp-task-decision__option-detail { padding-left: 16px; }
+.comp-task-decision__check { position: absolute; top: 10px; right: 10px; color: #6366f1; }
+.comp-task-decision__key { display: inline-block; flex: none; width: 10px; margin-right: 6px; color: var(--muted-foreground); }
+.comp-task-decision__option--other { display: flex; align-items: center; padding-top: 3px; padding-bottom: 3px; cursor: text; }
+.comp-task-decision__other { flex: 1; min-width: 0; padding-left: 0; border: 0; background: transparent; box-shadow: none; }
+.comp-task-decision__other:focus, .comp-task-decision__other:focus-visible { outline: none; box-shadow: none; }
+.comp-task-decision__option--other:focus-within { border-color: #6366f1; }
+
+/* Answered on the card, not sent yet. */
+.comp-task-decision--ready { border-color: color-mix(in srgb, #10b981 45%, var(--border)); background: color-mix(in srgb, #10b981 4%, var(--background)); }
+.comp-task-decision__ready { display: inline-flex; align-items: center; gap: 3px; align-self: center; margin-left: 4px; color: #059669; white-space: nowrap; }
+.comp-task-decisions__submit { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.comp-task-decisions__progress { color: var(--muted-foreground); }
 
 /* Image options: tiles, two a row (one when narrow). */
 .comp-task-decision__tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 4px; }
-.comp-task-decision__tile { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
+.comp-task-decision__tile { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
 .comp-task-decision__tile:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
-.comp-task-decision__tile--on { border-color: var(--primary); }
+.comp-task-decision__tile--on, .comp-task-decision__tile--on:hover { border-color: #6366f1; background: color-mix(in srgb, #6366f1 10%, transparent); }
 .comp-task-decision__img { display: block; width: 100%; height: 140px; object-fit: contain; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 
 /* Form fields: label above, help and error under. */

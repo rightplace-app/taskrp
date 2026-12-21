@@ -1,13 +1,15 @@
 // One decision as a card (mockup docs/mockups/decisions-mockup.html): who asked and when, the
 // ticket (and pipeline step), the question and its detail, the answer form, a note and Answer.
-// An answered, canceled or expired decision is the same card, read-only and short.
+// An answered, canceled or expired decision is the same card, read-only and short. In the Decisions
+// view (`batch`) the card only collects the answer; the view's Submit answers button sends them all.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
-import { actorName, ago, answerDecision, answerSummary, cancelDecision, errorCode, errorField, type Decision } from "./decisionsApi";
-import { DecisionForm, draftAnswer, emptyDraft, type Draft } from "./DecisionForm";
+import { actorName, ago, answerDecision, answerSummary, cancelDecision, errorCode, errorField, type Decision, type DecisionAnswer } from "./decisionsApi";
+import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 
 export interface DecisionCardProps {
   ctx: unknown;
@@ -24,7 +26,28 @@ export interface DecisionCardProps {
   onDone?: () => void;
   /** Inside the ticket's own Overview: no ticket line. */
   hideTicket?: boolean;
+  /** Collect the answer instead of sending it (owner, 2026-12-21: answer several, submit once). */
+  batch?: DecisionBatch;
 }
+
+export interface DecisionFailure { code: string; field: string | null }
+
+export interface DecisionBatch {
+  /** The card's answer to submit, or null while there is none. */
+  onAnswer(decision: Decision, answer: DecisionAnswer | null): void;
+  /** The person changed the answer: the last submit's failure no longer applies. */
+  onEdit(id: string): void;
+  /** Why the last submit did not take this answer. */
+  failure?: DecisionFailure | null;
+  /** The answers are being sent. */
+  busy: boolean;
+}
+
+/** Answers not sent yet, kept while the page is open so another tab, view or ticket does not lose
+ *  them. An answer to an older wording of the question is not used. */
+const kept = new Map<string, { revision: number; draft: Draft; touched: boolean }>();
+const keptFor = (d: Decision) => { const k = kept.get(d.id); return k && k.revision === d.revision ? k : null; };
+export const forgetDraft = (id: string) => { kept.delete(id); };
 
 const MESSAGES: Record<string, string> = {
   decision_changed: "The question changed. Read it again and answer.",
@@ -37,11 +60,15 @@ function fullTime(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
 }
 
-export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, highlighted, keyboard, onOpenTicket, onOpenPipeline, onDone, hideTicket }: DecisionCardProps) {
+export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, highlighted, keyboard, onOpenTicket, onOpenPipeline, onDone, hideTicket, batch }: DecisionCardProps) {
   const open = d.state === "open";
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft(d));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ code: string; field: string | null } | null>(null);
+  const [draft, setDraft] = useState<Draft>(() => keptFor(d)?.draft ?? emptyDraft(d));
+  // The person answered: a form's defaults alone are not an answer.
+  const [touched, setTouched] = useState(() => keptFor(d)?.touched ?? false);
+  const [sending, setBusy] = useState(false);
+  const busy = sending || (batch?.busy ?? false);
+  const [ownError, setError] = useState<DecisionFailure | null>(null);
+  const error = ownError ?? batch?.failure ?? null;
   const shownRevision = useRef(d.revision);
   const [changed, setChanged] = useState(false);
   // The asker edited the question: start over so nobody answers words they did not read.
@@ -49,10 +76,21 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     if (d.revision !== shownRevision.current) {
       shownRevision.current = d.revision;
       setDraft(emptyDraft(d));
+      setTouched(false);
       setChanged(true);
     }
   }, [d]);
   const answer = useMemo(() => draftAnswer(d, draft), [d, draft]);
+  const ready = open && touched && !!answer;
+  const change = (next: Draft) => { setDraft(next); setTouched(true); setError(null); batch?.onEdit(d.id); };
+  useEffect(() => {
+    if (open && (touched || draft.note)) kept.set(d.id, { revision: d.revision, draft, touched });
+  }, [open, d.id, d.revision, draft, touched]);
+  const report = batch?.onAnswer;
+  useEffect(() => { report?.(d, ready ? answer : null); }, [report, d, ready, answer]);
+  const latest = useRef(d);
+  latest.current = d;
+  useEffect(() => () => report?.(latest.current, null), [report]);
   const agent = d.askedBy?.kind === "agent";
   const name = actorName(d.askedBy);
   const appIcon = agentIconSvg(agentApp(d.askedBy));
@@ -65,6 +103,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     setError(null);
     try {
       await answerDecision(ctx, d, answer);
+      forgetDraft(d.id);
       setChanged(false);
       onDone?.();
     } catch (cause) {
@@ -77,17 +116,18 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   };
   const cancel = async () => {
     setBusy(true);
-    try { await cancelDecision(ctx, d.id); onDone?.(); } catch (cause) { setError({ code: errorCode(cause), field: null }); } finally { setBusy(false); }
+    try { await cancelDecision(ctx, d.id); forgetDraft(d.id); onDone?.(); } catch (cause) { setError({ code: errorCode(cause), field: null }); } finally { setBusy(false); }
   };
 
-  // Number keys pick an option (the next number focuses Other); ⌘/Ctrl+Enter sends.
+  // Number keys pick an option (the next number focuses Other); ⌘/Ctrl+Enter sends (in a batch, the view does).
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!keyboard || !open) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void send(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { if (!batch) { e.preventDefault(); void send(); } return; }
+      if (busy) return;
       if (typing || e.metaKey || e.ctrlKey || e.altKey || (d.kind !== "choice" && d.kind !== "multi")) return;
       const n = Number(e.key);
       const options = d.options ?? [];
@@ -95,13 +135,9 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       e.preventDefault();
       if (n === options.length + 1) {
         (root.current?.querySelector("[data-decision-other]") as HTMLInputElement | null)?.focus();
-        setDraft((cur) => ({ ...cur, otherOn: true, ...(d.kind === "choice" ? { optionIds: [] } : {}) }));
         return;
       }
-      const id = options[n - 1].id;
-      setDraft((cur) => d.kind === "choice"
-        ? { ...cur, optionIds: [id], otherOn: false }
-        : { ...cur, optionIds: cur.optionIds.includes(id) ? cur.optionIds.filter((x) => x !== id) : [...cur.optionIds, id] });
+      change(pickOption(d.kind, draft, options[n - 1].id));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -117,7 +153,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   return (
     <article
       ref={root}
-      className={`comp-task-decision${open ? "" : " comp-task-decision--closed"}${highlighted ? " comp-task-decision--highlight" : ""}`}
+      className={`comp-task-decision${open ? "" : " comp-task-decision--closed"}${batch && ready ? " comp-task-decision--ready" : ""}${highlighted ? " comp-task-decision--highlight" : ""}`}
       data-rp-id={d.id}
       data-rp-type="task.decision"
       id={`decision-${d.id}`}
@@ -130,6 +166,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       <div className="comp-task-decision__head">
         <span className="comp-task-decision__actor">{name}</span>
         {agent && <span className="comp-task-decision__muted">· agent</span>}
+        {batch && ready && <span className="comp-task-decision__ready" title="Sent when you submit the answers"><Check size={13} strokeWidth={2.5} aria-hidden />Ready to submit</span>}
         <time className="comp-task-decision__time" title={fullTime(open ? d.askedAt : closedAt)}>
           {open ? `asked ${ago(d.askedAt)}` : ago(closedAt)}
         </time>
@@ -158,13 +195,14 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
           <DecisionForm
             decision={d}
             draft={draft}
-            onDraft={(next) => { setDraft(next); setError(null); }}
+            onDraft={change}
             disabled={busy}
             invalid={error?.code === "decision_answer_invalid" ? { field: error.field ?? "", message: MESSAGES.decision_answer_invalid } : null}
           />
           <div className="comp-task-decision__bar">
             <Input className="comp-task-decision__note" value={draft.note} disabled={busy} placeholder="Add a note (optional)" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
-            <Button size="sm" disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
+            {!batch && <Button size="sm" disabled={!answer || busy} onClick={() => void send()}>Answer</Button>}
+            {batch && !touched && answer && <Button size="sm" variant="outline" disabled={busy} onClick={() => change(draft)}>Use these values</Button>}
           </div>
           {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>

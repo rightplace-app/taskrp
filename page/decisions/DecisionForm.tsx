@@ -1,7 +1,9 @@
 // The answer form of one decision (docs/decisions-design.md section 3, mockup
 // docs/mockups/decisions-mockup.html): choice and multi as option rows (image options as tiles)
-// with a free-text Other always last, form as labelled fields, text as a text area.
-import { useEffect, useState } from "react";
+// with a free-text Other always last, form as labelled fields, text as a text area. An option is
+// chosen by clicking its row (owner, 2026-12-21: no radio circles); a second click takes it back.
+import { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { Input, Switch, Textarea } from "@rightplace/ui";
 import { stageFileUrl } from "../host";
 import type { Decision, DecisionAnswer, DecisionField } from "./decisionsApi";
@@ -90,21 +92,28 @@ export interface DecisionFormProps {
   disabled?: boolean;
 }
 
+/** The draft with an option clicked: chosen, or taken back when it was. */
+export function pickOption(kind: Decision["kind"], draft: Draft, id: string): Draft {
+  const on = draft.optionIds.includes(id);
+  if (kind === "choice") return { ...draft, optionIds: on ? [] : [id], otherOn: false };
+  return { ...draft, optionIds: on ? draft.optionIds.filter((x) => x !== id) : [...draft.optionIds, id] };
+}
+
+/** The draft with this text in Other: it counts while it is not empty, and replaces a single choice. */
+function withOther(kind: Decision["kind"], draft: Draft, other: string): Draft {
+  const on = other.trim() !== "";
+  return { ...draft, other, otherOn: on, ...(kind === "choice" && on ? { optionIds: [] } : {}) };
+}
+
 export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }: DecisionFormProps) {
+  const otherInput = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<Draft>) => onDraft({ ...draft, ...patch });
   if (d.kind === "choice" || d.kind === "multi") {
     const multi = d.kind === "multi";
     const options = d.options ?? [];
-    const pick = (id: string) => {
-      if (!multi) return set({ optionIds: [id], otherOn: false });
-      const on = draft.optionIds.includes(id);
-      set({ optionIds: on ? draft.optionIds.filter((x) => x !== id) : [...draft.optionIds, id] });
-    };
-    const toggleOther = (on: boolean) => set(multi ? { otherOn: on } : { otherOn: on, optionIds: on ? [] : draft.optionIds });
+    const pick = (id: string) => onDraft(pickOption(d.kind, draft, id));
     const images = options.some((o) => o.image);
-    const mark = (on: boolean) => multi
-      ? <input type="checkbox" checked={on} readOnly tabIndex={-1} aria-hidden="true" className="comp-task-decision__mark" />
-      : <input type="radio" checked={on} readOnly tabIndex={-1} aria-hidden="true" className="comp-task-decision__mark" />;
+    const mark = (on: boolean) => on && <Check size={14} strokeWidth={2.5} className="comp-task-decision__check" aria-hidden />;
     return (
       <div className="comp-task-decision__form" role={multi ? "group" : "radiogroup"} aria-label={d.question}>
         {multi && <div className="comp-task-decision__hint">{d.min === d.max ? `Choose ${d.min}` : `Choose ${d.min ?? 1}–${d.max ?? options.length + 1}`}</div>}
@@ -121,6 +130,7 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
                     {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
                   </span>
                   {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
+                  {mark(on)}
                 </button>
               );
             })}
@@ -130,29 +140,31 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
           return (
             <button key={o.id} type="button" disabled={disabled} role={multi ? "checkbox" : "radio"} aria-checked={on}
               className={`comp-task-decision__option${on ? " comp-task-decision__option--on" : ""}`} onClick={() => pick(o.id)}>
-              {mark(on)}
               <span className="comp-task-decision__option-label">
                 <span className="comp-task-decision__key">{i + 1}</span>{o.label}
                 {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
               </span>
               {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
+              {mark(on)}
             </button>
           );
         })}
-        <div className={`comp-task-decision__option comp-task-decision__option--other${draft.otherOn ? " comp-task-decision__option--on" : ""}`}>
-          <button type="button" disabled={disabled} role={multi ? "checkbox" : "radio"} aria-checked={draft.otherOn}
-            className="comp-task-decision__other-pick" onClick={() => toggleOther(!draft.otherOn)}>
-            {mark(draft.otherOn)}
-            <span className="comp-task-decision__option-label"><span className="comp-task-decision__key">{options.length + 1}</span>Other</span>
-          </button>
+        {/* Other: the whole row is its text field. */}
+        <div className={`comp-task-decision__option comp-task-decision__option--other${draft.otherOn ? " comp-task-decision__option--on" : ""}`}
+          onClick={() => otherInput.current?.focus()}>
+          <span className="comp-task-decision__key">{options.length + 1}</span>
           <Input
+            ref={otherInput}
             className="comp-task-decision__other"
             data-decision-other=""
+            aria-label="Other: your own answer"
             disabled={disabled}
             value={draft.other}
-            placeholder="Type your own answer"
-            onChange={(e) => set({ other: e.target.value, otherOn: e.target.value.trim() !== "" || draft.otherOn, ...(multi ? {} : { optionIds: e.target.value.trim() !== "" ? [] : draft.optionIds }) })}
+            placeholder="Other: type your own answer"
+            onFocus={() => { if (draft.other.trim() && !draft.otherOn) onDraft(withOther(d.kind, draft, draft.other)); }}
+            onChange={(e) => onDraft(withOther(d.kind, draft, e.target.value))}
           />
+          {mark(draft.otherOn)}
         </div>
         {invalid && <div className="comp-task-decision__error">{invalid.message}</div>}
       </div>
