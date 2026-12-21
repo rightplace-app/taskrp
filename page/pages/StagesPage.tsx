@@ -913,7 +913,9 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
             </span>
           );
         })()}
-        <div className="stage-todo__item-title-content flex-1 min-w-0 flex items-center">
+        <div className="stage-todo__item-title-content relative flex-1 min-w-0 flex items-center">
+          {/* Open floats over the title text's bottom-right corner (owner, 2026-12-21). */}
+          <OpenTaskButton taskId={task.id} onOpen={onOpen} floating />
           <TextareaAutosize
             ref={inputRef}
             className={`stage-todo__item-input min-w-0 bg-transparent border-none outline-none py-0 resize-none ${isDone ? "line-through opacity-70" : ""}`}
@@ -1012,7 +1014,6 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
         <span className="stage-todo__item-attachment shrink-0 ml-1"><AttachmentBadge taskId={task.id} /></span>
         <span className="stage-todo__item-comments shrink-0 ml-1"><CommentBadge taskId={task.id} /></span>
         {typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
-        <OpenTaskButton taskId={task.id} onOpen={onOpen} floating />
       </div>
     </div>
   );
