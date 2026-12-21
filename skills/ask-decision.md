@@ -23,11 +23,19 @@ pass `"author":"<your product name, e.g. Claude Code>"`, `"authorKind":"agent"`.
  "dedupeKey":"cache-engine"}
 ```
 
+- Pick the `kind` by this test before anything else: **could the person
+  sensibly want two of these options together?** Then it is `multi`, not
+  `choice` (which platforms, which metrics, which parts to include, what to
+  do first when several can go at once). `choice` is only for options that
+  exclude each other (storage engine A or B, release now or next week). With
+  `choice` the person cannot pick a second one.
 - `kind`:
-  - `choice`: 2-4 options, one answer. The recommended option first with
+  - `choice`: 2-4 options that exclude each other, one answer. The recommended option first with
     `"recommended": true` (do not also write "Recommended" in its label).
     A free-text **Other** is always added for the person; never add your own.
-  - `multi`: several may be chosen together; `min` / `max` (Other counts as one).
+  - `multi`: 2-4 options that can go together; leave `min` / `max` out unless a
+    real limit exists (default: one or more; Other counts as one). For example
+    `{"kind":"multi","question":"Which metrics should the dashboard show next?","options":[…]}`.
   - `form`: values, 1-8 `fields` `{id, label, type, required?, default?, help?}`
     with `type` `text`, `longtext`, `number` / `slider` (`min`, `max`, `step`,
     `unit`), `date` (`YYYY-MM-DD`), `toggle`, `select` (`options` `[{id,label}]`).

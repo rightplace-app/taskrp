@@ -1697,7 +1697,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options, recommended first), multi (choose min..max), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision; wait for state != open with getDecision. A retry with the same dedupeKey returns the same open decision.",
+      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options that exclude each other, recommended first), multi (options that can go together: use it whenever the person might want more than one; min..max optional), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision; wait for state != open with getDecision. A retry with the same dedupeKey returns the same open decision.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4866,7 +4866,7 @@
     {
       "id": "ask-decision",
       "title": "Ask the Person to Decide",
-      "description": "Use when the next step needs the person's judgement (\"do A or B?\", a value, a design pick) that you cannot settle from the request, the code or a sensible default: ask a Decision on the ticket (choice, multi, form or text; recommended option first; at most 4 options), wait for the answer without spending tokens, then continue. Also for decision tickets in a pipeline (fromOutcome).",
+      "description": "Use when the next step needs the person's judgement (\"do A or B?\", a value, a design pick) that you cannot settle from the request, the code or a sensible default: ask a Decision on the ticket (choice when the options exclude each other, multi when more than one can go together, form or text; recommended option first; at most 4 options), wait for the answer without spending tokens, then continue. Also for decision tickets in a pipeline (fromOutcome).",
       "path": "skills/ask-decision.md",
       "requires": [
         {

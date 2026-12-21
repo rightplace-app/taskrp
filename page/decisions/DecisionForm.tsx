@@ -92,6 +92,17 @@ export interface DecisionFormProps {
   disabled?: boolean;
 }
 
+/** How many may be chosen, said on every card so one and several are told apart (owner, 2026-12-21). */
+function chooseHint(d: Decision): string {
+  if (d.kind === "choice") return "Choose one";
+  const min = d.min ?? 1;
+  const max = d.max ?? Infinity;
+  if (min === max) return `Choose ${min}`;
+  // No real limit: as many as there are options.
+  if (max >= (d.options?.length ?? 0)) return min <= 1 ? "Choose one or more" : `Choose ${min} or more`;
+  return `Choose ${min}–${max}`;
+}
+
 /** The draft with an option clicked: chosen, or taken back when it was. */
 export function pickOption(kind: Decision["kind"], draft: Draft, id: string): Draft {
   const on = draft.optionIds.includes(id);
@@ -112,11 +123,12 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
     const multi = d.kind === "multi";
     const options = d.options ?? [];
     const pick = (id: string) => onDraft(pickOption(d.kind, draft, id));
+    const chosen = draft.optionIds.length + (draft.otherOn ? 1 : 0);
     const images = options.some((o) => o.image);
     const mark = (on: boolean) => on && <Check size={14} strokeWidth={2.5} className="comp-task-decision__check" aria-hidden />;
     return (
       <div className="comp-task-decision__form" role={multi ? "group" : "radiogroup"} aria-label={d.question}>
-        {multi && <div className="comp-task-decision__hint">{d.min === d.max ? `Choose ${d.min}` : `Choose ${d.min ?? 1}–${d.max ?? options.length + 1}`}</div>}
+        <div className="comp-task-decision__hint">{chooseHint(d)}{multi && chosen > 0 && <span className={chosen > (d.max ?? Infinity) ? "comp-task-decision__error" : undefined}> · {chosen} chosen</span>}</div>
         {images ? (
           <div className="comp-task-decision__tiles">
             {options.map((o, i) => {
