@@ -206,7 +206,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <TextareaAutosize className="comp-task-decision__note" minRows={1} maxRows={10} maxLength={2000} aria-label="Note"
               autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
               value={draft.note} disabled={busy} placeholder="Add a note (optional)" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
-            <Button size="default" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
+            <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>
           {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>
