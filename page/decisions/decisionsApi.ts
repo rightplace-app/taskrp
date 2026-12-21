@@ -66,6 +66,8 @@ export interface Decision {
   canceledAt?: number | null;
   cancelReason?: string | null;
   task?: { number: number | null; title: string | null; status: string | null } | null;
+  /** The asker waited for the answer and stopped (no read for 2 minutes, known on its own device only). */
+  lostConnection?: boolean;
 }
 
 export type DecisionList = "open" | "closed" | "all";
@@ -78,8 +80,8 @@ const call = (ctx: unknown, name: string, params: Record<string, unknown>): Prom
 };
 const ME = { author: "You", authorKind: "user" } as const;
 
-export function listDecisions(ctx: unknown, state: DecisionList, extra: { taskId?: string; limit?: number } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
-  return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
+export function listDecisions(ctx: unknown, state: DecisionList, extra: { taskId?: string; limit?: number; offset?: number } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
+  return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
 }
 
 export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer): Promise<Decision> {
@@ -126,23 +128,73 @@ export function useBoardChanges(ctx: unknown, resourceId: string | null | undefi
   }, [ctx, resourceId]);
 }
 
-export interface DecisionsState { items: Decision[]; loading: boolean; error: unknown; reload(): void }
+/** Decisions read at once; the next ones come when the list is scrolled to its end (owner, 2026-12-21). */
+const PAGE = 100;
+/** How often open questions are read again, to see whether their askers still wait. */
+const WAITING_REFRESH_MS = 30_000;
 
-/** The board's decisions of one list, kept current. */
+export interface DecisionsState {
+  items: Decision[];
+  loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
+  error: unknown;
+  reload(): void;
+  loadMore(): void;
+}
+
+/** The board's decisions of one list, a page at a time, kept current. */
 export function useDecisions(ctx: unknown, resourceId: string | null | undefined, state: DecisionList, taskId?: string): DecisionsState {
   const [items, setItems] = useState<Decision[]>([]);
+  const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const seq = useRef(0);
-  const reload = useCallback(() => {
+  // How many the person has scrolled to: a reload reads that many again.
+  const wanted = useRef(PAGE);
+  const read = useCallback(async () => {
     const mine = ++seq.current;
-    listDecisions(ctx, state, taskId ? { taskId } : {})
-      .then((page) => { if (mine === seq.current) { setItems(page.items); setError(null); } })
-      .catch((cause) => { if (mine === seq.current) setError(cause); })
-      .finally(() => { if (mine === seq.current) setLoading(false); });
+    try {
+      const all: Decision[] = [];
+      let offset: number | null = 0;
+      while (offset !== null && all.length < wanted.current) {
+        const page: Awaited<ReturnType<typeof listDecisions>> = await listDecisions(ctx, state, { limit: PAGE, offset, ...(taskId ? { taskId } : {}) });
+        if (mine !== seq.current) return;
+        const have = new Set(all.map((d) => d.id));
+        all.push(...page.items.filter((d) => !have.has(d.id)));
+        offset = page.items.length > 0 ? page.next : null;
+      }
+      setItems(all);
+      setNext(offset);
+      setError(null);
+    } catch (cause) {
+      if (mine === seq.current) setError(cause);
+    } finally {
+      if (mine === seq.current) { setLoading(false); setLoadingMore(false); }
+    }
   }, [ctx, state, taskId]);
-  useEffect(() => { setLoading(true); reload(); }, [reload, resourceId]);
+  const reload = useCallback(() => { void read(); }, [read]);
+  useEffect(() => {
+    wanted.current = PAGE;
+    setItems([]);
+    setNext(null);
+    setLoading(true);
+    reload();
+  }, [reload, resourceId]);
+  const loadMore = useCallback(() => {
+    if (next === null || loading || loadingMore) return;
+    wanted.current = items.length + PAGE;
+    setLoadingMore(true);
+    reload();
+  }, [next, loading, loadingMore, items.length, reload]);
   useBoardChanges(ctx, resourceId, reload);
+  const anyOpen = items.some((d) => d.state === "open");
+  useEffect(() => {
+    if (!anyOpen) return;
+    const timer = setInterval(reload, WAITING_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [anyOpen, reload]);
   // An open decision can expire while shown.
   useEffect(() => {
     const next = items.map((d) => d.state === "open" ? d.expiresAt ?? 0 : 0).filter((at) => at > Date.now()).sort((a, b) => a - b)[0];
@@ -150,7 +202,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     const timer = setTimeout(reload, Math.min(next - Date.now() + 500, 2 ** 31 - 1));
     return () => clearTimeout(timer);
   }, [items, reload]);
-  return { items, loading, error, reload };
+  return { items, loading, loadingMore, hasMore: next !== null, error, reload, loadMore };
 }
 
 /** The number of open decisions on the board (the sidebar count). */

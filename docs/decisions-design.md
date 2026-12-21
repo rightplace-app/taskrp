@@ -238,8 +238,13 @@ No new pipeline event kinds: the Log and the decisions table carry it (D1).
   answered or canceled; the card shows "asked 3 days ago". An agent that must not wait forever
   passes `expiresAt`; after it the decision reads as `expired` (derived on read, stored on the next
   write), cannot be answered, and the waiting agent treats it as unanswered (skill: report Blocked).
-  With Layer 2, a decision whose asking connection has **ended** shows "Claude Code is no longer
-  connected"; the person can still answer (the agent sees it next time) or cancel it.
+- **Lost connection (owner, 2026-12-21).** Core keeps a connection "connected" for up to 30 days, so
+  it cannot tell that a terminal was closed. The asker's own `getDecision` reads can: each is noted in
+  the device-only table `decision_waits(id, seen_at)`, and an open decision whose asker read it and
+  then was silent for 2 minutes is listed with `lostConnection: true`. Its card folds to the question
+  with "Lost connection"; the person can open and answer it. A read by the asker clears it. An asker
+  that never read it, or runs on another device, is unknown and not marked.
+- **Reading.** The view reads 100 decisions at a time, and the next 100 near the end of the list.
 - **Several agents at once.** Decisions are independent rows. The Decisions view lists open ones
   oldest first with the asker and ticket on each card; answering one never touches another.
   `dedupeKey` + asker + ticket makes `askDecision` idempotent: a retried call returns the same open

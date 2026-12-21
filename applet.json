@@ -1954,7 +1954,7 @@
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "The board's decisions: open ones oldest first (default state open), the others newest first. Filter by state (open|answered|canceled|expired|closed|all), taskId, pipelineId, mine (asked by you). Page with offset = the previous result's next.",
+      "description": "The board's decisions: open ones oldest first (default state open), the others newest first. Filter by state (open|answered|canceled|expired|closed|all), taskId, pipelineId, mine (asked by you). Page with offset = the previous result's next. lostConnection: true on an open one whose asker waited for the answer and stopped (no getDecision for 2 minutes).",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

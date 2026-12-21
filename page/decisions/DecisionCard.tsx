@@ -4,7 +4,7 @@
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { Check } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Unplug } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
@@ -85,6 +85,12 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     }
   }, [d]);
   const answer = useMemo(() => draftAnswer(d, draft), [d, draft]);
+  // The asker stopped waiting (owner, 2026-12-21): the card folds to its question. It opens by hand,
+  // when an answer was begun, or when the asker comes back.
+  const lost = open && !!d.lostConnection;
+  const [unfolded, setUnfolded] = useState(false);
+  const begun = touched || !!draft.note;
+  const folded = lost && !unfolded && !begun;
   const ready = open && touched && !!answer && !sending;
   const change = (next: Draft) => { setDraft(next); setTouched(true); setError(null); batch?.onEdit(d.id); };
   useEffect(() => {
@@ -133,7 +139,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   // Number keys pick an option (the next number focuses Other); ⌘/Ctrl+Enter sends (in a batch, the view does).
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!keyboard || !open) return;
+    if (!keyboard || !open || folded) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
@@ -167,7 +173,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   return (
     <article
       ref={root}
-      className={`comp-task-decision${open ? "" : " comp-task-decision--closed"}${batch && ready ? " comp-task-decision--ready" : ""}${highlighted ? " comp-task-decision--highlight" : ""}`}
+      className={`comp-task-decision${open && !folded ? "" : " comp-task-decision--closed"}${lost ? " comp-task-decision--lost" : ""}${batch && ready ? " comp-task-decision--ready" : ""}${highlighted ? " comp-task-decision--highlight" : ""}`}
       data-rp-id={d.id}
       data-rp-type="task.decision"
       id={`decision-${d.id}`}
@@ -183,9 +189,19 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         {ticket && !hideTicket && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title={ticketTitle} onClick={() => onOpenTicket?.(d.taskId)}>{ticket}</button>}
         {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
         {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
+        {lost && (
+          <span className="comp-task-decision__lost" title={`${name} stopped checking for the answer. You can still answer: it reads it if it comes back.`}>
+            <Unplug size={13} aria-hidden />Lost connection
+          </span>
+        )}
         <time className="comp-task-decision__time" title={closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt)}>
           {ago(open ? d.askedAt : closedAt)}
         </time>
+        {lost && !begun && (
+          <button type="button" className="comp-task-decision__menu comp-task-decision__fold" aria-expanded={!folded} aria-label={folded ? "Show" : "Fold"} title={folded ? "Show" : "Fold"} onClick={() => setUnfolded(folded)}>
+            {folded ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+          </button>
+        )}
         {open && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -198,7 +214,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         )}
       </div>
       <div className="comp-task-decision__question">{d.question}</div>
-      {open ? (
+      {folded ? null : open ? (
         <>
           {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail) }} />}
           {changed && <div className="comp-task-decision__notice">The question changed.</div>}

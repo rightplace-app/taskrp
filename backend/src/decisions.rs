@@ -13,6 +13,14 @@ pub const DECISIONS_MIGRATION: &str = "CREATE TABLE decisions (task_id TEXT NOT 
 /// reload or another open page does not notify again.
 pub const NOTIFIED_MIGRATION: &str = "CREATE TABLE decision_notified (id TEXT PRIMARY KEY, at INTEGER NOT NULL);";
 
+/// When the asking agent last came to read its open decision (`getDecision`), on this device only
+/// (owner decision, 2026-12-21). Its wait loop reads every 20 seconds, so a silence means it is gone.
+pub const WAITS_MIGRATION: &str = "CREATE TABLE decision_waits (id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL);";
+/// The asker is taken as gone after this long without a read.
+const LOST_AFTER_MS: i64 = 120_000;
+/// A read is written at most this often.
+const SEEN_EVERY_MS: i64 = 15_000;
+
 const KINDS: [&str; 4] = ["choice", "multi", "form", "text"];
 const FIELD_TYPES: [&str; 7] = ["text", "longtext", "number", "slider", "date", "toggle", "select"];
 const QUESTION_MAX: usize = 300;
@@ -522,8 +530,58 @@ pub fn get_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "id")?;
+    let me = who(&o)?;
     let rid = bound_resource(ctx, &o)?;
-    Ok(db::locked(ctx, &rid, |_| shaped(ctx, &load(ctx, &id)?))?)
+    Ok(db::locked(ctx, &rid, |_| {
+        let rec = load(ctx, &id)?;
+        // The asker's own read of its open question: it is still waiting. A failure to note that
+        // never fails the read.
+        if state_now(&rec) == "open" && me["kind"] == "agent" && same_actor(&rec["askedBy"], &me) {
+            let _ = note_wait(ctx, &id);
+        }
+        shaped(ctx, &rec)
+    })?)
+}
+
+fn note_wait(ctx: &Ctx, id: &str) -> Res<()> {
+    let at = now();
+    let seen = db::query_in(ctx, db::DEVICE_DB, "SELECT seen_at FROM decision_waits WHERE id=?", json!([id]))?;
+    if seen.first().and_then(|r| r["seen_at"].as_i64()).is_some_and(|s| at - s < SEEN_EVERY_MS) {
+        return Ok(());
+    }
+    db::batch_in(
+        ctx,
+        db::DEVICE_DB,
+        vec![
+            db::stmt("INSERT INTO decision_waits(id,seen_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET seen_at=excluded.seen_at", json!([id, at])),
+            db::stmt("DELETE FROM decision_waits WHERE seen_at<?", json!([at - 30 * 86_400_000])),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Marks the open decisions whose asker waited for the answer and stopped: `lostConnection: true`.
+/// An asker that never waited, or that waits on another device, is not known and not marked.
+fn mark_lost(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
+    let ids: Vec<&str> = items.iter().filter(|d| d["state"] == "open").filter_map(|d| d["id"].as_str()).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let lost: Vec<String> = db::query_in(
+        ctx,
+        db::DEVICE_DB,
+        "SELECT id FROM decision_waits WHERE seen_at<? AND id IN (SELECT value FROM json_each(?))",
+        json!([now() - LOST_AFTER_MS, json!(ids).to_string()]),
+    )?
+    .iter()
+    .map(|r| to_js_string(&r["id"]))
+    .collect();
+    for d in items.iter_mut() {
+        if d["id"].as_str().is_some_and(|id| lost.iter().any(|l| l == id)) {
+            d["lostConnection"] = json!(true);
+        }
+    }
+    Ok(())
 }
 
 /// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next}`. Open
@@ -579,7 +637,8 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         let total = items.len() as i64;
         let page: Vec<Value> = items.into_iter().skip(offset as usize).take(limit as usize).collect();
         let next = if offset + limit < total { json!(offset + limit) } else { Value::Null };
-        let shaped_items = page.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
+        let mut shaped_items = page.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
+        mark_lost(ctx, &mut shaped_items)?;
         Ok(json!({"items": shaped_items, "next": next, "total": total}))
     })?)
 }

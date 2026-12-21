@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, type DecisionFailure } from "./DecisionCard";
+import { DecisionsSkeleton } from "./DecisionsSkeleton";
 import { answerDecision, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
 import "./decisions.css";
 
@@ -21,6 +22,9 @@ export interface DecisionsViewProps {
   onOpenPipeline?: (pipelineId: string) => void;
 }
 
+/** The next page is asked for this far before the end of the list. */
+const LOAD_AHEAD_PX = 300;
+
 const LISTS: { value: DecisionList; label: string }[] = [
   { value: "open", label: "Open" },
   { value: "closed", label: "Answered" },
@@ -31,6 +35,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   // A list kept from before (the removed "All") reads as Open.
   const shown: DecisionList = list === "closed" ? "closed" : "open";
   const decisions = useDecisions(ctx, resourceId, shown);
+  const { hasMore, loadingMore, loadMore } = decisions;
   const counts = useDecisionCounts(ctx, resourceId);
   const [highlight, setHighlight] = useState<string | null>(null);
   // Scroll to the focused decision once per focus, when its card is there.
@@ -38,12 +43,13 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   useEffect(() => {
     if (!focusId || decisions.loading || handled.current === focusId) return;
     const el = document.getElementById(`decision-${focusId}`);
-    // Not in this list (answered meanwhile): show the answered ones.
+    // Further down the list, or not in it (answered meanwhile): then show the answered ones.
+    if (!el && hasMore) { loadMore(); return; }
     if (!el) { if (shown !== "closed") setList("closed"); return; }
     handled.current = focusId;
     el.scrollIntoView({ block: "center" });
     setHighlight(focusId);
-  }, [focusId, decisions.loading, decisions.items, shown, setList]);
+  }, [focusId, decisions.loading, decisions.items, hasMore, loadMore, shown, setList]);
   useEffect(() => {
     if (!highlight) return;
     const timer = setTimeout(() => setHighlight(null), 2000);
@@ -100,8 +106,17 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   const [active, setActive] = useState<string | null>(null);
   const held = openItems.find((d) => d.id === active && d.kind === "multi"
     && (answers.get(d.id)?.answer.optionIds?.length ?? 0) < (d.max ?? d.options?.length ?? 0));
-  const keyboardId = (held ?? openItems.find((d) => !answers.has(d.id)))?.id;
+  const keyboardId = (held ?? openItems.find((d) => !answers.has(d.id) && !d.lostConnection))?.id;
   useEffect(() => { if (keyboardId) setActive(keyboardId); }, [keyboardId]);
+
+  // The next page when the end of the list comes near (also when a page does not fill the view).
+  const scroller = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const loadNear = useCallback(() => {
+    if (!hasMore || loadingMore || !scroller.current || !end.current) return;
+    if (end.current.getBoundingClientRect().top < scroller.current.getBoundingClientRect().bottom + LOAD_AHEAD_PX) loadMore();
+  }, [hasMore, loadingMore, loadMore]);
+  useEffect(loadNear, [loadNear, decisions.items]);
 
   return (
     <div className="comp-task-decisions" data-rp-type="task.decisions">
@@ -122,10 +137,10 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
           </div>
         )}
       </div>
-      <div className="comp-task-decisions__scroll">
+      <div ref={scroller} className="comp-task-decisions__scroll" onScroll={loadNear}>
         <div className="comp-task-decisions__list">
           {decisions.error != null && <div className="comp-task-decisions__error">Could not read the decisions: {String((decisions.error as Error)?.message ?? decisions.error)}</div>}
-          {decisions.loading && decisions.items.length === 0 && <div className="comp-task-decisions__loading">Loading…</div>}
+          {decisions.loading && decisions.items.length === 0 && <DecisionsSkeleton closed={shown === "closed"} />}
           {!decisions.loading && decisions.items.length === 0 && decisions.error == null && (
             <div className="comp-task-decisions__empty">
               <div className="comp-task-decisions__empty-title">{shown === "open" ? "No open decisions" : "No decisions yet"}</div>
@@ -146,6 +161,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
               onDone={decisions.reload}
             />
           ))}
+          {hasMore && <div ref={end}><DecisionsSkeleton closed={shown === "closed"} more /></div>}
         </div>
       </div>
     </div>

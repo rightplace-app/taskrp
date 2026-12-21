@@ -88,6 +88,11 @@ until [ "$(rprp execute --id @rightplace/task.getDecision \
 rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>"}'
 ```
 
+This loop is also how the board knows you are still there: once you have
+started it, 2 minutes without a `getDecision` from you fold the question
+away as **Lost connection**. So keep it running (at most 60 seconds between
+reads) even if you also use `rprp agent wait`.
+
 Claude Code: run it with Bash `run_in_background` (you are woken when it
 ends). Codex: run it in the foreground with your own timeout and repeat.
 The card says which machine you run on, and the person may answer on another

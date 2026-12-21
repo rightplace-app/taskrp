@@ -650,3 +650,54 @@ fn an_answer_from_another_device_is_told_once_on_the_askers_device() {
     answer("D2", 1, json!({"optionIds": ["o1"]})).unwrap();
     assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
 }
+
+#[test]
+fn an_asker_that_stops_waiting_is_marked_lost_until_it_reads_again() {
+    board();
+    let lost = || call("listDecisions", json!({})).unwrap()["items"][0]["lostConnection"].clone();
+    let later = |ms: i64| TEST_NOW.with(|n| n.set(n.get() + ms));
+    agent("c1");
+    uuid("D1");
+    ask(json!({})).unwrap();
+    // It never waited: nothing is known.
+    later(600_000);
+    assert_eq!(lost(), Value::Null);
+    call("getDecision", json!({"id": "D1"})).unwrap();
+    later(119_000);
+    assert_eq!(lost(), Value::Null);
+    // Reads by the person or another agent do not count.
+    person("page");
+    call("getDecision", json!({"id": "D1"})).unwrap();
+    agent("c2");
+    call("getDecision", json!({"id": "D1"})).unwrap();
+    later(2_000);
+    assert_eq!(lost(), json!(true));
+    agent("c1");
+    call("getDecision", json!({"id": "D1"})).unwrap();
+    assert_eq!(lost(), Value::Null);
+    // It can still be answered, and a closed one carries no mark.
+    later(300_000);
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    let closed = call("listDecisions", json!({"state": "closed"})).unwrap();
+    assert_eq!((closed["items"][0]["state"].as_str(), closed["items"][0]["lostConnection"].clone()), (Some("answered"), Value::Null));
+}
+
+#[test]
+fn decisions_are_read_page_by_page() {
+    board();
+    agent("c1");
+    for i in 0..12 {
+        uuid(&format!("D{i:02}"));
+        TEST_NOW.with(|n| n.set(n.get() + 1));
+        ask(json!({"dedupeKey": format!("k{i}")})).unwrap();
+    }
+    let (mut seen, mut offset) = (Vec::new(), json!(0));
+    while !offset.is_null() {
+        let page = call("listDecisions", json!({"limit": 5, "offset": offset})).unwrap();
+        assert_eq!(page["total"], 12);
+        seen.extend(page["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()));
+        offset = page["next"].clone();
+    }
+    assert_eq!(seen, (0..12).map(|i| format!("D{i:02}")).collect::<Vec<_>>());
+}

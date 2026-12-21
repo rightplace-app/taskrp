@@ -7,8 +7,8 @@
 .comp-task-decisions__list { max-width: 680px; margin: 0 auto; padding: 8px 20px 64px; }
 .comp-task-decisions__empty { padding: 48px 0; text-align: center; }
 .comp-task-decisions__empty-title { font-weight: 600; }
-.comp-task-decisions__loading, .comp-task-decisions__error { color: var(--muted-foreground); }
-.comp-task-decisions__loading, .comp-task-decisions__error { padding: 12px 0; }
+.comp-task-decisions__error { color: var(--muted-foreground); }
+.comp-task-decisions__error { padding: 12px 0; }
 
 .comp-task-decision { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; margin: 16px 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 12px; background: var(--background); }
 .comp-task-decision--highlight { border-color: var(--primary); }
@@ -110,3 +110,15 @@
 .comp-task-decisions-section .comp-task-decision { margin: 8px 0; }
 .comp-task-decisions-section__toggle { color: var(--muted-foreground); }
 .comp-task-decisions-section__toggle:hover { color: var(--foreground); }
+
+/* The asker stopped waiting: folded to its question. */
+.comp-task-decision--lost { border-style: dashed; }
+.comp-task-decision__lost { display: inline-flex; align-items: center; align-self: flex-start; gap: 4px; line-height: 1.3; flex: none; color: #b45309; white-space: nowrap; }
+.comp-task-decision__fold { display: inline-flex; align-items: center; align-self: flex-start; padding: 2px; }
+
+/* Loading placeholder (DecisionsSkeleton): the bars and their shimmer come from task-skeleton.css. */
+.comp-task-decisions-skeleton__row { display: flex; align-items: center; min-height: 18px; }
+.comp-task-decisions-skeleton__time { display: inline-flex; margin-left: auto; }
+.comp-task-decisions-skeleton__question { display: flex; align-items: center; min-height: 18px; margin-top: 10px; }
+.comp-task-decision--closed .comp-task-decisions-skeleton__question { margin-top: 4px; }
+.comp-task-decisions-skeleton__option { display: flex; align-items: center; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; }
