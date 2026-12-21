@@ -28,7 +28,8 @@
 .comp-task-feed__body, .comp-task-feed__more, .comp-task-feed__actions, .comp-task-feed__reply-editor { grid-column: 2; }
 .comp-task-feed__body { margin-top: 8px; line-height: 1.55; overflow-wrap: anywhere; }
 .comp-task-feed__body code { padding: 0 4px; border-radius: 4px; }
-.comp-task-feed__body--clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* Block markdown (headings, tables, lists) cannot use line-clamp: cut by height instead. */
+.comp-task-feed__body--clamp { max-height: 6.2em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
 .comp-task-feed__more { justify-self: start; margin-top: 4px; color: var(--muted-foreground); }
 .comp-task-feed__more:hover { color: var(--foreground); }
 .comp-task-feed__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; }
