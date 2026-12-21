@@ -17,9 +17,9 @@ pass `"author":"<your product name, e.g. Claude Code>"`, `"authorKind":"agent"`.
 
 ```json
 {"taskId":"…","kind":"choice","question":"Which storage engine for the cache?",
- "detail":"About 50k rows per board. SQLite needs no new dependency; Redis is faster.",
+ "detail":"About 50k rows per board.",
  "options":[{"label":"SQLite","detail":"No new dependency","recommended":true},
-            {"label":"Redis","detail":"Faster reads; one more process"}],
+            {"label":"Redis","detail":"Faster, one more process"}],
  "dedupeKey":"cache-engine"}
 ```
 
@@ -46,8 +46,15 @@ pass `"author":"<your product name, e.g. Claude Code>"`, `"authorKind":"agent"`.
   and no `options`; `"recommended":"<optionId>"` puts that option first.
   The person's option becomes the ticket's outcome; in a pipeline that also
   passes the running step, so its branch is taken.
-- Keep the question one line (≤ 300 characters); put the reasons and what
-  each option costs in `detail` (markdown) and each option's `detail`.
+- **Write as little as you can.** The person reads the card in a few seconds:
+  - `question`: one short sentence, about 60 characters.
+  - option `label`: 1-5 words. Option `detail`: at most 8 words, the one thing
+    that sets it apart; leave it out when the label says it.
+  - `detail`: leave it out, or one or two short sentences the person needs to
+    choose. The card shows two lines and folds the rest. A plan, background,
+    build steps or defaults you chose go in a ticket comment, not here.
+  - One question per decision. Do not name files, tables or code unless the
+    choice is about them.
 - `dedupeKey`: a retried call returns the same open decision.
 - `expiresAt` (ms) only when you must not wait longer; after it the decision
   is `expired` and cannot be answered.

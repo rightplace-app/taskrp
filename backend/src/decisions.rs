@@ -486,12 +486,12 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
         let question = rec["question"].as_str().unwrap_or_default().to_owned();
         let writes = vec![put(&rec), log(&task_id, "decision_asked", format!("asked: {question}"), &asker, &id)];
         db::commit_with(ctx, entry, writes, None)?;
-        // The app's notice; a click opens the board (Core's activity `openUrl`).
+        // The app's notice; a click opens the board on this card (the page reads `?decision=`).
         let rid = entry.resource_id().to_owned();
         let _ = ctx.op(
             "activity.create",
             json!({"kind": "notification", "title": format!("{} asks: {question}", asker["name"].as_str().unwrap_or("Agent")),
-                   "origin": ctx.applet_id, "severity": "info", "openUrl": format!("/tab/resource/{rid}"),
+                   "origin": ctx.applet_id, "severity": "info", "openUrl": format!("rightplace://app/resource/{rid}?decision={id}"),
                    "relations": [{"entity_type": "resource", "entity_id": rid}]}),
         );
         shaped(ctx, &rec)

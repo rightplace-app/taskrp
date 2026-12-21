@@ -318,6 +318,13 @@ monospace (rule 13), toolbar `var(--toolbar-height)` (rule 15).
 "Decisions", icon: "MessageCircleQuestion", trailing: <open count> }`; the count hides at 0.
 `isView` learns `DECISIONS = "decisions"`.
 
+### Fewer words (owner, 2026-12-21: "글이 너무 많아"); this wins over the lines below
+
+One line for who asked, the ticket number and the age (the title and full times are tooltips); no
+"agent", "asked", "Ready to submit" (a green check) or "x of y answered"; `detail` cut to two lines with
+More; an option's detail one line until chosen; a single choice has no hint, several say "Choose any";
+"Note", "Other", "Submit (2)". The asking skill limits what agents write.
+
 ### Decisions view (`page/decisions/DecisionsView.tsx`)
 
 - Toolbar: segmented `Open (3)` · `Answered` · `All`, then **Who** (askers) and **Group**.
@@ -351,6 +358,9 @@ textarea.
 A new open decision → OS notification "Claude Code asks: Which storage engine for the cache?"
 (body: `TASK-41 Cache layer`). Click (with Core's open target) opens the board on the Decisions
 view with that card scrolled into view and highlighted for 2 s.
+
+The app's own notice (Activities) links to `rightplace://app/resource/<rid>?decision=<id>`; the page
+reads it from `ctx.tabPath` and opens that card once per link. The OS banner still has no click target.
 
 ### Ticket and Feed
 

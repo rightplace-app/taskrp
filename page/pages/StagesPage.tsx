@@ -74,7 +74,7 @@ import { pipelineTasks } from "../pipelines/pipelineTasks";
 import { PipelinePanel } from "../pipelines/PipelinePanel";
 import { FeedView } from "../feed/FeedView";
 import { DecisionsView } from "../decisions/DecisionsView";
-import { DECISIONS, useDecisionNotices } from "../decisions/decisionsApi";
+import { DECISIONS, useDecisionNotices, useLinkedDecision } from "../decisions/decisionsApi";
 import { TaskDecisionsSection } from "../decisions/TaskDecisionsSection";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
 import { OutcomePicker } from "../pipelines/OutcomePicker";
@@ -2238,6 +2238,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setDecisionFocus(null);
     setTimeout(() => setDecisionFocus(id), 0);
   }, [taskGroups]);
+  // A notification's link: the page opens on that decision.
+  useLinkedDecision(ctx, ctx.resourceId, !!stage && pipelines.loaded, openDecision);
   // A new question from an agent: one system notification on this device.
   useDecisionNotices(ctx, ctx.resourceId, stage?.ticketPrefix);
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);

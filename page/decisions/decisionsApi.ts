@@ -1,6 +1,7 @@
 // Decisions (docs/decisions-design.md): an agent asks the person on a ticket and waits; the person
 // answers here. Read and written with `@rightplace/task.*Decision*`.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getAppletUiState, setAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { TaskActor } from "../lib/taskActivity";
 
 /** The sidebar's Decisions row: shown above the Feed, with the open count. */
@@ -207,6 +208,30 @@ export function answerSummary(d: Decision): string {
     main = a.text ?? "";
   }
   return a.note ? `${main} — note: ${a.note}` : main;
+}
+
+/** The decision a link names (`/resource/<id>?decision=<id>`, from a notification), or null. */
+export function linkedDecision(tabPath: string | null | undefined): string | null {
+  const at = tabPath?.indexOf("?") ?? -1;
+  return at < 0 ? null : new URLSearchParams(tabPath!.slice(at + 1)).get("decision") || null;
+}
+
+/** Opens the linked decision once per link: the tab keeps its link, so a reload must not jump back. */
+export function useLinkedDecision(ctx: unknown, resourceId: string | null | undefined, ready: boolean, open: (id: string) => void) {
+  const id = linkedDecision((ctx as { tabPath?: string }).tabPath);
+  const latest = useRef(open);
+  latest.current = open;
+  useEffect(() => {
+    if (!id || !ready) return;
+    let current = true;
+    const key = `rp:decisionLink:${resourceId ?? ""}`;
+    void getAppletUiState<string>(ctx as AppletCtx, key, "").catch(() => "").then((opened) => {
+      if (!current || opened === id) return;
+      void setAppletUiState(ctx as AppletCtx, key, id).catch(() => {});
+      latest.current(id);
+    });
+    return () => { current = false; };
+  }, [ctx, resourceId, id, ready]);
 }
 
 /** Decisions asked longer ago than this are not announced when a page first sees them. */

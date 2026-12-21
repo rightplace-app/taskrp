@@ -1,5 +1,5 @@
-// One decision as a card (mockup docs/mockups/decisions-mockup.html): who asked and when, the
-// ticket (and pipeline step), the question and its detail, the answer form, a note and Answer.
+// One decision as a card, with as few words as it can (owner, 2026-12-21): the question first, who
+// asked and the ticket in one quiet line, the detail cut to two lines, the answer form, a note.
 // An answered, canceled or expired decision is the same card, read-only and short. In the Decisions
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -50,11 +50,33 @@ const kept = new Map<string, { revision: number; draft: Draft; touched: boolean 
 const keptFor = (d: Decision) => { const k = kept.get(d.id); return k && k.revision === d.revision ? k : null; };
 export const forgetDraft = (id: string) => { kept.delete(id); };
 
+/** The asker's explanation: two lines, the rest on a click. */
+function Detail({ html }: { html: string }) {
+  const [all, setAll] = useState(false);
+  const [cut, setCut] = useState(false);
+  const text = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = text.current;
+    if (!el || all) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [html, all]);
+  return (
+    <>
+      <div ref={text} className={`comp-task-decision__detail${all ? "" : " comp-task-decision__detail--short"}`} dangerouslySetInnerHTML={{ __html: html }} />
+      {(cut || all) && <button type="button" className="comp-task-decision__link comp-task-decision__more" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Less" : "More"}</button>}
+    </>
+  );
+}
+
 /** The cancel reason of a skipped question (the backend and the skill read it). */
 const SKIPPED = "Skipped";
 
 const MESSAGES: Record<string, string> = {
-  decision_changed: "The question changed. Read it again and answer.",
+  decision_changed: "The question changed.",
   decision_not_open: "This question is closed.",
   decision_person_only: "Only a person can answer.",
   decision_answer_invalid: "Check this answer.",
@@ -99,7 +121,9 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const name = actorName(d.askedBy);
   const appIcon = agentIconSvg(agentApp(d.askedBy));
   const key = ticketKey(ticketPrefix, d.task?.number);
-  const ticket = key ? `${key}${d.task?.title ? ` ${d.task.title}` : ""}` : d.task?.title ?? "";
+  // The number is enough on the card; the title is its tooltip.
+  const ticket = key || (d.task?.title ?? "");
+  const ticketTitle = [key, d.task?.title].filter(Boolean).join(" ");
 
   const send = async () => {
     if (!answer || busy) return;
@@ -152,12 +176,13 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   });
 
   const closedLine = d.state === "answered"
-    ? <><span className="comp-task-decision__muted">{actorName(d.answeredBy)} answered:</span> {answerSummary(d)}</>
+    ? <>{answerSummary(d)}</>
     : d.state === "canceled"
       ? d.cancelReason?.startsWith(SKIPPED)
-        ? <><span className="comp-task-decision__muted">Skipped by {actorName(d.canceledBy)}{d.cancelReason.length > SKIPPED.length ? ":" : ""}</span> {d.cancelReason.slice(SKIPPED.length + 2)}</>
-        : <><span className="comp-task-decision__muted">Canceled by {actorName(d.canceledBy)}{d.cancelReason ? ":" : ""}</span> {d.cancelReason ?? ""}</>
-      : <span className="comp-task-decision__muted">Expired without an answer</span>;
+        ? <><span className="comp-task-decision__muted">Skipped{d.cancelReason.length > SKIPPED.length ? ":" : ""}</span> {d.cancelReason.slice(SKIPPED.length + 2)}</>
+        : <><span className="comp-task-decision__muted">Canceled{d.cancelReason ? ":" : ""}</span> {d.cancelReason ?? ""}</>
+      : <span className="comp-task-decision__muted">Expired</span>;
+  const closedBy = d.state === "answered" ? actorName(d.answeredBy) : d.state === "canceled" ? actorName(d.canceledBy) : null;
   const closedAt = d.answeredAt ?? d.canceledAt ?? d.expiresAt ?? d.askedAt;
 
   return (
@@ -175,10 +200,11 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       )}
       <div className="comp-task-decision__head">
         <span className="comp-task-decision__actor">{name}</span>
-        {agent && <span className="comp-task-decision__muted">· agent</span>}
-        {batch && ready && <span className="comp-task-decision__ready" title="Sent when you submit the answers"><Check size={13} strokeWidth={2.5} aria-hidden />Ready to submit</span>}
-        <time className="comp-task-decision__time" title={fullTime(open ? d.askedAt : closedAt)}>
-          {open ? `asked ${ago(d.askedAt)}` : ago(closedAt)}
+        {ticket && !hideTicket && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title={ticketTitle} onClick={() => onOpenTicket?.(d.taskId)}>{ticket}</button>}
+        {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
+        {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
+        <time className="comp-task-decision__time" title={closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt)}>
+          {ago(open ? d.askedAt : closedAt)}
         </time>
         {open && (
           <DropdownMenu>
@@ -191,17 +217,11 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
           </DropdownMenu>
         )}
       </div>
-      <div className="comp-task-decision__sub">
-        {ticket && !hideTicket && <button type="button" className="comp-task-decision__link" title={ticket} onClick={() => onOpenTicket?.(d.taskId)}>{ticket}</button>}
-        {open && d.pipelineId && (
-          <> · <button type="button" className="comp-task-decision__link" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"} · step waiting</button></>
-        )}
-      </div>
       <div className="comp-task-decision__question">{d.question}</div>
       {open ? (
         <>
-          {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail) }} />}
-          {changed && <div className="comp-task-decision__notice">The question changed. Read it again before you answer.</div>}
+          {d.detail && <Detail html={renderCommentMarkdown(d.detail)} />}
+          {changed && <div className="comp-task-decision__notice">The question changed.</div>}
           <DecisionForm
             decision={d}
             draft={draft}
@@ -213,7 +233,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             {/* One line until there is more to say; Enter adds a line. */}
             <TextareaAutosize className="comp-task-decision__note" minRows={1} maxRows={10} maxLength={2000} aria-label="Note"
               autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-              value={draft.note} disabled={busy} placeholder="Add a note (optional)" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+              value={draft.note} disabled={busy} placeholder="Note" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
             <Button size="lg" variant="ghost" className="comp-task-decision__send" title="Let the agent decide" disabled={busy} onClick={() => void skip()}>Skip</Button>
             <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>

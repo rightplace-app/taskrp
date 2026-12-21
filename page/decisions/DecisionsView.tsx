@@ -115,11 +115,9 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
         />
         {shown === "open" && openItems.length > 0 && (
           <div className="comp-task-decisions__submit">
-            <span className="comp-task-decisions__progress" role="status">
-              {failed > 0 ? `${failed} not sent. See the ${failed === 1 ? "card" : "cards"}.` : `${ready} of ${openItems.length} answered`}
-            </span>
+            {failed > 0 && <span className="comp-task-decisions__progress" role="status">{failed} not sent</span>}
             <Button size="sm" disabled={ready === 0 || submitting} title="Send every answer you chose (⌘ Enter)" onClick={() => void submit()}>
-              {submitting ? "Submitting…" : ready > 1 ? `Submit ${ready} answers` : ready === 1 ? "Submit 1 answer" : "Submit answers"}
+              {submitting ? "Submitting…" : ready > 0 ? `Submit (${ready})` : "Submit"}
             </Button>
           </div>
         )}
@@ -131,7 +129,6 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
           {!decisions.loading && decisions.items.length === 0 && decisions.error == null && (
             <div className="comp-task-decisions__empty">
               <div className="comp-task-decisions__empty-title">{shown === "open" ? "No open decisions" : "No decisions yet"}</div>
-              <div className="comp-task-decisions__empty-text">When an agent needs your call, it shows here.</div>
             </div>
           )}
           {decisions.items.map((d) => (

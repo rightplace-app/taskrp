@@ -92,14 +92,14 @@ export interface DecisionFormProps {
   disabled?: boolean;
 }
 
-/** How many may be chosen, said on every card so one and several are told apart (owner, 2026-12-21). */
-function chooseHint(d: Decision): string {
-  if (d.kind === "choice") return "Choose one";
+/** How many may be chosen. A single choice, the usual case, says nothing (owner, 2026-12-21: fewer words). */
+function chooseHint(d: Decision): string | null {
+  if (d.kind === "choice") return null;
   const min = d.min ?? 1;
   const max = d.max ?? Infinity;
   if (min === max) return `Choose ${min}`;
   // No real limit: as many as there are options.
-  if (max >= (d.options?.length ?? 0)) return min <= 1 ? "Choose one or more" : `Choose ${min} or more`;
+  if (max >= (d.options?.length ?? 0)) return min <= 1 ? "Choose any" : `Choose ${min} or more`;
   return `Choose ${min}–${max}`;
 }
 
@@ -123,12 +123,13 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
     const multi = d.kind === "multi";
     const options = d.options ?? [];
     const pick = (id: string) => onDraft(pickOption(d.kind, draft, id));
-    const chosen = draft.optionIds.length + (draft.otherOn ? 1 : 0);
+    const hint = chooseHint(d);
+    const tooMany = multi && draft.optionIds.length + (draft.otherOn ? 1 : 0) > (d.max ?? Infinity);
     const images = options.some((o) => o.image);
     const mark = (on: boolean) => on && <Check size={14} strokeWidth={2.5} className="comp-task-decision__check" aria-hidden />;
     return (
       <div className="comp-task-decision__form" role={multi ? "group" : "radiogroup"} aria-label={d.question}>
-        <div className="comp-task-decision__hint">{chooseHint(d)}{multi && chosen > 0 && <span className={chosen > (d.max ?? Infinity) ? "comp-task-decision__error" : undefined}> · {chosen} chosen</span>}</div>
+        {hint && <div className={`comp-task-decision__hint${tooMany ? " comp-task-decision__error" : ""}`}>{hint}</div>}
         {images ? (
           <div className="comp-task-decision__tiles">
             {options.map((o, i) => {
@@ -141,7 +142,7 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
                     <span className="comp-task-decision__key">{i + 1}</span>{o.label}
                     {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
                   </span>
-                  {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
+                  {o.detail && <span className="comp-task-decision__option-detail" title={o.detail}>{o.detail}</span>}
                   {mark(on)}
                 </button>
               );
@@ -156,7 +157,7 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
                 <span className="comp-task-decision__key">{i + 1}</span>{o.label}
                 {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
               </span>
-              {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
+              {o.detail && <span className="comp-task-decision__option-detail" title={o.detail}>{o.detail}</span>}
               {mark(on)}
             </button>
           );
@@ -172,7 +173,7 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
             aria-label="Other: your own answer"
             disabled={disabled}
             value={draft.other}
-            placeholder="Other: type your own answer"
+            placeholder="Other"
             onFocus={() => { if (draft.other.trim() && !draft.otherOn) onDraft(withOther(d.kind, draft, draft.other)); }}
             onChange={(e) => onDraft(withOther(d.kind, draft, e.target.value))}
           />

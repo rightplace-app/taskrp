@@ -1697,7 +1697,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options that exclude each other, recommended first), multi (options that can go together: use it whenever the person might want more than one; min..max optional), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision; wait for state != open with getDecision. A retry with the same dedupeKey returns the same open decision.",
+      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options that exclude each other, recommended first), multi (options that can go together: use it whenever the person might want more than one; min..max optional), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision; wait for state != open with getDecision. Keep it short: a question of about 60 characters, labels of 1-5 words, option detail of at most 8 words, detail left out or 1-2 short sentences. A retry with the same dedupeKey returns the same open decision.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
