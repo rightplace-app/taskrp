@@ -17,6 +17,8 @@ export interface RailItem {
   noCount?: boolean;
   /** A short note on the right in place of the count ("All answered"). */
   note?: string;
+  /** Something new since it was last opened: a blue dot. */
+  fresh?: boolean;
   /** "All tasks" and "Archive": shown above the Groups heading. */
   view?: boolean;
   /** A folder of groups: a heading over the groups it holds, not a row to select. */
@@ -103,6 +105,7 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
             {item.done !== undefined && item.count > 0 && <ProgressRing value={item.done} max={item.count} />}
             {!item.noCount && <span className="comp-task-table__count">{item.count}</span>}
             {item.noCount && item.note && <span className="comp-task-table__count">{item.note}</span>}
+            {item.fresh && <span className="comp-task-table__fresh" title="New since you last looked" aria-label="New" />}
           </button>
           )}
         </div>

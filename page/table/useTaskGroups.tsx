@@ -15,7 +15,7 @@ import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
 import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, PIPELINES_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
-import { FEED } from "../feed/feedApi";
+import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, useDecisionCounts } from "../decisions/decisionsApi";
 import type { GroupStore } from "./GroupStore";
 
@@ -110,9 +110,20 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     id: DECISIONS, label: "Decisions", count: openDecisions, noCount: openDecisions === 0, Icon: MessageCircleQuestion, view: true,
     ...(openDecisions === 0 && decisionCounts.closed > 0 ? { note: "All answered" } : {}),
   };
+  // The Feed's blue dot: something new since the Feed was last opened on this device (owner,
+  // 2026-12-21: no count, the dot goes when the Feed is opened).
+  const feedNewest = useFeedNewest(ctx, ctx.resourceId);
+  const [feedSeen, setFeedSeen] = useAppletUiState<number>(ctx, `rp:taskFeedSeen:${ctx.resourceId}`, 0);
+  const feedOpen = savedGroup === FEED;
+  useEffect(() => {
+    if (!feedNewest) return;
+    // First look on this device: what is there now is not new.
+    if (!feedSeen || (feedOpen && feedNewest > feedSeen)) setFeedSeen(feedNewest);
+  }, [feedNewest, feedSeen, feedOpen, setFeedSeen]);
+  const feedFresh = !feedOpen && feedSeen > 0 && feedNewest > feedSeen;
   const groupItems = useMemo<RailItem[]>(() => [
     ...(openDecisions > 0 ? [decisionsItem] : []),
-    { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true },
+    { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true, ...(feedFresh ? { fresh: true } : {}) },
     { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
     ...(openDecisions > 0 ? [] : [decisionsItem]),
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
@@ -123,7 +134,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         return { done: counts.done, review: counts.review, inProgress: counts.inProgress };
       })(),
     })),
-  ], [allTasks, activeTasks, groupsState, openDecisions, decisionCounts.closed]);
+  ], [allTasks, activeTasks, groupsState, openDecisions, decisionCounts.closed, feedFresh]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
 

@@ -138,7 +138,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 
 export interface GroupSidebarInput {
   /** "Decisions", "Feed", "All tasks" and "Archive" first, then the default group and the user's groups. */
-  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string }[];
+  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
   /** Whether the store offers groups. */
@@ -170,7 +170,7 @@ function ringOf(item: GroupSidebarInput["items"][number]) {
 const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
   if (isView(item.id)) {
     // The Feed is a stream, not a set of tasks: no count.
-    if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity" };
+    if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { badges: [{ text: "●", tone: "blue" as const, title: "New since you last looked" }] } : {}) };
     // Decisions: the open count, none when nothing waits for an answer.
     if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { trailing: String(item.count) } : item.note ? { trailing: item.note } : {}) };
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
