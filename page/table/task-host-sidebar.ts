@@ -54,7 +54,7 @@ function runningTone(row: PipelineSidebarRow): SidebarItem["iconTone"] {
   return "muted";
 }
 
-/** The pipeline rows as a flat list (owner, 2026-12-21): a two-line name, a second line with a
+/** The pipeline rows as a flat list (owner, 2026-12-21): a one-line name (cut with an ellipsis), a second line with a
  *  progress bar, passed/total and the last update, a sub-pipeline indented under its parent, and the
  *  open/close chevron on the right. Needs the host features itemIndent, itemToggle, progressBar. */
 export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: ReadonlySet<string>): SidebarItem[] {
@@ -71,7 +71,6 @@ export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: R
     out.push({
       id: row.id,
       label: row.title,
-      labelLines: 2,
       icon: PIPELINE_ICON[row.state] ?? "Workflow",
       ...(running ? { iconTone: runningTone(row) } : {}),
       ...(row.problem ? { badges: [{ text: row.problem, tone: "amber" as const }] } : {}),

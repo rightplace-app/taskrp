@@ -192,7 +192,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   }, [groupStore, refreshGroups]);
   const hostFeatures = ctx.sdk?.workspaces?.capabilities?.sidebarFeatures;
   // The two-line pipeline rows with the chevron on the right (owner, 2026-12-21), where the host draws them.
-  const flatPipelines = ["itemIndent", "itemToggle", "progressBar", "itemLabelLines"].every((feature) => hostFeatures?.includes(feature) === true);
+  const flatPipelines = ["itemIndent", "itemToggle", "progressBar"].every((feature) => hostFeatures?.includes(feature) === true);
   const folders = useSidebarFolders({
     blockId: GROUPS_BLOCK,
     state: folderState,
