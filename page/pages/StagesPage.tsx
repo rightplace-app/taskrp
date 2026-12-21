@@ -375,18 +375,27 @@ function useCommentInfo(taskId: string): CommentInfo {
   return useContext(CommentSummaryContext).get(taskId) ?? { total: 0, unread: 0 };
 }
 
-/** Chat-bubble comment indicator. Shows when a task has >=1 comment; colored unread count when there are unseen comments. */
+/** Opens a task's detail on its Comment tab (the comment badge's click, owner 2026-12-21). */
+const OpenCommentsContext = createContext<((taskId: string) => void) | null>(null);
+
+/** Chat-bubble comment indicator. Shows when a task has >=1 comment; colored unread count when there are unseen comments.
+ *  A click opens the ticket on its comments. */
 function CommentBadge({ taskId }: { taskId: string }) {
   const { total, unread } = useCommentInfo(taskId);
+  const openComments = useContext(OpenCommentsContext);
   if (total < 1) return null;
   return (
-    <span
-      className={`stage-comment-badge inline-flex items-center gap-0.5 shrink-0 ${unread > 0 ? "stage-comment-badge--unread text-blue-500" : "opacity-70"}`}
-      title={unread > 0 ? `${unread} unread comment${unread === 1 ? "" : "s"}` : `${total} comment${total === 1 ? "" : "s"}`}
+    <button
+      type="button"
+      className={`stage-comment-badge inline-flex items-center gap-0.5 shrink-0 rounded px-0.5 hover:bg-foreground/[0.08] ${unread > 0 ? "stage-comment-badge--unread text-blue-500" : "opacity-70"}`}
+      title={unread > 0 ? `${unread} unread comment${unread === 1 ? "" : "s"}: show them` : `${total} comment${total === 1 ? "" : "s"}: show them`}
+      onClick={(event) => { event.stopPropagation(); openComments?.(taskId); }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
     >
       <MessageSquare size={13} />
       {unread > 0 && <span className="stage-comment-badge__count font-semibold">{unread}</span>}
-    </span>
+    </button>
   );
 }
 
@@ -2479,6 +2488,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setFocusedTaskId(id);
     setPopupOpen(true);
   }, [selectTask, setFocusedTaskId]);
+  const openComments = useCallback((id: string) => {
+    openTask(id);
+    setDetailTab("comment");
+  }, [openTask, setDetailTab]);
   // A Feed item opens its ticket on the tab that holds it, the entry in view (Feed F7).
   const [detailFocus, setDetailFocus] = useState<{ taskId: string; entryId: string } | null>(null);
   const openFeedItem = useCallback((item: { taskId: string | null; kind: string; id: string; log?: { action: string; decisionId?: string } }) => {
@@ -3036,6 +3049,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   return (
     <>
     <CommentSummaryContext.Provider value={commentSummaryMap}>
+    <OpenCommentsContext.Provider value={openComments}>
     <PipelineActionsContext.Provider value={pipelineActions}>
     <AttachmentCountContext.Provider value={attachmentCountMap}>
     <div className="page-stages flex flex-col h-full bg-background">
@@ -3323,6 +3337,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     </div>
     </AttachmentCountContext.Provider>
     </PipelineActionsContext.Provider>
+    </OpenCommentsContext.Provider>
     </CommentSummaryContext.Provider>
     </>
   );
