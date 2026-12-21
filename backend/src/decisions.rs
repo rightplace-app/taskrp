@@ -63,15 +63,10 @@ fn plain_id(v: Option<&Value>, what: &str) -> Result<Option<String>, MethodError
 }
 
 /// Core's caller of this call (rightplace-project docs/proposals/2026-12-19-applet-method-caller-identity.md).
-/// The kit's guest crate that builds the Applet does not carry `caller()` yet, so the built Applet
-/// reads it only once it does; tests use the checkout's crate, which has it.
-#[cfg(test)]
+/// The kit builds with crate set 1.93.0-4 (`backend/rightplace-crates.lock`), whose guest crate
+/// carries `caller()`; a Core that passes no caller leaves it `None`.
 fn core_caller() -> Option<Value> {
     rp_applet_guest::caller().map(|c| c.to_json())
-}
-#[cfg(not(test))]
-fn core_caller() -> Option<Value> {
-    None
 }
 
 /// The actor of this call: Core's caller when it passes one, else the `author` / `authorKind`

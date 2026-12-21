@@ -70,7 +70,8 @@
     "resource_sync:manage",
     "context_ids:create",
     "notifications:send",
-    "clipboard:write"
+    "clipboard:write",
+    "agent_connections:post"
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
