@@ -1,6 +1,6 @@
 {
   "appletId": "@rightplace/task",
-  "current": "0.35.0",
+  "current": "0.36.0",
   "packageId": "rightplace.task",
   "schema": 1,
   "versions": {
@@ -263,6 +263,19 @@
       "sha256": "e2c66d668096fd22f4d58cfcc246d17ac9720de45d6949695185e1853cd8a4c3",
       "signed": true,
       "size": 1147384
+    },
+    "0.36.0": {
+      "commit": "22ae54e334b79fa35b994ec114fe48734b6bae42",
+      "crateSet": "1.93.0-4",
+      "file": "0.36.0/rightplace.task-0.36.0.rpbundle.zip",
+      "kit": {
+        "digest": "64db46af171792708aca935242855c33963cb4113f2f0f030d37decb2895e10a",
+        "version": "0.1.0"
+      },
+      "minHostVersion": "1.0.0-rc.20",
+      "sha256": "801d546cad16b0606ece101e403208f2ff96712c607c9bb560a5d10fb5b0ee41",
+      "signed": true,
+      "size": 1152022
     },
     "0.5.0": {
       "commit": "9f3874c36de009638006cb3a6ec2a17f0046f1ca",
