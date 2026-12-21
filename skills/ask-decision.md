@@ -40,8 +40,16 @@ pass `"author":"<your product name, e.g. Claude Code>"`, `"authorKind":"agent"`.
     with `type` `text`, `longtext`, `number` / `slider` (`min`, `max`, `step`,
     `unit`), `date` (`YYYY-MM-DD`), `toggle`, `select` (`options` `[{id,label}]`).
   - `text`: only when no option set fits.
-- A design choice: one option per design with its `image`: a stage file
-  (`"files/…"`, saved with `saveFile`) or `{"name":"a.png","data":[…bytes]}`.
+- **The options look different (screens, layouts, logos, colours, photos)? Show
+  them, do not describe them**: one picture per option in `image`. Copy the
+  picture into the board's `files/` folder first:
+  `resolveFilePath` `{"relativePath":"files/login-a.png"}` answers the path
+  inside the project folder; copy your png, jpg, webp or gif (at most 4 MB)
+  there and pass `"image":"files/login-a.png"`. Use a new file name each time.
+  The person clicks a picture to choose it and can enlarge it. (Small pictures
+  may also go in directly: `{"name":"a.png","data":[…bytes]}`.) Pictures stay on
+  this machine: a person answering on another one sees the labels only, so
+  make each label say what the picture shows.
 - On a **decision ticket** (it has outcome options) pass `"fromOutcome": true`
   and no `options`; `"recommended":"<optionId>"` puts that option first.
   The person's option becomes the ticket's outcome; in a pipeline that also
@@ -51,7 +59,7 @@ pass `"author":"<your product name, e.g. Claude Code>"`, `"authorKind":"agent"`.
   - option `label`: 1-5 words. Option `detail`: at most 8 words, the one thing
     that sets it apart; leave it out when the label says it.
   - `detail`: leave it out, or one or two short sentences the person needs to
-    choose. The card shows two lines and folds the rest. A plan, background,
+    choose; the card shows all of it. A plan, background,
     build steps or defaults you chose go in a ticket comment, not here.
   - One question per decision. Do not name files, tables or code unless the
     choice is about them.
@@ -82,7 +90,8 @@ rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id
 
 Claude Code: run it with Bash `run_in_background` (you are woken when it
 ends). Codex: run it in the foreground with your own timeout and repeat.
-When RightPlace delivers answers to connected agents, the answer also arrives
+The card says which machine you run on, and the person may answer on another
+one: the answer then syncs here, and this loop sees it. For connected agents the answer also arrives
 in `rprp agent wait --follow` as `[@rightplace/task] Decision … answered …`.
 
 ## 4. Read the answer

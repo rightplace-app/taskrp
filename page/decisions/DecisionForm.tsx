@@ -3,10 +3,10 @@
 // with a free-text Other always last, form as labelled fields, text as a text area. An option is
 // chosen by clicking its row (owner, 2026-12-21: no radio circles); a second click takes it back.
 import { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
-import { Input, Switch, Textarea } from "@rightplace/ui";
+import { Check, Maximize2 } from "lucide-react";
+import { Input, Modal, Switch, Textarea } from "@rightplace/ui";
 import { stageFileUrl } from "../host";
-import type { Decision, DecisionAnswer, DecisionField } from "./decisionsApi";
+import type { Decision, DecisionAnswer, DecisionField, DecisionOption } from "./decisionsApi";
 
 export interface Draft {
   optionIds: string[];
@@ -72,15 +72,47 @@ export function draftAnswer(d: Decision, draft: Draft): DecisionAnswer | null {
   return text ? withNote({ text }) : null;
 }
 
-function OptionImage({ path, alt }: { path: string; alt: string }) {
-  const [url, setUrl] = useState<string | null>(null);
+/** An option's picture, with a button that shows it large. Choosing stays the tile's own click. */
+function useOptionImage(path: string | null | undefined): { url: string | null; missing: boolean } {
+  const [state, setState] = useState<{ url: string | null; missing: boolean }>({ url: null, missing: false });
   useEffect(() => {
+    if (!path) return;
     let live = true;
     let made: string | null = null;
-    stageFileUrl(path).then((u) => { made = u; if (live) setUrl(u); else URL.revokeObjectURL(u); }).catch(() => {});
+    stageFileUrl(path)
+      .then((u) => { made = u; if (live) setState({ url: u, missing: false }); else URL.revokeObjectURL(u); })
+      .catch(() => { if (live) setState({ url: null, missing: true }); });
     return () => { live = false; if (made) URL.revokeObjectURL(made); };
   }, [path]);
-  return url ? <img className="comp-task-decision__img" src={url} alt={alt} /> : <span className="comp-task-decision__img comp-task-decision__img--empty" />;
+  return state;
+}
+
+function ImageTile({ option: o, index, on, disabled, elsewhere, onPick }: {
+  option: DecisionOption; index: number; on: boolean; disabled?: boolean; elsewhere: boolean; onPick: () => void;
+}) {
+  const { url, missing } = useOptionImage(o.image);
+  const [large, setLarge] = useState(false);
+  return (
+    <div className="comp-task-decision__tile-wrap">
+      <button type="button" disabled={disabled} aria-pressed={on} className={`comp-task-decision__tile${on ? " comp-task-decision__tile--on" : ""}`} onClick={onPick}>
+        {url ? <img className="comp-task-decision__img" src={url} alt={o.label} />
+          : <span className="comp-task-decision__img comp-task-decision__img--empty">{missing ? (elsewhere ? "The picture is on the other machine" : "Picture not found") : ""}</span>}
+        <span className="comp-task-decision__tile-label">
+          <span className="comp-task-decision__key">{index + 1}</span>{o.label}
+          {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
+        </span>
+        {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
+        {on && <Check size={14} strokeWidth={2.5} className="comp-task-decision__check" aria-hidden />}
+      </button>
+      {url && <button type="button" className="comp-task-decision__enlarge" aria-label={`Enlarge ${o.label}`} title="Enlarge" onClick={() => setLarge(true)}><Maximize2 size={14} aria-hidden /></button>}
+      {large && url && (
+        <Modal open onClose={() => setLarge(false)} size="xl" aria-label={o.label} className="comp-task-decision-image">
+          <Modal.Header>{o.label}</Modal.Header>
+          <Modal.Body><img className="comp-task-decision__full" src={url} alt={o.label} /></Modal.Body>
+        </Modal>
+      )}
+    </div>
+  );
 }
 
 export interface DecisionFormProps {
@@ -132,21 +164,10 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
         {hint && <div className={`comp-task-decision__hint${tooMany ? " comp-task-decision__error" : ""}`}>{hint}</div>}
         {images ? (
           <div className="comp-task-decision__tiles">
-            {options.map((o, i) => {
-              const on = draft.optionIds.includes(o.id);
-              return (
-                <button key={o.id} type="button" disabled={disabled} aria-pressed={on}
-                  className={`comp-task-decision__tile${on ? " comp-task-decision__tile--on" : ""}`} onClick={() => pick(o.id)}>
-                  {o.image ? <OptionImage path={o.image} alt={o.label} /> : <span className="comp-task-decision__img comp-task-decision__img--empty" />}
-                  <span className="comp-task-decision__tile-label">
-                    <span className="comp-task-decision__key">{i + 1}</span>{o.label}
-                    {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
-                  </span>
-                  {o.detail && <span className="comp-task-decision__option-detail" title={o.detail}>{o.detail}</span>}
-                  {mark(on)}
-                </button>
-              );
-            })}
+            {options.map((o, i) => (
+              <ImageTile key={o.id} option={o} index={i} on={draft.optionIds.includes(o.id)} disabled={disabled}
+                elsewhere={d.askedHere === false} onPick={() => pick(o.id)} />
+            ))}
           </div>
         ) : options.map((o, i) => {
           const on = draft.optionIds.includes(o.id);
@@ -157,7 +178,7 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
                 <span className="comp-task-decision__key">{i + 1}</span>{o.label}
                 {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
               </span>
-              {o.detail && <span className="comp-task-decision__option-detail" title={o.detail}>{o.detail}</span>}
+              {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
               {mark(on)}
             </button>
           );

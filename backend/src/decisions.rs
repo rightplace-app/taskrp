@@ -72,6 +72,11 @@ fn core_caller() -> Option<Value> {
     rp_applet_guest::caller().map(|c| c.to_json())
 }
 
+/// The device this call runs on, when Core says.
+fn this_device() -> Option<String> {
+    rp_applet_guest::caller().and_then(|c| c.device_id)
+}
+
 /// The actor of this call: Core's caller when it passes one, else the `author` / `authorKind`
 /// params (as `actor::of`).
 pub fn who(o: &Obj) -> Result<Value, MethodError> {
@@ -405,6 +410,11 @@ pub fn log(task_id: &str, action: &str, message: String, who: &Value, decision_i
 fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
     let mut out = rec.clone();
     out["state"] = json!(state_now(rec));
+    // Whether the asker runs on the device that reads this; null when either is not known.
+    out["askedHere"] = match (rec["askedBy"]["deviceId"].as_str(), this_device()) {
+        (Some(asked), Some(here)) => json!(asked == here),
+        _ => Value::Null,
+    };
     let task = query(ctx, "SELECT number,title,status FROM tasks WHERE id=?", json!([rec["taskId"]]))?;
     out["task"] = task.first().map_or(Value::Null, |t| json!({"number": t["number"], "title": t["title"], "status": t["status"]}));
     Ok(out)
@@ -443,7 +453,16 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
         },
     };
     let dedupe = text_within(o.get("dedupeKey"), "dedupeKey", DEDUPE_MAX, false)?;
-    let asker = who(&o)?;
+    let mut asker = who(&o)?;
+    // This computer's name, so a person answering on another one sees where the agent runs.
+    // Best effort: a Core without the operation leaves it out.
+    if asker["deviceId"].is_string() {
+        if let Ok(device) = ctx.op("agentConnections.device", json!({})) {
+            if let Some(name) = device["name"].as_str().filter(|n| !n.is_empty()) {
+                asker["deviceName"] = json!(name);
+            }
+        }
+    }
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         if query(ctx, "SELECT id FROM tasks WHERE id=?", json!([task_id]))?.is_empty() {
@@ -976,4 +995,44 @@ fn cancel_message(rec: &Value) -> String {
 fn tell_asker(ctx: &Ctx, rec: &Value, text: String) {
     let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { return };
     let _ = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text }));
+}
+
+/// How far back an answer from another device is still passed on.
+const RELAY_WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// `relayDecisionAnswers {}` → `{sent}`: answers (and a person's skips and cancels) given on
+/// another device, told once to the agents of this one. An agent's connection is known only to
+/// the Core it runs on, so the device that answered cannot reach it.
+pub fn relay_decision_answers(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let rid = bound_resource(ctx, &o)?;
+    let Some(here) = this_device() else { return Ok(json!({ "sent": 0 })) };
+    Ok(db::locked(ctx, &rid, |_| {
+        let rows = query(
+            ctx,
+            "SELECT record FROM decisions WHERE json_extract(record,'$.state') IN ('answered','canceled') \
+             AND json_extract(record,'$.askedBy.deviceId')=? AND json_extract(record,'$.askedBy.agent.connectionId') IS NOT NULL \
+             AND COALESCE(json_extract(record,'$.answeredAt'),json_extract(record,'$.canceledAt'))>?",
+            json!([here, now() - RELAY_WINDOW_MS]),
+        )?;
+        let mut sent = 0;
+        for row in rows {
+            let rec: Value = serde_json::from_str(row["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
+            let answered = rec["state"] == "answered";
+            let by = if answered { &rec["answeredBy"] } else { &rec["canceledBy"] };
+            // Answered here: told when it was answered. An agent's own withdrawal is not told back.
+            if !is_person(by) || by["deviceId"].as_str().is_none_or(|d| d == here) {
+                continue;
+            }
+            let mark = format!("told:{}", rec["id"].as_str().unwrap_or_default());
+            if !db::query_in(ctx, db::DEVICE_DB, "SELECT id FROM decision_notified WHERE id=?", json!([mark]))?.is_empty() {
+                continue;
+            }
+            db::batch_in(ctx, db::DEVICE_DB, vec![db::stmt("INSERT OR IGNORE INTO decision_notified(id,at) VALUES(?,?)", json!([mark, now()]))])?;
+            tell_asker(ctx, &rec, if answered { answer_message(&rec) } else { cancel_message(&rec) });
+            sent += 1;
+        }
+        Ok(json!({ "sent": sent }))
+    })?)
 }

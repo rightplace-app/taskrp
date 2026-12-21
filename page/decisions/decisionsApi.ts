@@ -53,6 +53,8 @@ export interface Decision {
   state: DecisionState;
   revision: number;
   askedBy: DecisionActor;
+  /** The asker runs on the device that reads this; null when not known. */
+  askedHere?: boolean | null;
   askedAt: number;
   expiresAt?: number | null;
   pipelineId?: string | null;
@@ -178,6 +180,19 @@ export function actorName(actor: DecisionActor | null | undefined): string {
   return actor?.name || (actor?.kind === "user" ? "You" : "Agent");
 }
 
+/** Where the asking agent runs, seen from this device: "on this machine (Studio Mac)"; null when not known. */
+export function askedOn(d: Pick<Decision, "askedHere" | "askedBy">): string | null {
+  const where = d.askedHere === true ? "on this machine" : d.askedHere === false ? "on another machine" : null;
+  const name = d.askedBy?.deviceName;
+  return where && name ? `${where} (${name})` : where;
+}
+
+/** Asked by an agent of this device and closed by a person on another one. */
+export function answeredElsewhere(d: Decision): boolean {
+  const by = d.state === "answered" ? d.answeredBy : d.state === "canceled" ? d.canceledBy : null;
+  return d.askedHere === true && !!d.askedBy.agent?.connectionId && by?.kind === "user" && !!by.deviceId && by.deviceId !== d.askedBy.deviceId;
+}
+
 /** "5m ago", "3h ago", "yesterday", or the date. */
 export function ago(at: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
@@ -259,4 +274,17 @@ export function useDecisionNotices(ctx: unknown, resourceId: string | null | und
   }, [ctx, ticketPrefix]);
   useEffect(() => { check(); }, [check, resourceId]);
   useBoardChanges(ctx, resourceId, check);
+  // Answers that arrived from another device go to the agent waiting on this one. Called only for
+  // one not passed on yet: the call is itself a board change, so calling on each would never end.
+  const relayed = useRef(new Set<string>());
+  const relay = useCallback(() => {
+    void listDecisions(ctx, "closed", { limit: 50 }).then(async (page) => {
+      const ids = page.items.filter(answeredElsewhere).map((d) => d.id).filter((id) => !relayed.current.has(id));
+      if (ids.length === 0) return;
+      ids.forEach((id) => relayed.current.add(id));
+      await call(ctx, "relayDecisionAnswers", {});
+    }).catch(() => {});
+  }, [ctx]);
+  useEffect(() => { relay(); }, [relay, resourceId]);
+  useBoardChanges(ctx, resourceId, relay);
 }

@@ -6,6 +6,8 @@ export interface TaskActor {
   name: string;
   accountId?: string | null;
   deviceId?: string | null;
+  /** The computer an agent asked a decision on. */
+  deviceName?: string;
   /** page | ui | cli | mcp | browser | automation | schedule | applet */
   via?: string;
   agent?: { product?: string; connectionId?: string; conversation?: string };

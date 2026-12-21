@@ -25,6 +25,7 @@ fn board() {
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
         "lock.release" | "eventEmit" | "activity.create" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
+        "agentConnections.device" => Ok(json!({"deviceId": "mac-1", "name": "Studio Mac"})),
         "agentConnections.post" => {
             let sent = p_clone(&p);
             POSTED.with(|list| list.borrow_mut().push(sent));
@@ -607,4 +608,45 @@ fn a_skip_by_the_person_is_logged_and_told_to_the_agent() {
     ask(json!({"dedupeKey": "three"})).unwrap();
     call("cancelDecision", json!({"id": "D3", "reason": "obsolete"})).unwrap();
     assert_eq!(POSTED.with(|p| p.borrow().len()), 2);
+}
+
+fn on(device: &str, mut caller: Caller) {
+    caller.device_id = Some(device.into());
+    set_caller(Some(caller));
+}
+
+#[test]
+fn an_answer_from_another_device_is_told_once_on_the_askers_device() {
+    let claude = || Caller {
+        kind: "agent".into(),
+        name: "Claude Code".into(),
+        via: "cli".into(),
+        agent: Some(CallerAgent { product: "claude-code".into(), conversation: "c1".into(), connection_id: Some("conn-1".into()) }),
+        ..Default::default()
+    };
+    let ryan = || Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), ..Default::default() };
+    board();
+    on("mac-1", claude());
+    uuid("D1");
+    let asked = ask(json!({})).unwrap();
+    assert_eq!((asked["askedBy"]["deviceName"].as_str(), asked["askedHere"].as_bool()), (Some("Studio Mac"), Some(true)));
+    on("pc-2", ryan());
+    assert_eq!(call("getDecision", json!({"id": "D1"})).unwrap()["askedHere"], false);
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    POSTED.with(|p| p.borrow_mut().clear());
+    // Not the asker's device: nothing to pass on.
+    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
+    on("mac-1", ryan());
+    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 1);
+    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
+    let posted = POSTED.with(|p| p.borrow().clone());
+    assert_eq!(posted.len(), 1);
+    assert!(posted[0]["text"].as_str().unwrap().contains("→ Redis."));
+    // Answered on the asker's own device: told then, not again here.
+    on("mac-1", claude());
+    uuid("D2");
+    ask(json!({"dedupeKey": "two"})).unwrap();
+    on("mac-1", ryan());
+    answer("D2", 1, json!({"optionIds": ["o1"]})).unwrap();
+    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
 }

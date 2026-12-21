@@ -1,5 +1,5 @@
 // One decision as a card, with as few words as it can (owner, 2026-12-21): the question first, who
-// asked and the ticket in one quiet line, the detail cut to two lines, the answer form, a note.
+// asked, on which machine and the ticket in one quiet line, the detail, the answer form, a note.
 // An answered, canceled or expired decision is the same card, read-only and short. In the Decisions
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +9,7 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
-import { actorName, ago, answerDecision, answerSummary, cancelDecision, errorCode, errorField, type Decision, type DecisionAnswer } from "./decisionsApi";
+import { actorName, ago, answerDecision, answerSummary, askedOn, cancelDecision, errorCode, errorField, type Decision, type DecisionAnswer } from "./decisionsApi";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 
 export interface DecisionCardProps {
@@ -49,28 +49,6 @@ export interface DecisionBatch {
 const kept = new Map<string, { revision: number; draft: Draft; touched: boolean }>();
 const keptFor = (d: Decision) => { const k = kept.get(d.id); return k && k.revision === d.revision ? k : null; };
 export const forgetDraft = (id: string) => { kept.delete(id); };
-
-/** The asker's explanation: two lines, the rest on a click. */
-function Detail({ html }: { html: string }) {
-  const [all, setAll] = useState(false);
-  const [cut, setCut] = useState(false);
-  const text = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = text.current;
-    if (!el || all) return;
-    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [html, all]);
-  return (
-    <>
-      <div ref={text} className={`comp-task-decision__detail${all ? "" : " comp-task-decision__detail--short"}`} dangerouslySetInnerHTML={{ __html: html }} />
-      {(cut || all) && <button type="button" className="comp-task-decision__link comp-task-decision__more" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Less" : "More"}</button>}
-    </>
-  );
-}
 
 /** The cancel reason of a skipped question (the backend and the skill read it). */
 const SKIPPED = "Skipped";
@@ -119,6 +97,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   useEffect(() => () => report?.(latest.current, null), [report]);
   const agent = d.askedBy?.kind === "agent";
   const name = actorName(d.askedBy);
+  const machine = agent ? askedOn(d) : null;
   const appIcon = agentIconSvg(agentApp(d.askedBy));
   const key = ticketKey(ticketPrefix, d.task?.number);
   // The number is enough on the card; the title is its tooltip.
@@ -200,6 +179,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       )}
       <div className="comp-task-decision__head">
         <span className="comp-task-decision__actor">{name}</span>
+        {machine && <span className={`comp-task-decision__machine${d.askedHere === false ? " comp-task-decision__machine--other" : ""}`} title={machine}>{machine}</span>}
         {ticket && !hideTicket && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title={ticketTitle} onClick={() => onOpenTicket?.(d.taskId)}>{ticket}</button>}
         {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
         {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
@@ -220,7 +200,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       <div className="comp-task-decision__question">{d.question}</div>
       {open ? (
         <>
-          {d.detail && <Detail html={renderCommentMarkdown(d.detail)} />}
+          {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail) }} />}
           {changed && <div className="comp-task-decision__notice">The question changed.</div>}
           <DecisionForm
             decision={d}

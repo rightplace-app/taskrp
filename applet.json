@@ -121,6 +121,7 @@
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
       "@rightplace/task.claimDecisionNotices",
+      "@rightplace/task.relayDecisionAnswers",
     "@rightplace/task.answerDecision",
     "@rightplace/task.askDecision",
     "@rightplace/task.getDecision",
@@ -1614,6 +1615,38 @@
       ]
     },
     {
+      "name": "@rightplace/task.relayDecisionAnswers",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "For the board page: tells the agents of this device the answers a person gave on another device, once each.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.answerDecision",
       "category": "decisions",
       "permission": "stage:write",
@@ -1743,7 +1776,7 @@
                   "type": "boolean"
                 },
                 "image": {
-                  "description": "A stage file path (files/…) or {name, data:[bytes]} (png/jpg/webp/gif, at most 4 MB)."
+                  "description": "A board file path (files/…; copy the picture there first, skill ask-decision) or {name, data:[bytes]} (png/jpg/webp/gif, at most 4 MB)."
                 }
               },
               "required": [
@@ -2077,7 +2110,7 @@
                   "type": "boolean"
                 },
                 "image": {
-                  "description": "A stage file path (files/…) or {name, data:[bytes]} (png/jpg/webp/gif, at most 4 MB)."
+                  "description": "A board file path (files/…; copy the picture there first, skill ask-decision) or {name, data:[bytes]} (png/jpg/webp/gif, at most 4 MB)."
                 }
               },
               "required": [

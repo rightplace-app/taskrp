@@ -3,7 +3,7 @@ mod dates;
 mod db;
 mod feed;
 mod decisions;
-use decisions::{answer_decision, ask_decision, cancel_decision, claim_decision_notices, edit_decision, get_decision, list_decisions};
+use decisions::{answer_decision, ask_decision, cancel_decision, claim_decision_notices, edit_decision, get_decision, list_decisions, relay_decision_answers};
 mod reactions;
 use reactions::react_comment;
 use feed::list_feed;
@@ -124,6 +124,7 @@ rp_applet_guest::methods! {
     cancelDecision => cancel_decision,
     editDecision => edit_decision,
     claimDecisionNotices => claim_decision_notices,
+    relayDecisionAnswers => relay_decision_answers,
 }
 
 type R = Result<Value, MethodError>;

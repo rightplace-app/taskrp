@@ -23,6 +23,10 @@
 .comp-task-decision__time { margin-left: auto; white-space: nowrap; flex: none; }
 .comp-task-decision__menu { padding: 0 6px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-decision__menu:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); }
+.comp-task-decision__machine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+/* Another machine: the answer goes there, so it must be seen. */
+.comp-task-decision__machine--other { color: #b45309; font-weight: 500; }
+.dark .comp-task-decision__machine--other { color: #f59e0b; }
 .comp-task-decision__ticket { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-decision__link { color: var(--muted-foreground); text-align: left; }
 .comp-task-decision__link:hover { color: var(--foreground); text-decoration: underline; }
@@ -30,10 +34,6 @@
 .comp-task-decision--closed .comp-task-decision__question { margin-top: 4px; }
 .comp-task-decision__detail { margin-top: 2px; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
 .comp-task-decision__detail p { margin: 4px 0; }
-/* Two lines, whatever blocks the markdown has; the rest on "More". */
-.comp-task-decision__detail--short { max-height: 3em; overflow: hidden; }
-.comp-task-decision__detail--short > :first-child { margin-top: 0; }
-.comp-task-decision__more { justify-self: start; }
 .comp-task-decision__notice { margin-top: 8px; color: var(--foreground); font-weight: 500; }
 .comp-task-decision__answer { margin-top: 2px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .comp-task-decision__form { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -45,9 +45,7 @@
 .comp-task-decision__option--on, .comp-task-decision__option--on:hover { border-color: #6366f1; background: color-mix(in srgb, #6366f1 10%, transparent); }
 .comp-task-decision__option-label, .comp-task-decision__option-detail { display: block; overflow-wrap: anywhere; }
 .comp-task-decision__option--on .comp-task-decision__option-label { font-weight: 500; }
-/* One line until the option is chosen; the tooltip has it all. */
 .comp-task-decision__option-detail { padding-left: 16px; }
-[aria-checked="false"] > .comp-task-decision__option-detail, [aria-pressed="false"] > .comp-task-decision__option-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .comp-task-decision__check { position: absolute; top: 10px; right: 10px; color: #6366f1; }
 .comp-task-decision__key { display: inline-block; flex: none; width: 10px; margin-right: 6px; color: var(--muted-foreground); }
 .comp-task-decision__option--other { display: flex; align-items: center; padding-top: 3px; padding-bottom: 3px; cursor: text; }
@@ -66,7 +64,14 @@
 .comp-task-decision__tile { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
 .comp-task-decision__tile:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 .comp-task-decision__tile--on, .comp-task-decision__tile--on:hover { border-color: #6366f1; background: color-mix(in srgb, #6366f1 10%, transparent); }
-.comp-task-decision__img { display: block; width: 100%; height: 140px; object-fit: contain; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.comp-task-decision__img { display: block; width: 100%; height: 200px; object-fit: contain; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+
+.comp-task-decision__tile-wrap { position: relative; display: flex; flex-direction: column; }
+.comp-task-decision__tile-wrap > .comp-task-decision__tile { flex: 1; }
+.comp-task-decision__img--empty { display: flex; align-items: center; justify-content: center; padding: 0 12px; box-sizing: border-box; text-align: center; color: var(--muted-foreground); }
+.comp-task-decision__enlarge { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); }
+.comp-task-decision__enlarge:hover { background: var(--accent); }
+.comp-task-decision__full { display: block; max-width: 100%; max-height: 75vh; margin: 0 auto; object-fit: contain; }
 
 /* Form fields: label above, help and error under. */
 .comp-task-decision__field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-width: 420px; }

@@ -321,9 +321,19 @@ monospace (rule 13), toolbar `var(--toolbar-height)` (rule 15).
 ### Fewer words (owner, 2026-12-21: "글이 너무 많아"); this wins over the lines below
 
 One line for who asked, the ticket number and the age (the title and full times are tooltips); no
-"agent", "asked", "Ready to submit" (a green check) or "x of y answered"; `detail` cut to two lines with
-More; an option's detail one line until chosen; a single choice has no hint, several say "Choose any";
+"agent", "asked", "Ready to submit" (a green check) or "x of y answered"; everything the agent wrote is
+shown, nothing folds (the skill keeps it short); a single choice has no hint, several say "Choose any";
 "Note", "Other", "Submit (2)". The asking skill limits what agents write.
+
+### Which machine asks (owner, 2026-12-21)
+
+The board syncs, so a question can be read on another device than its agent's. The card says "on this
+machine" or, coloured, "on another machine", with the machine's name in brackets. `askedHere` is
+computed on every read from `askedBy.deviceId` and the calling device; the name is stored when asked
+(`askedBy.deviceName`, Core op `agentConnections.device`) and is seen by everyone the board is shared
+with. An answer given elsewhere reaches the agent through its `getDecision` loop, and, while the board
+is open on the agent's device, through `relayDecisionAnswers` (told once, marked `told:<id>` in the
+device database's `decision_notified`).
 
 ### Decisions view (`page/decisions/DecisionsView.tsx`)
 
