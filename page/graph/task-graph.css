@@ -34,18 +34,25 @@
 .comp-task-graph__node--failed { background: color-mix(in srgb, var(--destructive) 10%, var(--card, var(--background))); border-color: color-mix(in srgb, var(--destructive) 50%, var(--border)); }
 .comp-task-graph__node--queued { border-style: dashed; border-color: color-mix(in srgb, var(--foreground) 30%, var(--border)); background: transparent; }
 .comp-task-graph__node--queued .comp-task-graph__title { color: var(--muted-foreground); }
-.comp-task-graph__node--running.is-stalled { border-color: #f59e0b; }
+/* A quiet run fades: lighter blue from 10 minutes, dark gray from 30, light gray from an hour (owner, 2026-12-21). */
+.comp-task-graph__node--running.is-q10 { border-color: #93a5f8; }
+.comp-task-graph__node--running.is-q30 { border-color: #6b7280; }
+.comp-task-graph__node--running.is-q60 { border-color: #cbd5e1; }
 .comp-task-graph__title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .comp-task-graph__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-graph__decision-mark { color: #a855f7; }
 .comp-task-graph__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 21px; color: var(--muted-foreground); font-size: 11px; }
 .comp-task-graph__sub--running { color: #4f46e5; }
-.comp-task-graph__sub--stalled { color: #b45309; }
+.comp-task-graph__sub--quiet-q10 { color: #6b7fe8; }
+.comp-task-graph__sub--quiet-q30 { color: #4b5563; }
+.comp-task-graph__sub--quiet-q60 { color: var(--muted-foreground); }
 .comp-task-graph__sub--danger { color: var(--destructive); }
 /* Pipeline marks: the step number on the corner, and a later try. */
 .comp-task-graph__step { position: absolute; top: -9px; left: -9px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-size: 11px; font-weight: 500; background: var(--background); border: 1px solid var(--border); color: var(--muted-foreground); }
 .comp-task-graph__step--running { background: #6366f1; border-color: #6366f1; color: #fff; }
-.comp-task-graph__step--stalled { background: #f59e0b; border-color: #f59e0b; color: #fff; }
+.comp-task-graph__step--running.is-q10 { background: #93a5f8; border-color: #93a5f8; }
+.comp-task-graph__step--running.is-q30 { background: #6b7280; border-color: #6b7280; }
+.comp-task-graph__step--running.is-q60 { background: #cbd5e1; border-color: #cbd5e1; color: #475569; }
 .comp-task-graph__step--passed { background: #10b981; border-color: #10b981; color: #fff; }
 .comp-task-graph__step--failed { background: var(--destructive); border-color: var(--destructive); color: #fff; }
 .comp-task-graph__attempt { position: absolute; top: 5px; right: 8px; font-size: 11px; color: #b45309; }

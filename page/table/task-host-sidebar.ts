@@ -7,6 +7,7 @@ import { ARCHIVE } from "./archive";
 import { FEED } from "../feed/feedApi";
 import { DECISIONS } from "../decisions/decisionsApi";
 import { groupStrings } from "./groupStrings";
+import { agoText } from "../graph/pipelineOverlay";
 
 export const VIEWS_BLOCK = "task-views";
 export const GROUPS_BLOCK = "task-groups";
@@ -35,6 +36,22 @@ export interface PipelineSidebarRow {
   note?: string;
   /** The pipeline this one is a sub-pipeline of (docs/sub-pipelines-design.md). */
   parentId?: string | null;
+  /** Seconds since the last update of any of its steps (absent: none yet). */
+  quietSec?: number;
+  /** A real problem (every open step waits on another ticket, or a step went back): the only amber state. */
+  problem?: string;
+}
+
+
+/** The running icon fades with quiet time (owner, 2026-12-21): under 10 minutes indigo, then
+ *  blue to 30 minutes, dark gray to an hour, light gray after. Amber only for a problem. */
+function runningTone(row: PipelineSidebarRow): SidebarItem["iconTone"] {
+  if (row.problem) return "amber";
+  const quiet = row.quietSec ?? 0;
+  if (quiet < 600) return "indigo";
+  if (quiet < 1800) return "blue";
+  if (quiet < 3600) return "default";
+  return "muted";
 }
 
 /** The pipeline rows as a tree: a sub-pipeline under its parent (one whose parent is not listed stays at the top). */
@@ -73,8 +90,12 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
     // One line, the name only (owner, 2026-12-19): the state is the icon; the running step shows on the board.
     label: row.title,
     icon: PIPELINE_ICON[row.state] ?? "Workflow",
-    ...(running ? { iconTone: row.stalled ? "amber" as const : "indigo" as const } : {}),
-    ...(row.stalled ? { badges: [{ text: "No update", tone: "amber" as const, title: "No update for 10 minutes" }] } : {}),
+    ...(running ? { iconTone: runningTone(row) } : {}),
+    // The last update as "12m ago" (quiet), and a problem in amber.
+    badges: [
+      ...(row.problem ? [{ text: row.problem, tone: "amber" as const }] : []),
+      ...(running && typeof row.quietSec === "number" ? [{ text: agoText(row.quietSec), tone: "muted" as const, title: "Last update" }] : []),
+    ],
     trailing: `${row.passedCount}/${row.stepCount}`,
     ...(row.stepCount > 0 ? { progress: { value: row.passedCount, max: row.stepCount } } : {}),
     ...(row.state === "paused" || row.state === "canceled" ? { muted: true } : {}),

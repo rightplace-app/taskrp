@@ -18,6 +18,8 @@ export interface StepMark {
   progress: string | null;
   /** Minutes since the last update of a running step, when stalled. */
   stalledMinutes?: number;
+  /** Seconds since the last update of a running step. */
+  quietSec?: number;
   /** The open decision a waiting step waits on. */
   decision?: { id: string; question: string } | null;
   /** The step's sub-pipeline: entered from the node. */
@@ -75,6 +77,7 @@ export function pipelineOverlay(pipeline: Pipeline, nowSec: number, reducedMotio
       runnerKind: step.runnerKind,
       progress: step.progress,
       ...(stalled ? { stalledMinutes: Math.floor((nowSec - (step.heartbeatAt ?? nowSec)) / 60) } : {}),
+      ...(step.storedState === "running" && typeof step.heartbeatAt === "number" ? { quietSec: Math.max(0, nowSec - step.heartbeatAt) } : {}),
       ...(step.decision ? { decision: step.decision } : {}),
       ...(step.sub ? { sub: step.sub } : {}),
     };
@@ -123,10 +126,29 @@ export const STEP_STATE_LABEL: Record<string, string> = {
   pending: "Queued", running: "Running", passed: "Passed", failed: "Failed", canceled: "Canceled", skipped: "Skipped", stalled: "No update", waiting: "Waiting for decision",
 };
 
-/** The runner chip's text: "Claude Code · working", "Claude Code · no update for 12 min". */
+/** "just now", "12m ago", "3h ago", "2d ago". */
+export function agoText(seconds: number): string {
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86_400)}d ago`;
+}
+
+/** How long a running step has been quiet (owner, 2026-12-21): "" under 10 minutes, then
+ *  q10 (lighter blue), q30 (dark gray, from 30 minutes), q60 (light gray, from an hour). Never amber:
+ *  amber is only for a real problem. */
+export function quietLevel(mark: Pick<StepMark, "quietSec" | "stalledMinutes" | "state">): "" | "q10" | "q30" | "q60" {
+  const quiet = mark.quietSec ?? (mark.stalledMinutes ?? 0) * 60;
+  if (mark.state === "waiting" || quiet < 600) return "";
+  if (quiet < 1800) return "q10";
+  if (quiet < 3600) return "q30";
+  return "q60";
+}
+
+/** The runner chip's text: "Claude Code · working", "Claude Code · 12m ago" once quiet. */
 export function runnerChip(mark: StepMark): string {
   const who = mark.runner || (mark.runnerKind === "user" ? "Someone" : "An agent");
-  if (mark.state === "stalled") return `${who} · no update for ${mark.stalledMinutes ?? 10} min`;
+  if (mark.state === "stalled" || quietLevel(mark)) return `${who} · ${agoText(mark.quietSec ?? (mark.stalledMinutes ?? 10) * 60)}`;
   return `${who} · working`;
 }
 

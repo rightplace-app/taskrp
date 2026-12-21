@@ -16,7 +16,7 @@ import { useBoundStageApi } from "../compat/useBoundStageApi";
 import type { Stage, Task } from "../compat/stageAtoms";
 import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, STATUS_CLASS, STATUS_ICON } from "../pages/stages/statusMeta";
 import { buildGraph, groupNodeId, layoutGraph, taskNodeId, type GraphEdge, type GraphGroup, type LaidOutNode } from "./graphModel";
-import { formatDuration, pipelineOverlay, runnerChip, STEP_STATE_LABEL, type PipelineOverlay, type StepMark } from "./pipelineOverlay";
+import { formatDuration, pipelineOverlay, quietLevel, runnerChip, STEP_STATE_LABEL, type PipelineOverlay, type StepMark } from "./pipelineOverlay";
 import type { Pipeline } from "../pipelines/pipelineTypes";
 import "./task-graph.css";
 
@@ -94,7 +94,10 @@ function useMinuteClock(): number {
 }
 
 /** The agent's working light round a node: the Agents widget's look, drawn by this page (rule 69). */
-function WorkingOutline({ width, height, stalled }: { width: number; height: number; stalled: boolean }) {
+/** The still outline of a quiet run, fading with time (never amber: owner, 2026-12-21). */
+const QUIET_STROKE: Record<string, string> = { q10: "#93a5f8", q30: "#6b7280", q60: "#cbd5e1" };
+
+function WorkingOutline({ width, height, stalled, quiet }: { width: number; height: number; stalled: boolean; quiet: string }) {
   const gradient = useId();
   const d = `M 8 1 H ${width - 8} Q ${width - 1} 1 ${width - 1} 8 V ${height - 8} Q ${width - 1} ${height - 1} ${width - 8} ${height - 1} H 8 Q 1 ${height - 1} 1 ${height - 8} V 8 Q 1 1 8 1 Z`;
   return (
@@ -106,7 +109,7 @@ function WorkingOutline({ width, height, stalled }: { width: number; height: num
           <stop offset="100%" stopColor="#a855f7" />
         </linearGradient>
       </defs>
-      <path className="comp-task-graph__working-track" d={d} stroke={stalled ? "#f59e0b" : `url(#${gradient})`} />
+      <path className="comp-task-graph__working-track" d={d} stroke={stalled ? QUIET_STROKE[quiet] ?? "#93a5f8" : `url(#${gradient})`} />
       {!stalled && <path className="comp-task-graph__working-wave comp-task-graph__working-wave--long" d={d} stroke={`url(#${gradient})`} pathLength={100} />}
       {!stalled && <path className="comp-task-graph__working-wave comp-task-graph__working-wave--short" d={d} stroke={`url(#${gradient})`} pathLength={100} />}
     </svg>
@@ -118,7 +121,8 @@ function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string |
   if (mark?.state === "waiting") return { text: "Waiting for your decision", tone: "running" };
   if (mark && (mark.state === "running" || mark.state === "stalled")) {
     const chip = runnerChip(mark);
-    return { text: mark.progress && mark.state === "running" ? `${chip.replace(" · working", "")} · ${mark.progress}` : chip, tone: mark.state === "stalled" ? "stalled" : "running" };
+    const quiet = quietLevel(mark);
+    return { text: mark.progress && !quiet ? `${chip.replace(" · working", "")} · ${mark.progress}` : chip, tone: quiet ? `quiet-${quiet}` : "running" };
   }
   const parts: string[] = ticket ? [ticket] : [];
   if (node.outcomeLabel) parts.push(`chose ${node.outcomeLabel}`);
@@ -153,7 +157,7 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
     done ? "comp-task-graph__node--done" : "",
     failed ? "comp-task-graph__node--failed" : "",
     queued ? "comp-task-graph__node--queued" : "",
-    running ? `comp-task-graph__node--running${mark!.state === "stalled" ? " is-stalled" : ""}` : "",
+    running ? `comp-task-graph__node--running${quietLevel(mark!) ? ` is-${quietLevel(mark!)}` : ""}` : "",
     node.outside ? "comp-task-graph__node--outside" : "",
     node.loose ? "comp-task-graph__node--loose" : "",
     selected ? "is-selected" : "",
@@ -165,8 +169,8 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
       <Handle type="source" position={Position.Right} className="comp-task-graph__handle" />
       <Handle type="source" id="ret-s" position={Position.Bottom} className="comp-task-graph__handle comp-task-graph__handle--hidden" isConnectable={false} />
       <Handle type="target" id="ret-t" position={Position.Bottom} className="comp-task-graph__handle comp-task-graph__handle--hidden" isConnectable={false} />
-      {running && animate && <WorkingOutline width={node.width} height={node.height} stalled={mark!.state === "stalled"} />}
-      {mark && <span className={`comp-task-graph__step comp-task-graph__step--${mark.state}`} title={`Step ${mark.index} · ${STEP_STATE_LABEL[mark.state] ?? mark.state}`}>{mark.index}</span>}
+      {running && animate && <WorkingOutline width={node.width} height={node.height} stalled={!!quietLevel(mark!)} quiet={quietLevel(mark!)} />}
+      {mark && <span className={`comp-task-graph__step comp-task-graph__step--${mark.state === "stalled" ? "running" : mark.state}${quietLevel(mark) ? ` is-${quietLevel(mark)}` : ""}`} title={`Step ${mark.index} · ${STEP_STATE_LABEL[mark.state] ?? mark.state}`}>{mark.index}</span>}
       {mark && mark.attempt > 1 && <span className="comp-task-graph__attempt" title={`Attempt ${mark.attempt}`}>{ordinal(mark.attempt)} try</span>}
       <div className="comp-task-graph__title-row">
         <StatusIcon size={14} className={`comp-task-graph__status shrink-0 ${statusClass}`} />

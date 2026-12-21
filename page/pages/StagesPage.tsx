@@ -2154,6 +2154,12 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       .then((sub) => { void pipelines.refresh(); pipelines.select(sub.id); })
       .catch((error) => confirmPipeline({ title: "Couldn't make the sub-pipeline", description: String(error), confirmLabel: "OK", cancelLabel: "Close" }));
   }, [pipelines, pipelineApi, confirmPipeline]);
+  // A minute tick, so "12m ago" and the fading icon move on their own.
+  const [minuteTick, setMinuteTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setMinuteTick((n) => n + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const pipelineRows = useMemo<PipelineSidebarRow[]>(() => {
     const nowSec = Math.floor(Date.now() / 1000);
     // Archived pipelines leave the list (restorePipeline brings one back).
@@ -2163,6 +2169,12 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       const last = full?.events.at(-1);
       const backTo = last?.kind === "went_back" && last.backTo ? full?.steps.find((step) => step.stepId === last.backTo) : undefined;
       const backIndex = backTo && full ? [...full.steps].sort((a, b) => a.rank - b.rank).indexOf(backTo) + 1 : 0;
+      // The last sign of life: a step's update, or the latest event.
+      const lastUpdate = Math.max(0, ...(full?.steps ?? []).map((step) => step.heartbeatAt ?? 0), Math.floor((last?.at ?? 0) / 1000));
+      // Amber only for a real problem: nothing can run (every open step waits on another ticket), or a step went back.
+      const open = (full?.steps ?? []).filter((step) => step.state === "pending");
+      const blocked = row.state === "running" && !running && open.length > 0 && open.every((step) => step.readiness.state === "blocked" || step.readiness.state === "cycle");
+      const problem = blocked ? "Blocked" : backIndex > 0 && row.state === "running" ? `Back to step ${backIndex}` : (full?.steps ?? []).some((step) => step.sub?.failed && step.state !== "passed") ? "Sub step went back" : undefined;
       return {
         id: row.id, title: row.title, state: row.state, parentId: row.parent_pipeline_id ?? null,
         // Skipped (a branch not taken) and canceled steps are not counted: 3/3, not 3/4.
@@ -2170,9 +2182,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         ...(row.currentStep ? { currentTitle: row.currentStep.title, currentState: row.currentStep.state, runner: row.currentStep.runner, progress: row.currentStep.progress } : {}),
         ...(running && stepIsStalled(running, nowSec) ? { stalled: true } : {}),
         ...(backIndex > 0 && row.state === "running" ? { note: `Went back to step ${backIndex}` } : {}),
+        ...(lastUpdate ? { quietSec: Math.max(0, nowSec - lastUpdate) } : {}),
+        ...(problem ? { problem } : {}),
       };
     });
-  }, [pipelines.list, pipelines.details, pipelines.selectedId]);
+  }, [pipelines.list, pipelines.details, pipelines.selectedId, minuteTick]);
   const pipelineSidebar = useMemo<PipelineSidebar>(() => ({
     rows: pipelineRows,
     selected: pipelines.selectedId,
