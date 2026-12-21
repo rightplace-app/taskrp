@@ -82,4 +82,4 @@
 .comp-task-table .comp-task-date { margin-left: 0; height: 22px; padding: 0 4px; }
 .comp-task-table .comp-task-date.comp-task-overview__chip--empty { color: transparent; }
 .comp-task-table .comp-task-date.comp-task-overview__chip--empty:hover { color: var(--muted-foreground); }
-.comp-task-table__fresh { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: #3b82f6; }
+.comp-task-table__fresh { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: #3b82f6; }

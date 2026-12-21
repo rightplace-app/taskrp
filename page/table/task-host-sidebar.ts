@@ -170,7 +170,7 @@ function ringOf(item: GroupSidebarInput["items"][number]) {
 const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
   if (isView(item.id)) {
     // The Feed is a stream, not a set of tasks: no count.
-    if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { badges: [{ text: "●", tone: "blue" as const, title: "New since you last looked" }] } : {}) };
+    if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { badges: [{ text: "•", tone: "blue" as const, title: "New since you last looked" }] } : {}) };
     // Decisions: the open count, none when nothing waits for an answer.
     if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { trailing: String(item.count) } : item.note ? { trailing: item.note } : {}) };
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
