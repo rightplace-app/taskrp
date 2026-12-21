@@ -81,8 +81,11 @@ export function useContextRecipes() {
     const recipe = ({ kind, title, refs, text, ttlSeconds }: ContextRequest) => JSON.stringify({ kind, title, refs, text, ttlSeconds });
     return {
       task: (task: { id: string; title: string }) => recipe(taskContext(board(), task)),
-      group: (id: string, title: string) => recipe(groupContext(board(), { id, title })),
-      pipeline: (id: string, title: string) => recipe(pipelineContext(board(), { id, title })),
+      /** The requests themselves, for the app sidebar's rows (`SidebarItem.context`). */
+      requests: {
+        group: (id: string, title: string) => groupContext(board(), { id, title }),
+        pipeline: (id: string, title: string) => pipelineContext(board(), { id, title }),
+      },
     };
   }, [ctx]);
 }

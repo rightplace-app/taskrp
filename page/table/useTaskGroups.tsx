@@ -6,7 +6,7 @@ import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightp
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
 import { useAppletCtx } from "../compat/appletCtx.js";
-import { useCopyContext } from "../compat/copyContext";
+import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, countStatuses, countTasks, DEFAULT_GROUP } from "./buildRows";
 import { countInGroup, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups, tasksInGroup, type GroupsState } from "./groups";
@@ -79,6 +79,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const navPanel = useRef<HTMLElement>(null);
   const confirm = useConfirm();
   const { copyGroup } = useCopyContext();
+  const { requests: contexts } = useContextRecipes();
   const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
@@ -196,7 +197,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
 
   // Folders organize the groups in the sidebar; the rules, menus and labels are the SDK's (the Project sidebar's).
   const folderState = useMemo(() => folderStateOf(groupsState), [groupsState]);
-  const sidebarGroups = useMemo(() => groupSidebarItems(groupItems), [groupItems]);
+  const sidebarGroups = useMemo(() => groupSidebarItems(groupItems, contexts), [groupItems, contexts]);
   const changeFolders = useCallback((change: SidebarFolderChange) => {
     if (!groupStore) return;
     void groupStore.changeFolders(change).then(refreshGroups).catch((error) => setGroupError(String(error)));
@@ -240,6 +241,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
   const sidebarModel = useMemo(
     () => buildGroupSidebarModel({
+      contexts,
       // One selection in the sidebar: a shown pipeline takes it from the group.
       items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
       unreadDot: hostFeatures?.includes("itemUnread") === true,
@@ -250,7 +252,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true,
       } } : {}),
     }),
-    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, flatPipelines],
+    [contexts, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, flatPipelines],
   );
   const { hostSidebar } = useSidebarHost({
     ctx,

@@ -1,5 +1,6 @@
 // The group list of the Task table as a model for the app's left sidebar
 // (`ctx.sdk.workspaces.setSidebar`). Pure: the state and every action stay in TaskTableView.
+import type { ContextRequest } from "../compat/copyContext";
 import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
 import type { SidebarFoldersResult } from "../compat/sidebarFolders";
 import { ALL_TASKS } from "./buildRows";
@@ -148,6 +149,8 @@ export interface GroupSidebarInput {
   canAdd: boolean;
   /** The host draws `unread` (sidebarFeatures itemUnread); else the Feed's dot is a small blue badge. */
   unreadDot?: boolean;
+  /** Lets groups and pipelines be dragged onto a chat (sidebarFeatures "itemContext"; older hosts ignore it). */
+  contexts?: SidebarContexts;
   renamingId: string | null;
   error: string | null;
   /** The Groups tree with its folders (`useSidebarFolders` over `groupSidebarItems`); absent = the groups as a flat list. */
@@ -172,7 +175,13 @@ function ringOf(item: GroupSidebarInput["items"][number]) {
   return { value: item.done ?? 0, max: item.count, ...(segments.length > 0 ? { segments } : {}) };
 }
 
-const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
+/** What a group or pipeline row hands an agent, by its id and name (its Copy context request). */
+export interface SidebarContexts {
+  group: (id: string, title: string) => ContextRequest;
+  pipeline: (id: string, title: string) => ContextRequest;
+}
+
+const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarContexts): SidebarItem => {
   if (isView(item.id)) {
     // The Feed is a stream, not a set of tasks: no count.
     // The Core's unread dot (sidebarFeatures itemUnread); an older host ignores it.
@@ -191,15 +200,16 @@ const toItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
     trailing: counted ? `${item.done}/${item.count}` : String(item.count),
     // An empty group draws the empty ring (just the track): 0 of 1.
     ...(counted ? { iconProgress: ringOf(item) } : {}),
+    ...(contexts ? { context: contexts.group(item.id, item.label) } : {}),
   };
 };
 
 /** The groups (not the views) as sidebar rows, in their own order: what the folders organize. */
-export function groupSidebarItems(items: GroupSidebarInput["items"]): SidebarItem[] {
-  return items.filter((item) => !isView(item.id)).map(toItem);
+export function groupSidebarItems(items: GroupSidebarInput["items"], contexts?: SidebarContexts): SidebarItem[] {
+  return items.filter((item) => !isView(item.id)).map((item) => toItem(item, contexts));
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, contexts }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
   const viewItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
     const row = toItem(item);
@@ -207,6 +217,8 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
     const { unread: _dot, ...rest } = row;
     return { ...rest, badges: [{ text: "•", tone: "blue", title: "New since you last looked" }] };
   };
+  const titles = new Map(pipelines?.rows.map((row) => [row.id, row.title]));
+  const withContext = (rows: SidebarItem[]) => (contexts ? rows.map((row) => ({ ...row, context: contexts.pipeline(row.id, titles.get(row.id) ?? row.label) })) : rows);
   const editing = renamingId ? { blockId: GROUPS_BLOCK, kind: "rename" as const, id: renamingId } : folders?.editing;
   return {
     ...(error ? { notice: { text: error, tone: "attention" } } : {}),
@@ -227,7 +239,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         content: pipelines.flat ? {
           type: "list" as const,
           id: PIPELINES_BLOCK,
-          items: pipelineSidebarRows(pipelines.rows, new Set([...(pipelines.expanded ?? []), ...pipelineAncestors(pipelines.rows, pipelines.selected)])),
+          items: withContext(pipelineSidebarRows(pipelines.rows, new Set([...(pipelines.expanded ?? []), ...pipelineAncestors(pipelines.rows, pipelines.selected)]))),
           selected: pipelines.selected ? [pipelines.selected] : [],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         } : {
@@ -235,7 +247,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           // left), a sub-pipeline right after its parent, marked "↳" (owner, 2026-12-21).
           type: "list" as const,
           id: PIPELINES_BLOCK,
-          items: pipelineSidebarPlain(pipelines.rows),
+          items: withContext(pipelineSidebarPlain(pipelines.rows)),
           selected: pipelines.selected ? [pipelines.selected] : [],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         },
@@ -251,7 +263,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         content: {
           type: "tree",
           id: GROUPS_BLOCK,
-          items: groupSidebarItems(items),
+          items: groupSidebarItems(items, contexts),
           ...folders?.block,
           selected: isView(selected) || !selected ? [] : [selected],
         },
