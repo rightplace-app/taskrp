@@ -161,6 +161,7 @@ export function useBoundStageApi() {
       reorderPipelines: (pipelineIds: string[], beforeId: string | null) => call<{ order: string[] }>("reorderPipelines", { pipelineIds, beforeId }),
       getPipeline: (pipelineId: string) => call<Pipeline>("getPipeline", { pipelineId }),
       createPipeline: (input: { title: string; taskIds?: string[]; groupIds?: string[] }) => call<Pipeline>("createPipeline", { ...input, ...you }),
+      createSubPipeline: (pipelineId: string, stepId: string) => call<Pipeline>("createSubPipeline", { pipelineId, stepId, ...you }),
       updatePipeline: (pipelineId: string, input: { title?: string; stepTaskIds?: string[] }) => call<Pipeline>("updatePipeline", { pipelineId, ...input }),
       startPipeline: (pipelineId: string) => call<Pipeline>("startPipeline", { pipelineId, ...you }),
       pausePipeline: (pipelineId: string) => call<Pipeline>("pausePipeline", { pipelineId, ...you }),

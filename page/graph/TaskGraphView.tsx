@@ -8,7 +8,7 @@ import {
   EdgeLabelRenderer, type Connection, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { Check, Circle, Copy, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, Circle, Copy, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, Workflow, X } from "lucide-react";
 import { SegmentedToggle, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
@@ -35,6 +35,14 @@ export interface TaskGraphViewProps {
   onContextMenu: (state: ContextMenuState) => void;
   onStartPipeline: (from: { taskIds?: string[]; groupIds?: string[] }) => void;
   onCopyTask?: (taskId: string) => void;
+  /** Show a step's sub-pipeline (docs/sub-pipelines-design.md). */
+  onOpenSub?: (pipelineId: string) => void;
+  /** Make a sub-pipeline of a step from its ticket's subtasks. */
+  onMakeSub?: (stepId: string) => void;
+  /** The pipelines above the shown one, top first: a breadcrumb back. */
+  trail?: readonly { id: string; title: string }[];
+  /** Whether a ticket has subtasks that are not finished (read on the whole board, not the shown steps). */
+  hasOpenSubtasks?: (taskId: string) => boolean;
 }
 
 interface TaskNodeData extends Record<string, unknown> {
@@ -46,6 +54,7 @@ interface TaskNodeData extends Record<string, unknown> {
   ticket?: string;
   ticketOfNumber?: (number: number) => string | undefined;
   resourceId: string;
+  onOpenSub?: (pipelineId: string) => void;
 }
 
 interface GroupNodeData extends Record<string, unknown> {
@@ -165,6 +174,14 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
         {PriorityIcon && <PriorityIcon size={13} className={`comp-task-graph__priority shrink-0 ${PRIORITY_CLASS[node.priority!]}`} aria-label={PRIORITY_OPTIONS.find((o) => o.value === node.priority)?.label} />}
       </div>
       {line.text && <div className={`comp-task-graph__sub comp-task-graph__sub--${line.tone}`} title={line.text}>{line.text}</div>}
+      {mark?.sub && (
+        <button type="button"
+          className={`comp-task-graph__subpipe${mark.sub.failed ? " comp-task-graph__subpipe--failed" : ""}${mark.sub.state === "done" ? " comp-task-graph__subpipe--done" : ""}`}
+          title={`Open sub-pipeline “${mark.sub.title}”`}
+          onClick={(event) => { event.stopPropagation(); data.onOpenSub?.(mark.sub!.pipelineId); }}>
+          <Workflow size={11} className="shrink-0" />{mark.sub.passed}/{mark.sub.total}
+        </button>
+      )}
     </div>
   );
 });
@@ -258,7 +275,7 @@ function errorText(error: unknown): string {
 }
 
 function Graph(props: TaskGraphViewProps) {
-  const { stage, groups, groupOf, focusGroup, pipeline, ticketPrefix, selectedTaskId, onSelect, onOpen, onContextMenu, onStartPipeline, onCopyTask } = props;
+  const { stage, groups, groupOf, focusGroup, pipeline, ticketPrefix, selectedTaskId, onSelect, onOpen, onContextMenu, onStartPipeline, onCopyTask, onOpenSub, onMakeSub, trail, hasOpenSubtasks } = props;
   const ctx = useAppletCtx();
   const api = useBoundStageApi();
   const flow = useReactFlow();
@@ -327,10 +344,11 @@ function Graph(props: TaskGraphViewProps) {
           node, mark: overlay?.byTask.get(node.taskId!), animate: overlay?.animate ?? false,
           justPassed: justPassed.has(node.taskId!), selected: node.taskId === selectedTaskId,
           ticket: ticketOf(node.number), ticketOfNumber: ticketOf, resourceId: ctx.resourceId ?? "",
+          ...(onOpenSub ? { onOpenSub } : {}),
         } satisfies TaskNodeData,
       };
     });
-  }, [laid, overlay, justPassed, selectedTaskId, ticketOf, ctx.resourceId]);
+  }, [laid, overlay, justPassed, selectedTaskId, ticketOf, ctx.resourceId, onOpenSub]);
 
   const edges = useMemo<Edge[]>(() => {
     const running = overlay?.running ? taskNodeId(overlay.running.taskId) : null;
@@ -412,6 +430,15 @@ function Graph(props: TaskGraphViewProps) {
     onContextMenu({ x: event.clientX, y: event.clientY, items });
   }, [api, onContextMenu, stage]);
 
+  /** A step of the shown pipeline: open its sub-pipeline, or make one from its ticket's open subtasks. */
+  const subPipelineItems = useCallback((taskId: string): ContextMenuItem[] => {
+    const mark = overlay?.byTask.get(taskId);
+    if (!mark) return [];
+    if (mark.sub && onOpenSub) return [{ label: "Open sub-pipeline", icon: Workflow, onAction: () => onOpenSub(mark.sub!.pipelineId) }];
+    if (!onMakeSub || !hasOpenSubtasks?.(taskId) || !["pending", "running", "stalled", "waiting"].includes(mark.state) || (trail?.length ?? 0) >= 2) return [];
+    return [{ label: "Make sub-pipeline", icon: Workflow, onAction: () => onMakeSub(mark.stepId) }];
+  }, [overlay, onOpenSub, onMakeSub, hasOpenSubtasks, trail]);
+
   const nodeMenu = useCallback((event: ReactMouseEvent, node: Node) => {
     event.preventDefault();
     const raw = node.id.slice(2);
@@ -419,11 +446,12 @@ function Graph(props: TaskGraphViewProps) {
       ? [{ label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ groupIds: [raw] }) }]
       : [
           { label: "Open", onAction: () => onOpen(raw) },
-          { label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ taskIds: [raw] }) },
+          ...subPipelineItems(raw),
+          ...(pipeline ? [] : [{ label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ taskIds: [raw] }) }]),
           ...(onCopyTask ? [{ label: "Copy context", icon: Copy, onAction: () => onCopyTask(raw) }] : []),
         ];
     onContextMenu({ x: event.clientX, y: event.clientY, items });
-  }, [onContextMenu, onOpen, onStartPipeline, onCopyTask]);
+  }, [onContextMenu, onOpen, onStartPipeline, onCopyTask, pipeline, subPipelineItems]);
 
   const empty = model.nodes.length === 0;
   return (
@@ -438,6 +466,10 @@ function Graph(props: TaskGraphViewProps) {
         onConnect={onConnect}
         onNodeClick={(_, node) => { if (node.id.startsWith("t:")) onOpen(node.id.slice(2)); }}
         onNodeContextMenu={nodeMenu}
+        onNodeDoubleClick={(_, node) => {
+          const sub = node.id.startsWith("t:") ? overlay?.byTask.get(node.id.slice(2))?.sub : undefined;
+          if (sub && onOpenSub) onOpenSub(sub.pipelineId);
+        }}
         onEdgeClick={edgeMenu}
         onEdgeContextMenu={edgeMenu}
         onMoveStart={(event) => { if (event) setFollow(false); }}
@@ -452,6 +484,17 @@ function Graph(props: TaskGraphViewProps) {
         <Background gap={20} size={1} className="comp-task-graph__background" />
         <Controls showInteractive={false} className="comp-task-graph__controls" />
         <Panel position="top-left" className="comp-task-graph__panel">
+          {pipeline && trail && trail.length > 0 && onOpenSub && (
+            <nav className="comp-task-graph__trail" aria-label="Pipeline path">
+              {trail.map((entry) => (
+                <span key={entry.id} className="comp-task-graph__trail-item">
+                  <button type="button" className="comp-task-graph__trail-link" onClick={() => onOpenSub(entry.id)}>{entry.title}</button>
+                  <ChevronRight size={12} className="shrink-0" aria-hidden />
+                </span>
+              ))}
+              <span className="comp-task-graph__trail-current">{pipeline.title}</span>
+            </nav>
+          )}
           {!pipeline && <SegmentedToggle
             size="sm"
             aria-label="Show"

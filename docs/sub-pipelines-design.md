@@ -64,8 +64,8 @@ parent/child tree.
 - Graph: a step with a sub shows a sub marker and the sub's passed/total. A
   click on its marker, or a double-click on the node, shows the sub. A
   breadcrumb above the Graph (parent > sub) goes back.
-- Menus: a step whose ticket has open subtasks offers "Make sub-pipeline"
-  (Graph node and sidebar row of the parent).
+- Menus: on the Graph of a pipeline, a step whose ticket has open subtasks
+  offers "Make sub-pipeline"; a step with one offers "Open sub-pipeline".
 
 ## Skill
 

@@ -33,6 +33,35 @@ export interface PipelineSidebarRow {
   stalled?: boolean;
   /** "went back to step N", from the latest event. */
   note?: string;
+  /** The pipeline this one is a sub-pipeline of (docs/sub-pipelines-design.md). */
+  parentId?: string | null;
+}
+
+/** The pipeline rows as a tree: a sub-pipeline under its parent (one whose parent is not listed stays at the top). */
+export function pipelineSidebarTree(rows: readonly PipelineSidebarRow[]): SidebarItem[] {
+  const ids = new Set(rows.map((row) => row.id));
+  const childrenOf = new Map<string, PipelineSidebarRow[]>();
+  for (const row of rows) {
+    if (row.parentId && ids.has(row.parentId)) childrenOf.set(row.parentId, [...(childrenOf.get(row.parentId) ?? []), row]);
+  }
+  const build = (row: PipelineSidebarRow): SidebarItem => {
+    const children = childrenOf.get(row.id);
+    const item = pipelineSidebarItem(row);
+    return children ? { ...item, kind: "group", children: children.map(build) } : item;
+  };
+  return rows.filter((row) => !row.parentId || !ids.has(row.parentId)).map(build);
+}
+
+/** The ids above a pipeline, nearest first (to open the tree down to it). */
+export function pipelineAncestors(rows: readonly PipelineSidebarRow[], id: string | null): string[] {
+  const parent = new Map(rows.map((row) => [row.id, row.parentId ?? null]));
+  const out: string[] = [];
+  let at = id ? parent.get(id) ?? null : null;
+  while (at && !out.includes(at)) {
+    out.push(at);
+    at = parent.get(at) ?? null;
+  }
+  return out;
 }
 
 const PIPELINE_ICON: Record<string, string> = { draft: "PencilLine", running: "Play", paused: "Pause", done: "CircleCheck", failed: "CircleX", canceled: "Ban" };
@@ -64,7 +93,8 @@ export interface GroupSidebarInput {
   /** The Groups tree with its folders (`useSidebarFolders` over `groupSidebarItems`); absent = the groups as a flat list. */
   folders?: Pick<SidebarFoldersResult, "block" | "editing">;
   /** The board's Pipelines block, above the groups (owner, 2026-12-19) and never inside one; absent = not shown. */
-  pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean; /** Rows can be dragged to a new place. */ reorderable?: boolean };
+  pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean; /** Rows can be dragged to a new place. */ reorderable?: boolean;
+    /** The parent pipelines shown open. */ expanded?: readonly string[] };
 }
 
 const isView = (id: string) => id === DECISIONS || id === FEED || id === ALL_TASKS || id === ARCHIVE;
@@ -122,11 +152,13 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         label: "Pipelines",
         emptyText: "Right-click a group to start one",
         ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
+        // A tree: a sub-pipeline sits under its parent (owner, 2026-12-21).
         content: {
-          type: "list" as const,
+          type: "tree" as const,
           id: PIPELINES_BLOCK,
-          items: pipelines.rows.map(pipelineSidebarItem),
+          items: pipelineSidebarTree(pipelines.rows),
           selected: pipelines.selected ? [pipelines.selected] : [],
+          expanded: [...new Set([...(pipelines.expanded ?? []), ...pipelineAncestors(pipelines.rows, pipelines.selected)])],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         },
       }, { type: "divider" as const, id: "task-divider-pipelines" }] : []),

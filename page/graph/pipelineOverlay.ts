@@ -1,7 +1,7 @@
 // What the selected pipeline draws over the node view and the lane view (plan W6b): step numbers,
 // the running step and its runner, the path, return arrows, attempt badges, stalled runs and the
 // end summary. Pure: `now` comes in, so stalled is tested at 10 minutes.
-import type { Pipeline, PipelineStep, StepState } from "../pipelines/pipelineTypes";
+import type { Pipeline, PipelineStep, StepState, SubPipelineSummary } from "../pipelines/pipelineTypes";
 
 /** A running step with no update for this long shows as stalled (as the Agents widget's working edge stops). */
 export const STALLED_AFTER_SEC = 600;
@@ -20,6 +20,8 @@ export interface StepMark {
   stalledMinutes?: number;
   /** The open decision a waiting step waits on. */
   decision?: { id: string; question: string } | null;
+  /** The step's sub-pipeline: entered from the node. */
+  sub?: SubPipelineSummary;
 }
 
 export interface ReturnArrow {
@@ -74,6 +76,7 @@ export function pipelineOverlay(pipeline: Pipeline, nowSec: number, reducedMotio
       progress: step.progress,
       ...(stalled ? { stalledMinutes: Math.floor((nowSec - (step.heartbeatAt ?? nowSec)) / 60) } : {}),
       ...(step.decision ? { decision: step.decision } : {}),
+      ...(step.sub ? { sub: step.sub } : {}),
     };
   });
   const byTask = new Map(steps.map((mark) => [mark.taskId, mark]));

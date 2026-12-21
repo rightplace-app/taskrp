@@ -2135,6 +2135,25 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // "New pipeline": the selected tickets, else the group shown, else the person picks tickets (set below).
   const newPipelineRef = useRef<() => void>(() => setPipelineSource({ title: "Pipeline" }));
   const { copyPipeline } = useCopyContext();
+  // Sub-pipelines (docs/sub-pipelines-design.md): the path above the shown one, and making one from a step.
+  const pipelineTrail = useMemo(() => {
+    const byId = new Map(pipelines.list.map((row) => [row.id, row]));
+    const out: { id: string; title: string }[] = [];
+    let at = pipelines.selected?.parentPipelineId ?? null;
+    while (at && byId.has(at) && !out.some((entry) => entry.id === at)) {
+      const row = byId.get(at)!;
+      out.unshift({ id: row.id, title: row.title });
+      at = row.parent_pipeline_id ?? null;
+    }
+    return out;
+  }, [pipelines.list, pipelines.selected]);
+  const makeSubPipeline = useCallback((stepId: string) => {
+    const parent = pipelines.selectedId;
+    if (!parent) return;
+    void pipelineApi.createSubPipeline(parent, stepId)
+      .then((sub) => { void pipelines.refresh(); pipelines.select(sub.id); })
+      .catch((error) => confirmPipeline({ title: "Couldn't make the sub-pipeline", description: String(error), confirmLabel: "OK", cancelLabel: "Close" }));
+  }, [pipelines, pipelineApi, confirmPipeline]);
   const pipelineRows = useMemo<PipelineSidebarRow[]>(() => {
     const nowSec = Math.floor(Date.now() / 1000);
     // Archived pipelines leave the list (restorePipeline brings one back).
@@ -2145,7 +2164,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       const backTo = last?.kind === "went_back" && last.backTo ? full?.steps.find((step) => step.stepId === last.backTo) : undefined;
       const backIndex = backTo && full ? [...full.steps].sort((a, b) => a.rank - b.rank).indexOf(backTo) + 1 : 0;
       return {
-        id: row.id, title: row.title, state: row.state,
+        id: row.id, title: row.title, state: row.state, parentId: row.parent_pipeline_id ?? null,
         // Skipped (a branch not taken) and canceled steps are not counted: 3/3, not 3/4.
         ...(full ? (({ passed, total }) => ({ stepCount: total, passedCount: passed }))(stepCounts(full.steps)) : { stepCount: row.stepCount, passedCount: row.passedCount }),
         ...(row.currentStep ? { currentTitle: row.currentStep.title, currentState: row.currentStep.state, runner: row.currentStep.runner, progress: row.currentStep.progress } : {}),
@@ -3072,6 +3091,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onOpen={openTask}
                       onContextMenu={setTaskCtxMenu}
                       onStartPipeline={(from) => setPipelineSource({ ...from, title: "Pipeline" })}
+                      onOpenSub={(id) => pipelines.select(id)}
+                      onMakeSub={makeSubPipeline}
+                      trail={pipelineTrail}
+                      hasOpenSubtasks={(taskId) => (findTaskById(stage.tasks, taskId)?.children ?? []).some((child) => child.status !== "done" && child.status !== "canceled")}
                     />
                   ) : stageViewMode === "calendar" ? (
                     <TaskCalendarView

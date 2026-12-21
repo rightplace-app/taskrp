@@ -106,3 +106,14 @@
 /* A ticket with no relation: one quiet line beside the graph. */
 .comp-task-graph__node--loose { border-style: dashed; background: transparent; padding: 0 8px; }
 .comp-task-graph__node--loose .comp-task-graph__title { color: var(--muted-foreground); }
+
+/* Sub-pipelines (docs/sub-pipelines-design.md): the chip on a step that has one, and the path back. */
+.comp-task-graph__subpipe { position: absolute; right: 6px; bottom: 4px; z-index: 3; display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border: 1px solid color-mix(in srgb, #6366f1 45%, var(--border)); border-radius: 8px; background: var(--card, var(--background)); color: #4f46e5; font-size: 11px; line-height: 1; cursor: pointer; }
+.comp-task-graph__subpipe:hover { background: color-mix(in srgb, #6366f1 10%, var(--card, var(--background))); }
+.comp-task-graph__subpipe--done { border-color: color-mix(in srgb, #10b981 45%, var(--border)); color: #059669; }
+.comp-task-graph__subpipe--failed { border-color: color-mix(in srgb, var(--destructive) 55%, var(--border)); color: var(--destructive); }
+.comp-task-graph__trail { display: flex; align-items: center; gap: 2px; max-width: 520px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card, var(--background)); color: var(--muted-foreground); }
+.comp-task-graph__trail-item { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.comp-task-graph__trail-link { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); background: none; border: 0; padding: 0; cursor: pointer; }
+.comp-task-graph__trail-link:hover { color: var(--foreground); text-decoration: underline; }
+.comp-task-graph__trail-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-weight: 500; }

@@ -69,6 +69,8 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     pipelines?.onClear();
     setSavedGroup(id);
   }, [pipelines, setSavedGroup]);
+  // The parent pipelines open in the sidebar's tree, on this device.
+  const [pipelineOpen, setPipelineOpen] = useAppletUiState<string[]>(ctx, `rp:taskPipelineOpen:${ctx.resourceId}`, []);
   const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
   const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
@@ -218,9 +220,9 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       // One selection in the sidebar: a shown pipeline takes it from the group.
       items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
-      ...(pipelines ? { pipelines: { rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true } } : {}),
+      ...(pipelines ? { pipelines: { rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, reorderable: !!pipelines.onReorder && hostFeatures?.includes("treeReorder") === true } } : {}),
     }),
-    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, hostFeatures],
+    [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, hostFeatures, pipelineOpen],
   );
   const { hostSidebar } = useSidebarHost({
     ctx,
@@ -228,6 +230,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     onAction: (action, host) => {
       // Folder rows, their menus, drops and inline edits.
       if (pipelines && action.type === "select" && action.blockId === PIPELINES_BLOCK) { pipelines.onSelect(action.id); return; }
+      if (pipelines && action.type === "expand" && action.blockId === PIPELINES_BLOCK) { setPipelineOpen(action.expanded); return; }
       if (pipelines && action.type === "sectionAction" && action.id === NEW_PIPELINE_ACTION) { pipelines.onNew(); return; }
       if (pipelines && action.type === "contextMenu" && action.blockId === PIPELINES_BLOCK) {
         if (action.id) host.presentMenu(action.token, pipelines.menuItems(action.id));

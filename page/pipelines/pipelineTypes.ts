@@ -24,6 +24,17 @@ export interface PipelineStep {
   readiness: Readiness | { state: "finished"; reasons: [] };
   /** The open decision a waiting step waits on. */
   decision?: { id: string; question: string } | null;
+  /** The step's live sub-pipeline (docs/sub-pipelines-design.md): progress, and whether a sub step went back. */
+  sub?: SubPipelineSummary | null;
+}
+
+export interface SubPipelineSummary {
+  pipelineId: string;
+  title: string;
+  state: PipelineState;
+  passed: number;
+  total: number;
+  failed: boolean;
 }
 
 export interface PipelineEvent {
@@ -49,6 +60,9 @@ export interface Pipeline {
   ended_at: number | null;
   /** Set while archived (seconds): hidden from the board's list. */
   archived_at?: number | null;
+  /** Set on a sub-pipeline: the pipeline and step it belongs to. */
+  parentPipelineId?: string | null;
+  parentStepId?: string | null;
   steps: PipelineStep[];
   events: PipelineEvent[];
 }
@@ -63,5 +77,9 @@ export interface PipelineSummary {
   archived_at?: number | null;
   stepCount: number;
   passedCount: number;
+  parent_pipeline_id?: string | null;
+  parent_step_id?: string | null;
+  /** 1 for a top-level pipeline, 2 for its sub, ... */
+  depth?: number;
   currentStep: { stepId: string; taskId: string; title: string; state: string; runner: string | null; progress: string | null } | null;
 }
