@@ -27,6 +27,10 @@ rprp call '@rightplace/task.updateTask' --args '{
 
 An empty `input` (`{}`) is rejected, not silently accepted.
 
+A ticket that is a step of a running pipeline is not moved with `status`
+here: run it with `startStep`, `reportStep` and `passStep` (skill
+`run-task-pipeline`), so the pipeline, the Graph and the Feed follow.
+
 Changing `status` writes the ticket's Log entry with your `author` (pass
 `"author":"<your product name, e.g. Claude Code>"`), and the board's Feed shows it. Move the status
 as the work moves (`in-progress` → `review` / `done`) rather than describing it in a comment;

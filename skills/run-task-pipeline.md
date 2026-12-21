@@ -10,6 +10,30 @@ Bind each call to the user's Task Resource (`"resourceId":"…"`). Pass
 `"author":"<your product name, e.g. Claude Code>"` and `"authorKind":"agent"`
 on every pipeline call, so the board shows who runs the step.
 
+## Rules while you work on a pipeline (required)
+
+The person follows your work only through the pipeline. A ticket you work on
+without these calls looks untouched on the board, however much you did.
+
+1. **Before any work on a ticket, check whether it is a step.** `listPipelines`
+   and `getPipeline` show every step's `taskId`. If the ticket is a step of a
+   `running` pipeline, you work through that pipeline; never move the ticket's
+   status by hand with `updateTask`.
+2. **Start before you work:** `startStep` on the step before the first edit,
+   command or build for it. One running step per agent at a time; finish or
+   send back the last one first.
+3. **Report as you go:** `reportStep` after every commit, push, build, install
+   or check, and at least every 10 minutes while working. Say what happened,
+   with the sha or result, not "working on it".
+4. **Finish at once:** the moment the step's "done when" is met, `passStep`
+   (then one result comment). Never leave a finished step running, and never
+   start the next step first.
+5. **Waiting is a state, not silence:** when the step waits on the owner, a
+   build or another session, `reportStep` with what it waits for. If the step
+   cannot go on, `pausePipeline` or `failStep` with the reason.
+6. **Before you end your turn,** read `getPipeline` once and make sure every
+   step you touched shows its real state.
+
 ## When to make one
 
 When the user hands you a plan to carry out over several tickets ("do the

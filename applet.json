@@ -4891,7 +4891,7 @@
     {
       "id": "run-task-pipeline",
       "title": "Make and run a pipeline of tickets",
-      "description": "Use when the user hands over a plan to carry out across several tickets (\"run the release\", \"work through this group step by step\") or asks for a pipeline. Creates a pipeline from tickets or groups in blocking order, starts it, then runs it step by step: nextStep, startStep, reportStep while working, passStep (with the decision's outcome) or failStep going back to an earlier step.",
+      "description": "Use when the user hands over a plan to carry out across several tickets (\"run the release\", \"work through this group step by step\") or asks for a pipeline, and whenever you work on a ticket that is a step of a running pipeline (start, report and pass it as you go). Creates a pipeline from tickets or groups in blocking order, starts it, then runs it step by step: nextStep, startStep, reportStep while working, passStep (with the decision's outcome) or failStep going back to an earlier step.",
       "path": "skills/run-task-pipeline.md",
       "requires": [
         {
