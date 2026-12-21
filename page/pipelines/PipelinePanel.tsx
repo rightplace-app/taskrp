@@ -1,15 +1,14 @@
 // The selected pipeline below the board views (plan W6, W6b): its steps left to right (the lane
 // view) with Start, Pass and Fail per step, and Start, Pause, Resume and Cancel for the whole.
 // A person and an agent see the same state: both go through the same methods.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Ban, Check, MoreHorizontal, Pause, Play, RotateCcw, X } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useConfirm } from "@rightplace/ui";
 import { pipelineRemovalItems } from "./pipelineActions";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import type { Stage, Task } from "../compat/stageAtoms";
 import { askOutcome } from "../lib/outcomePrompt";
-import { formatDuration, pipelineOverlay, runnerChip, STEP_STATE_LABEL, type StepMark } from "../graph/pipelineOverlay";
-import { STATUS_COLOR, STATUS_ICON } from "../pages/stages/statusMeta";
+import { agoText, formatDuration, pipelineOverlay, quietLevel, STEP_STATE_LABEL, type StepMark } from "../graph/pipelineOverlay";
 import type { Pipeline } from "./pipelineTypes";
 import "./pipelines.css";
 
@@ -33,8 +32,6 @@ function errorText(error: unknown): string {
   return text;
 }
 
-/** Queued is drawn as Todo is: the same circle and colour. */
-const QueuedIcon = STATUS_ICON.todo;
 
 function useReducedMotion(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -84,6 +81,19 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
     if (ok) run(api.cancelPipeline(pipeline.id));
   };
 
+  // The mouse wheel scrolls the lane sideways, as a tab strip does (owner, 2026-12-21).
+  const lane = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = lane.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      event.preventDefault();
+      el.scrollLeft += event.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
   const state = pipeline.state;
   const live = state === "running";
   // Start is offered only where startStep would accept it: a ready ticket, no other step running.
@@ -127,38 +137,42 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
         <button type="button" className="comp-task-pipeline__close" aria-label="Close pipeline" title="Close" onClick={onClose}><X size={14} /></button>
       </header>
       {error && <div className="comp-task-pipeline__error" role="alert">{error}</div>}
-      <ol className="comp-task-pipeline__lane">
+      <ol ref={lane} className="comp-task-pipeline__lane">
         {overlay.steps.map((mark) => {
           const task = findTask(stage.tasks, mark.taskId);
           const running = mark.state === "running" || mark.state === "stalled" || mark.state === "waiting";
           const back = overlay.returns.filter((arrow) => arrow.toTaskId === mark.taskId).at(-1);
+          const quiet = quietLevel(mark);
+          // One quiet line under the title (owner, 2026-12-21: as simple as possible): who works on it
+          // and the latest report, the decision it waits on, or why it went back.
+          const who = mark.runner || (mark.runnerKind === "user" ? "Someone" : "An agent");
+          const line = mark.state === "waiting" && mark.decision ? null
+            : running ? `${who} · ${mark.progress && !quiet ? mark.progress : agoText(mark.quietSec ?? 0)}`
+            : back?.reason && mark.state === "pending" ? `Went back: ${back.reason}` : null;
           return (
-            <li key={mark.stepId} className={`comp-task-pipeline__step comp-task-pipeline__step--${mark.state}${running && overlay.animate ? " is-working" : ""}`}
+            <li key={mark.stepId} className={`comp-task-pipeline__step comp-task-pipeline__step--${mark.state}${quiet ? ` is-${quiet}` : ""}`}
+              title={STEP_LABEL[mark.state] ?? mark.state}
               data-rp-id={mark.taskId} data-rp-type="task.item" data-rp-label={task?.title ?? mark.stepId}>
               <div className="comp-task-pipeline__step-top">
-                <span className="comp-task-pipeline__step-number">{mark.index}</span>
-                <span className="comp-task-pipeline__step-state">
-                  {mark.state === "pending" && <QueuedIcon size={12} className={`shrink-0 ${STATUS_COLOR.todo}`} />}
-                  {STEP_LABEL[mark.state] ?? mark.state}
-                </span>
-                {mark.attempt > 1 && <span className="comp-task-pipeline__attempt" title={`Attempt ${mark.attempt}`}>×{mark.attempt}</span>}
-                {mark.state === "passed" && <Check size={12} className="comp-task-pipeline__passed" />}
+                <span className="comp-task-pipeline__step-number">{mark.state === "passed" ? <Check size={10} strokeWidth={3} /> : mark.index}</span>
+                <button type="button" className="comp-task-pipeline__step-title" title={task?.title} onClick={() => onOpenTask(mark.taskId)}>
+                  {task?.title ?? pipeline.steps.find((step) => step.stepId === mark.stepId)?.title ?? "A removed ticket"}
+                </button>
               </div>
-              <button type="button" className="comp-task-pipeline__step-title" title={task?.title} onClick={() => onOpenTask(mark.taskId)}>
-                {task?.title ?? pipeline.steps.find((step) => step.stepId === mark.stepId)?.title ?? "A removed ticket"}
-              </button>
-              {running && <div className={`comp-task-pipeline__runner${mark.state === "stalled" ? " is-stalled" : ""}`} title={runnerChip(mark)}>{runnerChip(mark)}</div>}
-              {running && mark.progress && mark.state !== "waiting" && <div className="comp-task-pipeline__progress" title={mark.progress}>{mark.progress}</div>}
+              {line && <div className={`comp-task-pipeline__line${running && !quiet ? " is-live" : ""}${back && mark.state === "pending" ? " is-back" : ""}`} title={line}>{line}</div>}
               {mark.state === "waiting" && mark.decision && (
                 <button type="button" className="comp-task-pipeline__decision" title={mark.decision.question} onClick={() => onOpenDecision?.(mark.decision!.id)}>
                   {mark.decision.question}
                 </button>
               )}
-              {back?.reason && mark.state === "pending" && <div className="comp-task-pipeline__went-back" title={back.reason}><RotateCcw size={11} /> {back.reason}</div>}
+              {mark.attempt > 1 && <span className="comp-task-pipeline__attempt" title={`Attempt ${mark.attempt}`}>×{mark.attempt}</span>}
+              {/* Actions show on hover only. */}
               <div className="comp-task-pipeline__step-actions">
-                {live && mark.state === "pending" && stepReady(mark.stepId) && !overlay.running && <Button size="xs" variant="outline" onClick={() => run(api.startStep(pipeline.id, mark.stepId))}>Start</Button>}
-                {running && <Button size="xs" title="This step is finished: its ticket goes to Done and the pipeline moves on to the next step" onClick={() => void pass(mark)}>Mark done</Button>}
-                {running && <Button size="xs" variant="ghost" title="This step did not work: choose the step to redo from; the steps from there to this one start again" onClick={() => setFailing(mark)}>Send back</Button>}
+                {live && mark.state === "pending" && stepReady(mark.stepId) && !overlay.running && (
+                  <button type="button" className="comp-task-pipeline__icon" title="Start this step" aria-label="Start" onClick={() => run(api.startStep(pipeline.id, mark.stepId))}><Play size={12} /></button>
+                )}
+                {running && <button type="button" className="comp-task-pipeline__icon" title="Mark done: its ticket goes to Done and the pipeline moves on" aria-label="Mark done" onClick={() => void pass(mark)}><Check size={13} /></button>}
+                {running && <button type="button" className="comp-task-pipeline__icon" title="Send back: redo from this or an earlier step" aria-label="Send back" onClick={() => setFailing(mark)}><RotateCcw size={12} /></button>}
               </div>
             </li>
           );
