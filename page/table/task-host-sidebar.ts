@@ -54,21 +54,6 @@ function runningTone(row: PipelineSidebarRow): SidebarItem["iconTone"] {
   return "muted";
 }
 
-/** The pipeline rows as a tree: a sub-pipeline under its parent (one whose parent is not listed stays at the top). */
-export function pipelineSidebarTree(rows: readonly PipelineSidebarRow[]): SidebarItem[] {
-  const ids = new Set(rows.map((row) => row.id));
-  const childrenOf = new Map<string, PipelineSidebarRow[]>();
-  for (const row of rows) {
-    if (row.parentId && ids.has(row.parentId)) childrenOf.set(row.parentId, [...(childrenOf.get(row.parentId) ?? []), row]);
-  }
-  const build = (row: PipelineSidebarRow): SidebarItem => {
-    const children = childrenOf.get(row.id);
-    const item = pipelineSidebarItem(row);
-    return children ? { ...item, kind: "group", children: children.map(build) } : item;
-  };
-  return rows.filter((row) => !row.parentId || !ids.has(row.parentId)).map(build);
-}
-
 /** The pipeline rows as a flat list (owner, 2026-12-21): a two-line name, a second line with a
  *  progress bar, passed/total and the last update, a sub-pipeline indented under its parent, and the
  *  open/close chevron on the right. Needs the host features itemIndent, itemToggle, progressBar. */
@@ -97,6 +82,23 @@ export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: R
       ...(row.state === "paused" || row.state === "canceled" ? { muted: true } : {}),
     });
     if (open.has(row.id)) for (const child of children) add(child, level + 1);
+  };
+  for (const row of rows) if (!row.parentId || !ids.has(row.parentId)) add(row, 0);
+  return out;
+}
+
+/** The rows as a plain one-line list, each sub-pipeline right after its parent with "↳" before its name. */
+export function pipelineSidebarPlain(rows: readonly PipelineSidebarRow[]): SidebarItem[] {
+  const ids = new Set(rows.map((row) => row.id));
+  const childrenOf = new Map<string, PipelineSidebarRow[]>();
+  for (const row of rows) {
+    if (row.parentId && ids.has(row.parentId)) childrenOf.set(row.parentId, [...(childrenOf.get(row.parentId) ?? []), row]);
+  }
+  const out: SidebarItem[] = [];
+  const add = (row: PipelineSidebarRow, level: number) => {
+    const item = pipelineSidebarItem(row);
+    out.push(level > 0 ? { ...item, label: `${"↳ ".repeat(level)}${item.label}` } : item);
+    for (const child of childrenOf.get(row.id) ?? []) add(child, level + 1);
   };
   for (const row of rows) if (!row.parentId || !ids.has(row.parentId)) add(row, 0);
   return out;
@@ -206,7 +208,8 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         type: "section" as const,
         id: "task-pipelines-section",
         label: "Pipelines",
-        emptyText: "Right-click a group to start one",
+        // While the first read runs: skeleton rows (a host with "sectionLoading"), else "Loading…".
+        emptyText: pipelines.loading ? "Loading…" : "Right-click a group to start one",
         ...(pipelines.loading ? { loading: true } : {}),
         ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
         // A tree: a sub-pipeline sits under its parent (owner, 2026-12-21).
@@ -217,11 +220,12 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           selected: pipelines.selected ? [pipelines.selected] : [],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         } : {
-          type: "tree" as const,
+          // A host without the two-line rows: a plain list (no tree, so no chevron space on the
+          // left), a sub-pipeline right after its parent, marked "↳" (owner, 2026-12-21).
+          type: "list" as const,
           id: PIPELINES_BLOCK,
-          items: pipelineSidebarTree(pipelines.rows),
+          items: pipelineSidebarPlain(pipelines.rows),
           selected: pipelines.selected ? [pipelines.selected] : [],
-          expanded: [...new Set([...(pipelines.expanded ?? []), ...pipelineAncestors(pipelines.rows, pipelines.selected)])],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         },
       }, { type: "divider" as const, id: "task-divider-pipelines" }] : []),

@@ -235,7 +235,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       ...(pipelines ? { pipelines: {
         rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, loading: pipelines.loading === true,
         flat: flatPipelines,
-        reorderable: !!pipelines.onReorder && hostFeatures?.includes(flatPipelines ? "listReorder" : "treeReorder") === true,
+        reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true,
       } } : {}),
     }),
     [groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, flatPipelines],
