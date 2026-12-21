@@ -118,7 +118,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
             <span className="comp-task-decisions__progress" role="status">
               {failed > 0 ? `${failed} not sent. See the ${failed === 1 ? "card" : "cards"}.` : `${ready} of ${openItems.length} answered`}
             </span>
-            <Button size="sm" disabled={ready === 0 || submitting} title="Send every answer you chose (⌘ Enter)" onClick={() => void submit()}>
+            <Button size="lg" disabled={ready === 0 || submitting} title="Send every answer you chose (⌘ Enter)" onClick={() => void submit()}>
               {submitting ? "Submitting…" : ready > 1 ? `Submit ${ready} answers` : ready === 1 ? "Submit 1 answer" : "Submit answers"}
             </Button>
           </div>
