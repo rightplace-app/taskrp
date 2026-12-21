@@ -55,6 +55,16 @@ export function groupContext(board: Board, group: { id: string; title: string })
   ].join("\n"));
 }
 
+export function pipelineContext(board: Board, pipeline: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  return request(board, "task.pipeline", "task.pipeline", pipeline.id, pipeline.title.trim() || "Pipeline", [
+    "A pipeline on a RightPlace Task board: tickets run as numbered steps, one after another.",
+    `Read it (state, steps, events): ${run("getPipeline", { resourceId, pipelineId: pipeline.id })}`,
+    `The step to work on now: ${run("nextStep", { resourceId, pipelineId: pipeline.id })}`,
+    "To run, report or fix its steps, load skill run-task-pipeline; change it only when asked.",
+  ].join("\n"));
+}
+
 /** What goes on the clipboard: readable inside a sentence, and clear to an agent that never saw an rpid. */
 export const contextLine = (name: string, rpid: string) => `“${name}” (${rpid}, read it with \`rprp context ${rpid}\`)`;
 
@@ -77,6 +87,7 @@ export function useCopyContext() {
     return {
       copyTask: (task: { id: string; title: string }) => copy(taskContext(board(), task)),
       copyGroup: (id: string, title: string) => copy(groupContext(board(), { id, title })),
+      copyPipeline: (id: string, title: string) => copy(pipelineContext(board(), { id, title })),
     };
   }, [ctx, confirm]);
 }

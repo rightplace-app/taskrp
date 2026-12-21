@@ -2134,6 +2134,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const pipelineActions = useMemo<PipelineActions>(() => ({ start: setPipelineSource }), []);
   // "New pipeline": the selected tickets, else the group shown, else the person picks tickets (set below).
   const newPipelineRef = useRef<() => void>(() => setPipelineSource({ title: "Pipeline" }));
+  const { copyPipeline } = useCopyContext();
   const pipelineRows = useMemo<PipelineSidebarRow[]>(() => {
     const nowSec = Math.floor(Date.now() / 1000);
     // Archived pipelines leave the list (restorePipeline brings one back).
@@ -2164,11 +2165,14 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     menuItems: (id) => {
       const row = pipelines.list.find((entry) => entry.id === id);
       if (!row) return [];
-      return pipelineRemovalItems(row, pipelineApi, confirmPipeline, () => { if (pipelines.selectedId === id) pipelines.select(null); void pipelines.refresh(); }, () => void pipelines.refresh());
+      return [
+        { label: groupStrings.copyContext, icon: Copy, onAction: () => copyPipeline(row.id, row.title) },
+        ...pipelineRemovalItems(row, pipelineApi, confirmPipeline, () => { if (pipelines.selectedId === id) pipelines.select(null); void pipelines.refresh(); }, () => void pipelines.refresh()),
+      ];
     },
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
     onReorder: (ids, beforeId) => { void pipelineApi.reorderPipelines(ids, beforeId).then(() => pipelines.refresh()).catch(() => void pipelines.refresh()); },
-  }), [pipelineRows, pipelines]);
+  }), [pipelineRows, pipelines, copyPipeline]);
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
   /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */
   const feedShown = taskGroups.feed && !pipelines.selected;
