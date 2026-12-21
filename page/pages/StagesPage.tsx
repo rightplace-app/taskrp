@@ -50,7 +50,8 @@ import { ALL_TASKS, countDone, countTasks } from "../table/buildRows";
 import { groupIdOfRoot, listGroups } from "../table/groups";
 import { ARCHIVE } from "../table/archive";
 import { groupStrings } from "../table/groupStrings";
-import { useCopyContext } from "../compat/copyContext";
+import { useContextRecipes, useCopyContext } from "../compat/copyContext";
+import { insidePage } from "../compat/pageDrag";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
 import "./stages/kanban.css";
@@ -721,6 +722,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
   const { copyTask } = useCopyContext();
+  const contextRecipe = useContextRecipes();
   const pipelineActions = usePipelineActions();
   const [localTitle, setLocalTitle] = useState(task.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -773,6 +775,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
       data-rp-id={task.id}
       data-rp-type={TASK_ITEM_TYPE}
       data-rp-label={task.title || "Untitled"}
+      data-rp-context={contextRecipe.task(task)}
       className={`stage-todo__item${isSelected ? " is-selected" : ""} relative px-3 py-1 my-px rounded ring-1 ${isHighlighted ? "bg-blue-500/15 ring-blue-500/30" : isFocused ? "bg-foreground/[0.08] ring-transparent" : "hover:bg-foreground/[0.04] ring-transparent"} ${isDragging ? "opacity-40" : ""} ${isOver && !isDragging ? "before:absolute before:-top-px before:left-0 before:right-0 before:h-0.5 before:bg-ring before:rounded-full" : ""}`}
       style={depth > 0 ? { paddingLeft: `${12 + depth * 20}px` } : undefined}
       // Cmd/Ctrl/Shift-click selects the task; keep it from focusing the title or selecting text.
@@ -882,7 +885,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
           {...attributes}
           {...listeners}
           className="stage-todo__item-drag-handle shrink-0 flex items-center -ml-1 opacity-25 hover:opacity-70 cursor-grab active:cursor-grabbing"
-          title="Drag to reorder"
+          title="Drag to reorder, or onto a chat as context"
           onClick={(e) => e.stopPropagation()}
         >
           <GripVertical size={12} />
@@ -1299,7 +1302,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   }
 
   return (
-    <DndContext sensors={listDndSensors} collisionDetection={closestCenter} onDragEnd={handleListDragEnd}>
+    <DndContext sensors={listDndSensors} collisionDetection={listCollision} onDragEnd={handleListDragEnd}>
     <div
       data-scroll-key="list"
       className="stage-todo absolute inset-0 overflow-y-auto"
@@ -1409,6 +1412,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
   const { copyTask } = useCopyContext();
+  const contextRecipe = useContextRecipes();
   const pipelineActions = usePipelineActions();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `kanban-${task.id}`,
@@ -1434,6 +1438,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
       data-rp-id={task.id}
       data-rp-type={TASK_ITEM_TYPE}
       data-rp-label={task.title || "Untitled"}
+      data-rp-context={contextRecipe.task(task)}
       className={`stage-kanban__card${isSelected ? " is-selected" : ""} relative px-2.5 py-1.5 rounded border bg-background cursor-grab ${isHighlighted ? "border-blue-500/30 bg-blue-500/15" : isFocused ? "border-ring bg-foreground/[0.08]" : "border-border/80"} ${isDragging ? "is-dragging" : "hover:bg-foreground/[0.04]"}`}
       onClick={(e) => onFocus(task.id, e)}
       onContextMenu={(e) => {
@@ -1745,13 +1750,15 @@ type KanbanDropHint =
 
 
 // Pointer first: the card under the pointer, else its column; nearest rect only when the pointer is outside every target.
-const kanbanCollision: CollisionDetection = (args) => {
+const listCollision = insidePage(closestCenter);
+
+const kanbanCollision: CollisionDetection = insidePage((args) => {
   const under = pointerWithin(args);
   const cards = under.filter((c) => String(c.id).startsWith("kanban-drop-"));
   if (cards.length > 0) return cards;
   if (under.length > 0) return under;
   return rectIntersection(args);
-};
+});
 
 function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses, path, onPathChange }: KanbanViewProps) {
   const { updateTaskUnified, addTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
