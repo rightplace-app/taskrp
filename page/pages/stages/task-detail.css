@@ -166,3 +166,8 @@
 .comp-task-overview__ticket-id { font-variant-numeric: tabular-nums; }
 .comp-task-overview__copy-icon { color: var(--muted-foreground); visibility: hidden; }
 .comp-task-overview__ticket-id:hover .comp-task-overview__copy-icon { visibility: visible; }
+
+/* The Log's "created" line: the ticket, group and parent as links (owner, 2026-12-21). */
+.comp-task-log__link { padding: 0; border: 0; background: transparent; color: var(--primary); font-weight: 500; cursor: pointer; }
+.comp-task-log__link:hover { text-decoration: underline; }
+.comp-task-log__link-text { font-weight: 500; }

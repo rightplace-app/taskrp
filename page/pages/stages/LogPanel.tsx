@@ -53,9 +53,33 @@ interface LogPanelProps {
   refreshSignal?: number;
   /** An entry to bring into view and highlight (opened from the Feed). */
   focusId?: string | null;
+  /** Where the task is: its ticket, group and parent, each a link on the "created" line (owner, 2026-12-21). */
+  where?: LogWhere;
 }
 
-export default function LogPanel({ taskId, refreshSignal, focusId }: LogPanelProps) {
+export interface LogWhere {
+  ticket?: string | null;
+  group?: { id: string; title: string } | null;
+  parent?: { id: string; title: string } | null;
+  onGroup?: (groupId: string) => void;
+  onTask?: (taskId: string) => void;
+}
+
+/** "created TASK-12 in Group (under Parent)", with the ticket, group and parent as links. */
+function CreatedLine({ taskId, where }: { taskId: string; where: LogWhere }) {
+  const link = (label: string, onClick?: () => void, title?: string) => onClick
+    ? <button type="button" className="comp-task-log__link" title={title} onClick={onClick}>{label}</button>
+    : <span className="comp-task-log__link-text">{label}</span>;
+  return (
+    <span className="comp-task-log__message">
+      created {where.ticket ? link(where.ticket, where.onTask ? () => where.onTask!(taskId) : undefined, "Show this ticket") : "the item"}
+      {where.group && <> in {link(where.group.title, where.onGroup ? () => where.onGroup!(where.group!.id) : undefined, "Show the group")}</>}
+      {where.parent && <> under {link(where.parent.title || "Untitled", where.onTask ? () => where.onTask!(where.parent!.id) : undefined, "Open the parent task")}</>}
+    </span>
+  );
+}
+
+export default function LogPanel({ taskId, refreshSignal, focusId, where }: LogPanelProps) {
   const ctx = useAppletCtx();
   const [entries, setEntries] = useState<TaskLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,7 +132,7 @@ export default function LogPanel({ taskId, refreshSignal, focusId }: LogPanelPro
                         <div className="comp-task-log__body">
                           <span className="comp-task-log__text">
                             <span className="comp-task-log__author">{actorLabel(e)}</span>{" "}
-                            <span className="comp-task-log__message">{e.message}</span>
+                            {e.action === "created" && where ? <CreatedLine taskId={taskId} where={where} /> : <span className="comp-task-log__message">{e.message}</span>}
                           </span>
                           <time className="comp-task-log__time" dateTime={new Date(e.createdAt).toISOString()} title={new Date(e.createdAt).toLocaleString()}>
                             {timeOfDay(e.createdAt)} · {relTime(e.createdAt)}

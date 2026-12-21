@@ -2972,6 +2972,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         </>
       ) : null}
       onOpenTask={openTask}
+      logWhere={{
+        ticket: ticketLabel(stage?.ticketPrefix, focusedTask.number),
+        group: detailTrailOf?.group ?? null,
+        parent: detailTrailOf?.parents.at(-1) ?? null,
+        onGroup: (groupId) => showTaskInGroup(groupId, focusedTask.id),
+        onTask: (taskId) => taskId === focusedTask.id ? showTaskInGroup(detailTrailOf?.group?.id ?? ALL_TASKS, taskId) : openTask(taskId),
+      }}
       ticketOf={(task) => ticketLabel(stage?.ticketPrefix, task.number)}
       commentCount={commentSummaryMap.get(focusedTask.id)?.total ?? 0}
       knownAssignees={knownAssignees}

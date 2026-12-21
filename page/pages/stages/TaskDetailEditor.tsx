@@ -24,7 +24,7 @@ import { STATUS_OPTIONS, STATUS_ICON, STATUS_COLOR, PRIORITY_OPTIONS, PRIORITY_I
 import CommentPanel from "./CommentPanel";
 import { TaskDateField } from "./TaskDateField";
 import { datePatch, isOverdue } from "../../lib/taskDates";
-import LogPanel from "./LogPanel";
+import LogPanel, { type LogWhere } from "./LogPanel";
 import AttachmentPanel from "./AttachmentPanel";
 import type { TaskAttachment } from "../../lib/taskAttachments";
 
@@ -195,6 +195,8 @@ export interface TaskDetailEditorProps {
   onViewStateChange?: (vs: EditorViewState) => void;
   onCommentChange?: () => void;
   logVersion: number;
+  /** The ticket, group and parent shown as links on the Log's "created" line. */
+  logWhere?: LogWhere;
   /** A comment or Log entry to show and highlight on its tab (opened from the Feed). */
   focusEntryId?: string | null;
   onInsertAttachment: (att: TaskAttachment) => void;
@@ -246,6 +248,7 @@ export default function TaskDetailEditor({
   onViewStateChange,
   onCommentChange,
   logVersion,
+  logWhere,
   focusEntryId,
   onInsertAttachment,
   onAttachmentsChange,
@@ -531,7 +534,7 @@ export default function TaskDetailEditor({
           </TabsContent>
           {/* Log tab — activity feed (auto-recorded changes + agent entries) */}
           <TabsContent value="log" className={DETAIL_TAB_CONTENT_CLASS}>
-            <LogPanel taskId={task.id} refreshSignal={logVersion} focusId={focusEntryId} />
+            <LogPanel taskId={task.id} refreshSignal={logVersion} focusId={focusEntryId} where={logWhere} />
           </TabsContent>
           {/* Attachments tab — files uploaded to / referenced by the task */}
           <TabsContent value="attachments" className={DETAIL_TAB_CONTENT_CLASS}>
