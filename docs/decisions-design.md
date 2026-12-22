@@ -355,6 +355,11 @@ device database's `decision_notified`).
 
 ### Decisions view (`page/decisions/DecisionsView.tsx`)
 
+- Motion (`DecisionCards.tsx`; owner, 2026-12-21): a question that arrives while the list is shown fades in
+  from the left while the cards below move down; one that leaves (its agent read the answer, skipped,
+  canceled, expired) flies out to the right, then the cards below close up. The first load, another tab
+  and the next page do not move, nor does anything under reduced motion.
+
 - Toolbar: segmented `Open (3)` · `Answered` · `All`, then **Who** (askers) and **Group**.
 - Open: one **card** per decision, oldest first. Card: asker ("Claude Code · agent"), "asked 12
   min ago", the ticket line (`TASK-41 Cache layer`, click opens the ticket), the pipeline line when

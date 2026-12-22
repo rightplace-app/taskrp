@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, type DecisionFailure } from "./DecisionCard";
+import { DecisionCards } from "./DecisionCards";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
 import { answerDecisions, askerKey, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList, type GivenAnswer } from "./decisionsApi";
 import "./decisions.css";
@@ -149,12 +150,11 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
         <div className="comp-task-decisions__list">
           {decisions.error != null && <div className="comp-task-decisions__error">Could not read the decisions: {String((decisions.error as Error)?.message ?? decisions.error)}</div>}
           {decisions.loading && decisions.items.length === 0 && <DecisionsSkeleton closed={shown === "closed"} />}
-          {!decisions.loading && decisions.items.length === 0 && decisions.error == null && (
+          <DecisionCards list={`${resourceId ?? ""}:${shown}`} items={decisions.items} ready={!decisions.loading} hasMore={hasMore} empty={decisions.error == null && (
             <div className="comp-task-decisions__empty">
               <div className="comp-task-decisions__empty-title">{shown === "open" ? "No open decisions" : "No decisions yet"}</div>
             </div>
-          )}
-          {decisions.items.map((d) => (
+          )} render={(d) => (
             <DecisionCard
               key={d.id}
               ctx={ctx}
@@ -168,7 +168,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
               onOpenPipeline={onOpenPipeline}
               onDone={decisions.reload}
             />
-          ))}
+          )} />
           {hasMore && <div ref={end}><DecisionsSkeleton closed={shown === "closed"} more /></div>}
         </div>
       </div>
