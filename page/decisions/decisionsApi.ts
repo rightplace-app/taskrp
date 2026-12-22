@@ -336,9 +336,11 @@ export function linkedDecision(tabPath: string | null | undefined): string | nul
   return at < 0 ? null : new URLSearchParams(tabPath!.slice(at + 1)).get("decision") || null;
 }
 
-/** Opens the linked decision once per link: the tab keeps its link, so a reload must not jump back. */
+/** Opens the linked decision once per link: the tab keeps its link, so a reload must not jump back.
+ *  Core marks each click on a notification in the link, so the same decision opens again. */
 export function useLinkedDecision(ctx: unknown, resourceId: string | null | undefined, ready: boolean, open: (id: string) => void) {
-  const id = linkedDecision((ctx as { tabPath?: string }).tabPath);
+  const link = (ctx as { tabPath?: string }).tabPath ?? "";
+  const id = linkedDecision(link);
   const latest = useRef(open);
   latest.current = open;
   useEffect(() => {
@@ -346,41 +348,17 @@ export function useLinkedDecision(ctx: unknown, resourceId: string | null | unde
     let current = true;
     const key = `rp:decisionLink:${resourceId ?? ""}`;
     void getAppletUiState<string>(ctx as AppletCtx, key, "").catch(() => "").then((opened) => {
-      if (!current || opened === id) return;
-      void setAppletUiState(ctx as AppletCtx, key, id).catch(() => {});
+      if (!current || opened === link) return;
+      void setAppletUiState(ctx as AppletCtx, key, link).catch(() => {});
       latest.current(id);
     });
     return () => { current = false; };
-  }, [ctx, resourceId, id, ready]);
+  }, [ctx, resourceId, id, link, ready]);
 }
 
-/** Decisions asked longer ago than this are not announced when a page first sees them. */
-const NOTICE_WINDOW_MS = 15 * 60 * 1000;
-
-type NoticeCtx = { sdk?: { notifications?: { send(o: { title: string; body?: string }): Promise<void> } } };
-
-/** Sends one system notification per new open decision on this device (D8, page part): the board
- *  page asks the backend which ids this device has not notified yet. */
-export function useDecisionNotices(ctx: unknown, resourceId: string | null | undefined, ticketPrefix?: string | null) {
-  const claimed = useRef(new Set<string>());
-  const check = useCallback(() => {
-    void listDecisions(ctx, "open").then(async (page) => {
-      const ids = page.items.map((d) => d.id).filter((id) => !claimed.current.has(id));
-      if (ids.length === 0) return;
-      ids.forEach((id) => claimed.current.add(id));
-      const { fresh } = await call(ctx, "claimDecisionNotices", { ids }) as { fresh: string[] };
-      const send = (ctx as NoticeCtx).sdk?.notifications?.send;
-      if (!send) return;
-      for (const d of page.items.filter((x) => fresh.includes(x.id) && Date.now() - x.askedAt < NOTICE_WINDOW_MS)) {
-        const key = typeof d.task?.number === "number" ? (ticketPrefix ? `${ticketPrefix}-${d.task.number}` : `#${d.task.number}`) : "";
-        await send({ title: `${actorName(d.askedBy)} asks: ${d.question}`, body: [key, d.task?.title].filter(Boolean).join(" ") }).catch(() => {});
-      }
-    }).catch(() => {});
-  }, [ctx, ticketPrefix]);
-  useEffect(() => { check(); }, [check, resourceId]);
-  useBoardChanges(ctx, check);
-  // Answers that arrived from another device go to the agent waiting on this one, at once while the
-  // page is open; with no page open Core's schedule does it (`crons` in applet.json).
+/** Answers given on another device go to the agent waiting on this one: at once while the page is open;
+ *  with no page open Core's schedule does it (`crons` in applet.json). */
+export function useAnswerRelay(ctx: unknown, resourceId: string | null | undefined) {
   const relayed = useRef(new Set<string>());
   const relay = useCallback(() => {
     void listDecisions(ctx, "closed", { limit: 50 }).then(async (page) => {

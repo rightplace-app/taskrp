@@ -5,33 +5,26 @@ import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useDecisionNotices, useOpenDecisionCount, type Decision } from "../../page/decisions/decisionsApi";
+import { useAnswerRelay, useOpenDecisionCount, type Decision } from "../../page/decisions/decisionsApi";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let open: Partial<Decision>[], closed: Partial<Decision>[], synced: () => void, root: Root, host: HTMLDivElement;
-const calls = { relay: vi.fn(), send: vi.fn() };
-const claimed = new Set<string>();
+const calls = { relay: vi.fn() };
 const page = (items: unknown[]) => Promise.resolve({ items, next: null, total: items.length });
 const ctx = {
   resourceId: "r1",
   methods: {
     "@rightplace/task.listDecisions": ({ state }: { state: string }) => page(state === "open" || state === "pending" ? open : closed),
-    "@rightplace/task.claimDecisionNotices": async ({ ids }: { ids: string[] }) => {
-      const fresh = ids.filter((id) => !claimed.has(id));
-      fresh.forEach((id) => claimed.add(id));
-      return { fresh };
-    },
     "@rightplace/task.relayDecisionAnswers": async () => { calls.relay(); return { sent: 1, announced: 0 }; },
   },
   sdk: {
-    notifications: { send: async (o: unknown) => { calls.send(o); } },
     resourceSync: { onChanged: async (listener: () => void) => { synced = listener; return () => {}; } },
   },
 };
 
 function Page() {
-  useDecisionNotices(ctx, "r1");
+  useAnswerRelay(ctx, "r1");
   return <>{useOpenDecisionCount(ctx, "r1")}</>;
 }
 const sync = () => act(async () => { synced(); await new Promise((done) => setTimeout(done, 300)); });
@@ -41,21 +34,18 @@ const asked = (id: string, here: boolean): Partial<Decision> => ({
 });
 
 beforeEach(async () => {
-  open = []; closed = []; claimed.clear(); calls.relay.mockClear(); calls.send.mockClear();
+  open = []; closed = []; calls.relay.mockClear();
   host = document.createElement("div");
   root = createRoot(host);
   await act(async () => { root.render(<Page />); });
 });
 afterEach(() => act(async () => { root.unmount(); }));
 
-it("a question synced in from another device counts and is announced once", async () => {
+it("a question synced in from another device counts at once", async () => {
   expect(host.textContent).toBe("0");
   open = [asked("D1", false)];
   await sync();
   expect(host.textContent).toBe("1");
-  await sync();
-  expect(calls.send).toHaveBeenCalledTimes(1);
-  expect(calls.send.mock.calls[0]![0]).toMatchObject({ title: "Claude Code asks: Which engine?" });
 });
 
 it("an answer synced in from another device goes to the agent of this one, once", async () => {
@@ -77,7 +67,7 @@ it("Core's schedule does it with no page open, as a read: a write would reload e
   };
   const handler = "@rightplace/task.relayDecisionAnswers";
   expect(manifest.crons).toEqual([expect.objectContaining({ handler, autoStart: "resource-resume", intervalMs: 10_000 })]);
-  expect(manifest.scopes).toContain("cron:register");
+  expect(manifest.scopes).toEqual(expect.arrayContaining(["cron:register", "notifications:send"]));
   expect(manifest.nativeCapabilities.isolatedMethods).toContain(handler);
   expect(manifest.methods.find((m) => m.name === handler)?.permission).toBe("stage:read");
 });

@@ -274,8 +274,8 @@ Approved by the owner on 2026-12-19, as listed.
    count reads `json_extract(record,'$.state')`); measured like `listFeed`.
 2. **Log actions** in `activity.record.action`: `decision_asked`, `decision_edited`,
    `decision_answered`, `decision_canceled`, `decision_expired` (new values of an existing field).
-3. **Device DB table `decision_notified(id TEXT PRIMARY KEY, at INTEGER)`** (never synced): which
-   decisions this device has already shown a notification for, so a reload does not notify again.
+3. **Device DB table `decision_notified(id TEXT PRIMARY KEY, at INTEGER)`** (never synced): what this
+   device has already told an asking agent. Announcing to the person needs no mark (section 10, Notification).
 4. **Manifest**: methods in 4.1; Layer 2 adds the scope `agent_connections:post` (Core).
 5. **Files**: `files/decisions/<decisionId>/…` in the stage folder.
 
@@ -360,14 +360,14 @@ rows into the local database about 0.2 s after they arrive. Two things then act 
 |---|---|---|
 | The agent's wait (`getDecision` every 10 s) sees the answer | yes | yes |
 | The answer is posted to the agent's connection (`rprp agent wait`) | at once | within 10 s |
-| A question asked on another device is announced (the app's notice, opens its card) | within 10 s | within 10 s |
+| A question asked on another device is in this device's notification list; one closed there leaves it | within 10 s | within 10 s |
 | List and count | at once | read when the page opens |
 
 `relayDecisionAnswers` does the second and third. The page calls it on a synced change
 (`page/lib/boardChanges.ts`), and Core calls it every 10 seconds for each board (`crons` in applet.json,
 `autoStart: "resource-resume"`, scope `cron:register`): an Applet has no event for "sync wrote rows here".
 
-- **Once.** `told:<id>` and `asked:<id>` in the device database's `decision_notified` are set under the
+- **Once.** `told:<id>` in the device database's `decision_notified` is set under the
   board's lock, so page and schedule never both tell. An answer the agent has read (`got:<id>`) is not told.
 - **Never lost.** `told` is set only after Core took the message (Core keeps it until the agent collects
   it). Until then `tried:<id>` lets it be tried again each minute, for 30 days after the answer, which is as
@@ -417,12 +417,16 @@ textarea.
 
 ### Notification and opening
 
-A new open decision → OS notification "Claude Code asks: Which storage engine for the cache?"
-(body: `TASK-41 Cache layer`). Click (with Core's open target) opens the board on the Decisions
-view with that card scrolled into view and highlighted for 2 s.
+Every open decision is an entry in RightPlace's notification list (`backend/src/notices.rs`): "Claude Code
+asks: Which storage engine for the cache?" with `TASK-41 Cache layer` below it. That text is all there is; the
+entry only calls for attention (owner, 2026-12-22). A click opens `rightplace://app/resource/<rid>?decision=<id>`:
+the page reads it from `ctx.tabPath`, shows the Decisions view and highlights that card, on every click but not
+on a reload of the tab. It stays in the list until the question is answered, skipped, withdrawn or expired.
 
-The app's own notice (Activities) links to `rightplace://app/resource/<rid>?decision=<id>`; the page
-reads it from `ctx.tabPath` and opens that card once per link. The OS banner still has no click target.
+`notices::sync` makes the list match the board. It runs when a decision is asked, edited, answered or canceled, and
+in the 10 second run, which also covers other devices, expiry and decisions closed with their pipeline. Core does
+the bell, the toast and the OS banner. A RightPlace app without the notification list shows none of this; the count
+in the sidebar stays.
 
 ### Ticket and Feed
 

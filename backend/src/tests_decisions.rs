@@ -27,15 +27,30 @@ fn board() {
     std::fs::create_dir_all(files.join("files")).unwrap();
     std::fs::write(files.join("files/a.png"), b"png").unwrap();
     CONNECTED.with(|c| c.set(true));
+    NOTICES.with(|n| n.borrow_mut().clear());
     set_op_handler(move |op, p| { OPS.with(|o| o.borrow_mut().push(op.into())); match op {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "activity.create" => {
-            NOTICES.with(|n| n.borrow_mut().push(p.clone()));
-            Ok(Value::Null)
+        "notifications.list" => Ok(json!(NOTICES.with(|n| n.borrow().clone()))),
+        "notifications.put" => {
+            let mut entry = p_clone(&p);
+            NOTICES.with(|n| {
+                let mut list = n.borrow_mut();
+                let old = list.iter().position(|e| e["key"] == p["key"]);
+                entry["waiting"] = old.map_or(json!(true), |i| list[i]["waiting"].clone());
+                if let Some(i) = old {
+                    list.remove(i);
+                }
+                list.push(entry);
+            });
+            Ok(json!({"state": "waiting"}))
         }
-        "lock.release" | "eventEmit" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
+        "notifications.resolve" => {
+            NOTICES.with(|n| n.borrow_mut().iter_mut().filter(|e| e["key"] == p["key"]).for_each(|e| e["waiting"] = json!(false)));
+            Ok(json!({"resolved": true}))
+        }
+        "lock.release" | "eventEmit" | "activity.create" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
         "agentConnections.status" => STATUS.with(|s| s.borrow().clone()).ok_or(("unknown_operation".into(), "agentConnections.status".into())),
         "agentConnections.device" => Ok(json!({"deviceId": "mac-1", "name": "Studio Mac"})),
         "agentConnections.post" if !CONNECTED.with(|c| c.get()) => Err(("failed".into(), "failed_precondition: agent_connection_not_connected".into())),
@@ -553,15 +568,6 @@ fn sending_steps_back_cancels_only_their_decisions() {
 // DEC5: notices and the Feed
 
 #[test]
-fn each_decision_is_notified_once_per_device() {
-    board();
-    let fresh = |ids: Value| call("claimDecisionNotices", json!({"ids": ids})).unwrap()["fresh"].clone();
-    assert_eq!(fresh(json!(["D1", "D2"])), json!(["D1", "D2"]));
-    assert_eq!(fresh(json!(["D1", "D2", "D3"])), json!(["D3"]));
-    assert_eq!(fresh(json!([])), json!([]));
-}
-
-#[test]
 fn feed_log_lines_carry_the_decision_id() {
     board();
     agent("c1");
@@ -696,9 +702,18 @@ fn later(ms: i64) {
     TEST_NOW.with(|n| n.set(n.get() + ms));
 }
 
+/// The keys of the entries that wait in the notification list.
+fn notified() -> Vec<String> {
+    NOTICES.with(|n| n.borrow().iter().filter(|e| e["waiting"] == true).map(|e| e["key"].as_str().unwrap().into()).collect())
+}
+
+/// Another device: its notification list is its own.
+fn other_device() {
+    NOTICES.with(|p| p.borrow_mut().clear());
+}
+
 fn clear() {
     POSTED.with(|p| p.borrow_mut().clear());
-    NOTICES.with(|p| p.borrow_mut().clear());
     OPS.with(|p| p.borrow_mut().clear());
 }
 
@@ -760,26 +775,63 @@ fn an_answer_the_agent_has_already_read_is_not_told_again() {
 }
 
 #[test]
-fn a_question_asked_on_another_device_is_announced_once_here() {
+fn an_open_question_is_one_entry_that_opens_it() {
     board();
     on("mac-1", claude());
     uuid("D1");
     ask(json!({})).unwrap();
-    clear();
-    // The asking device showed its own notice when it was asked.
+    let entry = NOTICES.with(|n| n.borrow().clone());
+    assert_eq!(entry.len(), 1);
+    assert_eq!(entry[0]["title"], "Claude Code asks: Which engine?");
+    assert_eq!(entry[0]["body"], "#1 T1");
+    assert_eq!(entry[0]["openUrl"], "rightplace://app/resource/R1?decision=D1");
+    assert_eq!((entry[0]["kind"].as_str(), entry[0]["at"].as_i64()), (Some("action"), Some(1_700_000_000_000)));
     assert_eq!(tick("mac-1"), (0, 0));
+    // Another device gets its own, also when it first sees the question days later.
+    other_device();
+    later(3 * 86_400_000);
     assert_eq!(tick("pc-2"), (0, 1));
     assert_eq!(tick("pc-2"), (0, 0));
-    let notices = NOTICES.with(|n| n.borrow().clone());
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0]["title"], "Claude Code asks: Which engine?");
-    assert_eq!(notices[0]["openUrl"], "rightplace://app/resource/R1?decision=D1");
-    // An old one is not news.
-    uuid("D2");
+    assert_eq!(notified(), ["decision:D1"]);
+    // An edit changes the words of the same entry.
     on("mac-1", claude());
-    ask(json!({"dedupeKey": "two"})).unwrap();
-    later(25 * 3_600_000);
-    assert_eq!(tick("pc-2"), (0, 0));
+    call("editDecision", json!({"id": "D1", "question": "Which store?"})).unwrap();
+    let entry = NOTICES.with(|n| n.borrow().clone());
+    assert_eq!((entry.len(), entry[0]["title"].as_str(), entry[0]["at"].as_i64()), (1, Some("Claude Code asks: Which store?"), Some(1_700_000_000_000)));
+}
+
+#[test]
+fn an_entry_goes_when_its_question_is_closed_anywhere() {
+    board();
+    on("mac-1", claude());
+    for id in ["D1", "D2", "D3"] {
+        uuid(id);
+        ask(json!({"dedupeKey": id})).unwrap();
+    }
+    assert_eq!(notified().len(), 3);
+    on("mac-1", ryan());
+    answer("D1", 1, json!({"optionIds": ["o1"]})).unwrap();
+    call("cancelDecision", json!({"id": "D2", "reason": "Skipped"})).unwrap();
+    assert_eq!(notified(), ["decision:D3"]);
+    // Answered on the other device: this one's entry goes with the next run.
+    let mine = NOTICES.with(|n| n.borrow().clone());
+    on("pc-2", ryan());
+    answer("D3", 1, json!({"optionIds": ["o1"]})).unwrap();
+    NOTICES.with(|n| *n.borrow_mut() = mine);
+    tick("mac-1");
+    assert!(notified().is_empty());
+}
+
+#[test]
+fn a_long_question_is_whole_in_the_entry() {
+    board();
+    on("mac-1", claude());
+    uuid("D1");
+    let long = "가".repeat(300);
+    ask(json!({"question": long})).unwrap();
+    let entry = NOTICES.with(|n| n.borrow()[0].clone());
+    assert_eq!(entry["title"].as_str().unwrap().chars().count(), 200);
+    assert_eq!(entry["body"], format!("{long}\n#1 T1"));
 }
 
 #[test]
@@ -791,7 +843,7 @@ fn a_run_with_nothing_to_do_only_reads() {
     clear();
     assert_eq!(tick("mac-1"), (0, 0));
     let ops = OPS.with(|o| o.borrow().clone());
-    assert!(ops.iter().all(|op| ["resources.get", "resourceDb.query"].contains(&op.as_str())), "{ops:?}");
+    assert!(ops.iter().all(|op| ["resources.get", "resourceDb.query", "notifications.list"].contains(&op.as_str())), "{ops:?}");
 }
 
 #[test]

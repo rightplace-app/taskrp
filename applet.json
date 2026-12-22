@@ -122,7 +122,6 @@
       "@rightplace/task.appendLog",
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
-      "@rightplace/task.claimDecisionNotices",
       "@rightplace/task.resourceCount",
       "@rightplace/task.relayDecisionAnswers",
     "@rightplace/task.answerDecision",
@@ -1575,55 +1574,11 @@
       ]
     },
     {
-      "name": "@rightplace/task.claimDecisionNotices",
-      "category": "decisions",
-      "permission": "stage:write",
-      "defaultEnabled": true,
-      "description": "For the board page: which of these decision ids this device has not shown a notification for yet (they are then recorded; device-only, never synced).",
-      "handler": "backend",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "resourceId": {
-            "type": "string"
-          },
-          "ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "ids"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {
-        "type": "object",
-        "properties": {
-          "fresh": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "fresh"
-        ]
-      },
-      "tags": [
-        "kind:action",
-        "safety:write"
-      ]
-    },
-    {
       "name": "@rightplace/task.relayDecisionAnswers",
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "What synced in from other devices, taken up on this one: answers, skips and cancels a person gave there are told once to the asking agents of this device, and questions asked there are announced once here. Core runs it every 10 seconds for each board, with no page open; the board page runs it at once on a synced change. Changes only this device's own marks, never the board.",
+      "description": "What synced in from other devices, taken up on this one: answers, skips and cancels a person gave there are told once to the asking agents of this device, and this device's notification list is made to match the open questions. Core runs it every 10 seconds for each board, with no page open; the board page runs it at once on a synced change. Changes only this device's own marks and list, never the board.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4848,7 +4803,6 @@
     "@rightplace/task.appendLog",
     "@rightplace/task.listLog",
     "@rightplace/task.listFeed",
-    "@rightplace/task.claimDecisionNotices",
     "@rightplace/task.askDecision",
     "@rightplace/task.answerDecision",
     "@rightplace/task.getDecision",
