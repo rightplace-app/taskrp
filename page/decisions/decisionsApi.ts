@@ -94,6 +94,22 @@ export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "re
   return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...(copied ? { copied } : {}), ...ME }) as Promise<Decision>;
 }
 
+export interface GivenAnswer { decision: Decision; answer: DecisionAnswer }
+
+/** Several answers in one call, so an agent gets all of its answers at once. Returns the refused ones. */
+export async function answerDecisions(ctx: unknown, given: GivenAnswer[], copied = false): Promise<Map<string, { code: string; field: string | null }>> {
+  const { results } = await call(ctx, "answerDecisions", {
+    answers: given.map(({ decision: d, answer }) => ({ id: d.id, revision: d.revision, answer })), ...(copied ? { copied } : {}), ...ME,
+  }) as { results: { id: string; ok: boolean; code?: string | null; details?: { field?: string } | null }[] };
+  return new Map(results.filter((r) => !r.ok).map((r) => [r.id, { code: r.code ?? "", field: r.details?.field ?? null }]));
+}
+
+/** One asking conversation on one device: its answers go together. */
+export function askerKey(d: Decision): string {
+  const by = d.askedBy;
+  return JSON.stringify([by.deviceId, by.agent?.product, by.agent?.conversation, by.name]);
+}
+
 export function cancelDecision(ctx: unknown, id: string, reason?: string): Promise<Decision> {
   return call(ctx, "cancelDecision", { id, ...(reason ? { reason } : {}), ...ME }) as Promise<Decision>;
 }
@@ -261,16 +277,20 @@ export function answerSummary(d: Decision): string {
   return a.note ? `${main} — note: ${a.note}` : main;
 }
 
-/** The answer as a message to paste into the agent's conversation: it can go on from this alone. */
-export function answerPrompt(d: Decision, answer: DecisionAnswer | null | undefined, resourceId: string | null | undefined, ticket: string): string {
+/** Answers as one message to paste into the agent's conversation: it can go on from this alone. */
+export function answerPrompt(given: { decision: Decision; answer: DecisionAnswer | null | undefined; ticket: string }[], resourceId: string | null | undefined): string {
+  const many = given.length > 1;
   return [
-    "I answered your question from RightPlace Task. Go on with this answer.",
+    many ? `I answered your ${given.length} questions from RightPlace Task. Go on with these answers.` : "I answered your question from RightPlace Task. Go on with this answer.",
+    ...given.flatMap(({ decision: d, answer, ticket }, i) => [
+      "",
+      ...(ticket ? [`${many ? `${i + 1}. ` : ""}Ticket: ${ticket}`] : many ? [`${i + 1}.`] : []),
+      `Question: ${d.question}`,
+      `Answer: ${answerSummary({ ...d, answer })}`,
+      `Decision: ${d.id}`,
+    ]),
     "",
-    ...(ticket ? [`Ticket: ${ticket}`] : []),
-    `Question: ${d.question}`,
-    `Answer: ${answerSummary({ ...d, answer })}`,
-    "",
-    `It is saved as decision ${d.id}: @rightplace/task.getDecision ${JSON.stringify({ resourceId: resourceId ?? "", id: d.id })}`,
+    `Saved on the board: @rightplace/task.getDecision ${JSON.stringify({ resourceId: resourceId ?? "", id: many ? "<decision>" : given[0]?.decision.id })}`,
   ].join("\n");
 }
 

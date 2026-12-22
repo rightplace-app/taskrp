@@ -771,3 +771,35 @@ fn an_answer_nobody_waits_for_is_refused_and_can_be_handed_over_by_copy() {
     call("listDecisions", json!({"state": "all", "mine": true})).unwrap();
     assert_eq!(shown("D3"), json!(true));
 }
+
+#[test]
+fn answers_given_together_reach_the_agent_together() {
+    board();
+    POSTED.with(|p| p.borrow_mut().clear());
+    let later = |ms: i64| TEST_NOW.with(|n| n.set(n.get() + ms));
+    for (id, who) in [("D1", "c1"), ("D2", "c1"), ("D3", "c1"), ("E1", "c2")] {
+        agent(who);
+        uuid(id);
+        ask(json!({"dedupeKey": id})).unwrap();
+    }
+    later(300_000);
+    // c1 waits for one of its three questions; c2 is gone.
+    agent("c1");
+    call("getDecision", json!({"id": "D1"})).unwrap();
+    person("page");
+    let one = |id: &str, option: &str| json!({"id": id, "revision": 1, "answer": {"optionIds": [option]}});
+    let given = json!({"answers": [one("D1", "o1"), one("D2", "o2"), one("D3", "nope"), one("E1", "o1")]});
+    let out = call("answerDecisions", given).unwrap();
+    let codes: Vec<Value> = out["results"].as_array().unwrap().iter().map(|r| if r["ok"] == true { json!("ok") } else { r["code"].clone() }).collect();
+    assert_eq!(codes, ["ok", "ok", "decision_answer_invalid", "decision_agent_gone"]);
+    // One message with both answers.
+    let posted = POSTED.with(|p| p.borrow().clone());
+    assert_eq!(posted.len(), 1);
+    let text = posted[0]["text"].as_str().unwrap();
+    assert!(text.contains("D1: SQLite") && text.contains("D2: Redis"), "{text}");
+    // Copied by hand, the one without an agent is saved too; the same decision twice is refused.
+    assert_eq!(call("answerDecisions", json!({"copied": true, "answers": [one("E1", "o1")]})).unwrap()["results"][0]["decision"]["delivery"], "copied");
+    assert!(call("answerDecisions", json!({"answers": [one("D3", "o1"), one("D3", "o2")]})).is_err());
+    agent("c1");
+    assert!(code(call("answerDecisions", json!({"answers": [one("D3", "o1")]}))).contains("decision_person_only"));
+}

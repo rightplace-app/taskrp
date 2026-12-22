@@ -10,7 +10,7 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
-import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, notPickedUp, type Decision, type DecisionAnswer } from "./decisionsApi";
+import { actorName, ago, answerDecision, answerDecisions, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, notPickedUp, type Decision, type DecisionAnswer, type GivenAnswer } from "./decisionsApi";
 import { copyText } from "../compat/copyContext";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 
@@ -44,6 +44,8 @@ export interface DecisionBatch {
   failure?: DecisionFailure | null;
   /** The answers are being sent. */
   busy: boolean;
+  /** This card's answer and the others of the same agent that failed with it: copied as one message. */
+  together?: GivenAnswer[];
 }
 
 /** Answers not sent yet, kept while the page is open so another tab, view or ticket does not lose
@@ -63,12 +65,12 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** The answer did not reach the agent: say so, and give the person the text to paste there. */
-function Undelivered({ text, copied, onCopy }: { text: string; copied: boolean; onCopy?: () => void }) {
+function Undelivered({ text, copied, count = 1, onCopy }: { text: string; copied: boolean; count?: number; onCopy?: () => void }) {
   return (
     <div className="comp-task-decision__undelivered" role="alert">
       <span className="comp-task-decision__error">{text}</span>
       <Button size="sm" variant="outline" disabled={!onCopy || copied} title="Copies the question and your answer as a message for the agent" onClick={onCopy}>
-        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{copied ? "Copied. Paste it to the agent" : "Copy answer"}
+        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{copied ? "Copied. Paste it to the agent" : count > 1 ? `Copy ${count} answers` : "Copy answer"}
       </Button>
     </div>
   );
@@ -88,6 +90,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const [ownError, setError] = useState<DecisionFailure | null>(null);
   const error = ownError ?? batch?.failure ?? null;
   const gone = error?.code === "decision_agent_gone";
+  const together = batch?.together ?? [];
   const shownRevision = useRef(d.revision);
   const [changed, setChanged] = useState(false);
   // The asker edited the question: start over so nobody answers words they did not read.
@@ -146,15 +149,18 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const [copied, setCopied] = useState(false);
   const copyAnswer = async (given: DecisionAnswer | null | undefined) => {
     if (!given || copied) return;
-    const place = [d.task?.group, ticketTitle].filter(Boolean).join(" › ");
-    try { await copyText(ctx, answerPrompt(d, given, (ctx as { resourceId?: string }).resourceId, place)); }
+    const list: GivenAnswer[] = gone && together.length > 1 ? together : [{ decision: d, answer: given }];
+    const ticketOf = (x: Decision) => [x.task?.group, [ticketKey(ticketPrefix, x.task?.number), x.task?.title].filter(Boolean).join(" ")].filter(Boolean).join(" › ");
+    try { await copyText(ctx, answerPrompt(list.map((g) => ({ ...g, ticket: ticketOf(g.decision) })), (ctx as { resourceId?: string }).resourceId)); }
     catch { setError({ code: "copy_failed", field: null }); return; }
     setCopied(true);
     await new Promise((done) => setTimeout(done, 1500));
     if (open) {
       try {
-        await answerDecision(ctx, d, given, true);
-        forgetDraft(d.id);
+        const refused = await answerDecisions(ctx, list, true);
+        list.filter((g) => !refused.has(g.decision.id)).forEach((g) => forgetDraft(g.decision.id));
+        const mine = refused.get(d.id);
+        if (mine) setError(mine);
         onDone?.();
       } catch (cause) { setError({ code: errorCode(cause), field: errorField(cause) }); }
     }
@@ -269,7 +275,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <Button size="lg" variant="ghost" className="comp-task-decision__send" title="Let the agent decide" disabled={busy} onClick={() => void skip()}>Skip</Button>
             <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>
-          {(gone || copied) && <Undelivered text={`Failed to submit. ${name} is not waiting for this answer.`} copied={copied} onCopy={answer ? () => void copyAnswer(answer) : undefined} />}
+          {(gone || copied) && <Undelivered text={`Failed to submit. ${name} is not waiting for this answer.`} copied={copied} count={together.length} onCopy={answer ? () => void copyAnswer(answer) : undefined} />}
           {error && !gone && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>
       ) : (

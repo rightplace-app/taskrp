@@ -93,7 +93,9 @@ go on or end your turn; its result carries the exact command in `next`. A
 question without a running wait is one nobody reads: the person's Submit is
 refused ("Failed to submit") and they must copy the answer to you by hand.
 
-- Several questions: one loop each, or one loop over all their ids.
+- Several questions: one loop each. The person often answers them together, in
+  one submit: when the first loop ends, read **all** of your open questions
+  before you go on.
 - When another message or task wakes you while a question is open, check that
   its loop still runs before you end that turn, and start it again if not. A
   restart of your program ends background commands.

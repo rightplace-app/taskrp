@@ -123,6 +123,7 @@
       "@rightplace/task.claimDecisionNotices",
       "@rightplace/task.relayDecisionAnswers",
     "@rightplace/task.answerDecision",
+    "@rightplace/task.answerDecisions",
     "@rightplace/task.askDecision",
     "@rightplace/task.getDecision",
     "@rightplace/task.listDecisions",
@@ -1723,6 +1724,113 @@
       "returnsSchema": {
         "type": "object",
         "description": "The decision record: id, taskId, kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state (open|answered|canceled|expired), revision, askedBy, askedAt, expiresAt, pipelineId, stepId, answer, answeredBy, answeredAt, canceledBy, canceledAt, cancelReason, task."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.answerDecisions",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "The person answers several open decisions at once (people only): saved in one write and told to each asking agent in one message. A refused one stays open and stops no other.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "answers": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer"
+                },
+                "answer": {
+                  "type": "object",
+                  "properties": {
+                    "optionIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "other": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "values": {
+                      "type": "object"
+                    },
+                    "text": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "revision",
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "copied": {
+            "type": "boolean",
+            "description": "The person hands the answer to the agent by hand: save it although no agent waits."
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "{id, ok: true, decision} or {id, ok: false, code, details}"
+            }
+          }
+        },
+        "required": [
+          "results"
+        ]
       },
       "tags": [
         "kind:action",

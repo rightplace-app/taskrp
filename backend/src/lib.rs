@@ -3,7 +3,7 @@ mod dates;
 mod db;
 mod feed;
 mod decisions;
-use decisions::{answer_decision, ask_decision, cancel_decision, claim_decision_notices, edit_decision, get_decision, list_decisions, relay_decision_answers};
+use decisions::{answer_decision, answer_decisions, ask_decision, cancel_decision, claim_decision_notices, edit_decision, get_decision, list_decisions, relay_decision_answers};
 mod reactions;
 use reactions::react_comment;
 use feed::list_feed;
@@ -119,6 +119,7 @@ rp_applet_guest::methods! {
     reopenStep => reopen_step,
     askDecision => ask_decision,
     answerDecision => answer_decision,
+    answerDecisions => answer_decisions,
     getDecision => get_decision,
     listDecisions => list_decisions,
     cancelDecision => cancel_decision,

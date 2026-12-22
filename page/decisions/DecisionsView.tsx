@@ -7,7 +7,7 @@ import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, type DecisionFailure } from "./DecisionCard";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
-import { answerDecision, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
+import { answerDecisions, askerKey, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList, type GivenAnswer } from "./decisionsApi";
 import "./decisions.css";
 
 export interface DecisionsViewProps {
@@ -75,17 +75,21 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
     if (submitting || answers.size === 0) return;
     setSubmitting(true);
     setFailures(new Map());
-    // One after another, in the order shown; one refused answer does not stop the others.
+    // In the order shown; one refused answer does not stop the others.
     const order = new Map(decisions.items.map((d, i) => [d.id, i]));
     const batch = [...answers.values()].sort((a, b) => (order.get(a.decision.id) ?? 0) - (order.get(b.decision.id) ?? 0));
-    for (const { decision, answer } of batch) {
-      try {
-        await answerDecision(ctx, decision, answer);
+    // One call for all: an agent that asked several questions gets its answers together.
+    try {
+      const refused = await answerDecisions(ctx, batch);
+      setFailures(refused);
+      for (const { decision } of batch) {
+        if (refused.has(decision.id)) continue;
         forgetDraft(decision.id);
         onAnswer(decision, null);
-      } catch (cause) {
-        setFailures((all) => new Map(all).set(decision.id, { code: errorCode(cause), field: errorField(cause) }));
       }
+    } catch (cause) {
+      const failure = { code: errorCode(cause), field: errorField(cause) };
+      setFailures(new Map(batch.map(({ decision }) => [decision.id, failure])));
     }
     setSubmitting(false);
     decisions.reload();
@@ -99,6 +103,10 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  /** The answers that found no agent, of the agent that asked `d`. */
+  const undelivered = (d: Decision): GivenAnswer[] => failures.get(d.id)?.code !== "decision_agent_gone" ? [] : decisions.items
+    .filter((x) => failures.get(x.id)?.code === "decision_agent_gone" && askerKey(x) === askerKey(d))
+    .flatMap((x) => answers.get(x.id) ?? []);
   const openItems = decisions.items.filter((d) => d.state === "open");
   const ready = openItems.filter((d) => answers.has(d.id)).length;
   const failed = openItems.filter((d) => failures.has(d.id)).length;
@@ -155,7 +163,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
               pipelineTitle={d.pipelineId ? pipelineTitles?.get(d.pipelineId) ?? null : null}
               highlighted={highlight === d.id}
               keyboard={d.id === keyboardId}
-              batch={d.state === "open" ? { onAnswer, onEdit, failure: failures.get(d.id) ?? null, busy: submitting } : undefined}
+              batch={d.state === "open" ? { onAnswer, onEdit, failure: failures.get(d.id) ?? null, busy: submitting, together: undelivered(d) } : undefined}
               onOpenTicket={onOpenTicket}
               onOpenPipeline={onOpenPipeline}
               onDone={decisions.reload}

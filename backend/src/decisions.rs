@@ -544,7 +544,7 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
 /// does not end it early.
 fn wait_command(rid: &str, id: &str) -> String {
     format!(
-        "Not answered yet. Start this wait now, in the background, before anything else and before you end your turn (skill ask-decision section 3); without it the answer cannot reach you: \
+        "Not answered yet. Start this wait now, in the background, before anything else and before you end your turn (skill ask-decision section 3); without it the answer cannot reach you. When it ends, read every question you have open: the person may have answered them together. \
          until rprp call @rightplace/task.getDecision --args '{{\"resourceId\":\"{rid}\",\"id\":\"{id}\",\"waiting\":true}}' --jq .state 2>/dev/null | grep -qE '\"(answered|canceled|expired)\"'; do sleep 20; done"
     )
 }
@@ -950,64 +950,142 @@ pub fn summary(rec: &Value, answer: &Value) -> String {
     parts.join(" ")
 }
 
+/// One answer of a call: the decision, the wording it was given to, and the answer.
+struct Given {
+    id: String,
+    revision: i64,
+    answer: Obj,
+}
+
+fn given(o: &Obj) -> Result<Given, MethodError> {
+    Ok(Given { id: req_str(o, "id")?, revision: o.get("revision").and_then(Value::as_i64).ok_or_else(params_invalid)?, answer: req_obj(o, "answer")? })
+}
+
+/// Who gets the answer: one asking conversation on one device.
+fn asker_key(rec: &Value) -> String {
+    let by = &rec["askedBy"];
+    json!([by["deviceId"], by["agent"]["product"], by["agent"]["conversation"], by["name"]]).to_string()
+}
+
+/// Checks one answer against the open question and fills it in; nothing is written.
+fn filled(ctx: &Ctx, given: &Given, copied: bool, me: &Value) -> Res<Value> {
+    let mut rec = load(ctx, &given.id)?;
+    let state = state_now(&rec);
+    if state != "open" {
+        return fail_with("decision_not_open", json!({ "state": state }));
+    }
+    if rec["revision"].as_i64() != Some(given.revision) {
+        return fail_with("decision_changed", json!({ "revision": rec["revision"] }));
+    }
+    let checked = checked_answer(&rec, &given.answer)?;
+    rec["delivery"] = json!(if copied { "copied" } else { "submitted" });
+    rec["state"] = json!("answered");
+    rec["answer"] = checked;
+    rec["answeredBy"] = me.clone();
+    rec["answeredAt"] = json!(now());
+    Ok(rec)
+}
+
+/// Saves the answers in one write, so an agent that wakes on one of them finds all of them (owner,
+/// 2026-12-21), then tells each agent once. A refused answer stays open and stops no other.
+/// Without `copied`, an agent's answers need it to wait for at least one of them.
+fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], copied: bool, me: &Value) -> Result<Vec<Result<Value, MethodError>>, MethodError> {
+    let saved: Vec<Res<Value>> = db::locked(ctx, rid, |entry| {
+        let mut out: Vec<Res<Value>> = list.iter().map(|g| filled(ctx, g, copied, me)).collect();
+        if !copied {
+            let mut there = std::collections::HashSet::new();
+            for rec in out.iter().flatten() {
+                if asker_waits(ctx, rec)? {
+                    there.insert(asker_key(rec));
+                }
+            }
+            for slot in out.iter_mut() {
+                if slot.as_ref().is_ok_and(|rec| !there.contains(&asker_key(rec))) {
+                    *slot = fail("decision_agent_gone");
+                }
+            }
+        }
+        let mut writes = Vec::new();
+        for rec in out.iter().flatten() {
+            let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(rec, &rec["answer"]));
+            writes.push(put(rec));
+            writes.push(log(&to_js_string(&rec["taskId"]), "decision_answered", message, me, &to_js_string(&rec["id"])));
+        }
+        db::commit_with(ctx, entry, writes, None)?;
+        Ok(out)
+    })?;
+    tell_askers(ctx, &saved.iter().flatten().collect::<Vec<_>>());
+    let mut out = Vec::new();
+    for slot in saved {
+        out.push(match slot {
+            Ok(rec) => settle(ctx, rid, &rec, me).and_then(|()| Ok(db::locked(ctx, rid, |_| shaped(ctx, &load(ctx, &to_js_string(&rec["id"]))?))?)),
+            Err(error) => Err(error.into()),
+        });
+    }
+    Ok(out)
+}
+
+fn answering_person(o: &Obj) -> Result<Value, MethodError> {
+    let me = who(o)?;
+    if is_person(&me) { Ok(me) } else { Err(E::Fail("decision_person_only".into(), None).into()) }
+}
+
 /// `answerDecision {id, revision, answer, copied?}`: a person answers. With no agent there to take
 /// it the answer is refused (`decision_agent_gone`, owner 2026-12-21) and the question stays open;
-/// `copied: true` saves it all the same, for a person who hands the text over by hand. A decision on a decision ticket
-/// answered with an option sets the ticket's outcome and finishes it (D4/D5: Other leaves it).
+/// `copied: true` saves it all the same, for a person who hands the text over by hand. A decision
+/// on a decision ticket answered with an option sets the ticket's outcome and finishes it (D4/D5:
+/// Other leaves it).
 pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
-    let id = req_str(&o, "id")?;
-    let revision = o.get("revision").and_then(Value::as_i64).ok_or_else(params_invalid)?;
-    let answer = req_obj(&o, "answer")?;
+    let one = given(&o)?;
     let copied = opt_bool(&o, "copied")?.unwrap_or(false);
-    let me = who(&o)?;
-    if !is_person(&me) {
-        return Err(E::Fail("decision_person_only".into(), None).into());
-    }
+    let me = answering_person(&o)?;
     let rid = bound_resource(ctx, &o)?;
-    let rec = db::locked(ctx, &rid, |entry| {
-        let mut rec = load(ctx, &id)?;
-        let state = state_now(&rec);
-        if state != "open" {
-            return fail_with("decision_not_open", json!({ "state": state }));
-        }
-        if rec["revision"].as_i64() != Some(revision) {
-            return fail_with("decision_changed", json!({ "revision": rec["revision"] }));
-        }
-        let checked = checked_answer(&rec, &answer)?;
-        if !copied && !asker_waits(ctx, &rec)? {
-            return fail("decision_agent_gone");
-        }
-        rec["delivery"] = json!(if copied { "copied" } else { "submitted" });
-        rec["state"] = json!("answered");
-        rec["answer"] = checked.clone();
-        rec["answeredBy"] = me.clone();
-        rec["answeredAt"] = json!(now());
-        let task = to_js_string(&rec["taskId"]);
-        let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(&rec, &checked));
-        db::commit_with(ctx, entry, vec![put(&rec), log(&task, "decision_answered", message, &me, &id)], None)?;
-        Ok(rec)
-    })?;
-    tell_asker(ctx, &rec, answer_message(&rec));
-    let chosen = rec["answer"]["optionIds"].as_array().filter(|a| a.len() == 1).and_then(|a| a[0].as_str()).map(str::to_owned);
-    if rec["fromOutcome"] == true && rec["kind"] == "choice" {
-        if let Some(outcome) = chosen {
-            // D4: a running pipeline step passes with the outcome, so its branch is taken even
-            // when the runner is gone; otherwise the ticket is finished with it.
-            let task = to_js_string(&rec["taskId"]);
-            match db::locked(ctx, &rid, |_| running_step_of(ctx, &task))? {
-                Some((pipeline, step)) => {
-                    pass_step(
-                        ctx,
-                        json!({"resourceId": rid, "pipelineId": pipeline, "stepId": step, "outcome": outcome, "author": me["name"], "authorKind": "user"}),
-                    )?;
-                }
-                None => settle_outcome(ctx, &rid, &rec, &outcome, &me)?,
-            }
-        }
+    answer_all(ctx, &rid, &[one], copied, &me)?.remove(0)
+}
+
+/// `answerDecisions {answers: [{id, revision, answer}], copied?}` → `{results}`: several answers
+/// at once, in one write. Each result is `{id, ok, decision}` or `{id, ok: false, code, details}`.
+pub fn answer_decisions(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let list: Vec<Given> =
+        o.get("answers").and_then(Value::as_array).ok_or_else(params_invalid)?.iter().map(|v| given(&object(v)?)).collect::<Result<_, _>>()?;
+    let distinct: std::collections::HashSet<&str> = list.iter().map(|g| g.id.as_str()).collect();
+    if list.is_empty() || list.len() > LIMIT_MAX as usize || distinct.len() != list.len() {
+        return Err(params_invalid());
     }
-    Ok(db::locked(ctx, &rid, |_| shaped(ctx, &load(ctx, &id)?))?)
+    let copied = opt_bool(&o, "copied")?.unwrap_or(false);
+    let me = answering_person(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    let results: Vec<Value> = answer_all(ctx, &rid, &list, copied, &me)?
+        .into_iter()
+        .zip(&list)
+        .map(|(result, g)| match result {
+            Ok(decision) => json!({"id": g.id, "ok": true, "decision": decision}),
+            Err(error) => json!({"id": g.id, "ok": false, "code": error.code, "details": error.details}),
+        })
+        .collect();
+    Ok(json!({ "results": results }))
+}
+
+/// D4: an option chosen on a decision ticket. A running pipeline step passes with the outcome, so
+/// its branch is taken even when the runner is gone; otherwise the ticket is finished with it.
+fn settle(ctx: &Ctx, rid: &str, rec: &Value, me: &Value) -> Result<(), MethodError> {
+    let chosen = rec["answer"]["optionIds"].as_array().filter(|a| a.len() == 1).and_then(|a| a[0].as_str());
+    let Some(outcome) = chosen.filter(|_| rec["fromOutcome"] == true && rec["kind"] == "choice") else { return Ok(()) };
+    let task = to_js_string(&rec["taskId"]);
+    match db::locked(ctx, rid, |_| running_step_of(ctx, &task))? {
+        Some((pipeline, step)) => {
+            pass_step(
+                ctx,
+                json!({"resourceId": rid, "pipelineId": pipeline, "stepId": step, "outcome": outcome, "author": me["name"], "authorKind": "user"}),
+            )?;
+        }
+        None => settle_outcome(ctx, rid, rec, outcome, me)?,
+    }
+    Ok(())
 }
 
 /// The chosen option becomes the decision ticket's outcome, written by the person.
@@ -1128,6 +1206,32 @@ fn cancel_message(rec: &Value) -> String {
 fn tell_asker(ctx: &Ctx, rec: &Value, text: String) {
     let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { return };
     let _ = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text }));
+}
+
+/// Tells each asking agent its answers in one message.
+fn tell_askers(ctx: &Ctx, recs: &[&Value]) {
+    let mut groups: Vec<(&str, Vec<&Value>)> = Vec::new();
+    for rec in recs {
+        let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { continue };
+        match groups.iter_mut().find(|(id, _)| *id == connection) {
+            Some((_, list)) => list.push(rec),
+            None => groups.push((connection, vec![rec])),
+        }
+    }
+    for (_, list) in groups {
+        let text = if let [one] = list[..] {
+            answer_message(one)
+        } else {
+            let lines: Vec<String> = list.iter().map(|r| {
+                let answer: String = summary(r, &r["answer"]).chars().take(120).collect();
+                format!("- {}: {answer}", r["id"].as_str().unwrap_or_default())
+            }).collect();
+            let head = format!("{} of your decisions were answered together. Read each with @rightplace/task.getDecision:\n", list.len());
+            // Core takes 2000 characters.
+            head.chars().chain(lines.join("\n").chars()).take(1900).collect()
+        };
+        tell_asker(ctx, list[0], text);
+    }
 }
 
 /// How far back an answer from another device is still passed on.
