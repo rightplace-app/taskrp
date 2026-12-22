@@ -45,7 +45,7 @@ describe("pipelineOverlay", () => {
     expect(pipelineOverlay(pipeline(), 1000 + 600, false).running!.state).toBe("running");
     const stalled = pipelineOverlay(pipeline(), 1000 + 720, false).running!;
     expect(stalled).toMatchObject({ state: "stalled", stalledMinutes: 12 });
-    expect(runnerChip(stalled)).toBe("Claude Code · no update for 12 min");
+    expect(runnerChip(stalled)).toBe("Claude Code · 12m ago");
   });
 
   it("does not move under reduced motion or when not running", () => {

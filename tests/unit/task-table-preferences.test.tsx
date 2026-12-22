@@ -26,8 +26,8 @@ import { resolveViewMode } from "../../page/table/viewMode";
 
 describe("resolveViewMode", () => {
   it.each([
-    [undefined, "table"], [null, "table"], ["table", "table"], ["design", "table"], ["anything-else", "table"],
-    ["todo", "table"], ["list", "list"], ["kanban", "kanban"],
+    [undefined, "list"], [null, "list"], ["table", "table"], ["design", "list"], ["anything-else", "list"],
+    ["todo", "list"], ["list", "list"], ["kanban", "kanban"],
   ])("%s opens as %s", (saved, expected) => {
     expect(resolveViewMode(saved as string | null | undefined)).toBe(expected);
   });
