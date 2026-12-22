@@ -332,6 +332,17 @@ its place cannot be answered (owner, 2026-12-21). Full times are tooltips. No
 shown, nothing folds (the skill keeps it short); a single choice has no hint, several say "Choose any";
 "Note", "Other", "Submit (2)". The asking skill limits what agents write.
 
+### Sent, read, Answered (owner, 2026-12-21)
+
+A question is Answered only when its agent has read the answer. Submit saves it (`delivery:
+"submitted"`), the agent's wait ends (`waitEnded`), and the agent's own read (`getDecision` with
+`received: true`, or a plain read by the same conversation) is the receipt (`pickedUp`; `got:<id>` in
+the device database's `decision_notified`). Until then the card stays under Open: "Sending to …",
+then "has been told and has not read it yet", and "Failed to submit" with Copy answer after 40 seconds
+without the wait or 5 minutes without the read. Copy answer settles it (`delivery: "copied"`). A
+submit with no wait at all is refused (`decision_agent_gone`). Answers for one agent go in one write
+(`answerDecisions`). An agent on another device cannot be judged from here: its answer counts as sent.
+
 ### Which machine asks (owner, 2026-12-21)
 
 The board syncs, so a question can be read on another device than its agent's. The card says "on this

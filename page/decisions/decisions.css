@@ -125,5 +125,6 @@
 .comp-task-decision--closed .comp-task-decisions-skeleton__question { margin-top: 4px; }
 .comp-task-decisions-skeleton__option { display: flex; align-items: center; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; }
 
-/* The answer did not reach the agent: what happened, and the text to paste there. */
-.comp-task-decision__undelivered { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--destructive, #e5484d) 40%, transparent); border-radius: 8px; }
+/* Where the answer stands on its way to the agent. */
+.comp-task-decision__delivery { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.comp-task-decision__delivery--failed { border-color: color-mix(in srgb, var(--destructive, #e5484d) 40%, transparent); }

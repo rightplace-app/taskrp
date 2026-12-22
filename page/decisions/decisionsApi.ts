@@ -60,6 +60,8 @@ export interface Decision {
   delivery?: "submitted" | "copied" | null;
   /** A submitted answer: the asking agent of this device has read it. Absent when not known. */
   pickedUp?: boolean | null;
+  /** Not read yet, but the agent's wait has seen that there is an answer. */
+  waitEnded?: boolean | null;
   askedAt: number;
   expiresAt?: number | null;
   pipelineId?: string | null;
@@ -85,7 +87,7 @@ const call = (ctx: unknown, name: string, params: Record<string, unknown>): Prom
 };
 const ME = { author: "You", authorKind: "user" } as const;
 
-export function listDecisions(ctx: unknown, state: DecisionList, extra: { taskId?: string; limit?: number; offset?: number } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
+export function listDecisions(ctx: unknown, state: DecisionList | "pending" | "settled", extra: { taskId?: string; limit?: number; offset?: number } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
   return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
 }
 
@@ -127,10 +129,14 @@ export function errorField(error: unknown): string | null {
   return e?.details?.field ?? e?.data?.details?.field ?? null;
 }
 
+/** The lists as the page shows them: a sent answer stays under Open until its agent has read it. */
+const SHOWN = { open: "pending", closed: "settled", all: "all" } as const;
+
 /** Decisions read at once; the next ones come when the list is scrolled to its end (owner, 2026-12-21). */
 const PAGE = 100;
 /** How often open questions are read again, to see whether their askers still wait. */
 const WAITING_REFRESH_MS = 30_000;
+const SENT_REFRESH_MS = 3_000;
 
 export interface DecisionsState {
   items: Decision[];
@@ -158,7 +164,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
       const all: Decision[] = [];
       let offset: number | null = 0;
       while (offset !== null && all.length < wanted.current) {
-        const page: Awaited<ReturnType<typeof listDecisions>> = await listDecisions(ctx, state, { limit: PAGE, offset, ...(taskId ? { taskId } : {}) });
+        const page: Awaited<ReturnType<typeof listDecisions>> = await listDecisions(ctx, SHOWN[state], { limit: PAGE, offset, ...(taskId ? { taskId } : {}) });
         if (mine !== seq.current) return;
         const have = new Set(all.map((d) => d.id));
         all.push(...page.items.filter((d) => !have.has(d.id)));
@@ -188,13 +194,13 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     reload();
   }, [next, loading, loadingMore, items.length, reload]);
   useBoardChanges(ctx, reload);
-  // An answer not read yet is watched the same way, to see it picked up.
-  const anyOpen = items.some((d) => d.state === "open" || d.pickedUp === false);
+  // A sent answer is watched closely until its agent has it; its reads are no board change.
+  const every = items.some((d) => unread(d) && !notPickedUp(d)) ? SENT_REFRESH_MS : items.some(isPending) ? WAITING_REFRESH_MS : 0;
   useEffect(() => {
-    if (!anyOpen) return;
-    const timer = setInterval(reload, WAITING_REFRESH_MS);
+    if (!every) return;
+    const timer = setInterval(reload, every);
     return () => clearInterval(timer);
-  }, [anyOpen, reload]);
+  }, [every, reload]);
   // An open decision can expire while shown.
   useEffect(() => {
     const next = items.map((d) => d.state === "open" ? d.expiresAt ?? 0 : 0).filter((at) => at > Date.now()).sort((a, b) => a - b)[0];
@@ -216,7 +222,7 @@ export function useDecisionCounts(ctx: unknown, resourceId: string | null | unde
   const seq = useRef(0);
   const reload = useCallback(() => {
     const mine = ++seq.current;
-    Promise.all([listDecisions(ctx, "open", { limit: 1 }), listDecisions(ctx, "closed", { limit: 1 })])
+    Promise.all([listDecisions(ctx, SHOWN.open, { limit: 1 }), listDecisions(ctx, SHOWN.closed, { limit: 1 })])
       .then(([open, closed]) => {
         if (mine === seq.current) setCounts({ open: open.total ?? open.items.length, closed: closed.total ?? closed.items.length });
       })
@@ -294,9 +300,17 @@ export function answerPrompt(given: { decision: Decision; answer: DecisionAnswer
   ].join("\n");
 }
 
-/** How long a submitted answer may stay unread before the card says so: the wait reads every 20 seconds. */
-const PICKUP_MS = 60_000;
-export const notPickedUp = (d: Decision, now = Date.now()) => d.state === "answered" && d.pickedUp === false && now - (d.answeredAt ?? now) > PICKUP_MS;
+/** Sent, and the agent has not read it yet: still open for the person (owner, 2026-12-21). */
+export const unread = (d: Decision) => d.state === "answered" && d.pickedUp === false;
+/** Open, or sent and not read. */
+export const isPending = (d: Decision) => d.state === "open" || unread(d);
+
+/** The wait asks every 10 seconds; an agent whose wait has ended may first finish what it is doing. */
+const WAIT_MS = 40_000;
+const READ_MS = 5 * 60_000;
+/** Nobody took the answer: its wait is gone, or it ended and the agent never read it. */
+export const notPickedUp = (d: Decision, now = Date.now()) => unread(d) && now - (d.answeredAt ?? now) > (d.waitEnded ? READ_MS : WAIT_MS);
+
 
 /** The decision a link names (`/resource/<id>?decision=<id>`, from a notification), or null. */
 export function linkedDecision(tabPath: string | null | undefined): string | null {

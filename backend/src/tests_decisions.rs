@@ -737,15 +737,34 @@ fn an_answer_nobody_waits_for_is_refused_and_can_be_handed_over_by_copy() {
     later(300_000);
     assert!(code(submit("D1")).contains("decision_agent_gone"));
     assert_eq!(read("D1")["state"], "open");
-    // That read counts as waiting. The answer goes through, and is picked up by the next read.
+    // That read counts as waiting. The answer goes through; it is Answered once the agent reads it.
     let sent = submit("D1").unwrap();
     assert_eq!(sent["delivery"], "submitted");
-    let shown = |id: &str| { person("page"); call("getDecision", json!({"id": id})).unwrap()["pickedUp"].clone() };
+    let shown = |id: &str| { person("page"); let d = call("getDecision", json!({"id": id})).unwrap(); (d["pickedUp"].clone(), d["waitEnded"].clone()) };
+    let listed = |state: &str| -> Vec<String> {
+        person("page");
+        let out = call("listDecisions", json!({"state": state})).unwrap();
+        out["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(shown("D1"), (json!(false), json!(false)));
+    assert_eq!((listed("pending").contains(&"D1".to_owned()), listed("settled").len()), (true, 0));
+    // The wait sees the answer: not yet the agent's own read.
     later(1_000);
-    let list = || { person("page"); call("listDecisions", json!({"state": "closed"})).unwrap()["items"][0]["pickedUp"].clone() };
-    assert_eq!(list(), json!(false));
+    agent("c1");
+    call("getDecision", json!({"id": "D1", "waiting": true})).unwrap();
+    assert_eq!(shown("D1"), (json!(false), json!(true)));
     read("D1");
-    assert_eq!(list(), json!(true));
+    assert_eq!(shown("D1"), (json!(true), Value::Null));
+    assert_eq!((listed("pending").contains(&"D1".to_owned()), listed("settled")), (false, vec!["D1".to_owned()]));
+    // Copied by hand after nobody read it: settled, with the answer as it was sent.
+    read("D3");
+    submit("D3").unwrap();
+    person("page");
+    let moved = call("answerDecision", json!({"id": "D3", "revision": 1, "answer": {"optionIds": ["o1"]}, "copied": true})).unwrap();
+    assert_eq!((moved["delivery"].as_str(), moved["answer"]["optionIds"][0].as_str()), (Some("copied"), Some("o2")));
+    assert!(listed("settled").contains(&"D3".to_owned()));
+    let answered = call("listLog", json!({"taskId": "T1"})).unwrap().as_array().unwrap().iter().filter(|e| e["action"] == "decision_answered").count();
+    assert_eq!(answered, 2, "handing over is no second answer");
     // The asker's program restarted and waits under another conversation id: it says so.
     agent("c1");
     uuid("D4");
@@ -762,14 +781,22 @@ fn an_answer_nobody_waits_for_is_refused_and_can_be_handed_over_by_copy() {
     person("page");
     let copied = call("answerDecision", json!({"id": "D2", "revision": 1, "answer": {"optionIds": ["o1"]}, "copied": true})).unwrap();
     assert_eq!((copied["state"].as_str(), copied["delivery"].as_str(), copied["pickedUp"].clone()), (Some("answered"), Some("copied"), Value::Null));
-    // An agent that reads its answers from a list has them too.
-    read("D3");
-    submit("D3").unwrap();
-    later(1_000);
-    assert_eq!(shown("D3"), json!(false));
+    // An agent that reads its answers from a list has them too, and so has one under another
+    // conversation id that says it received them.
+    assert_eq!(shown("D4").0, json!(false));
+    agent("c9");
+    call("getDecision", json!({"id": "D4"})).unwrap();
+    assert_eq!(shown("D4").0, json!(false));
+    agent("c9");
+    call("getDecision", json!({"id": "D4", "received": true})).unwrap();
+    assert_eq!(shown("D4").0, json!(true));
+    agent("c1");
+    uuid("D5");
+    ask(json!({"dedupeKey": "D5"})).unwrap();
+    submit("D5").unwrap();
     agent("c1");
     call("listDecisions", json!({"state": "all", "mine": true})).unwrap();
-    assert_eq!(shown("D3"), json!(true));
+    assert_eq!(shown("D5").0, json!(true));
 }
 
 #[test]

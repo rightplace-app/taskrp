@@ -544,28 +544,32 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
 /// does not end it early.
 fn wait_command(rid: &str, id: &str) -> String {
     format!(
-        "Not answered yet. Start this wait now, in the background, before anything else and before you end your turn (skill ask-decision section 3); without it the answer cannot reach you. When it ends, read every question you have open: the person may have answered them together. \
-         until rprp call @rightplace/task.getDecision --args '{{\"resourceId\":\"{rid}\",\"id\":\"{id}\",\"waiting\":true}}' --jq .state 2>/dev/null | grep -qE '\"(answered|canceled|expired)\"'; do sleep 20; done"
+        "Not answered yet. Start this wait now, in the background, before anything else and before you end your turn (skill ask-decision section 3); without it the answer cannot reach you. When it ends, read every question you have open with getDecision {{\"id\":\"…\",\"received\":true}}: that read is your receipt, and until it the person sees the answer as not picked up. \
+         until o=$(rprp call @rightplace/task.getDecision --args '{{\"resourceId\":\"{rid}\",\"id\":\"{id}\",\"waiting\":true}}' --jq .state 2>&1); echo \"$o\" | grep -qE '\"(answered|canceled|expired)\"|invalid params'; do sleep 10; done; echo \"$o\""
     )
 }
 
-/// `getDecision {id, waiting?}` → the decision with its state as of now.
+/// `getDecision {id, waiting?, received?}` → the decision with its state as of now.
 pub fn get_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "id")?;
     let waiting = opt_bool(&o, "waiting")?.unwrap_or(false);
+    let received = opt_bool(&o, "received")?.unwrap_or(false);
     let me = who(&o)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
         let rec = load(ctx, &id)?;
         // The asker's own read of its open question: it is still waiting. A failure to note that
         // never fails the read.
-        // Of a closed one: it has the answer now.
         // `waiting: true` is the wait command's own word: a program that restarts goes on under
         // another conversation id, and its wait must still count.
         if me["kind"] == "agent" && (waiting || same_actor(&rec["askedBy"], &me)) {
             let _ = note_wait(ctx, &id, closed_time(&rec));
+        }
+        // The wait only sees that there is an answer; reading it is the agent's receipt.
+        if me["kind"] == "agent" && rec["state"] == "answered" && (received || (!waiting && same_actor(&rec["askedBy"], &me))) {
+            let _ = note_got(ctx, &id);
         }
         let mut out = shaped(ctx, &rec)?;
         mark_picked_up(ctx, std::slice::from_mut(&mut out))?;
@@ -593,11 +597,55 @@ fn asker_waits(ctx: &Ctx, rec: &Value) -> Res<bool> {
     Ok(rec["askedAt"].as_i64().is_some_and(|at| at >= recent) || last_read(ctx, to_js_string(&rec["id"]).as_str())?.is_some_and(|at| at >= recent))
 }
 
-/// `pickedUp` of the answers submitted to a waiting agent of this device: whether it has read it.
+/// The mark, in this device's `decision_notified`, that the asker has read the answer.
+fn got_mark(id: &str) -> String {
+    format!("got:{id}")
+}
+
+fn note_got(ctx: &Ctx, id: &str) -> Res<()> {
+    let mark = got_mark(id);
+    if db::query_in(ctx, db::DEVICE_DB, "SELECT id FROM decision_notified WHERE id=?", json!([mark]))?.is_empty() {
+        db::batch_in(ctx, db::DEVICE_DB, vec![db::stmt("INSERT OR IGNORE INTO decision_notified(id,at) VALUES(?,?)", json!([mark, now()]))])?;
+    }
+    Ok(())
+}
+
+/// An answer sent to an agent of this device, which has to confirm it by reading it.
+fn needs_receipt(rec: &Value) -> bool {
+    let elsewhere = matches!((rec["askedBy"]["deviceId"].as_str(), this_device()), (Some(asked), Some(here)) if asked != here);
+    rec["state"] == "answered" && rec["delivery"] == "submitted" && rec["askedBy"]["kind"] == "agent" && !elsewhere
+}
+
+/// Of `recs`, the answers their agents have not read yet (owner, 2026-12-21: only the agent's own
+/// read makes a question Answered).
+fn unread(ctx: &Ctx, recs: &[Value]) -> Res<std::collections::HashSet<String>> {
+    let ids: Vec<String> = recs.iter().filter(|r| needs_receipt(r)).map(|r| to_js_string(&r["id"])).collect();
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    let marks: Vec<String> = ids.iter().map(|id| got_mark(id)).collect();
+    let got: std::collections::HashSet<String> = db::query_in(
+        ctx,
+        db::DEVICE_DB,
+        "SELECT id FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))",
+        json!([json!(marks).to_string()]),
+    )?
+    .iter()
+    .map(|r| to_js_string(&r["id"]))
+    .collect();
+    Ok(ids.into_iter().filter(|id| !got.contains(&got_mark(id))).collect())
+}
+
+/// `pickedUp`: the agent has read the answer sent to it. While not, `waitEnded` says whether its
+/// wait has seen the answer, so the agent is about to.
 fn mark_picked_up(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
-    for d in items.iter_mut().filter(|d| d["state"] == "answered" && d["delivery"] == "submitted" && d["askedHere"] != false) {
-        let read = last_read(ctx, to_js_string(&d["id"]).as_str())?;
-        d["pickedUp"] = json!(read.is_some_and(|at| closed_time(d).is_some_and(|closed| at > closed)));
+    let waiting = unread(ctx, items)?;
+    for d in items.iter_mut().filter(|d| needs_receipt(d)) {
+        let id = to_js_string(&d["id"]);
+        d["pickedUp"] = json!(!waiting.contains(&id));
+        if waiting.contains(&id) {
+            d["waitEnded"] = json!(last_read(ctx, &id)?.is_some_and(|at| closed_time(d).is_some_and(|closed| at > closed)));
+        }
     }
     Ok(())
 }
@@ -644,11 +692,12 @@ fn mark_lost(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
 }
 
 /// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next}`. Open
-/// decisions oldest first, the others newest first; `state: "all"` lists open ones first.
+/// decisions oldest first, the others newest first; `pending` = open or sent and not read by its
+/// agent yet, `settled` = the rest; `state: "all"` lists open ones first.
 pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
-    let state = opt_enum(&o, "state", &["open", "answered", "canceled", "expired", "closed", "all"])?.unwrap_or_else(|| "open".into());
+    let state = opt_enum(&o, "state", &["open", "answered", "canceled", "expired", "closed", "all", "pending", "settled"])?.unwrap_or_else(|| "open".into());
     let task = opt_str(&o, "taskId")?;
     let pipeline = opt_str(&o, "pipelineId")?;
     let mine = opt_bool(&o, "mine")?.unwrap_or(false);
@@ -670,14 +719,18 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
              WHERE (?1 IS NULL OR d.task_id=?1) AND (?2 IS NULL OR json_extract(d.record,'$.pipelineId')=?2)",
             json!([task, pipeline]),
         )?;
-        let mut items: Vec<Value> = rows
-            .iter()
-            .map(|r| serde_json::from_str::<Value>(r["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null))
+        let all: Vec<Value> =
+            rows.iter().map(|r| serde_json::from_str::<Value>(r["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null)).collect();
+        let sent = if matches!(state.as_str(), "pending" | "settled") { unread(ctx, &all)? } else { Default::default() };
+        let mut items: Vec<Value> = all
+            .into_iter()
             .filter(|rec| {
                 let s = state_now(rec);
                 (match state.as_str() {
                     "all" => true,
                     "closed" => s != "open",
+                    "pending" => s == "open" || sent.contains(rec["id"].as_str().unwrap_or_default()),
+                    "settled" => s != "open" && !sent.contains(rec["id"].as_str().unwrap_or_default()),
                     st => s == st,
                 }) && me.as_ref().is_none_or(|m| same_actor(&rec["askedBy"], m))
             })
@@ -701,7 +754,7 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         // An agent that reads its answers from a list has them too.
         if caller["kind"] == "agent" {
             for rec in page.iter().filter(|r| r["state"] == "answered" && r["delivery"] == "submitted" && same_actor(&r["askedBy"], &caller)) {
-                let _ = note_wait(ctx, to_js_string(&rec["id"]).as_str(), closed_time(rec));
+                let _ = note_got(ctx, to_js_string(&rec["id"]).as_str());
             }
         }
         mark_lost(ctx, &mut shaped_items)?;
@@ -971,6 +1024,11 @@ fn asker_key(rec: &Value) -> String {
 fn filled(ctx: &Ctx, given: &Given, copied: bool, me: &Value) -> Res<Value> {
     let mut rec = load(ctx, &given.id)?;
     let state = state_now(&rec);
+    // Sent, not read, and now handed over by hand: the saved answer stays as it was.
+    if copied && needs_receipt(&rec) {
+        rec["delivery"] = json!("copied");
+        return Ok(rec);
+    }
     if state != "open" {
         return fail_with("decision_not_open", json!({ "state": state }));
     }
@@ -1006,7 +1064,11 @@ fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], copied: bool, me: &Value) ->
             }
         }
         let mut writes = Vec::new();
-        for rec in out.iter().flatten() {
+        for (rec, g) in out.iter().zip(list).filter_map(|(slot, g)| slot.as_ref().ok().map(|rec| (rec, g))) {
+            if state_now(&load(ctx, &g.id)?) != "open" {
+                writes.push(put(rec));
+                continue;
+            }
             let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(rec, &rec["answer"]));
             writes.push(put(rec));
             writes.push(log(&to_js_string(&rec["taskId"]), "decision_answered", message, me, &to_js_string(&rec["id"])));

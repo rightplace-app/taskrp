@@ -2,7 +2,7 @@
 // same card as in the Decisions view, answerable there; earlier ones folded under a line.
 import { useState } from "react";
 import { DecisionCard } from "./DecisionCard";
-import { useDecisions } from "./decisionsApi";
+import { isPending, useDecisions } from "./decisionsApi";
 import "./decisions.css";
 
 export interface TaskDecisionsSectionProps {
@@ -16,8 +16,8 @@ export interface TaskDecisionsSectionProps {
 export function TaskDecisionsSection({ ctx, resourceId, taskId, ticketPrefix, onOpenPipeline }: TaskDecisionsSectionProps) {
   const decisions = useDecisions(ctx, resourceId, "all", taskId);
   const [showEarlier, setShowEarlier] = useState(false);
-  const open = decisions.items.filter((d) => d.state === "open");
-  const earlier = decisions.items.filter((d) => d.state !== "open");
+  const open = decisions.items.filter(isPending);
+  const earlier = decisions.items.filter((d) => !isPending(d));
   if (open.length === 0 && earlier.length === 0) return null;
   return (
     <section className="comp-task-decisions-section" data-rp-type="task.decisions.section">

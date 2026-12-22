@@ -83,10 +83,20 @@ Do not proceed on that point until it is answered; independent work may go
 on. Wait without spending tokens, in the background:
 
 ```bash
-until rprp call @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>","waiting":true}' \
-  --jq .state 2>/dev/null | grep -qE '"(answered|canceled|expired)"'; do sleep 20; done
-rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>"}'
+until o=$(rprp call @rightplace/task.getDecision \
+  --args '{"resourceId":"<rid>","id":"<decisionId>","waiting":true}' --jq .state 2>&1)
+  echo "$o" | grep -qE '"(answered|canceled|expired)"|invalid params'; do sleep 10; done; echo "$o"
 ```
+
+When it ends, **read the answer yourself, with your receipt**, at once and
+before anything else:
+
+```bash
+rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>","received":true}'
+```
+
+The person's card stays "Sending…" until this read and says **Failed to
+submit** when it does not come. The wait alone is no receipt.
 
 **Asking is not waiting.** Start the loop right after `askDecision`, before you
 go on or end your turn; its result carries the exact command in `next`. A

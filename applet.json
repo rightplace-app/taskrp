@@ -2039,6 +2039,10 @@
             "type": "boolean",
             "description": "Set by the wait command: this agent takes the answer. Until it reads, the person cannot submit to it."
           },
+          "received": {
+            "type": "boolean",
+            "description": "Your receipt: you read this answer and go on with it. Until then the person sees it as not picked up."
+          },
           "author": {
             "type": "string",
             "description": "Your name, e.g. Claude Code."
@@ -2086,7 +2090,9 @@
               "canceled",
               "expired",
               "closed",
-              "all"
+              "all",
+              "pending",
+              "settled"
             ]
           },
           "taskId": {

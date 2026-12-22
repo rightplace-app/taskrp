@@ -10,7 +10,7 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
-import { actorName, ago, answerDecision, answerDecisions, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, notPickedUp, type Decision, type DecisionAnswer, type GivenAnswer } from "./decisionsApi";
+import { actorName, ago, answerDecision, answerDecisions, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, notPickedUp, unread, type Decision, type DecisionAnswer, type GivenAnswer } from "./decisionsApi";
 import { copyText } from "../compat/copyContext";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 
@@ -64,12 +64,12 @@ const MESSAGES: Record<string, string> = {
   decision_answer_invalid: "Check this answer.",
 };
 
-/** The answer did not reach the agent: say so, and give the person the text to paste there. */
-function Undelivered({ text, copied, count = 1, onCopy }: { text: string; copied: boolean; count?: number; onCopy?: () => void }) {
+/** Where an answer stands on its way to the agent, with the text to paste there when it is not taken. */
+function Delivery({ text, failed, copied, count = 1, onCopy }: { text: string; failed: boolean; copied: boolean; count?: number; onCopy?: () => void }) {
   return (
-    <div className="comp-task-decision__undelivered" role="alert">
-      <span className="comp-task-decision__error">{text}</span>
-      <Button size="sm" variant="outline" disabled={!onCopy || copied} title="Copies the question and your answer as a message for the agent" onClick={onCopy}>
+    <div className={`comp-task-decision__delivery${failed ? " comp-task-decision__delivery--failed" : ""}`} role={failed ? "alert" : "status"}>
+      <span className={failed ? "comp-task-decision__error" : "comp-task-decision__muted"}>{text}</span>
+      <Button size="sm" variant={failed ? "outline" : "ghost"} disabled={!onCopy || copied} title="Copies the question and your answer as a message for the agent" onClick={onCopy}>
         {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{copied ? "Copied. Paste it to the agent" : count > 1 ? `Copy ${count} answers` : "Copy answer"}
       </Button>
     </div>
@@ -91,6 +91,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const error = ownError ?? batch?.failure ?? null;
   const gone = error?.code === "decision_agent_gone";
   const together = batch?.together ?? [];
+  const late = notPickedUp(d);
   const shownRevision = useRef(d.revision);
   const [changed, setChanged] = useState(false);
   // The asker edited the question: start over so nobody answers words they did not read.
@@ -155,7 +156,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     catch { setError({ code: "copy_failed", field: null }); return; }
     setCopied(true);
     await new Promise((done) => setTimeout(done, 1500));
-    if (open) {
+    if (open || unread(d)) {
       try {
         const refused = await answerDecisions(ctx, list, true);
         list.filter((g) => !refused.has(g.decision.id)).forEach((g) => forgetDraft(g.decision.id));
@@ -275,13 +276,16 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <Button size="lg" variant="ghost" className="comp-task-decision__send" title="Let the agent decide" disabled={busy} onClick={() => void skip()}>Skip</Button>
             <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>
-          {(gone || copied) && <Undelivered text={`Failed to submit. ${name} is not waiting for this answer.`} copied={copied} count={together.length} onCopy={answer ? () => void copyAnswer(answer) : undefined} />}
+          {(gone || copied) && <Delivery failed text={`Failed to submit. ${name} is not waiting for this answer.`} copied={copied} count={together.length} onCopy={answer ? () => void copyAnswer(answer) : undefined} />}
           {error && !gone && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>
       ) : (
         <>
           <div className="comp-task-decision__answer">{closedLine}</div>
-          {notPickedUp(d) && <Undelivered text={`${name} has not read this answer.`} copied={copied} onCopy={() => void copyAnswer(d.answer)} />}
+          {unread(d) && (
+            <Delivery failed={late} copied={copied} onCopy={() => void copyAnswer(d.answer)}
+              text={late ? `Failed to submit. ${name} did not pick up this answer.` : d.waitEnded ? `Sent. ${name} has been told and has not read it yet.` : `Sending to ${name}…`} />
+          )}
         </>
       )}
     </article>
