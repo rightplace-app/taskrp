@@ -83,6 +83,7 @@ export function useContextRecipes() {
       task: (task: { id: string; title: string }) => recipe(taskContext(board(), task)),
       /** The requests themselves, for the app sidebar's rows (`SidebarItem.context`). */
       requests: {
+        task: (id: string, title: string) => taskContext(board(), { id, title }),
         group: (id: string, title: string) => groupContext(board(), { id, title }),
         pipeline: (id: string, title: string) => pipelineContext(board(), { id, title }),
       },
@@ -109,4 +110,11 @@ export function useCopyContext() {
       copyPipeline: (id: string, title: string) => copy(pipelineContext(board(), { id, title })),
     };
   }, [ctx, confirm]);
+}
+
+/** Plain text to the clipboard, through RightPlace where it offers that. */
+export async function copyText(ctx: unknown, text: string): Promise<void> {
+  const write = (ctx as { sdk?: { clipboard?: { write(text: string): Promise<unknown> } } }).sdk?.clipboard?.write;
+  if (write) await write(text);
+  else await navigator.clipboard.writeText(text);
 }

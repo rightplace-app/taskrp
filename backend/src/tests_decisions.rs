@@ -473,6 +473,8 @@ fn a_question_on_a_running_step_makes_it_wait() {
     // Hours without a heartbeat: still waiting, never stalled.
     TEST_NOW.with(|n| n.set(1_700_100_000_000));
     assert_eq!(step_state("T1")["state"], "waiting");
+    agent("c1");
+    call("getDecision", json!({"id": "D1"})).unwrap();
     person("page");
     answer("D1", 1, json!({"text": "Speed"})).unwrap();
     assert_eq!(step_state("T1")["state"], "stalled", "answered: back to a plain running step (no heartbeat here)");
@@ -675,10 +677,10 @@ fn an_asker_that_stops_waiting_is_marked_lost_until_it_reads_again() {
     agent("c1");
     call("getDecision", json!({"id": "D1"})).unwrap();
     assert_eq!(lost(), Value::Null);
-    // It can still be answered, and a closed one carries no mark.
+    // A closed one carries no mark.
     later(300_000);
     person("page");
-    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    call("answerDecision", json!({"id": "D1", "revision": 1, "answer": {"optionIds": ["o2"]}, "copied": true})).unwrap();
     let closed = call("listDecisions", json!({"state": "closed"})).unwrap();
     assert_eq!((closed["items"][0]["state"].as_str(), closed["items"][0]["lostConnection"].clone()), (Some("answered"), Value::Null));
 }
@@ -717,4 +719,55 @@ fn a_decision_names_its_tickets_group_through_the_parents() {
     uuid("D2");
     let d = call("askDecision", json!({"taskId": "T2", "kind": "text", "question": "Q?"})).unwrap();
     assert_eq!(d["task"]["group"], "Tasks");
+}
+
+#[test]
+fn an_answer_nobody_waits_for_is_refused_and_can_be_handed_over_by_copy() {
+    board();
+    let later = |ms: i64| TEST_NOW.with(|n| n.set(n.get() + ms));
+    let submit = |id: &str| { person("page"); answer(id, 1, json!({"optionIds": ["o2"]})) };
+    let read = |id: &str| { agent("c1"); call("getDecision", json!({"id": id})).unwrap() };
+    for id in ["D1", "D2", "D3"] {
+        agent("c1");
+        uuid(id);
+        let asked = ask(json!({"dedupeKey": id})).unwrap();
+        assert!(asked["next"].as_str().unwrap().contains(&format!("\"id\":\"{id}\"")), "{}", asked["next"]);
+    }
+    // Asked and never waited for: refused, still open.
+    later(300_000);
+    assert!(code(submit("D1")).contains("decision_agent_gone"));
+    assert_eq!(read("D1")["state"], "open");
+    // That read counts as waiting. The answer goes through, and is picked up by the next read.
+    let sent = submit("D1").unwrap();
+    assert_eq!(sent["delivery"], "submitted");
+    let shown = |id: &str| { person("page"); call("getDecision", json!({"id": id})).unwrap()["pickedUp"].clone() };
+    later(1_000);
+    let list = || { person("page"); call("listDecisions", json!({"state": "closed"})).unwrap()["items"][0]["pickedUp"].clone() };
+    assert_eq!(list(), json!(false));
+    read("D1");
+    assert_eq!(list(), json!(true));
+    // The asker's program restarted and waits under another conversation id: it says so.
+    agent("c1");
+    uuid("D4");
+    ask(json!({"dedupeKey": "D4"})).unwrap();
+    later(300_000);
+    agent("c9");
+    call("getDecision", json!({"id": "D4"})).unwrap();
+    assert!(code(submit("D4")).contains("decision_agent_gone"), "another agent's plain read is no wait");
+    agent("c9");
+    call("getDecision", json!({"id": "D4", "waiting": true})).unwrap();
+    submit("D4").unwrap();
+    // Copied by hand: saved without a waiter, and nothing is claimed about a pickup.
+    later(300_000);
+    person("page");
+    let copied = call("answerDecision", json!({"id": "D2", "revision": 1, "answer": {"optionIds": ["o1"]}, "copied": true})).unwrap();
+    assert_eq!((copied["state"].as_str(), copied["delivery"].as_str(), copied["pickedUp"].clone()), (Some("answered"), Some("copied"), Value::Null));
+    // An agent that reads its answers from a list has them too.
+    read("D3");
+    submit("D3").unwrap();
+    later(1_000);
+    assert_eq!(shown("D3"), json!(false));
+    agent("c1");
+    call("listDecisions", json!({"state": "all", "mine": true})).unwrap();
+    assert_eq!(shown("D3"), json!(true));
 }

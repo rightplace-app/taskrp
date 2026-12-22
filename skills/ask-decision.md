@@ -83,10 +83,22 @@ Do not proceed on that point until it is answered; independent work may go
 on. Wait without spending tokens, in the background:
 
 ```bash
-until [ "$(rprp execute --id @rightplace/task.getDecision \
-  --args '{"resourceId":"<rid>","id":"<decisionId>"}' --jq .state)" != open ]; do sleep 20; done
+until rprp call @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>","waiting":true}' \
+  --jq .state 2>/dev/null | grep -qE '"(answered|canceled|expired)"'; do sleep 20; done
 rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>"}'
 ```
+
+**Asking is not waiting.** Start the loop right after `askDecision`, before you
+go on or end your turn; its result carries the exact command in `next`. A
+question without a running wait is one nobody reads: the person's Submit is
+refused ("Failed to submit") and they must copy the answer to you by hand.
+
+- Several questions: one loop each, or one loop over all their ids.
+- When another message or task wakes you while a question is open, check that
+  its loop still runs before you end that turn, and start it again if not. A
+  restart of your program ends background commands.
+- An answer pasted into the conversation ("I answered your question from
+  RightPlace Task") is the person's answer: go on with it.
 
 This loop is also how the board knows you are still there: once you have
 started it, 2 minutes without a `getDecision` from you fold the question

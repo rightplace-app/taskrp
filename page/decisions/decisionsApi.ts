@@ -56,6 +56,10 @@ export interface Decision {
   askedBy: DecisionActor;
   /** The asker runs on the device that reads this; null when not known. */
   askedHere?: boolean | null;
+  /** How the answer went out: to a waiting agent, or copied by the person to hand over. */
+  delivery?: "submitted" | "copied" | null;
+  /** A submitted answer: the asking agent of this device has read it. Absent when not known. */
+  pickedUp?: boolean | null;
   askedAt: number;
   expiresAt?: number | null;
   pipelineId?: string | null;
@@ -85,8 +89,9 @@ export function listDecisions(ctx: unknown, state: DecisionList, extra: { taskId
   return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
 }
 
-export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer): Promise<Decision> {
-  return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...ME }) as Promise<Decision>;
+/** Refused with `decision_agent_gone` when no agent waits for it; `copied` saves it all the same. */
+export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer, copied = false): Promise<Decision> {
+  return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...(copied ? { copied } : {}), ...ME }) as Promise<Decision>;
 }
 
 export function cancelDecision(ctx: unknown, id: string, reason?: string): Promise<Decision> {
@@ -167,7 +172,8 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     reload();
   }, [next, loading, loadingMore, items.length, reload]);
   useBoardChanges(ctx, reload);
-  const anyOpen = items.some((d) => d.state === "open");
+  // An answer not read yet is watched the same way, to see it picked up.
+  const anyOpen = items.some((d) => d.state === "open" || d.pickedUp === false);
   useEffect(() => {
     if (!anyOpen) return;
     const timer = setInterval(reload, WAITING_REFRESH_MS);
@@ -254,6 +260,23 @@ export function answerSummary(d: Decision): string {
   }
   return a.note ? `${main} — note: ${a.note}` : main;
 }
+
+/** The answer as a message to paste into the agent's conversation: it can go on from this alone. */
+export function answerPrompt(d: Decision, answer: DecisionAnswer | null | undefined, resourceId: string | null | undefined, ticket: string): string {
+  return [
+    "I answered your question from RightPlace Task. Go on with this answer.",
+    "",
+    ...(ticket ? [`Ticket: ${ticket}`] : []),
+    `Question: ${d.question}`,
+    `Answer: ${answerSummary({ ...d, answer })}`,
+    "",
+    `It is saved as decision ${d.id}: @rightplace/task.getDecision ${JSON.stringify({ resourceId: resourceId ?? "", id: d.id })}`,
+  ].join("\n");
+}
+
+/** How long a submitted answer may stay unread before the card says so: the wait reads every 20 seconds. */
+const PICKUP_MS = 60_000;
+export const notPickedUp = (d: Decision, now = Date.now()) => d.state === "answered" && d.pickedUp === false && now - (d.answeredAt ?? now) > PICKUP_MS;
 
 /** The decision a link names (`/resource/<id>?decision=<id>`, from a notification), or null. */
 export function linkedDecision(tabPath: string | null | undefined): string | null {

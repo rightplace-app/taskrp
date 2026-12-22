@@ -533,32 +533,79 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
                    "origin": ctx.applet_id, "severity": "info", "openUrl": format!("rightplace://app/resource/{rid}?decision={id}"),
                    "relations": [{"entity_type": "resource", "entity_id": rid}]}),
         );
-        shaped(ctx, &rec)
+        let mut out = shaped(ctx, &rec)?;
+        // Asking is not waiting: agents ended their turn here and never read the answer.
+        out["next"] = json!(wait_command(&rid, &id));
+        Ok(out)
     })?)
 }
 
-/// `getDecision {id}` → the decision with its state as of now.
+/// What the asker runs next. It ends only on a closed state, so an app restart or a refused call
+/// does not end it early.
+fn wait_command(rid: &str, id: &str) -> String {
+    format!(
+        "Not answered yet. Start this wait now, in the background, before anything else and before you end your turn (skill ask-decision section 3); without it the answer cannot reach you: \
+         until rprp call @rightplace/task.getDecision --args '{{\"resourceId\":\"{rid}\",\"id\":\"{id}\",\"waiting\":true}}' --jq .state 2>/dev/null | grep -qE '\"(answered|canceled|expired)\"'; do sleep 20; done"
+    )
+}
+
+/// `getDecision {id, waiting?}` → the decision with its state as of now.
 pub fn get_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "id")?;
+    let waiting = opt_bool(&o, "waiting")?.unwrap_or(false);
     let me = who(&o)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
         let rec = load(ctx, &id)?;
         // The asker's own read of its open question: it is still waiting. A failure to note that
         // never fails the read.
-        if state_now(&rec) == "open" && me["kind"] == "agent" && same_actor(&rec["askedBy"], &me) {
-            let _ = note_wait(ctx, &id);
+        // Of a closed one: it has the answer now.
+        // `waiting: true` is the wait command's own word: a program that restarts goes on under
+        // another conversation id, and its wait must still count.
+        if me["kind"] == "agent" && (waiting || same_actor(&rec["askedBy"], &me)) {
+            let _ = note_wait(ctx, &id, closed_time(&rec));
         }
-        shaped(ctx, &rec)
+        let mut out = shaped(ctx, &rec)?;
+        mark_picked_up(ctx, std::slice::from_mut(&mut out))?;
+        Ok(out)
     })?)
 }
 
-fn note_wait(ctx: &Ctx, id: &str) -> Res<()> {
+fn closed_time(rec: &Value) -> Option<i64> {
+    rec["answeredAt"].as_i64().or(rec["canceledAt"].as_i64())
+}
+
+/// When the asker last read `id` on this device, if it did.
+fn last_read(ctx: &Ctx, id: &str) -> Res<Option<i64>> {
+    Ok(db::query_in(ctx, db::DEVICE_DB, "SELECT seen_at FROM decision_waits WHERE id=?", json!([id]))?.first().and_then(|r| r["seen_at"].as_i64()))
+}
+
+/// Whether anyone is there to take the answer. Only an agent of this device can be judged: its
+/// reads are noted here. A question asked a moment ago counts, its wait is just starting.
+fn asker_waits(ctx: &Ctx, rec: &Value) -> Res<bool> {
+    let elsewhere = matches!((rec["askedBy"]["deviceId"].as_str(), this_device()), (Some(asked), Some(here)) if asked != here);
+    if rec["askedBy"]["kind"] != "agent" || elsewhere {
+        return Ok(true);
+    }
+    let recent = now() - LOST_AFTER_MS;
+    Ok(rec["askedAt"].as_i64().is_some_and(|at| at >= recent) || last_read(ctx, to_js_string(&rec["id"]).as_str())?.is_some_and(|at| at >= recent))
+}
+
+/// `pickedUp` of the answers submitted to a waiting agent of this device: whether it has read it.
+fn mark_picked_up(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
+    for d in items.iter_mut().filter(|d| d["state"] == "answered" && d["delivery"] == "submitted" && d["askedHere"] != false) {
+        let read = last_read(ctx, to_js_string(&d["id"]).as_str())?;
+        d["pickedUp"] = json!(read.is_some_and(|at| closed_time(d).is_some_and(|closed| at > closed)));
+    }
+    Ok(())
+}
+
+/// `closed`: when the decision was closed; its first read after that is always noted.
+fn note_wait(ctx: &Ctx, id: &str, closed: Option<i64>) -> Res<()> {
     let at = now();
-    let seen = db::query_in(ctx, db::DEVICE_DB, "SELECT seen_at FROM decision_waits WHERE id=?", json!([id]))?;
-    if seen.first().and_then(|r| r["seen_at"].as_i64()).is_some_and(|s| at - s < SEEN_EVERY_MS) {
+    if last_read(ctx, id)?.is_some_and(|s| closed.map_or(at - s < SEEN_EVERY_MS, |closed| s > closed)) {
         return Ok(());
     }
     db::batch_in(
@@ -613,7 +660,8 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         None | Some(Value::Null) => 0,
         Some(v) => v.as_i64().filter(|n| *n >= 0).ok_or_else(params_invalid)?,
     };
-    let me = if mine { Some(who(&o)?) } else { None };
+    let caller = who(&o)?;
+    let me = mine.then(|| caller.clone());
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
         let rows = query(
@@ -650,7 +698,14 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         let page: Vec<Value> = items.into_iter().skip(offset as usize).take(limit as usize).collect();
         let next = if offset + limit < total { json!(offset + limit) } else { Value::Null };
         let mut shaped_items = page.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
+        // An agent that reads its answers from a list has them too.
+        if caller["kind"] == "agent" {
+            for rec in page.iter().filter(|r| r["state"] == "answered" && r["delivery"] == "submitted" && same_actor(&r["askedBy"], &caller)) {
+                let _ = note_wait(ctx, to_js_string(&rec["id"]).as_str(), closed_time(rec));
+            }
+        }
         mark_lost(ctx, &mut shaped_items)?;
+        mark_picked_up(ctx, &mut shaped_items)?;
         Ok(json!({"items": shaped_items, "next": next, "total": total}))
     })?)
 }
@@ -895,7 +950,9 @@ pub fn summary(rec: &Value, answer: &Value) -> String {
     parts.join(" ")
 }
 
-/// `answerDecision {id, revision, answer}`: a person answers. A decision on a decision ticket
+/// `answerDecision {id, revision, answer, copied?}`: a person answers. With no agent there to take
+/// it the answer is refused (`decision_agent_gone`, owner 2026-12-21) and the question stays open;
+/// `copied: true` saves it all the same, for a person who hands the text over by hand. A decision on a decision ticket
 /// answered with an option sets the ticket's outcome and finishes it (D4/D5: Other leaves it).
 pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -903,6 +960,7 @@ pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
     let id = req_str(&o, "id")?;
     let revision = o.get("revision").and_then(Value::as_i64).ok_or_else(params_invalid)?;
     let answer = req_obj(&o, "answer")?;
+    let copied = opt_bool(&o, "copied")?.unwrap_or(false);
     let me = who(&o)?;
     if !is_person(&me) {
         return Err(E::Fail("decision_person_only".into(), None).into());
@@ -918,6 +976,10 @@ pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
             return fail_with("decision_changed", json!({ "revision": rec["revision"] }));
         }
         let checked = checked_answer(&rec, &answer)?;
+        if !copied && !asker_waits(ctx, &rec)? {
+            return fail("decision_agent_gone");
+        }
+        rec["delivery"] = json!(if copied { "copied" } else { "submitted" });
         rec["state"] = json!("answered");
         rec["answer"] = checked.clone();
         rec["answeredBy"] = me.clone();

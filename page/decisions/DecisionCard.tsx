@@ -5,12 +5,13 @@
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { Check, ChevronDown, ChevronRight, Unplug } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Unplug, Copy } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
-import { actorName, ago, answerDecision, answerSummary, askedOn, cancelDecision, errorCode, errorField, type Decision, type DecisionAnswer } from "./decisionsApi";
+import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, notPickedUp, type Decision, type DecisionAnswer } from "./decisionsApi";
+import { copyText } from "../compat/copyContext";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 
 export interface DecisionCardProps {
@@ -61,6 +62,18 @@ const MESSAGES: Record<string, string> = {
   decision_answer_invalid: "Check this answer.",
 };
 
+/** The answer did not reach the agent: say so, and give the person the text to paste there. */
+function Undelivered({ text, copied, onCopy }: { text: string; copied: boolean; onCopy?: () => void }) {
+  return (
+    <div className="comp-task-decision__undelivered" role="alert">
+      <span className="comp-task-decision__error">{text}</span>
+      <Button size="sm" variant="outline" disabled={!onCopy || copied} title="Copies the question and your answer as a message for the agent" onClick={onCopy}>
+        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{copied ? "Copied. Paste it to the agent" : "Copy answer"}
+      </Button>
+    </div>
+  );
+}
+
 function fullTime(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
 }
@@ -74,6 +87,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const busy = sending || (batch?.busy ?? false);
   const [ownError, setError] = useState<DecisionFailure | null>(null);
   const error = ownError ?? batch?.failure ?? null;
+  const gone = error?.code === "decision_agent_gone";
   const shownRevision = useRef(d.revision);
   const [changed, setChanged] = useState(false);
   // The asker edited the question: start over so nobody answers words they did not read.
@@ -126,6 +140,25 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     } finally {
       setBusy(false);
     }
+  };
+  // Nobody waits for it: the person takes the answer to the agent. Copied first (the click allows
+  // it), said on the card for a moment, then saved, which moves the card to Answered.
+  const [copied, setCopied] = useState(false);
+  const copyAnswer = async (given: DecisionAnswer | null | undefined) => {
+    if (!given || copied) return;
+    const place = [d.task?.group, ticketTitle].filter(Boolean).join(" › ");
+    try { await copyText(ctx, answerPrompt(d, given, (ctx as { resourceId?: string }).resourceId, place)); }
+    catch { setError({ code: "copy_failed", field: null }); return; }
+    setCopied(true);
+    await new Promise((done) => setTimeout(done, 1500));
+    if (open) {
+      try {
+        await answerDecision(ctx, d, given, true);
+        forgetDraft(d.id);
+        onDone?.();
+      } catch (cause) { setError({ code: errorCode(cause), field: errorField(cause) }); }
+    }
+    setCopied(false);
   };
   const cancel = async (reason?: string) => {
     setBusy(true);
@@ -236,10 +269,14 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <Button size="lg" variant="ghost" className="comp-task-decision__send" title="Let the agent decide" disabled={busy} onClick={() => void skip()}>Skip</Button>
             <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>
-          {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
+          {(gone || copied) && <Undelivered text={`Failed to submit. ${name} is not waiting for this answer.`} copied={copied} onCopy={answer ? () => void copyAnswer(answer) : undefined} />}
+          {error && !gone && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>
       ) : (
-        <div className="comp-task-decision__answer">{closedLine}</div>
+        <>
+          <div className="comp-task-decision__answer">{closedLine}</div>
+          {notPickedUp(d) && <Undelivered text={`${name} has not read this answer.`} copied={copied} onCopy={() => void copyAnswer(d.answer)} />}
+        </>
       )}
     </article>
   );
