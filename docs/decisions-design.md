@@ -105,7 +105,7 @@ revision, see section 7), `decision_answer_invalid` (with the field id), `decisi
 |---|---|---|
 | `askDecision` | `:write` | `{taskId, kind, question, detail?, options?, min?, max?, fields?, placeholder?, expiresAt?, dedupeKey?}` → `{id, state:"open", pipeline?: {pipelineId, stepId}}`. For an outcome decision pass `"fromOutcome": true` and no `options`: the ticket's outcome options are used. |
 | `getDecision` | `:read` | `{id}` → the decision with `state`, `answer`, `answeredBy`, `answeredAt`, `revision` |
-| `listDecisions` | `:read` | `{state?: "open"\|…, taskId?, pipelineId?, mine?: true, limit?, before?}` → `{items, next}` (open first, oldest first; others newest first) |
+| `listDecisions` | `:read` | `{state?: "open"\|…, taskId?, pipelineId?, mine?: true, limit?, before?}` → `{items, next}` (open first; newest first) |
 | `answerDecision` | `:write` | `{id, revision, answer}` → `{state:"answered"}`; **people only** |
 | `cancelDecision` | `:write` | `{id, reason?}` → `{state:"canceled"}`; the asker or a person |
 | `editDecision` | `:write` | `{id, question?, detail?, options?, fields?, …}` → `{revision}`; the asker, only while open |
@@ -386,10 +386,11 @@ would be general, for any Applet with a synced database. Not built; the owner de
 - Motion (`DecisionCards.tsx`; owner, 2026-12-21): a question that arrives while the list is shown fades in
   from the left while the cards below move down; one that leaves (its agent read the answer, skipped,
   canceled, expired) flies out to the right, then the cards below close up. The first load, another tab
-  and the next page do not move, nor does anything under reduced motion.
+  and the next page do not move, nor does anything under reduced motion. Scrolled down, the person's place
+  stays: a question that arrives above does not push what is being read.
 
 - Toolbar: segmented `Open (3)` · `Answered` · `All`, then **Who** (askers) and **Group**.
-- Open: one **card** per decision, oldest first. Card: asker ("Claude Code · agent"), "asked 12
+- Open: one **card** per decision, newest first (owner, 2026-12-21; a sent one keeps its place). Card: asker ("Claude Code · agent"), "asked 12
   min ago", the ticket line (`TASK-41 Cache layer`, click opens the ticket), the pipeline line when
   linked ("Release 0.24 · step 3 waiting"), the question (bold), the `detail` (markdown, clamped to
   6 lines, "Show more"), the answer form, an optional note, **Answer** (primary) and, in a menu,

@@ -10,6 +10,8 @@ const ENTER_MS = 420;
 const ENTER_DELAY_MS = 140;
 const MAKE_ROOM_MS = 360;
 const LEAVE_MS = 300;
+/** Scrolled further than this, the person is reading: what they see stays where it is. */
+const READING_PX = 40;
 const EASE_OUT = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 export interface DecisionCardsProps {
@@ -80,11 +82,10 @@ export class DecisionCards extends Component<DecisionCardsProps, State, Map<stri
     if (before.rows === this.state.rows || !this.box.current || !moves()) return null;
     const ids = (state: State) => state.rows.map((row) => row.decision.id).join();
     if (ids(before) === ids(this.state)) return null;
-    const top = this.box.current.getBoundingClientRect().top;
     // The DOM still shows the rows of `before`.
     return new Map(before.rows.flatMap((row, i) => {
       const el = this.box.current!.children[i];
-      return el ? [[row.decision.id, el.getBoundingClientRect().top - top] as const] : [];
+      return el ? [[row.decision.id, el.getBoundingClientRect().top] as const] : [];
     }));
   }
 
@@ -104,17 +105,32 @@ export class DecisionCards extends Component<DecisionCardsProps, State, Map<stri
         cards.get(id)?.animate([{ opacity: 0, translate: "-48px 0" }, { opacity: 1, translate: "0 0" }], { duration: ENTER_MS, delay: ENTER_DELAY_MS, easing: EASE_OUT, fill: "backwards" });
       }
     }
+    if (before.arrived !== this.state.arrived) this.keepPlace(cards, stood);
     // Every card goes on from where it stood, also in the middle of an earlier move.
     for (const animation of this.making.values()) animation.cancel();
     this.making.clear();
-    const top = this.box.current.getBoundingClientRect().top;
     const by = [...cards].flatMap(([id, el]) => {
       const was = stood.get(id);
-      const delta = was === undefined ? 0 : was - (el.getBoundingClientRect().top - top);
+      const delta = was === undefined ? 0 : was - el.getBoundingClientRect().top;
       return Math.abs(delta) < 1 ? [] : [[id, el, delta] as const];
     });
     for (const [id, el, delta] of by) {
       this.making.set(id, el.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }], { duration: MAKE_ROOM_MS, easing: EASE_OUT }));
+    }
+  }
+
+  /** Scrolled down, a question that arrives above what is being read does not push it away. */
+  private keepPlace(cards: Map<string, HTMLElement>, stood: Map<string, number>) {
+    const scroller = this.box.current?.closest<HTMLElement>(".comp-task-decisions__scroll");
+    if (!scroller || scroller.scrollTop <= READING_PX) return;
+    const edge = scroller.getBoundingClientRect().top;
+    let above = 0;
+    for (const [id, el] of cards) {
+      const was = stood.get(id);
+      if (was === undefined) { above++; continue; }
+      if (was + el.offsetHeight <= edge) continue;
+      if (above > 0) scroller.scrollTop += el.getBoundingClientRect().top - was;
+      return;
     }
   }
 

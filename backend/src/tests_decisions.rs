@@ -198,7 +198,7 @@ fn dedupe_key_returns_the_same_open_decision_for_the_same_asker() {
 }
 
 #[test]
-fn list_puts_open_first_oldest_first_and_filters() {
+fn list_puts_open_first_newest_first_and_filters() {
     board();
     agent("c1");
     uuid("D1");
@@ -213,8 +213,8 @@ fn list_puts_open_first_oldest_first_and_filters() {
     let ids = |p: Value| -> Vec<String> {
         call("listDecisions", p).unwrap()["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect()
     };
-    assert_eq!(ids(json!({})), ["D1", "D2"]);
-    assert_eq!(ids(json!({"state": "all"})), ["D1", "D2", "D3"]);
+    assert_eq!(ids(json!({})), ["D2", "D1"]);
+    assert_eq!(ids(json!({"state": "all"})), ["D2", "D1", "D3"]);
     assert_eq!(ids(json!({"state": "canceled"})), ["D3"]);
     assert_eq!(ids(json!({"taskId": "T2"})), ["D2"]);
     let page = call("listDecisions", json!({"limit": 1})).unwrap();
@@ -838,7 +838,7 @@ fn decisions_are_read_page_by_page() {
         seen.extend(page["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()));
         offset = page["next"].clone();
     }
-    assert_eq!(seen, (0..12).map(|i| format!("D{i:02}")).collect::<Vec<_>>());
+    assert_eq!(seen, (0..12).rev().map(|i| format!("D{i:02}")).collect::<Vec<_>>());
 }
 
 #[test]
@@ -884,7 +884,7 @@ fn an_answer_nobody_waits_for_is_refused_and_can_be_handed_over_by_copy() {
         out["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect()
     };
     assert_eq!(shown("D1"), (json!(false), json!(false)));
-    assert_eq!((listed("pending").contains(&"D1".to_owned()), listed("settled").len()), (true, 0));
+    assert_eq!((listed("pending")[0].as_str(), listed("settled").len()), ("D1", 0), "a sent one keeps its place");
     // The wait sees the answer: not yet the agent's own read.
     later(1_000);
     agent("c1");

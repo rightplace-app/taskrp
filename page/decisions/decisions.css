@@ -4,7 +4,7 @@
 .comp-task-decisions { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; }
 .comp-task-decisions__toolbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none; overflow: hidden; white-space: nowrap; }
 /* A card that leaves flies past the right edge (DecisionCards). */
-.comp-task-decisions__scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; background: var(--background); }
+.comp-task-decisions__scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overflow-anchor: none; background: var(--background); }
 .comp-task-decisions__list { max-width: 680px; margin: 0 auto; padding: 8px 20px 64px; }
 .comp-task-decisions__empty { padding: 48px 0; text-align: center; }
 .comp-task-decisions__empty-title { font-weight: 600; }

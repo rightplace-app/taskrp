@@ -729,13 +729,15 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
                 }) && me.as_ref().is_none_or(|m| same_actor(&rec["askedBy"], m))
             })
             .collect();
-        // Open first, oldest first; then closed, newest first.
+        // Newest first (owner, 2026-12-21): open by when it was asked, then closed by when it closed.
+        // A sent answer its agent has not read keeps its place among the open ones.
+        let open = |r: &Value| state == "pending" || state_now(r) == "open";
         let closed_at = |r: &Value| r["answeredAt"].as_i64().or(r["canceledAt"].as_i64()).or(r["expiresAt"].as_i64()).unwrap_or(0);
         items.sort_by(|a, b| {
-            let (oa, ob) = (state_now(a) == "open", state_now(b) == "open");
+            let (oa, ob) = (open(a), open(b));
             ob.cmp(&oa).then_with(|| {
                 if oa {
-                    a["askedAt"].as_i64().cmp(&b["askedAt"].as_i64())
+                    b["askedAt"].as_i64().cmp(&a["askedAt"].as_i64())
                 } else {
                     closed_at(b).cmp(&closed_at(a))
                 }

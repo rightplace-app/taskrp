@@ -1,5 +1,5 @@
 // The Decisions view (docs/decisions-design.md section 10): the board's open decisions as cards,
-// oldest first, answerable in place; Answered shows the closed ones, newest first. Both tabs carry
+// newest first, answerable in place; Answered shows the closed ones, newest first. Both tabs carry
 // their counts (owner, 2026-12-21: no All tab). Answers are collected on the cards and sent together
 // with Submit answers at the top (owner, 2026-12-21).
 import { useCallback, useEffect, useRef, useState } from "react";
