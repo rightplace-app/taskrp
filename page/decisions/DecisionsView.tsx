@@ -41,15 +41,22 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   const { hasMore, loadingMore, loadMore } = decisions;
   const counts = useDecisionCounts(ctx, resourceId);
   const [highlight, setHighlight] = useState<string | null>(null);
-  // Scroll to the focused decision once per focus, when its card is there.
-  const handled = useRef<string | null>(null);
+  // Scroll to the focused decision once per focus, when its card is there: looked for among the open
+  // ones first, whichever list was left on, then (answered meanwhile) among the closed ones.
+  const search = useRef<{ id: string; list: DecisionList; done: boolean } | null>(null);
   useEffect(() => {
-    if (!focusId || decisions.loading || handled.current === focusId) return;
+    if (!focusId) { search.current = null; return; }
+    if (search.current?.id !== focusId) {
+      search.current = { id: focusId, list: "open", done: false };
+      setList("open");
+    }
+    const looking = search.current;
+    if (looking.done || shown !== looking.list || decisions.loading) return;
     const el = document.getElementById(`decision-${focusId}`);
-    // Further down the list, or not in it (answered meanwhile): then show the answered ones.
     if (!el && hasMore) { loadMore(); return; }
-    if (!el) { if (shown !== "closed") setList("closed"); return; }
-    handled.current = focusId;
+    if (!el && looking.list === "open") { looking.list = "closed"; setList("closed"); return; }
+    looking.done = true;
+    if (!el) return;
     el.scrollIntoView({ block: "center" });
     setHighlight(focusId);
   }, [focusId, decisions.loading, decisions.items, hasMore, loadMore, shown, setList]);

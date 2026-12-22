@@ -139,6 +139,7 @@ const WAITING_REFRESH_MS = 30_000;
 const SENT_REFRESH_MS = 3_000;
 const COUNT_REFRESH_MS = 15_000;
 const settledListeners = new Set<() => void>();
+const NOT_READ: Decision[] = [];
 
 export interface DecisionsState {
   items: Decision[];
@@ -157,6 +158,8 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // The list `items` came from: right after a change of list they are still the other one's.
+  const [readList, setReadList] = useState<DecisionList | null>(null);
   const seq = useRef(0);
   // How many the person has scrolled to: a reload reads that many again.
   const wanted = useRef(PAGE);
@@ -178,7 +181,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     } catch (cause) {
       if (mine === seq.current) setError(cause);
     } finally {
-      if (mine === seq.current) { setLoading(false); setLoadingMore(false); }
+      if (mine === seq.current) { setReadList(state); setLoading(false); setLoadingMore(false); }
     }
   }, [ctx, state, taskId]);
   const reload = useCallback(() => { void read(); }, [read]);
@@ -217,6 +220,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     const timer = setTimeout(reload, Math.min(next - Date.now() + 500, 2 ** 31 - 1));
     return () => clearTimeout(timer);
   }, [items, reload]);
+  if (readList !== state) return { items: NOT_READ, loading: true, loadingMore: false, hasMore: false, error: null, reload, loadMore };
   return { items, loading, loadingMore, hasMore: next !== null, error, reload, loadMore };
 }
 
