@@ -123,6 +123,7 @@
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
       "@rightplace/task.claimDecisionNotices",
+      "@rightplace/task.resourceCount",
       "@rightplace/task.relayDecisionAnswers",
     "@rightplace/task.answerDecision",
     "@rightplace/task.answerDecisions",
@@ -2078,6 +2079,42 @@
       "tags": [
         "kind:getter",
         "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.resourceCount",
+      "category": "decisions",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "How many decisions are open on the board: the number on its row in the project sidebar.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "host:resource-count"
       ]
     },
     {

@@ -13,6 +13,8 @@ export interface RailItem {
   review?: number;
   inProgress?: number;
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
+  /** `count` waits for the person: the number that stands out (Decisions). */
+  waiting?: boolean;
   /** No count on the right (the Feed). */
   noCount?: boolean;
   /** A short note on the right in place of the count ("All answered"). */
@@ -103,7 +105,7 @@ export function TaskGroupRail({ items, selected, onSelect, actions }: Props) {
               ? <RenameInput initial={item.label} onCommit={(title) => actions.onRenameCommit(item.id, title)} onCancel={actions.onRenameCancel} />
               : <span className="comp-task-table__list-name">{item.label}</span>}
             {item.done !== undefined && item.count > 0 && <ProgressRing value={item.done} max={item.count} />}
-            {!item.noCount && <span className="comp-task-table__count">{item.count}</span>}
+            {!item.noCount && <span className={`comp-task-table__count${item.waiting ? " comp-task-table__count--waiting" : ""}`}>{item.count}</span>}
             {item.noCount && item.note && <span className="comp-task-table__count">{item.note}</span>}
             {item.fresh && <span className="comp-task-table__fresh" title="New since you last looked" aria-label="New" />}
           </button>

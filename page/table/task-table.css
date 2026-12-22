@@ -18,6 +18,8 @@
 .comp-task-table__nav-icon svg { width: 14px; height: 14px; opacity: .75; }
 .comp-task-table__list-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .comp-task-table__count { margin-right: 3px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+/* As the app draws a sidebar item's `count`. */
+.comp-task-table__count--waiting { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; background: var(--primary); color: var(--primary-foreground); }
 .comp-task-table__workspace { display: flex; flex: 1; min-width: 0; flex-direction: column; container: workspace / inline-size; isolation: isolate; }
 .comp-task-table__table { flex: 1; min-height: 0; overflow: hidden; }
 .comp-task-table__row--focused td:not(.bg-selection) { background-color: color-mix(in srgb, var(--foreground) 5%, var(--card)); }

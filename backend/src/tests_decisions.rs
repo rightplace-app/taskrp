@@ -220,6 +220,7 @@ fn list_puts_open_first_newest_first_and_filters() {
     let page = call("listDecisions", json!({"limit": 1})).unwrap();
     assert_eq!(page["next"], 1);
     assert_eq!(page["total"], 2);
+    assert_eq!(call("resourceCount", json!({})).unwrap(), json!({"count": 2, "title": "2 open decisions"}));
     agent("c2");
     assert!(ids(json!({"mine": true})).is_empty());
 }

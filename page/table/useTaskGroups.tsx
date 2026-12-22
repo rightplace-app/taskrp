@@ -134,7 +134,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   // Decisions sits at the top only while one waits for an answer; otherwise below All tasks, with
   // "All answered" beside it once there were any (owner, 2026-12-21).
   const decisionsItem: RailItem = {
-    id: DECISIONS, label: "Decisions", count: openDecisions, noCount: openDecisions === 0, Icon: MessageCircleQuestion, view: true,
+    id: DECISIONS, label: "Decisions", count: openDecisions, noCount: openDecisions === 0, waiting: true, Icon: MessageCircleQuestion, view: true,
     ...(openDecisions === 0 && decisionCounts.closed > 0 ? { note: "All answered" } : {}),
   };
   // The Feed's blue dot: something new since the Feed was last opened on this device (owner,
@@ -295,6 +295,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       // One selection in the sidebar: a shown pipeline takes it from the group.
       items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
       unreadDot: hostFeatures?.includes("itemUnread") === true,
+      countBadge: hostFeatures?.includes("itemCount") === true,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
       ...(pipelines ? { pipelines: {
         rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, loading: pipelines.loading === true,

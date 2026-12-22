@@ -10,6 +10,7 @@ use feed::list_feed;
 mod folders;
 mod groups;
 mod status;
+mod waiting;
 use db::{mutate_task_aux, query, stmt};
 use folders::{add_group_folder, delete_group_folder, move_group_to_folder, update_group_folder};
 use groups::{add_group, delete_group, list_groups, move_task_to_group, update_group};
@@ -30,6 +31,7 @@ use pipelines::{
 };
 use dates::list_scheduled;
 use status::group_status;
+use waiting::resource_count;
 use relations::{add_relation, list_relations, remove_relation, set_outcome_options, set_relation_condition};
 
 use bound::{
@@ -98,6 +100,7 @@ rp_applet_guest::methods! {
     listRelations => list_relations,
     listScheduled => list_scheduled,
     groupStatus => group_status,
+    resourceCount => resource_count,
     setOutcomeOptions => set_outcome_options,
     createPipeline => create_pipeline,
     createSubPipeline => create_sub_pipeline,

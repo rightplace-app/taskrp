@@ -149,6 +149,8 @@ export interface GroupSidebarInput {
   canAdd: boolean;
   /** The host draws `unread` (sidebarFeatures itemUnread); else the Feed's dot is a small blue badge. */
   unreadDot?: boolean;
+  /** The host draws `count` as the number that stands out (sidebarFeatures itemCount); else it is plain text. */
+  countBadge?: boolean;
   /** Lets groups and pipelines be dragged onto a chat (sidebarFeatures "itemContext"; older hosts ignore it). */
   contexts?: SidebarContexts;
   renamingId: string | null;
@@ -189,7 +191,7 @@ const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarCont
     // The Core's unread dot (sidebarFeatures itemUnread); an older host ignores it.
     if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { unread: true } : {}) };
     // Decisions: the open count, none when nothing waits for an answer.
-    if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { trailing: String(item.count) } : item.note ? { trailing: item.note } : {}) };
+    if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { count: item.count } : item.note ? { trailing: item.note } : {}) };
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
   }
   // A group: done of all as a ring in the icon slot and "done/total" on the right (a host without
@@ -211,10 +213,12 @@ export function groupSidebarItems(items: GroupSidebarInput["items"], contexts?: 
   return items.filter((item) => !isView(item.id)).map((item) => toItem(item, contexts));
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, contexts, search }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, countBadge, contexts, search }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
   const viewItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
-    const row = toItem(item);
+    const shown = toItem(item);
+    const { count, ...plain } = shown as SidebarItem & { count?: number };
+    const row = count !== undefined && !countBadge ? { ...plain, trailing: String(count) } : shown;
     if (unreadDot || !row.unread) return row;
     const { unread: _dot, ...rest } = row;
     return { ...rest, badges: [{ text: "•", tone: "blue", title: "New since you last looked" }] };

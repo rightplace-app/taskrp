@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_TASKS } from "../../page/table/buildRows";
+import { DECISIONS } from "../../page/decisions/decisionsApi";
 import { FEED } from "../../page/feed/feedApi";
 import { buildGroupSidebarModel, GROUPS_BLOCK, VIEWS_BLOCK } from "../../page/table/task-host-sidebar";
 
@@ -10,6 +11,17 @@ const items = [
 ];
 
 describe("buildGroupSidebarModel", () => {
+  it("open decisions are the number that stands out, plain text on an older host, and nothing at 0", () => {
+    const row = (count: number, countBadge: boolean) => {
+      const model = buildGroupSidebarModel({ items: [{ id: DECISIONS, label: "Decisions", count, note: "All answered" }], selected: "", canAdd: false, renamingId: null, error: null, countBadge });
+      const views = model.body.find((block) => block.type === "list" && block.id === VIEWS_BLOCK) as { items: { count?: number; trailing?: string }[] };
+      return [views.items[0].count, views.items[0].trailing];
+    };
+    expect(row(3, true)).toEqual([3, undefined]);
+    expect(row(3, false)).toEqual([undefined, "3"]);
+    expect(row(0, true)).toEqual([undefined, "All answered"]);
+  });
+
   it("lists All tasks, then the groups with counts and the selected one", () => {
     const model = buildGroupSidebarModel({ items, selected: "g1", canAdd: true, renamingId: null, error: null });
     expect(model.body[0]).toMatchObject({ id: VIEWS_BLOCK, selected: [], items: [{ id: ALL_TASKS, trailing: "3" }] });
