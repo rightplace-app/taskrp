@@ -2114,7 +2114,7 @@
       "tags": [
         "kind:getter",
         "safety:read-only",
-        "host:resource-count"
+        "resource-count"
       ]
     },
     {

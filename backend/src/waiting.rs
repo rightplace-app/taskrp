@@ -1,5 +1,5 @@
 //! The number on the board's row in the project sidebar (owner, 2026-12-21): what waits for the
-//! person. Core UI asks for it by the method tag `host:resource-count`, also while no page is open.
+//! person. Core UI asks for it by the method tag `resource-count`, also while no page is open.
 use crate::decisions::list_decisions;
 use crate::{object, R};
 use rp_applet_guest::Ctx;
