@@ -5,9 +5,11 @@ use rp_applet_guest::testing::{set_caller, set_op_handler};
 use rp_applet_guest::{Caller, CallerAgent};
 use rusqlite::Connection;
 
+// Core's answer to `agentConnections.status`; `None`: a Core without it.
+thread_local!(static STATUS: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) });
 thread_local!(static POSTED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) });
 thread_local!(static NOTICES: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) });
-/// Every op of the current run, and whether Core knows the agent's connection.
+// Every op of the current run, and whether Core knows the agent's connection.
 thread_local!(static OPS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) });
 thread_local!(static CONNECTED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) });
 fn p_clone(v: &Value) -> Value {
@@ -34,6 +36,7 @@ fn board() {
             Ok(Value::Null)
         }
         "lock.release" | "eventEmit" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
+        "agentConnections.status" => STATUS.with(|s| s.borrow().clone()).ok_or(("unknown_operation".into(), "agentConnections.status".into())),
         "agentConnections.device" => Ok(json!({"deviceId": "mac-1", "name": "Studio Mac"})),
         "agentConnections.post" if !CONNECTED.with(|c| c.get()) => Err(("failed".into(), "failed_precondition: agent_connection_not_connected".into())),
         "agentConnections.post" => {
@@ -961,10 +964,44 @@ fn answers_given_together_reach_the_agent_together() {
     let posted = POSTED.with(|p| p.borrow().clone());
     assert_eq!(posted.len(), 1);
     let text = posted[0]["text"].as_str().unwrap();
-    assert!(text.contains("D1: SQLite") && text.contains("D2: Redis"), "{text}");
+    assert!(text.contains("D1 \"Which engine?\" → SQLite") && text.contains("D2 \"Which engine?\" → Redis"), "{text}");
     // Copied by hand, the one without an agent is saved too; the same decision twice is refused.
     assert_eq!(call("answerDecisions", json!({"copied": true, "answers": [one("E1", "o1")]})).unwrap()["results"][0]["decision"]["delivery"], "copied");
     assert!(call("answerDecisions", json!({"answers": [one("D3", "o1"), one("D3", "o2")]})).is_err());
     agent("c1");
     assert!(code(call("answerDecisions", json!({"answers": [one("D3", "o1")]}))).contains("decision_person_only"));
+}
+
+#[test]
+fn an_agent_whose_program_brings_messages_needs_no_wait_of_its_own() {
+    board();
+    let core = |value: Value| STATUS.with(|s| *s.borrow_mut() = Some(value));
+    let picked = || { person("page"); let d = call("getDecision", json!({"id": "D1"})).unwrap(); (d["pickedUp"].clone(), d["waitEnded"].clone()) };
+    core(json!({"connected": true, "listening": true, "message": null}));
+    agent("c1");
+    uuid("D1");
+    let asked = ask(json!({})).unwrap();
+    assert!(asked["next"].as_str().unwrap().contains("Start no wait"), "{}", asked["next"]);
+    // Long after, without any read by the agent: its program listens, so the answer goes out.
+    TEST_NOW.with(|n| n.set(n.get() + 3_600_000));
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    core(json!({"connected": true, "listening": false, "message": "queued"}));
+    assert_eq!(picked(), (json!(false), json!(false)));
+    core(json!({"connected": true, "listening": false, "message": "handed"}));
+    assert_eq!(picked(), (json!(false), json!(true)));
+    core(json!({"connected": true, "listening": true, "message": "read"}));
+    assert_eq!(picked(), (json!(true), Value::Null));
+    // Kept, also when Core no longer has the message.
+    core(json!({"connected": false, "listening": false, "message": null}));
+    assert_eq!(picked(), (json!(true), Value::Null));
+    // Nobody listens and nobody read: refused as before.
+    agent("c1");
+    uuid("D2");
+    let asked = ask(json!({"dedupeKey": "two"})).unwrap();
+    assert!(asked["next"].as_str().unwrap().contains("until o="), "{}", asked["next"]);
+    TEST_NOW.with(|n| n.set(n.get() + 3_600_000));
+    person("page");
+    assert!(code(answer("D2", 1, json!({"optionIds": ["o1"]}))).contains("decision_agent_gone"));
+    STATUS.with(|s| *s.borrow_mut() = None);
 }

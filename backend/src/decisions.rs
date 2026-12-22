@@ -529,7 +529,11 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
         announce(ctx, &rid, &rec);
         let mut out = shaped(ctx, &rec)?;
         // Asking is not waiting: agents ended their turn here and never read the answer.
-        out["next"] = json!(wait_command(&rid, &id));
+        out["next"] = json!(if is_listening(ctx, &rec) {
+            "The answer comes to you by itself, also while you are idle. Start no wait: go on with other work, or end your turn.".to_owned()
+        } else {
+            wait_command(&rid, &id)
+        });
         Ok(out)
     })?)
 }
@@ -588,7 +592,9 @@ fn asker_waits(ctx: &Ctx, rec: &Value) -> Res<bool> {
         return Ok(true);
     }
     let recent = now() - LOST_AFTER_MS;
-    Ok(rec["askedAt"].as_i64().is_some_and(|at| at >= recent) || last_read(ctx, to_js_string(&rec["id"]).as_str())?.is_some_and(|at| at >= recent))
+    Ok(rec["askedAt"].as_i64().is_some_and(|at| at >= recent)
+        || last_read(ctx, to_js_string(&rec["id"]).as_str())?.is_some_and(|at| at >= recent)
+        || is_listening(ctx, rec))
 }
 
 /// The mark, in this device's `decision_notified`, that the asker has read the answer.
@@ -627,7 +633,17 @@ fn unread(ctx: &Ctx, recs: &[Value]) -> Res<std::collections::HashSet<String>> {
     .iter()
     .map(|r| to_js_string(&r["id"]))
     .collect();
-    Ok(ids.into_iter().filter(|id| !got.contains(&got_mark(id))).collect())
+    let mut left = std::collections::HashSet::new();
+    for id in ids.into_iter().filter(|id| !got.contains(&got_mark(id))) {
+        // Brought to the agent as a message, and a turn has ended since: that is its receipt too.
+        let read = recs.iter().find(|r| r["id"] == id.as_str()).map(|rec| message_progress(ctx, rec)).transpose()?.flatten();
+        if read.as_deref() == Some("read") {
+            let _ = note_got(ctx, &id);
+        } else {
+            left.insert(id);
+        }
+    }
+    Ok(left)
 }
 
 /// `pickedUp`: the agent has read the answer sent to it. While not, `waitEnded` says whether its
@@ -638,7 +654,8 @@ fn mark_picked_up(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
         let id = to_js_string(&d["id"]);
         d["pickedUp"] = json!(!waiting.contains(&id));
         if waiting.contains(&id) {
-            d["waitEnded"] = json!(last_read(ctx, &id)?.is_some_and(|at| closed_time(d).is_some_and(|closed| at > closed)));
+            let seen = last_read(ctx, &id)?.is_some_and(|at| closed_time(d).is_some_and(|closed| at > closed));
+            d["waitEnded"] = json!(seen || message_progress(ctx, d)?.as_deref() == Some("handed"));
         }
     }
     Ok(())
@@ -1233,10 +1250,11 @@ pub fn claim_decision_notices(ctx: &Ctx, params: Value) -> R {
 // ---------------------------------------------------------------------------
 // Telling the waiting agent (DEC7)
 
-/// The waiting agent's message: a pointer to the answer, which it reads with `getDecision`.
+/// The waiting agent's message: the question and the answer, enough to go on from. A long one is
+/// cut and names where the rest is.
 pub fn answer_message(rec: &Value) -> String {
     let question: String = rec["question"].as_str().unwrap_or_default().chars().take(200).collect();
-    let answer: String = summary(rec, &rec["answer"]).chars().take(600).collect();
+    let answer: String = summary(rec, &rec["answer"]).chars().take(1200).collect();
     format!(
         "Decision {} answered on task {}: \"{question}\" → {answer}. Read it with @rightplace/task.getDecision {{\"id\":\"{}\"}}.",
         rec["id"].as_str().unwrap_or_default(),
@@ -1263,8 +1281,45 @@ fn cancel_message(rec: &Value) -> String {
 /// collects it). Best effort: a Core without the op, an agent no longer connected or one not
 /// working on this board leaves it to the agent's `getDecision` loop.
 fn tell_asker(ctx: &Ctx, rec: &Value, text: String) -> bool {
-    let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { return false };
-    ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text })).is_ok()
+    post_to_asker(ctx, rec, text).is_some()
+}
+
+/// The message's number in the connection, by which its way can be followed; `None`: not taken.
+fn post_to_asker(ctx: &Ctx, rec: &Value, text: String) -> Option<i64> {
+    let connection = rec["askedBy"]["agent"]["connectionId"].as_str()?;
+    let taken = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text })).ok()?;
+    Some(taken["seq"].as_i64().unwrap_or(0))
+}
+
+/// The answer's message number, on this device (`decision_notified`: `msg:<id>`, the number as `at`).
+fn note_sent(ctx: &Ctx, id: &str, seq: i64) -> Res<()> {
+    db::batch_in(ctx, db::DEVICE_DB, vec![db::stmt("INSERT OR REPLACE INTO decision_notified(id,at) VALUES(?,?)", json!([format!("msg:{id}"), seq]))])?;
+    Ok(())
+}
+
+/// What Core knows of the asker's connection: `connected`, `listening` (a wait of its program is
+/// there now) and how far message `seq` got. `None` on a Core without the operation, for a
+/// connection it does not know, or for an asker on another device.
+fn asker_status(ctx: &Ctx, rec: &Value, seq: Option<i64>) -> Option<Value> {
+    let connection = rec["askedBy"]["agent"]["connectionId"].as_str()?;
+    let mut params = json!({ "connectionId": connection });
+    if let Some(seq) = seq {
+        params["seq"] = json!(seq);
+    }
+    ctx.op("agentConnections.status", params).ok()
+}
+
+/// Whether the agent's program brings it messages by itself, also while it is idle.
+fn is_listening(ctx: &Ctx, rec: &Value) -> bool {
+    asker_status(ctx, rec, None).is_some_and(|status| status["listening"] == true)
+}
+
+/// How far the answer's message got: `queued`, `handed` or `read`.
+fn message_progress(ctx: &Ctx, rec: &Value) -> Res<Option<String>> {
+    let mark = format!("msg:{}", rec["id"].as_str().unwrap_or_default());
+    let row = db::query_in(ctx, db::DEVICE_DB, "SELECT at FROM decision_notified WHERE id=?", json!([mark]))?;
+    let Some(seq) = row.first().and_then(|r| r["at"].as_i64()) else { return Ok(None) };
+    Ok(asker_status(ctx, rec, Some(seq)).and_then(|status| status["message"].as_str().map(str::to_owned)))
 }
 
 /// Tells each asking agent its answers in one message; the ids Core took.
@@ -1283,14 +1338,18 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) -> Vec<String> {
             answer_message(one)
         } else {
             let lines: Vec<String> = list.iter().map(|r| {
-                let answer: String = summary(r, &r["answer"]).chars().take(120).collect();
-                format!("- {}: {answer}", r["id"].as_str().unwrap_or_default())
+                let question: String = r["question"].as_str().unwrap_or_default().chars().take(120).collect();
+                let answer: String = summary(r, &r["answer"]).chars().take(300).collect();
+                format!("- {} \"{question}\" → {answer}", r["id"].as_str().unwrap_or_default())
             }).collect();
-            let head = format!("{} of your decisions were answered together. Read each with @rightplace/task.getDecision:\n", list.len());
+            let head = format!("{} of your decisions were answered together (a long one is cut; @rightplace/task.getDecision has it whole):\n", list.len());
             // Core takes 2000 characters.
             head.chars().chain(lines.join("\n").chars()).take(1900).collect()
         };
-        if tell_asker(ctx, list[0], text) {
+        if let Some(seq) = post_to_asker(ctx, list[0], text) {
+            for rec in &list {
+                let _ = note_sent(ctx, &to_js_string(&rec["id"]), seq);
+            }
             told.extend(list.iter().map(|r| to_js_string(&r["id"])));
         }
     }

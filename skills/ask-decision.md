@@ -80,7 +80,13 @@ already shows the question.
 ## 3. Wait
 
 Do not proceed on that point until it is answered; independent work may go
-on. Wait without spending tokens, in the background:
+on.
+
+**Do what `next` in the result says.** Either the answer comes to you by itself
+(then start no wait, skip the rest of this section and just end your turn when
+you have nothing else to do), or it gives you the wait command below.
+
+Wait without spending tokens, in the background:
 
 ```bash
 until o=$(rprp call @rightplace/task.getDecision \
