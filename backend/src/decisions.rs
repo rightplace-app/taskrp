@@ -525,14 +525,8 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
         let question = rec["question"].as_str().unwrap_or_default().to_owned();
         let writes = vec![put(&rec), log(&task_id, "decision_asked", format!("asked: {question}"), &asker, &id)];
         db::commit_with(ctx, entry, writes, None)?;
-        // The app's notice; a click opens the board on this card (the page reads `?decision=`).
         let rid = entry.resource_id().to_owned();
-        let _ = ctx.op(
-            "activity.create",
-            json!({"kind": "notification", "title": format!("{} asks: {question}", asker["name"].as_str().unwrap_or("Agent")),
-                   "origin": ctx.applet_id, "severity": "info", "openUrl": format!("rightplace://app/resource/{rid}?decision={id}"),
-                   "relations": [{"entity_type": "resource", "entity_id": rid}]}),
-        );
+        announce(ctx, &rid, &rec);
         let mut out = shaped(ctx, &rec)?;
         // Asking is not waiting: agents ended their turn here and never read the answer.
         out["next"] = json!(wait_command(&rid, &id));
@@ -1263,15 +1257,16 @@ fn cancel_message(rec: &Value) -> String {
 }
 
 /// Posts the answer (or the person's skip or cancel) to the asking agent's `rprp agent wait` through Core's `agentConnections.post`
-/// when Core knows its connection. Best effort: a Core without the op, an agent no longer
-/// connected or one not working on this board leaves it to the agent's `getDecision` loop.
-fn tell_asker(ctx: &Ctx, rec: &Value, text: String) {
-    let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { return };
-    let _ = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text }));
+/// when Core knows its connection; true when Core took it (it keeps the message until the agent
+/// collects it). Best effort: a Core without the op, an agent no longer connected or one not
+/// working on this board leaves it to the agent's `getDecision` loop.
+fn tell_asker(ctx: &Ctx, rec: &Value, text: String) -> bool {
+    let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { return false };
+    ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text })).is_ok()
 }
 
-/// Tells each asking agent its answers in one message.
-fn tell_askers(ctx: &Ctx, recs: &[&Value]) {
+/// Tells each asking agent its answers in one message; the ids Core took.
+fn tell_askers(ctx: &Ctx, recs: &[&Value]) -> Vec<String> {
     let mut groups: Vec<(&str, Vec<&Value>)> = Vec::new();
     for rec in recs {
         let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { continue };
@@ -1280,6 +1275,7 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) {
             None => groups.push((connection, vec![rec])),
         }
     }
+    let mut told = Vec::new();
     for (_, list) in groups {
         let text = if let [one] = list[..] {
             answer_message(one)
@@ -1292,46 +1288,127 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) {
             // Core takes 2000 characters.
             head.chars().chain(lines.join("\n").chars()).take(1900).collect()
         };
-        tell_asker(ctx, list[0], text);
+        if tell_asker(ctx, list[0], text) {
+            told.extend(list.iter().map(|r| to_js_string(&r["id"])));
+        }
     }
+    told
 }
 
-/// How far back an answer from another device is still passed on.
-const RELAY_WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+// ---------------------------------------------------------------------------
+// What another device did (synced in)
 
-/// `relayDecisionAnswers {}` → `{sent}`: answers (and a person's skips and cancels) given on
-/// another device, told once to the agents of this one. An agent's connection is known only to
-/// the Core it runs on, so the device that answered cannot reach it.
+/// How far back an answer from another device is still passed on: as long as Core keeps the
+/// connection of an agent it does not hear from (30 days), so a device that slept misses none.
+const RELAY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// An answer Core did not take (its agent is not connected) is tried again this often.
+const RELAY_RETRY_MS: i64 = 60_000;
+/// A question asked on another device longer ago than this is not announced here.
+const ANNOUNCE_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// What synced in and this device has not acted on: the closed decisions to pass on to agents of
+/// this device, and the open ones to announce to the person. Reads only.
+fn synced_in(ctx: &Ctx, here: &str) -> Res<(Vec<Value>, Vec<Value>)> {
+    let at = now();
+    let rows = query(
+        ctx,
+        "SELECT record FROM decisions WHERE \
+         (json_extract(record,'$.state') IN ('answered','canceled') \
+          AND json_extract(record,'$.askedBy.deviceId')=?1 AND json_extract(record,'$.askedBy.agent.connectionId') IS NOT NULL \
+          AND COALESCE(json_extract(record,'$.answeredAt'),json_extract(record,'$.canceledAt'))>?2) \
+         OR (json_extract(record,'$.state')='open' AND json_extract(record,'$.askedBy.deviceId')<>?1 AND json_extract(record,'$.askedAt')>?3)",
+        json!([here, at - RELAY_WINDOW_MS, at - ANNOUNCE_WINDOW_MS]),
+    )?;
+    let recs: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str(r["record"].as_str()?).ok()).collect();
+    let (mut close, mut open): (Vec<Value>, Vec<Value>) = recs.into_iter().partition(|r| r["state"] != "open");
+    // Answered here: told when it was answered. An agent's own withdrawal is not told back.
+    close.retain(|r| {
+        let by = if r["state"] == "answered" { &r["answeredBy"] } else { &r["canceledBy"] };
+        is_person(by) && by["deviceId"].as_str().is_some_and(|d| d != here)
+    });
+    open.retain(|r| state_now(r) == "open");
+    if close.is_empty() && open.is_empty() {
+        return Ok((close, open));
+    }
+    let marks: Vec<String> = close
+        .iter()
+        .flat_map(|r| ["told", "got", "tried"].map(|m| format!("{m}:{}", to_js_string(&r["id"]))))
+        .chain(open.iter().map(|r| format!("asked:{}", to_js_string(&r["id"]))))
+        .collect();
+    let seen: std::collections::HashMap<String, i64> = db::query_in(
+        ctx,
+        db::DEVICE_DB,
+        "SELECT id, at FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))",
+        json!([json!(marks).to_string()]),
+    )?
+    .iter()
+    .map(|r| (to_js_string(&r["id"]), r["at"].as_i64().unwrap_or(0)))
+    .collect();
+    let mark = |kind: &str, r: &Value| seen.get(&format!("{kind}:{}", to_js_string(&r["id"]))).copied();
+    // `got`: the agent's own wait was faster and it has read the answer already.
+    close.retain(|r| mark("told", r).is_none() && mark("got", r).is_none() && mark("tried", r).is_none_or(|t| at - t >= RELAY_RETRY_MS));
+    open.retain(|r| mark("asked", r).is_none());
+    Ok((close, open))
+}
+
+/// `relayDecisionAnswers {}` → `{sent, announced}`: what other devices did, taken up on this one.
+/// Answers (and a person's skips and cancels) given there are told once to the agents of this
+/// device: an agent's connection is known only to the Core it runs on, so the device that answered
+/// cannot reach it. Questions asked there get the app's notice here, as on the asking device.
+///
+/// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So
+/// a run with nothing to do only reads, and a board never opened on this device is left alone.
+/// Its permission is a read: it changes marks of this device only, never the board, and a write
+/// would make every open page read the board again on each run.
 pub fn relay_decision_answers(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
+    let nothing = json!({ "sent": 0, "announced": 0 });
+    let Some(here) = this_device() else { return Ok(nothing) };
     let rid = bound_resource(ctx, &o)?;
-    let Some(here) = this_device() else { return Ok(json!({ "sent": 0 })) };
+    let opened = db::query_in(ctx, db::DEVICE_DB, "SELECT name FROM sqlite_master WHERE type='table' AND name='decision_notified'", json!([]))?;
+    if opened.is_empty() {
+        return Ok(nothing);
+    }
+    let (close, open) = synced_in(ctx, &here)?;
+    if close.is_empty() && open.is_empty() {
+        return Ok(nothing);
+    }
     Ok(db::locked(ctx, &rid, |_| {
-        let rows = query(
-            ctx,
-            "SELECT record FROM decisions WHERE json_extract(record,'$.state') IN ('answered','canceled') \
-             AND json_extract(record,'$.askedBy.deviceId')=? AND json_extract(record,'$.askedBy.agent.connectionId') IS NOT NULL \
-             AND COALESCE(json_extract(record,'$.answeredAt'),json_extract(record,'$.canceledAt'))>?",
-            json!([here, now() - RELAY_WINDOW_MS]),
-        )?;
-        let mut sent = 0;
-        for row in rows {
-            let rec: Value = serde_json::from_str(row["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
-            let answered = rec["state"] == "answered";
-            let by = if answered { &rec["answeredBy"] } else { &rec["canceledBy"] };
-            // Answered here: told when it was answered. An agent's own withdrawal is not told back.
-            if !is_person(by) || by["deviceId"].as_str().is_none_or(|d| d == here) {
-                continue;
-            }
-            let mark = format!("told:{}", rec["id"].as_str().unwrap_or_default());
-            if !db::query_in(ctx, db::DEVICE_DB, "SELECT id FROM decision_notified WHERE id=?", json!([mark]))?.is_empty() {
-                continue;
-            }
-            db::batch_in(ctx, db::DEVICE_DB, vec![db::stmt("INSERT OR IGNORE INTO decision_notified(id,at) VALUES(?,?)", json!([mark, now()]))])?;
-            tell_asker(ctx, &rec, if answered { answer_message(&rec) } else { cancel_message(&rec) });
-            sent += 1;
+        // Read again under the board's lock: an open page may have done it meanwhile.
+        let (close, open) = synced_in(ctx, &here)?;
+        let (answered, canceled): (Vec<&Value>, Vec<&Value>) = close.iter().partition(|r| r["state"] == "answered");
+        let mut told = tell_askers(ctx, &answered);
+        told.extend(canceled.iter().filter(|r| tell_asker(ctx, r, cancel_message(r))).map(|r| to_js_string(&r["id"])));
+        for rec in &open {
+            announce(ctx, &rid, rec);
         }
-        Ok(json!({ "sent": sent }))
+        // Marked after Core took it: a failure in between tells twice, never not at all.
+        let mark = |kind: &str, id: &str| {
+            db::stmt("INSERT INTO decision_notified(id,at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at", json!([format!("{kind}:{id}"), now()]))
+        };
+        let writes: Vec<Value> = close
+            .iter()
+            .map(|r| to_js_string(&r["id"]))
+            .map(|id| mark(if told.contains(&id) { "told" } else { "tried" }, &id))
+            .chain(open.iter().map(|r| mark("asked", &to_js_string(&r["id"]))))
+            .collect();
+        if !writes.is_empty() {
+            db::batch_in(ctx, db::DEVICE_DB, writes)?;
+        }
+        Ok(json!({ "sent": told.len(), "announced": open.len() }))
     })?)
+}
+
+/// The app's notice of a new question; a click opens the board on its card (the page reads
+/// `?decision=`).
+fn announce(ctx: &Ctx, rid: &str, rec: &Value) {
+    let _ = ctx.op(
+        "activity.create",
+        json!({"kind": "notification",
+               "title": format!("{} asks: {}", rec["askedBy"]["name"].as_str().unwrap_or("Agent"), rec["question"].as_str().unwrap_or_default()),
+               "origin": ctx.applet_id, "severity": "info",
+               "openUrl": format!("rightplace://app/resource/{rid}?decision={}", rec["id"].as_str().unwrap_or_default()),
+               "relations": [{"entity_type": "resource", "entity_id": rid}]}),
+    );
 }

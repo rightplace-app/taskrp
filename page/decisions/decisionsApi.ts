@@ -379,8 +379,8 @@ export function useDecisionNotices(ctx: unknown, resourceId: string | null | und
   }, [ctx, ticketPrefix]);
   useEffect(() => { check(); }, [check, resourceId]);
   useBoardChanges(ctx, check);
-  // Answers that arrived from another device go to the agent waiting on this one. Called only for
-  // one not passed on yet: the call is itself a board change, so calling on each would never end.
+  // Answers that arrived from another device go to the agent waiting on this one, at once while the
+  // page is open; with no page open Core's schedule does it (`crons` in applet.json).
   const relayed = useRef(new Set<string>());
   const relay = useCallback(() => {
     void listDecisions(ctx, "closed", { limit: 50 }).then(async (page) => {

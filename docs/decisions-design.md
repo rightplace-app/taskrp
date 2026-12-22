@@ -349,9 +349,37 @@ The board syncs, so a question can be read on another device than its agent's. T
 machine" or, coloured, "on another machine", with the machine's name in brackets. `askedHere` is
 computed on every read from `askedBy.deviceId` and the calling device; the name is stored when asked
 (`askedBy.deviceName`, Core op `agentConnections.device`) and is seen by everyone the board is shared
-with. An answer given elsewhere reaches the agent through its `getDecision` loop, and, while the board
-is open on the agent's device, through `relayDecisionAnswers` (told once, marked `told:<id>` in the
-device database's `decision_notified`).
+with. What was done on another device is taken up as the next section says.
+
+### Across devices (owner, 2026-12-21)
+
+The board syncs with no Task page open: Core runs one sync lane per board and writes the other device's
+rows into the local database about 0.2 s after they arrive. Two things then act on them.
+
+| On this device | Page open | Page closed |
+|---|---|---|
+| The agent's wait (`getDecision` every 10 s) sees the answer | yes | yes |
+| The answer is posted to the agent's connection (`rprp agent wait`) | at once | within 10 s |
+| A question asked on another device is announced (the app's notice, opens its card) | within 10 s | within 10 s |
+| List and count | at once | read when the page opens |
+
+`relayDecisionAnswers` does the second and third. The page calls it on a synced change
+(`page/lib/boardChanges.ts`), and Core calls it every 10 seconds for each board (`crons` in applet.json,
+`autoStart: "resource-resume"`, scope `cron:register`): an Applet has no event for "sync wrote rows here".
+
+- **Once.** `told:<id>` and `asked:<id>` in the device database's `decision_notified` are set under the
+  board's lock, so page and schedule never both tell. An answer the agent has read (`got:<id>`) is not told.
+- **Never lost.** `told` is set only after Core took the message (Core keeps it until the agent collects
+  it). Until then `tried:<id>` lets it be tried again each minute, for 30 days after the answer, which is as
+  long as Core keeps a silent agent's connection. A crash in between tells twice, never not at all.
+- **Cheap when idle.** A run with nothing to do makes two or three small reads and no write. The method is a
+  `stage:read`: a write would make every open page read the board again on each run.
+- **Limits.** A board that was never opened on a device does not sync to it, so nothing is announced there.
+  A question older than 24 hours is not announced.
+
+A Core trigger for applied remote changes (`portable.triggers` has only `resource-created`,
+`resource-resumed` and `activity-created`) would cut the 10 seconds to under one and end the idle runs. It
+would be general, for any Applet with a synced database. Not built; the owner decides.
 
 ### Decisions view (`page/decisions/DecisionsView.tsx`)
 

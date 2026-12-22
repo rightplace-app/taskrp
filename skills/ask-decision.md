@@ -119,9 +119,12 @@ reads) even if you also use `rprp agent wait`.
 
 Claude Code: run it with Bash `run_in_background` (you are woken when it
 ends). Codex: run it in the foreground with your own timeout and repeat.
-The card says which machine you run on, and the person may answer on another
-one: the answer then syncs here, and this loop sees it. For connected agents the answer also arrives
-in `rprp agent wait --follow` as `[@rightplace/task] Decision … answered …`.
+The card says which machine you run on, and the person may answer, skip or cancel on
+another one. That syncs here with or without the Task page open: this loop sees
+it on its next read, and a connected agent also gets it in `rprp agent wait
+--follow` as `[@rightplace/task] Decision … answered …` within about 10
+seconds of the sync. If this machine was asleep or offline, it comes when it
+is back. Read it with your receipt either way.
 
 ## 4. Read the answer
 

@@ -6,6 +6,10 @@ use rp_applet_guest::{Caller, CallerAgent};
 use rusqlite::Connection;
 
 thread_local!(static POSTED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) });
+thread_local!(static NOTICES: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) });
+/// Every op of the current run, and whether Core knows the agent's connection.
+thread_local!(static OPS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) });
+thread_local!(static CONNECTED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) });
 fn p_clone(v: &Value) -> Value {
     v.clone()
 }
@@ -20,12 +24,18 @@ fn board() {
     let files = path.with_extension("files");
     std::fs::create_dir_all(files.join("files")).unwrap();
     std::fs::write(files.join("files/a.png"), b"png").unwrap();
-    set_op_handler(move |op, p| match op {
+    CONNECTED.with(|c| c.set(true));
+    set_op_handler(move |op, p| { OPS.with(|o| o.borrow_mut().push(op.into())); match op {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "lock.release" | "eventEmit" | "activity.create" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
+        "activity.create" => {
+            NOTICES.with(|n| n.borrow_mut().push(p.clone()));
+            Ok(Value::Null)
+        }
+        "lock.release" | "eventEmit" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
         "agentConnections.device" => Ok(json!({"deviceId": "mac-1", "name": "Studio Mac"})),
+        "agentConnections.post" if !CONNECTED.with(|c| c.get()) => Err(("failed".into(), "failed_precondition: agent_connection_not_connected".into())),
         "agentConnections.post" => {
             let sent = p_clone(&p);
             POSTED.with(|list| list.borrow_mut().push(sent));
@@ -40,7 +50,7 @@ fn board() {
             false,
         )
         .map_err(|e| ("failed".into(), e.to_string())),
-    });
+    }});
     TEST_NOW.with(|n| n.set(1_700_000_000_000));
     set_caller(None);
     call("bootstrap", json!({"resourceId":"R1"})).unwrap();
@@ -651,6 +661,133 @@ fn an_answer_from_another_device_is_told_once_on_the_askers_device() {
     on("mac-1", ryan());
     answer("D2", 1, json!({"optionIds": ["o1"]})).unwrap();
     assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
+}
+
+fn schedule() -> Caller {
+    Caller { kind: "system".into(), name: "RightPlace".into(), via: "schedule".into(), ..Default::default() }
+}
+
+fn claude() -> Caller {
+    Caller {
+        kind: "agent".into(),
+        name: "Claude Code".into(),
+        via: "cli".into(),
+        agent: Some(CallerAgent { product: "claude-code".into(), conversation: "c1".into(), connection_id: Some("conn-1".into()) }),
+        ..Default::default()
+    }
+}
+
+fn ryan() -> Caller {
+    Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), ..Default::default() }
+}
+
+/// One run of the schedule on `device`: `(sent, announced)`.
+fn tick(device: &str) -> (i64, i64) {
+    on(device, schedule());
+    let out = call("relayDecisionAnswers", json!({"scheduleRef": "s", "scheduledAt": 1})).unwrap();
+    (out["sent"].as_i64().unwrap(), out["announced"].as_i64().unwrap())
+}
+
+fn later(ms: i64) {
+    TEST_NOW.with(|n| n.set(n.get() + ms));
+}
+
+fn clear() {
+    POSTED.with(|p| p.borrow_mut().clear());
+    NOTICES.with(|p| p.borrow_mut().clear());
+    OPS.with(|p| p.borrow_mut().clear());
+}
+
+#[test]
+fn the_schedule_passes_on_synced_answers_together_and_skips_too() {
+    board();
+    on("mac-1", claude());
+    for id in ["D1", "D2", "D3"] {
+        uuid(id);
+        ask(json!({"dedupeKey": id})).unwrap();
+    }
+    on("pc-2", ryan());
+    call("answerDecisions", json!({"answers": [{"id": "D1", "revision": 1, "answer": {"optionIds": ["o2"]}}, {"id": "D2", "revision": 1, "answer": {"optionIds": ["o1"]}}]})).unwrap();
+    call("cancelDecision", json!({"id": "D3", "reason": "Skipped"})).unwrap();
+    clear();
+    assert_eq!(tick("mac-1"), (3, 0));
+    let posted = POSTED.with(|p| p.borrow().clone());
+    assert_eq!(posted.len(), 2);
+    assert!(posted[0]["text"].as_str().unwrap().starts_with("2 of your decisions were answered together"), "{posted:?}");
+    assert!(posted[1]["text"].as_str().unwrap().starts_with("Decision D3 skipped"), "{posted:?}");
+    assert_eq!(tick("mac-1"), (0, 0));
+    assert_eq!(tick("pc-2"), (0, 0));
+}
+
+#[test]
+fn an_answer_core_did_not_take_is_tried_again_until_the_agent_is_back() {
+    board();
+    on("mac-1", claude());
+    uuid("D1");
+    ask(json!({})).unwrap();
+    on("pc-2", ryan());
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    // The agent's device slept for three weeks, and its agent is not connected yet.
+    later(21 * 86_400_000);
+    CONNECTED.with(|c| c.set(false));
+    clear();
+    assert_eq!(tick("mac-1"), (0, 0));
+    CONNECTED.with(|c| c.set(true));
+    later(10_000);
+    assert_eq!(tick("mac-1"), (0, 0), "not on every run");
+    later(60_000);
+    assert_eq!(tick("mac-1"), (1, 0));
+    assert_eq!(tick("mac-1"), (0, 0));
+}
+
+#[test]
+fn an_answer_the_agent_has_already_read_is_not_told_again() {
+    board();
+    on("mac-1", claude());
+    uuid("D1");
+    ask(json!({})).unwrap();
+    on("pc-2", ryan());
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    on("mac-1", claude());
+    call("getDecision", json!({"id": "D1", "received": true})).unwrap();
+    clear();
+    assert_eq!(tick("mac-1"), (0, 0));
+    assert!(POSTED.with(|p| p.borrow().is_empty()));
+}
+
+#[test]
+fn a_question_asked_on_another_device_is_announced_once_here() {
+    board();
+    on("mac-1", claude());
+    uuid("D1");
+    ask(json!({})).unwrap();
+    clear();
+    // The asking device showed its own notice when it was asked.
+    assert_eq!(tick("mac-1"), (0, 0));
+    assert_eq!(tick("pc-2"), (0, 1));
+    assert_eq!(tick("pc-2"), (0, 0));
+    let notices = NOTICES.with(|n| n.borrow().clone());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["title"], "Claude Code asks: Which engine?");
+    assert_eq!(notices[0]["openUrl"], "rightplace://app/resource/R1?decision=D1");
+    // An old one is not news.
+    uuid("D2");
+    on("mac-1", claude());
+    ask(json!({"dedupeKey": "two"})).unwrap();
+    later(25 * 3_600_000);
+    assert_eq!(tick("pc-2"), (0, 0));
+}
+
+#[test]
+fn a_run_with_nothing_to_do_only_reads() {
+    board();
+    on("mac-1", claude());
+    uuid("D1");
+    ask(json!({})).unwrap();
+    clear();
+    assert_eq!(tick("mac-1"), (0, 0));
+    let ops = OPS.with(|o| o.borrow().clone());
+    assert!(ops.iter().all(|op| ["resources.get", "resourceDb.query"].contains(&op.as_str())), "{ops:?}");
 }
 
 #[test]

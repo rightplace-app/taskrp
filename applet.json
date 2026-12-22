@@ -71,10 +71,12 @@
     "context_ids:create",
     "notifications:send",
     "clipboard:write",
-    "agent_connections:post"
+    "agent_connections:post",
+    "cron:register"
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
+      "@rightplace/task.relayDecisionAnswers",
       "@rightplace/task.health",
       "@rightplace/task.update",
       "@rightplace/task.delete",
@@ -1618,15 +1620,21 @@
     {
       "name": "@rightplace/task.relayDecisionAnswers",
       "category": "decisions",
-      "permission": "stage:write",
+      "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "For the board page: tells the agents of this device the answers a person gave on another device, once each.",
+      "description": "What synced in from other devices, taken up on this one: answers, skips and cancels a person gave there are told once to the asking agents of this device, and questions asked there are announced once here. Core runs it every 10 seconds for each board, with no page open; the board page runs it at once on a synced change. Changes only this device's own marks, never the board.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
         "properties": {
           "resourceId": {
             "type": "string"
+          },
+          "scheduleRef": {
+            "type": "string"
+          },
+          "scheduledAt": {
+            "type": "integer"
           }
         },
         "additionalProperties": false
@@ -1635,6 +1643,9 @@
         "type": "object",
         "properties": {
           "sent": {
+            "type": "integer"
+          },
+          "announced": {
             "type": "integer"
           }
         },
@@ -4868,6 +4879,19 @@
       "stage-changed"
     ]
   },
+  "crons": [
+    {
+      "kind": "method",
+      "id": "synced-decisions",
+      "handler": "@rightplace/task.relayDecisionAnswers",
+      "resourceTypes": [
+        "rightplace.task.item"
+      ],
+      "intervalMs": 10000,
+      "timeoutMs": 10000,
+      "autoStart": "resource-resume"
+    }
+  ],
   "outboundUrl": [],
   "folderTemplate": "rightplace/tasks/{slug}",
   "addForm": {
