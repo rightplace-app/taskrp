@@ -2,7 +2,7 @@
 // newest first, answerable in place; Answered shows the closed ones, newest first. Both tabs carry
 // their counts (owner, 2026-12-21: no All tab). Answers are collected on the cards and sent together
 // with Submit answers at the top (owner, 2026-12-21).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, type DecisionFailure } from "./DecisionCard";
@@ -25,6 +25,8 @@ export interface DecisionsViewProps {
 
 /** The next page is asked for this far before the end of the list. */
 const LOAD_AHEAD_PX = 300;
+/** Up to this wide, a card is one column (decisions.css, `--narrow`). */
+const NARROW_PX = 640;
 
 const LISTS: { value: DecisionList; label: string }[] = [
   { value: "open", label: "Open" },
@@ -127,8 +129,19 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   }, [hasMore, loadingMore, loadMore]);
   useEffect(loadNear, [loadNear, decisions.items]);
 
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => { if (el.clientWidth > 0) setNarrow(el.clientWidth <= NARROW_PX); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="comp-task-decisions" data-rp-type="task.decisions">
+    <div className={`comp-task-decisions${narrow ? " comp-task-decisions--narrow" : ""}`} data-rp-type="task.decisions">
       <div className="comp-task-decisions__toolbar" style={{ height: "var(--toolbar-height)" }}>
         <SegmentedToggle
           size="md"

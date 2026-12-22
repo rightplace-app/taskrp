@@ -94,18 +94,15 @@
 .comp-task-decision__note:focus { border-color: #6366f1; }
 .comp-task-decision__note::placeholder { color: var(--muted-foreground); }
 
-/* Narrow: one column, the Answer bar stays at the card's bottom while the form scrolls. */
-@container (max-width: 640px) {
-  .comp-task-decision { grid-template-columns: minmax(0, 1fr); padding: 12px; }
-  .comp-task-decision__avatar { display: none; }
-  .comp-task-decision > :not(.comp-task-decision__avatar) { grid-column: 1; }
-  .comp-task-decision__tiles { grid-template-columns: minmax(0, 1fr); }
-  .comp-task-decision__bar { position: sticky; bottom: 0; padding: 8px 0 2px; background: var(--background); flex-wrap: wrap; }
-}
-.comp-task-decisions__scroll { container-type: inline-size; }
-@container (max-width: 640px) {
-  .comp-task-decisions__list { padding: 8px 10px 48px; }
-}
+/* Narrow (DecisionsView measures it): one column, the Answer bar stays at the card's bottom while the
+   form scrolls. No container query here: WebKit lays the cards out again on every key and, meanwhile,
+   the list is short, so a list scrolled near its end jumped up and pushed the field out of sight. */
+.comp-task-decisions--narrow .comp-task-decision { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+.comp-task-decisions--narrow .comp-task-decision__avatar { display: none; }
+.comp-task-decisions--narrow .comp-task-decision > :not(.comp-task-decision__avatar) { grid-column: 1; }
+.comp-task-decisions--narrow .comp-task-decision__tiles { grid-template-columns: minmax(0, 1fr); }
+.comp-task-decisions--narrow .comp-task-decision__bar { position: sticky; bottom: 0; padding: 8px 0 2px; background: var(--background); flex-wrap: wrap; }
+.comp-task-decisions--narrow .comp-task-decisions__list { padding: 8px 10px 48px; }
 
 /* A ticket's decisions in its Overview. */
 .comp-task-decisions-section { margin: 12px 0; overflow-x: clip; }
