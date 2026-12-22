@@ -417,8 +417,8 @@ textarea.
 
 ### Notification and opening
 
-Every open decision is an entry in RightPlace's notification list (`backend/src/notices.rs`): "Claude Code
-asks: Which storage engine for the cache?" with `TASK-41 Cache layer` below it. That text is all there is; the
+Every open decision is an entry in RightPlace's notification list (`backend/src/notices.rs`): "Which
+storage engine for the cache?" with `Claude Code · TASK-41 Cache layer` below it. That text is all there is; the
 entry only calls for attention (owner, 2026-12-22). A click opens `rightplace://app/resource/<rid>?decision=<id>`:
 the page reads it from `ctx.tabPath`, shows the Decisions view and highlights that card, on every click but not
 on a reload of the tab. It stays in the list until the question is answered, skipped, withdrawn or expired.

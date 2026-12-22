@@ -1,5 +1,5 @@
-//! The open decisions in RightPlace's notification list. An entry is a call for attention: who
-//! asks, the question and its ticket. Everything else is on the board, which a click opens on
+//! The open decisions in RightPlace's notification list. An entry is a call for attention: the
+//! question first, since a toast shows little more, then who asks and the ticket. Everything else is on the board, which a click opens on
 //! that decision (the page reads `?decision=`).
 use super::*;
 use crate::bound::Res;
@@ -62,21 +62,20 @@ fn entry(rid: &str, row: &Value) -> Option<Value> {
         return None;
     }
     let id = rec["id"].as_str()?;
-    let full = format!("{} asks: {}", rec["askedBy"]["name"].as_str().unwrap_or("Agent"), rec["question"].as_str().unwrap_or_default());
-    let mut title = full.clone();
+    let question = rec["question"].as_str().unwrap_or_default();
+    let mut title = question.to_owned();
     let mut body = Vec::new();
-    if full.chars().count() > TITLE_MAX {
-        title = full.chars().take(TITLE_MAX - 1).chain(['…']).collect();
-        body.push(rec["question"].as_str().unwrap_or_default().chars().take(1500).collect());
+    if question.chars().count() > TITLE_MAX {
+        title = question.chars().take(TITLE_MAX - 1).chain(['…']).collect();
+        body.push(question.chars().take(1500).collect());
     }
     let number = row["number"].as_i64().map(|n| match row["prefix"].as_str().filter(|p| !p.is_empty()) {
         Some(prefix) => format!("{prefix}-{n}"),
         None => format!("#{n}"),
     });
     let ticket = [number.as_deref(), row["title"].as_str()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
-    if !ticket.is_empty() {
-        body.push(ticket.chars().take(400).collect::<String>());
-    }
+    let from = [rec["askedBy"]["name"].as_str().unwrap_or("Agent"), &ticket].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    body.push(from.chars().take(400).collect::<String>());
     Some(json!({
         "key": format!("{PREFIX}{id}"), "at": rec["askedAt"], "kind": "action", "title": title, "body": body.join("\n"),
         "openUrl": format!("rightplace://app/resource/{rid}?decision={id}"),

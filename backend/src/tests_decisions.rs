@@ -782,8 +782,8 @@ fn an_open_question_is_one_entry_that_opens_it() {
     ask(json!({})).unwrap();
     let entry = NOTICES.with(|n| n.borrow().clone());
     assert_eq!(entry.len(), 1);
-    assert_eq!(entry[0]["title"], "Claude Code asks: Which engine?");
-    assert_eq!(entry[0]["body"], "#1 T1");
+    assert_eq!(entry[0]["title"], "Which engine?");
+    assert_eq!(entry[0]["body"], "Claude Code · #1 T1");
     assert_eq!(entry[0]["openUrl"], "rightplace://app/resource/R1?decision=D1");
     assert_eq!((entry[0]["kind"].as_str(), entry[0]["at"].as_i64()), (Some("action"), Some(1_700_000_000_000)));
     assert_eq!(tick("mac-1"), (0, 0));
@@ -797,7 +797,7 @@ fn an_open_question_is_one_entry_that_opens_it() {
     on("mac-1", claude());
     call("editDecision", json!({"id": "D1", "question": "Which store?"})).unwrap();
     let entry = NOTICES.with(|n| n.borrow().clone());
-    assert_eq!((entry.len(), entry[0]["title"].as_str(), entry[0]["at"].as_i64()), (1, Some("Claude Code asks: Which store?"), Some(1_700_000_000_000)));
+    assert_eq!((entry.len(), entry[0]["title"].as_str(), entry[0]["at"].as_i64()), (1, Some("Which store?"), Some(1_700_000_000_000)));
 }
 
 #[test]
@@ -831,7 +831,7 @@ fn a_long_question_is_whole_in_the_entry() {
     ask(json!({"question": long})).unwrap();
     let entry = NOTICES.with(|n| n.borrow()[0].clone());
     assert_eq!(entry["title"].as_str().unwrap().chars().count(), 200);
-    assert_eq!(entry["body"], format!("{long}\n#1 T1"));
+    assert_eq!(entry["body"], format!("{long}\nClaude Code · #1 T1"));
 }
 
 #[test]
