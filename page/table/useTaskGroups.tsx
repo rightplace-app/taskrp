@@ -9,8 +9,11 @@ import { useAppletCtx } from "../compat/appletCtx.js";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
 import { ALL_TASKS, countStatuses, countTasks, DEFAULT_GROUP } from "./buildRows";
-import { changeFolders as changeFoldersIn, countInGroup, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups, tasksInGroup, type GroupsState } from "./groups";
-import { moveRows, PendingChanges } from "../lib/pendingChanges";
+import {
+  addGroup as addGroupIn, changeFolders as changeFoldersIn, countInGroup, deleteGroup as deleteGroupIn, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups,
+  moveTaskToGroup as moveTaskIn, renameGroup as renameGroupIn, tasksInGroup, type GroupsState,
+} from "./groups";
+import { moveRows, oneAtATime, PendingChanges } from "../lib/pendingChanges";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
@@ -37,7 +40,8 @@ export interface TaskGroups {
   inGroup(tasks: Task[]): Task[];
   /** The group a new root task joins: the group of the task it is added after, else the selected group. */
   groupFor(afterId: string | null): string | undefined;
-  refreshGroups(): Promise<void>;
+  /** Puts a root task in a group: shown at once, then stored. */
+  moveTask(taskId: string, groupId: string): void;
   setGroupError(error: string | null): void;
   /** The in-page group rail when the host sidebar is not available; null otherwise. */
   rail: ReactNode;
@@ -84,25 +88,26 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
-  const request = useRef(0);
-  /** The groups as last read, and the moves not in them yet. */
+  /** The store shown now: a read of an earlier one is dropped. */
+  const shownStore = useRef(groupStore);
+  shownStore.current = groupStore;
+  /** The groups as last read, and the changes not in them yet. */
   const readGroups = useRef<GroupsState>(EMPTY_GROUPS);
   const [moves] = useState(() => new PendingChanges<GroupsState>());
-  const refreshGroups = useCallback(async () => {
-    const sequence = ++request.current;
+  // One read at a time: a board that changes all the time still shows each finished read.
+  const refreshGroups = useMemo(() => oneAtATime(async () => {
     const stored = moves.readBegins();
     try {
       const loaded = groupStore ? await groupStore.load() : EMPTY_GROUPS;
-      if (sequence === request.current) {
-        stored();
-        readGroups.current = loaded;
-        setGroupsState(moves.over(loaded));
-        setGroupError(null);
-      }
+      if (shownStore.current !== groupStore) return;
+      stored();
+      readGroups.current = loaded;
+      setGroupsState(moves.over(loaded));
+      setGroupError(null);
     } catch (error) {
-      if (sequence === request.current) setGroupError(String(error));
+      if (shownStore.current === groupStore) setGroupError(String(error));
     }
-  }, [groupStore, moves]);
+  }), [groupStore, moves]);
   /** Shows a change at once and stores it; a refused one goes back. */
   const showThenStore = useCallback((apply: (state: GroupsState) => GroupsState, store: () => Promise<unknown>) => {
     const move = moves.add(apply);
@@ -113,7 +118,6 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   }, [moves, refreshGroups]);
   useEffect(() => {
     void refreshGroups();
-    return () => { request.current++; };
   }, [refreshGroups, allTasks]);
   // Counts leave archived tasks out; Archive counts the archived tasks with their subtasks.
   const activeTasks = useMemo(() => withoutArchived(allTasks), [allTasks]);
@@ -165,15 +169,20 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
 
   const addGroup = useCallback(async () => {
     const created = await groupStore?.addGroup(groupStrings.newGroupTitle);
-    await refreshGroups();
-    if (created) { selectGroup(created.id); setRenamingId(created.id); }
-  }, [groupStore, refreshGroups, selectGroup]);
+    if (!created) return;
+    showThenStore((state) => addGroupIn(state, created.id, created.title), async () => {});
+    selectGroup(created.id);
+    setRenamingId(created.id);
+  }, [groupStore, showThenStore, selectGroup]);
 
-  const renameGroup = useCallback(async (groupId: string, title: string) => {
+  const commitRename = useCallback((groupId: string, title: string) => {
     setRenamingId(null);
-    await groupStore?.renameGroup(groupId, title);
-    await refreshGroups();
-  }, [groupStore, refreshGroups]);
+    if (groupStore) showThenStore((state) => renameGroupIn(state, groupId, title), () => groupStore.renameGroup(groupId, title));
+  }, [groupStore, showThenStore]);
+
+  const moveTask = useCallback((taskId: string, groupId: string) => {
+    if (groupStore) showThenStore((state) => moveTaskIn(state, allTasks, taskId, groupId), () => groupStore.moveTaskToGroup(taskId, groupId));
+  }, [groupStore, showThenStore, allTasks]);
 
   const removeGroup = useCallback(async (groupId: string) => {
     const target = groupItems.find((item) => item.id === groupId);
@@ -187,10 +196,9 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       variant: "warning",
     });
     if (!ok) return;
-    await groupStore.deleteGroup(groupId);
+    showThenStore((state) => deleteGroupIn(state, groupId).state, () => groupStore.deleteGroup(groupId));
     if (savedGroup === groupId) setSavedGroup(ALL_TASKS);
-    await refreshGroups();
-  }, [groupStore, groupItems, groupsState, confirm, savedGroup, setSavedGroup, refreshGroups]);
+  }, [groupStore, groupItems, groupsState, confirm, savedGroup, setSavedGroup, showThenStore]);
 
   const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
     { label: groupStrings.copyContext, icon: Copy, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
@@ -208,7 +216,6 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   }, [onContextMenu, groupMenuItems]);
 
   const startAddGroup = () => void addGroup().catch((error) => setGroupError(String(error)));
-  const commitRename = (groupId: string, title: string) => void renameGroup(groupId, title).catch((error) => setGroupError(String(error)));
 
   // Folders organize the groups in the sidebar; the rules, menus and labels are the SDK's (the Project sidebar's).
   const folderState = useMemo(() => folderStateOf(groupsState), [groupsState]);
@@ -337,5 +344,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     </nav>
   );
 
-  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, groupsState, groupStore, inGroup, groupFor, refreshGroups, setGroupError, rail, select: selectGroup };
+  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
 }

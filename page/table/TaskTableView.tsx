@@ -95,7 +95,7 @@ export function TaskTableView(props: Props) {
   const confirm = useConfirm();
   const { copyTask } = useCopyContext();
   const contextRecipe = useContextRecipes();
-  const { groupStore, groupsState, refreshGroups, setGroupError, groupFor, inGroup } = groups;
+  const { groupStore, groupsState, moveTask, setGroupError, groupFor, inGroup } = groups;
   const statusByValue = useMemo(() => new Map(statuses.map((status) => [status.value, status])), [statuses]);
 
   const toggle = useCallback((taskId: string) => {
@@ -212,7 +212,7 @@ export function TaskTableView(props: Props) {
           children: listGroups(groupsState).map((entry) => ({
             label: entry.title,
             checked: (groupsState.assignment[taskId] && groupsState.groups.some((g) => g.id === groupsState.assignment[taskId]) ? groupsState.assignment[taskId] : DEFAULT_GROUP.id) === entry.id,
-            onAction: async () => { try { await groupStore.moveTaskToGroup(taskId, entry.id); await refreshGroups(); } catch (error) { setGroupError(String(error)); } },
+            onAction: () => moveTask(taskId, entry.id),
           })),
         } as ContextMenuItem] : []),
         separator,
@@ -222,7 +222,7 @@ export function TaskTableView(props: Props) {
         { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, refreshGroups, pipelineActions]);
+  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, moveTask, pipelineActions]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.
