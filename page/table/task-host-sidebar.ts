@@ -153,6 +153,8 @@ export interface GroupSidebarInput {
   contexts?: SidebarContexts;
   renamingId: string | null;
   error: string | null;
+  /** The sidebar's search: the typed text and what it found (null: the menu shows). */
+  search?: { query: string; results: SidebarItem[] | null };
   /** The Groups tree with its folders (`useSidebarFolders` over `groupSidebarItems`); absent = the groups as a flat list. */
   folders?: Pick<SidebarFoldersResult, "block" | "editing">;
   /** The board's Pipelines block, above the groups (owner, 2026-12-19) and never inside one; absent = not shown. */
@@ -209,7 +211,7 @@ export function groupSidebarItems(items: GroupSidebarInput["items"], contexts?: 
   return items.filter((item) => !isView(item.id)).map((item) => toItem(item, contexts));
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, contexts }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, contexts, search }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
   const viewItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
     const row = toItem(item);
@@ -221,6 +223,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
   const withContext = (rows: SidebarItem[]) => (contexts ? rows.map((row) => ({ ...row, context: contexts.pipeline(row.id, titles.get(row.id) ?? row.label) })) : rows);
   const editing = renamingId ? { blockId: GROUPS_BLOCK, kind: "rename" as const, id: renamingId } : folders?.editing;
   return {
+    ...(search ? { toolbar: { search: { placeholder: "Search tickets, pipelines, groups", ...search } } } : {}),
     ...(error ? { notice: { text: error, tone: "attention" } } : {}),
     body: [
       { type: "list", id: VIEWS_BLOCK, items: views.map(viewItem), selected: isView(selected) ? [selected] : [] },

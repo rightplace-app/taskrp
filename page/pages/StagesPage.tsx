@@ -2215,7 +2215,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     onReorder: pipelines.reorder,
     loading: !pipelines.loaded,
   }), [pipelineRows, pipelines, copyPipeline]);
-  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar);
+  // A ticket picked in the sidebar's search opens over whatever is shown (openTask is made below).
+  const openTaskRef = useRef<(id: string) => void>(() => {});
+  const ticketSearch = useMemo(() => ({ ticketPrefix: stage?.ticketPrefix, onOpenTask: (id: string) => openTaskRef.current(id) }), [stage?.ticketPrefix]);
+  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar, ticketSearch);
   /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */
   const feedShown = taskGroups.feed && !pipelines.selected;
   /** The sidebar's Decisions row is selected (docs/decisions-design.md). */
@@ -2488,6 +2491,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setFocusedTaskId(id);
     setPopupOpen(true);
   }, [selectTask, setFocusedTaskId]);
+  openTaskRef.current = openTask;
   const openComments = useCallback((id: string) => {
     openTask(id);
     setDetailTab("comment");

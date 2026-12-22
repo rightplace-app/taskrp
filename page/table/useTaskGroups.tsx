@@ -22,6 +22,7 @@ import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, useDecisionCounts } from "../decisions/decisionsApi";
 import type { GroupStore } from "./GroupStore";
+import { boardSearchEntries, SEARCH_BLOCK, searchBoard, searchTarget } from "./boardSearch";
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
@@ -68,7 +69,13 @@ export interface PipelineSidebar {
   loading?: boolean;
 }
 
-export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar): TaskGroups {
+/** The sidebar search finds tickets too; picking one opens it. */
+export interface TicketSearch {
+  ticketPrefix?: string | null;
+  onOpenTask(id: string): void;
+}
+
+export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar, tickets?: TicketSearch): TaskGroups {
   const ctx = useAppletCtx();
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
   // Choosing a group or view ends a shown pipeline (one selection in the sidebar).
@@ -83,7 +90,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
   const navPanel = useRef<HTMLElement>(null);
   const confirm = useConfirm();
-  const { copyGroup } = useCopyContext();
+  const { copyGroup, copyTask } = useCopyContext();
   const { requests: contexts } = useContextRecipes();
   const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -265,10 +272,26 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     });
   }, [groupStore, groupsState.groups, folderState, folders, showThenStore]);
 
+  // The sidebar's search: every ticket of the board, the pipelines and the groups.
+  const [searchText, setSearchText] = useState("");
+  const searching = !!tickets && searchText.trim() !== "";
+  const ticketPrefix = tickets?.ticketPrefix;
+  const pipelineRows = pipelines?.rows;
+  const searchEntries = useMemo(() => searching ? boardSearchEntries({
+    tasks: allTasks, groupsState, contexts,
+    views: groupItems.filter((item) => item.view),
+    pipelines: pipelineRows ?? [],
+  }, ticketPrefix) : null, [searching, allTasks, groupsState, contexts, groupItems, pipelineRows, ticketPrefix]);
+  const search = useMemo(() => tickets ? {
+    query: searchText,
+    results: searchEntries ? searchBoard(searchEntries, searchText, { ticketPrefix, contexts }) : null,
+  } : undefined, [!tickets, searchText, searchEntries, ticketPrefix, contexts]);
+
   // The group list lives in the app's left sidebar when the host offers it; the in-page rail is the fallback.
   const sidebarModel = useMemo(
     () => buildGroupSidebarModel({
       contexts,
+      ...(search ? { search } : {}),
       // One selection in the sidebar: a shown pipeline takes it from the group.
       items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
       unreadDot: hostFeatures?.includes("itemUnread") === true,
@@ -279,12 +302,28 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true,
       } } : {}),
     }),
-    [contexts, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, flatPipelines],
+    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, flatPipelines],
   );
   const { hostSidebar } = useSidebarHost({
     ctx,
     model: sidebarModel,
     onAction: (action, host) => {
+      if (action.type === "search") { setSearchText(action.query); return; }
+      if ((action.type === "select" || action.type === "contextMenu") && action.blockId === SEARCH_BLOCK) {
+        const found = action.id ? searchTarget(action.id) : null;
+        if (!found) return;
+        if (action.type === "select") {
+          if (found.kind === "ticket") tickets?.onOpenTask(found.id);
+          else if (found.kind === "pipeline") pipelines?.onSelect(found.id);
+          else selectGroup(found.id);
+          return;
+        }
+        const label = search?.results?.find((item) => item.id === action.id)?.label ?? "";
+        if (found.kind === "ticket") host.presentMenu(action.token, [{ label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask({ id: found.id, title: label }) }]);
+        else if (found.kind === "pipeline" && pipelines) host.presentMenu(action.token, pipelines.menuItems(found.id));
+        else if (found.kind === "group" && groupStore) host.presentMenu(action.token, groupMenuItems(found.id));
+        return;
+      }
       // Folder rows, their menus, drops and inline edits.
       if (pipelines && action.type === "select" && action.blockId === PIPELINES_BLOCK) { pipelines.onSelect(action.id); return; }
       if (pipelines && action.type === "expand" && action.blockId === PIPELINES_BLOCK) { setPipelineOpen(action.expanded); return; }
