@@ -137,6 +137,8 @@ const PAGE = 100;
 /** How often open questions are read again, to see whether their askers still wait. */
 const WAITING_REFRESH_MS = 30_000;
 const SENT_REFRESH_MS = 3_000;
+const COUNT_REFRESH_MS = 15_000;
+const settledListeners = new Set<() => void>();
 
 export interface DecisionsState {
   items: Decision[];
@@ -194,6 +196,13 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     reload();
   }, [next, loading, loadingMore, items.length, reload]);
   useBoardChanges(ctx, reload);
+  // One left the sent state (read by its agent, or handed over): the counts change with it.
+  const sentCount = items.filter(unread).length;
+  const lastSent = useRef(sentCount);
+  useEffect(() => {
+    if (sentCount < lastSent.current) settledListeners.forEach((run) => run());
+    lastSent.current = sentCount;
+  }, [sentCount]);
   // A sent answer is watched closely until its agent has it; its reads are no board change.
   const every = items.some((d) => unread(d) && !notPickedUp(d)) ? SENT_REFRESH_MS : items.some(isPending) ? WAITING_REFRESH_MS : 0;
   useEffect(() => {
@@ -230,6 +239,15 @@ export function useDecisionCounts(ctx: unknown, resourceId: string | null | unde
   }, [ctx]);
   useEffect(() => { reload(); }, [reload, resourceId]);
   useBoardChanges(ctx, reload);
+  // An agent's read settles a sent answer without changing the board: count again when a list on
+  // the page saw that, and now and then while something is open.
+  useEffect(() => { settledListeners.add(reload); return () => { settledListeners.delete(reload); }; }, [reload]);
+  const watching = counts.open > 0;
+  useEffect(() => {
+    if (!watching) return;
+    const timer = setInterval(reload, COUNT_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [watching, reload]);
   return counts;
 }
 
