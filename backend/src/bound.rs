@@ -101,13 +101,25 @@ pub fn lock_key(raw: &str) -> String {
 /// invocation's remaining deadline. It is released at the end, and by Core
 /// when the invocation ends for any reason.
 pub fn queued<T>(ctx: &Ctx, key: &str, run: impl FnOnce() -> Res<T>) -> Res<T> {
-    let lock = ctx.op("lock.acquire", json!({ "key": lock_key(key) }))?;
+    let lock = acquire(ctx, key)?;
     let outcome = run();
+    release(ctx, &lock);
+    outcome
+}
+
+// Outside `queued`, which is compiled once for every place that calls it (as `db::opened`).
+#[inline(never)]
+fn acquire(ctx: &Ctx, key: &str) -> Res<Value> {
+    Ok(ctx.op("lock.acquire", json!({ "key": lock_key(key) }))?)
+}
+
+#[inline(never)]
+fn release(ctx: &Ctx, lock: &Value) {
     if let Some(lock_ref) = lock.get("lockRef").and_then(Value::as_str) {
         let _ = ctx.op("lock.release", json!({ "lockRef": lock_ref }));
     }
-    outcome
 }
+
 pub struct Bound {
     pub resource: Value,
     pub config: Obj,

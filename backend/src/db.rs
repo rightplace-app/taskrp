@@ -103,30 +103,38 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         return fail("task_resource_mismatch");
     }
     queued(ctx, &format!("task-db:{rid}"), || {
-        let entry = resolve_bound_stage(ctx, rid)?;
-        ctx.op(
-            "resourceDb.migrate",
-            json!({"database":BOARD_DB,"migrations":[
-                {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION},{"id":"010","sql":crate::decisions::DECISIONS_MIGRATION},{"id":"011","sql":crate::pipelines::SUB_PIPELINES_MIGRATION}]}),
-        )?;
-        ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION},{"id":"003","sql":crate::decisions::WAITS_MIGRATION}]}))?;
-        carry_read_marks(ctx)?;
-        let boards = query(ctx, "SELECT id FROM board", json!([]))?;
-        // A copy of a Resource keeps its database and gets a new Resource id: the one board in
-        // the file is this Resource's own.
-        if boards.len() == 1 && boards[0]["id"] != rid {
-            batch(ctx, vec![stmt("UPDATE board SET id=? WHERE id=?", json!([rid, boards[0]["id"]]))])?;
-        }
-        if boards.is_empty() {
-            let title = entry.resource["name"].as_str().unwrap_or("Tasks");
-            let slug = crate::globals::slug(&json!(title))?;
-            let now = now_sec();
-            batch(ctx,vec![stmt("INSERT INTO board (id,title,slug,description,archived,version,created_at,updated_at) VALUES (?,?,?,?,0,1,?,?)",
-                json!([rid,title,slug,entry.config.get("description"),now,now]))])?;
-        }
-        number_tasks(ctx)?;
-        run(&entry)
+        run(&opened(ctx, rid)?)
     })
+}
+
+/// The board, ready to be read and written: its tables, its own row and its ticket numbers. Apart
+/// from `locked`, which is compiled once for every place that calls it: with this inside, a fifth of
+/// the Applet was copies of it and a release build reached Core's 60 seconds.
+#[inline(never)]
+fn opened(ctx: &Ctx, rid: &str) -> Res<Bound> {
+    let entry = resolve_bound_stage(ctx, rid)?;
+    ctx.op(
+        "resourceDb.migrate",
+        json!({"database":BOARD_DB,"migrations":[
+            {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION},{"id":"010","sql":crate::decisions::DECISIONS_MIGRATION},{"id":"011","sql":crate::pipelines::SUB_PIPELINES_MIGRATION}]}),
+    )?;
+    ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION},{"id":"003","sql":crate::decisions::WAITS_MIGRATION}]}))?;
+    carry_read_marks(ctx)?;
+    let boards = query(ctx, "SELECT id FROM board", json!([]))?;
+    // A copy of a Resource keeps its database and gets a new Resource id: the one board in
+    // the file is this Resource's own.
+    if boards.len() == 1 && boards[0]["id"] != rid {
+        batch(ctx, vec![stmt("UPDATE board SET id=? WHERE id=?", json!([rid, boards[0]["id"]]))])?;
+    }
+    if boards.is_empty() {
+        let title = entry.resource["name"].as_str().unwrap_or("Tasks");
+        let slug = crate::globals::slug(&json!(title))?;
+        let now = now_sec();
+        batch(ctx,vec![stmt("INSERT INTO board (id,title,slug,description,archived,version,created_at,updated_at) VALUES (?,?,?,?,0,1,?,?)",
+            json!([rid,title,slug,entry.config.get("description"),now,now]))])?;
+    }
+    number_tasks(ctx)?;
+    Ok(entry)
 }
 
 /// Gives every task a ticket number and repairs duplicates. Two synced devices can number new
