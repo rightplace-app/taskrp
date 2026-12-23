@@ -1063,6 +1063,9 @@ fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], me: &Value) -> Result<Vec<Re
             let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(rec, &rec["answer"]));
             writes.push(put(rec));
             writes.push(log(&to_js_string(&rec["taskId"]), "decision_answered", message, me, &to_js_string(&rec["id"])));
+            if let (Some(pipeline), Some(step)) = (rec["pipelineId"].as_str(), rec["stepId"].as_str()) {
+                writes.push(crate::board_insights::clear_person_wait(pipeline, step));
+            }
         }
         db::commit_with(ctx, entry, writes, None)?;
         // Under the board's lock, so the schedule cannot tell them a second time.

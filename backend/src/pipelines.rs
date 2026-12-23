@@ -1,6 +1,7 @@
 //! Pipelines: one execution of part of the board, step by step (plan W5). A step always points to
 //! a ticket; a ticket is in at most one pipeline that is not canceled (owner decision P4).
 use super::*;
+use crate::board_insights::{clear_wait, clear_waits, WAITS};
 use crate::relations::{self, finished, load_options, load_relations, resolve_outcome};
 
 /// A running step without an update for this long shows as `stalled` (seconds).
@@ -536,6 +537,7 @@ fn transition(ctx: &Ctx, params: Value, from: &[&str], to: &str, kind: &str) -> 
                 "UPDATE pipeline_steps SET state='canceled' WHERE pipeline_id=? AND state!='passed'",
                 json!([id]),
             ));
+            writes.push(clear_waits(&id));
             // Their open decisions are no longer needed.
             let actor = json!({"kind": who.kind, "name": who.name});
             writes.extend(crate::decisions::cancel_linked(ctx, &id, None, &actor, "pipeline canceled")?);
@@ -545,6 +547,7 @@ fn transition(ctx: &Ctx, params: Value, from: &[&str], to: &str, kind: &str) -> 
                     let sid = to_js_string(&sub["id"]);
                     writes.push(db::stmt("UPDATE pipelines SET state='canceled',ended_at=? WHERE id=?", json!([now, sid])));
                     writes.push(db::stmt("UPDATE pipeline_steps SET state='canceled' WHERE pipeline_id=? AND state!='passed'", json!([sid])));
+                    writes.push(clear_waits(&sid));
                     writes.extend(crate::decisions::cancel_linked(ctx, &sid, None, &actor, "parent pipeline canceled")?);
                     writes.push(event(ctx, &sid, record("canceled", &who, json!({"byParent": id})))?);
                 }
@@ -793,6 +796,7 @@ pub fn start_step(ctx: &Ctx, params: Value) -> R {
         }
         let now = now_sec();
         let mut writes = vec![
+            clear_wait(&c.pipeline, &c.step),
             db::stmt(
                 "UPDATE pipeline_steps SET state='running',runner=?,runner_kind=?,progress=NULL,heartbeat_at=? WHERE pipeline_id=? AND step_id=?",
                 json!([c.who.name, c.who.kind, now, c.pipeline, c.step]),
@@ -822,26 +826,39 @@ fn running_step(ctx: &Ctx, c: &StepCall) -> Res<Value> {
     Ok(s)
 }
 
+/// `waitingFor`: what the step waits for now (`board_insights::WAITS`). Kept in the event of this report
+/// only: every report, and every change of the step, removes the earlier one.
 pub fn report_step(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let mut c = step_call(&o)?;
+    let waits = opt_enum(&o, "waitingFor", &WAITS)?;
     let message = trim(&req_str(&o, "message")?).to_owned();
     if message.is_empty() {
         return Err(params_invalid());
     }
     let message: String = message.chars().take(PROGRESS_MAX).collect();
     c.rid = bound_resource(ctx, &o)?;
-    db::locked(ctx, &c.rid, |entry| {
+    let asked = db::locked(ctx, &c.rid, |entry| {
         running_step(ctx, &c)?;
+        let mut extra = json!({"stepId": c.step, "message": message});
+        if let Some(waits) = &waits {
+            extra["waitingFor"] = json!(waits);
+        }
         let writes = vec![
             db::stmt(
                 "UPDATE pipeline_steps SET progress=?,heartbeat_at=? WHERE pipeline_id=? AND step_id=?",
                 json!([message, now_sec(), c.pipeline, c.step]),
             ),
-            event(ctx, &c.pipeline, record("progress", &c.who, json!({"stepId": c.step, "message": message})))?,
+            clear_wait(&c.pipeline, &c.step),
+            event(ctx, &c.pipeline, record("progress", &c.who, extra))?,
         ];
-        db::commit_with(ctx, entry, writes, None)
+        db::commit_with(ctx, entry, writes, None)?;
+        Ok(crate::decisions::open_by_step(ctx, &c.pipeline)?.contains_key(&c.step))
     })?;
+    // Waiting for the person without a question reaches nobody: say how to ask.
+    if waits.as_deref() == Some("person") && !asked {
+        return Ok(json!({"next": "Nothing asks the person yet. Ask with @rightplace/task.askDecision on this step's ticket: it reaches them at once."}));
+    }
     Ok(Value::Null)
 }
 
@@ -882,6 +899,7 @@ pub fn pass_step(ctx: &Ctx, params: Value) -> R {
         )?;
         let now = now_sec();
         let mut writes = vec![
+            clear_wait(&c.pipeline, &c.step),
             db::stmt("UPDATE pipeline_steps SET state='passed',heartbeat_at=? WHERE pipeline_id=? AND step_id=?", json!([now, c.pipeline, c.step])),
             db::stmt("UPDATE tasks SET status='done',outcome=?,updated_at=? WHERE id=?", json!([outcome, now, task])),
             event(ctx, &c.pipeline, record("step_passed", &c.who, json!({"stepId": c.step, "outcome": outcome})))?,
@@ -919,6 +937,7 @@ fn finish_up(ctx: &Ctx, board: &mut Value, pipeline: &str, step: &str, who: &Aut
     }
     let task = to_js_string(&ps["task_id"]);
     let outcome = relations::nodes(&board["tasks"]).into_iter().find(|n| n.id == task).and_then(|n| n.outcome);
+    writes.push(clear_wait(parent, parent_step));
     writes.push(db::stmt("UPDATE pipeline_steps SET state='passed',heartbeat_at=? WHERE pipeline_id=? AND step_id=?", json!([now, parent, parent_step])));
     writes.push(db::stmt("UPDATE tasks SET status='done',updated_at=? WHERE id=?", json!([now, task])));
     writes.extend(status_log(ctx, board, &task, "done", outcome.as_deref(), who)?);
@@ -951,6 +970,7 @@ pub fn reopen_step(ctx: &Ctx, params: Value) -> R {
         let task = to_js_string(&s["task_id"]);
         let now = now_sec();
         let mut writes = vec![
+            clear_wait(&c.pipeline, &c.step),
             db::stmt(
                 "UPDATE pipeline_steps SET state='pending',runner=NULL,runner_kind=NULL,progress=NULL,heartbeat_at=NULL WHERE pipeline_id=? AND step_id=?",
                 json!([c.pipeline, c.step]),
@@ -992,6 +1012,7 @@ pub fn fail_step(ctx: &Ctx, params: Value) -> R {
         )];
         for s in steps.iter().filter(|s| (lo..=hi).contains(&s["rank"].as_i64().unwrap_or(-1)) && s["state"] != "canceled") {
             let task = to_js_string(&s["task_id"]);
+            writes.push(clear_wait(&c.pipeline, &to_js_string(&s["step_id"])));
             writes.push(db::stmt(
                 "UPDATE tasks SET status='in-progress',outcome=NULL,updated_at=? WHERE id=? AND status='done'",
                 json!([now, task]),

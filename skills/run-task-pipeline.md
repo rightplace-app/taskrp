@@ -29,8 +29,14 @@ without these calls looks untouched on the board, however much you did.
    (then one result comment). Never leave a finished step running, and never
    start the next step first.
 5. **Waiting is a state, not silence:** when the step waits on the owner, a
-   build or another session, `reportStep` with what it waits for. If the step
-   cannot go on, `pausePipeline` or `failStep` with the reason.
+   build or another session, `reportStep` with what it waits for in words and
+   in `waitingFor`: `app-check` (a check in the running app, or your turn for
+   it), `build` (a build or its installation), `person` (also ask with
+   `askDecision`: that reaches them), `device` (another computer). The board's
+   Insights counts these. Your next report replaces it, so leave it out as
+   soon as you work again; without a new report it lapses after a day, so
+   report again while you still wait. If the step cannot go on,
+   `pausePipeline` or `failStep` with the reason.
 6. **Before you end your turn,** read `getPipeline` once and make sure every
    step you touched shows its real state.
 

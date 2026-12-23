@@ -7,6 +7,7 @@ import { ALL_TASKS } from "./buildRows";
 import { ARCHIVE } from "./archive";
 import { FEED } from "../feed/feedApi";
 import { DECISIONS } from "../decisions/decisionsApi";
+import { INSIGHTS } from "../insights/insightsApi";
 import { groupStrings } from "./groupStrings";
 import { agoText } from "../graph/pipelineOverlay";
 
@@ -161,7 +162,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 }
 
 export interface GroupSidebarInput {
-  /** "Decisions", "Feed", "All tasks" and "Archive" first, then the default group and the user's groups. */
+  /** "Decisions", "Feed", "Insights", "All tasks" and "Archive" first, then the default group and the user's groups. */
   items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
@@ -188,7 +189,7 @@ export interface GroupSidebarInput {
     /** Not read yet: skeleton rows, not the empty text. */ loading?: boolean };
 }
 
-const isView = (id: string) => id === DECISIONS || id === FEED || id === ALL_TASKS || id === ARCHIVE;
+const isView = (id: string) => id === DECISIONS || id === FEED || id === INSIGHTS || id === ALL_TASKS || id === ARCHIVE;
 /** The group's ring: done (green), review (yellow) and in progress (blue) arcs clockwise from the
  *  top; `value` is the done count for a host that draws one arc. An empty group is an empty ring. */
 function ringOf(item: GroupSidebarInput["items"][number]) {
@@ -212,6 +213,8 @@ const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarCont
     // The Feed is a stream, not a set of tasks: no count.
     // The Core's unread dot (sidebarFeatures itemUnread); an older host ignores it.
     if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { unread: true } : {}) };
+    // Insights: its numbers are on its page.
+    if (item.id === INSIGHTS) return { id: item.id, label: item.label, icon: "ChartColumn" };
     // Decisions: the open count, none when nothing waits for an answer.
     if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { count: item.count } : item.note ? { trailing: item.note } : {}) };
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };

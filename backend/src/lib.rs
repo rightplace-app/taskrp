@@ -19,6 +19,9 @@ mod bound;
 mod globals;
 use globals::{bootstrap, create, list_summaries};
 mod graph;
+// Not `insights`: each method becomes a module of its own name.
+mod board_insights;
+use board_insights::insights;
 mod js;
 mod model;
 mod notices;
@@ -165,6 +168,7 @@ rp_applet_guest::methods! {
     listRelations => list_relations,
     listScheduled => list_scheduled,
     groupStatus => group_status,
+    insights => insights,
     resourceCount => resource_count,
     setOutcomeOptions => checked_set_outcome_options,
     createPipeline => checked_create_pipeline,
@@ -1366,5 +1370,7 @@ mod tests_dates;
 mod tests_status;
 #[cfg(test)]
 mod tests_feed;
+#[cfg(test)]
+mod tests_insights;
 #[cfg(test)]
 mod tests_decisions;
