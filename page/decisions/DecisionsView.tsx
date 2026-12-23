@@ -3,6 +3,7 @@
 // finished ones (owner, 2026-12-22). The tabs carry their counts (owner, 2026-12-21: no All tab). Answers are collected on the cards and sent together
 // with Submit answers at the top (owner, 2026-12-21).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, type DecisionFailure } from "./DecisionCard";
