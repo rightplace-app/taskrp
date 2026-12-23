@@ -47,7 +47,10 @@ export function oneAtATime(run: () => Promise<void>): () => Promise<void> {
   let again = false;
   return () => {
     if (running) { again = true; return running; }
-    running = (async () => { do { again = false; await run(); } while (again); })().finally(() => { running = null; });
+    running = (async () => {
+      // Ends in the same step as the last look at `again`: a call in between would wait for nobody.
+      try { do { again = false; await run(); } while (again); } finally { running = null; }
+    })();
     return running;
   };
 }

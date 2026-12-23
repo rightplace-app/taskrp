@@ -10,6 +10,8 @@
 ul.rp-md-list { list-style: disc; }
 ol.rp-md-list { list-style: decimal; }
 .rp-md-list li { margin: 1px 0; }
+.rp-md-list .rp-md-list { margin: 1px 0; }
+.rp-md-check { list-style: none; margin-left: -18px; }
 .rp-md-table-wrap { margin: 0 0 6px; overflow-x: auto; }
 .rp-md-table { border-collapse: collapse; }
 .rp-md-table th, .rp-md-table td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }

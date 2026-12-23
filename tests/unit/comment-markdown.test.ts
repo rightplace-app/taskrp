@@ -36,4 +36,21 @@ describe("renderCommentMarkdown", () => {
   it("does not link non-web addresses", () => {
     expect(render("[x](javascript:alert(1))").querySelector("a")).toBeNull();
   });
+
+  it("nests lists by indentation and joins a wrapped item", () => {
+    const el = render("- one\n  goes on\n  1. first\n  2. second\n    - deep\n- two\n\n- three\nafter");
+    const top = el.querySelector("ul")!;
+    expect([...top.children].map((li) => li.firstChild!.textContent)).toEqual(["one goes on", "two", "three"]);
+    expect([...top.querySelectorAll("ol > li")].map((li) => li.firstChild!.textContent)).toEqual(["first", "second"]);
+    expect(top.querySelector("ol ul")!.textContent).toBe("deep");
+    expect(el.lastElementChild!.textContent).toBe("after");
+  });
+
+  it("counts on where a numbered list was interrupted, and shows checkboxes", () => {
+    const el = render("1. a\n\n2. b\n\nbetween\n\n3. c\n- [x] done\n- [ ] open");
+    const [first, second] = el.querySelectorAll("ol");
+    expect([first.children.length, first.getAttribute("start")]).toEqual([2, null]);
+    expect(second.getAttribute("start")).toBe("3");
+    expect(el.querySelector("ul")!.textContent).toBe("☑ done☐ open");
+  });
 });

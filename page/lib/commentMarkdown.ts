@@ -1,5 +1,5 @@
 // Escaped markdown to HTML for task comments, Feed rows and decision details.
-// Blocks: headings, tables, bullet and numbered lists, block quotes, fenced
+// Blocks: headings, tables, bullet and numbered lists (nested, with checkboxes), block quotes, fenced
 // code, rules and paragraphs. Inline: bold, italic, inline code and links.
 //
 // The comment text is escaped first, quotes included: a link such as
@@ -32,8 +32,8 @@ function inline(text: string): string {
 
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
-const BULLET = /^\s*[-*+]\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
+/** A list item: its indent, its number when it has one, its text. */
+const ITEM = /^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const FENCE = /^\s*```/;
@@ -41,13 +41,43 @@ const QUOTE = /^\s*&gt;\s?(.*)$/;
 
 const cells = (row: string) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => inline(cell.trim()));
 
+const isBlockStart = (line: string, next: string | undefined) =>
+  FENCE.test(line) || HEADING.test(line) || RULE.test(line) || ITEM.test(line) || QUOTE.test(line)
+  || (TABLE_ROW.test(line) && next !== undefined && TABLE_RULE.test(next));
+
+const depth = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
+const checkbox = (text: string) => text.replace(/^\[ \]\s/, "☐ ").replace(/^\[[xX]\]\s/, "☑ ");
+
+/** The list that starts at line `at`, with the lists indented under its items; and the line after it. */
+function list(lines: readonly string[], at: number): [string, number] {
+  const indent = depth(lines[at]);
+  const start = ITEM.exec(lines[at])![2];
+  const items: string[] = [];
+  let i = at;
+  while (i < lines.length) {
+    // One blank line may part two items of a list.
+    const next = lines[i].trim() || items.length === 0 ? i : i + 1;
+    const item = ITEM.exec(lines[next] ?? "");
+    if (item && items.length > 0 && depth(item[1]) >= indent + 2) {
+      const [inner, end] = list(lines, next);
+      items[items.length - 1] += inner;
+      i = end;
+    } else if (item) {
+      if (depth(item[1]) < indent || !item[2] !== !start) break;
+      items.push(inline(checkbox(item[3])));
+      i = next + 1;
+    } else if (next === i && depth(lines[i]) > indent && !isBlockStart(lines[i], lines[i + 1])) {
+      items[items.length - 1] += ` ${inline(lines[i++].trim())}`;
+    } else break;
+  }
+  const open = start ? `<ol class="rp-md-list"${Number(start) > 1 ? ` start="${Number(start)}"` : ""}>` : '<ul class="rp-md-list">';
+  return [`${open}${items.map((item) => `<li${/^[☐☑] /.test(item) ? ' class="rp-md-check"' : ""}>${item}</li>`).join("")}</${start ? "ol" : "ul"}>`, i];
+}
+
 export function renderCommentMarkdown(md: string): string {
   const lines = escapeHtml(md.replace(/\r\n?/g, "\n")).split("\n");
   const out: string[] = [];
   let i = 0;
-  const isBlockStart = (line: string, next: string | undefined) =>
-    FENCE.test(line) || HEADING.test(line) || RULE.test(line) || BULLET.test(line) || NUMBERED.test(line) || QUOTE.test(line)
-    || (TABLE_ROW.test(line) && next !== undefined && TABLE_RULE.test(next));
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
@@ -77,13 +107,10 @@ export function renderCommentMarkdown(md: string): string {
       );
       continue;
     }
-    if (BULLET.test(line) || NUMBERED.test(line)) {
-      const ordered = !BULLET.test(line);
-      const pattern = ordered ? NUMBERED : BULLET;
-      const items: string[] = [];
-      while (i < lines.length && pattern.test(lines[i])) items.push(inline(pattern.exec(lines[i++])![1]));
-      const tag = ordered ? "ol" : "ul";
-      out.push(`<${tag} class="rp-md-list">${items.map((item) => `<li>${item}</li>`).join("")}</${tag}>`);
+    if (ITEM.test(line)) {
+      const [html, end] = list(lines, i);
+      out.push(html);
+      i = end;
       continue;
     }
     if (QUOTE.test(line)) {
