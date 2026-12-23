@@ -21,6 +21,8 @@ export interface ReportItem {
   sentAt: number;
   /** When it was read on this device; null while unread. */
   readAt: number | null;
+  /** In a search: the place in the body that was found, when the row does not show it already. */
+  excerpt?: string | null;
 }
 export interface Report extends ReportItem { body: string }
 
@@ -32,11 +34,14 @@ const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> => {
   return method ? method(params) as Promise<T> : Promise.reject(new Error(`@rightplace/task.${name} is not available`));
 };
 
-const PAGE = 50;
+/** Read at first, and with each scroll to the end. */
+const PAGE = 30;
+/** The most one call may read. */
 const MOST = 200;
 
-/** Everything the inbox shows of the list. */
-interface Inbox { items: ReportItem[]; next: Cursor | null; total: number; unread: number }
+/** What was read of the list so far; `total` and `unread` count the whole board. */
+type Inbox = Page;
+const EMPTY: Inbox = { items: [], next: null, total: 0, unread: 0 };
 
 /** `inbox` with one report read, or unread again. */
 function marked(inbox: Inbox, id: string, readAt: number | null): Inbox {
@@ -45,7 +50,14 @@ function marked(inbox: Inbox, id: string, readAt: number | null): Inbox {
   return { ...inbox, unread: inbox.unread + (readAt === null ? 1 : -1), items: inbox.items.map((r) => (r === item ? { ...r, readAt } : r)) };
 }
 
+/** Whether `head`, the first page read just now, says nothing that `inbox` does not show. */
+function sameHead(inbox: Inbox, head: Inbox): boolean {
+  return inbox.items.length >= head.items.length && inbox.total === head.total && inbox.unread === head.unread
+    && head.items.every((r, i) => r.id === inbox.items[i].id && (r.readAt === null) === (inbox.items[i].readAt === null));
+}
+
 export interface ReportsState extends Omit<Inbox, "next"> {
+  /** Nothing to show yet. */
   loading: boolean;
   error: unknown;
   hasMore: boolean;
@@ -53,35 +65,47 @@ export interface ReportsState extends Omit<Inbox, "next"> {
   mark(id: string, read: boolean): void;
 }
 
-const EMPTY: Inbox = { items: [], next: null, total: 0, unread: 0 };
-
-/** The list, read again on every change to the board and as far as the person has scrolled. */
-export function useReports(ctx: unknown, resourceId: string | null | undefined): ReportsState {
+/** The list, newest first, or with `query` what the search finds. It is read page by page as the person
+ *  scrolls. The board changes all the time while agents work, so a change reads the first page only, and
+ *  the rest again only when that one differs. */
+export function useReports(ctx: unknown, resourceId: string | null | undefined, query = ""): ReportsState {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [marks] = useState(() => new PendingChanges<Inbox>());
   const wanted = useRef(PAGE);
   const stored = useRef<Inbox>(EMPTY);
-  const board = useRef(resourceId);
-  board.current = resourceId;
-  const refresh = useMemo(() => oneAtATime(async () => {
-    const landed = marks.readBegins();
-    try {
-      let read = EMPTY;
-      do {
-        const page: Page = await call(ctx, "listReports", { limit: Math.min(MOST, wanted.current - read.items.length), ...(read.next ? { before: read.next } : {}) });
-        read = { ...page, items: [...read.items, ...page.items] };
-      } while (read.next && read.items.length < wanted.current);
-      if (board.current !== resourceId) return;
-      landed();
-      stored.current = read;
-      setInbox(marks.over(read));
-      setError(null);
-    } catch (cause) {
-      if (board.current === resourceId) setError(cause);
-    }
-  }), [ctx, resourceId, marks]);
-  useEffect(() => { wanted.current = PAGE; setInbox(null); void refresh(); }, [refresh]);
+  const live = useRef<unknown>(null);
+  const refresh = useMemo(() => {
+    const list = (limit: number, before: Cursor | null) => call<Page>(ctx, "listReports", { limit, ...(query ? { query } : {}), ...(before ? { before } : {}) });
+    const run: () => Promise<void> = oneAtATime(async () => {
+      const landed = marks.readBegins();
+      try {
+        const head = await list(PAGE, null);
+        const shown = marks.over(stored.current);
+        let read = sameHead(shown, head) ? shown : head;
+        while (read.next && read.items.length < wanted.current && live.current === run) {
+          const page = await list(Math.min(MOST, wanted.current - read.items.length), read.next);
+          read = { ...page, items: [...read.items, ...page.items] };
+        }
+        if (live.current !== run) return;
+        landed();
+        stored.current = read;
+        setInbox(marks.over(read));
+        setError(null);
+      } catch (cause) {
+        if (live.current === run) setError(cause);
+      }
+    });
+    return run;
+  }, [ctx, resourceId, query, marks]);
+  useEffect(() => { setInbox(null); }, [ctx, resourceId]);
+  // Another search starts at the top; what is shown stays until it is read.
+  useEffect(() => {
+    live.current = refresh;
+    wanted.current = PAGE;
+    stored.current = EMPTY;
+    void refresh();
+  }, [refresh]);
   useBoardChanges(ctx, refresh);
   const next = inbox?.next ?? null;
   const loadMore = useCallback(() => {
@@ -92,7 +116,7 @@ export function useReports(ctx: unknown, resourceId: string | null | undefined):
   const mark = useCallback((id: string, read: boolean) => {
     // Shown at once; a refused one goes back.
     const change = marks.add((state) => marked(state, id, read ? Date.now() : null));
-    setInbox(marks.over(stored.current));
+    setInbox((now) => now && marked(now, id, read ? Date.now() : null));
     call(ctx, "markReport", { id, read })
       .then(() => { change.stored = true; return refresh(); })
       .catch((cause) => { marks.drop(change); setInbox(marks.over(stored.current)); setError(cause); });

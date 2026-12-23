@@ -1,8 +1,8 @@
 // The Reports view (docs/reports-design.md): an inbox. The list is a column of the page on the left
 // (the owner's choice for this page), the opened report on the right; a narrow pane shows one of them.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Mail } from "lucide-react";
-import { Button } from "@rightplace/ui";
+import { Button, ResizeHandle, SearchInput, useResize } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { actorLabel, type TaskActor } from "../lib/taskActivity";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
@@ -24,29 +24,66 @@ export interface ReportsViewProps {
 const NARROW_PX = 640;
 /** Read the next page this far before the end of the list. */
 const LOAD_AHEAD_PX = 400;
+/** Typing rests this long before it is searched. */
+const SEARCH_MS = 200;
+/** The list column: its width at first, and what it and the report keep at least. */
+const LIST_PX = 320;
+const LIST_MIN_PX = 200;
+const READER_MIN_PX = 320;
 
 export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
-  const reports = useReports(ctx, resourceId);
+  const [typed, setTyped] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const next = typed.trim();
+    const timer = setTimeout(() => setQuery(next), next ? SEARCH_MS : 0);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const reports = useReports(ctx, resourceId, query);
   const [openId, setOpenId] = useAppletUiState<string | null>(ctx as never, `rp:taskReportOpen:${resourceId ?? ""}`, null);
   const root = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
+  const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => { if (el.clientWidth > 0) setNarrow(el.clientWidth <= NARROW_PX); };
+    const measure = () => { if (el.clientWidth > 0) setWidth(el.clientWidth); };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  const narrow = width > 0 && width <= NARROW_PX;
+  const [savedWidth, saveWidth] = useAppletUiState<number>(ctx as never, `rp:taskReportsList:${resourceId ?? ""}`, LIST_PX);
+  const max = Math.max(LIST_MIN_PX, (width || 1000) - READER_MIN_PX);
+  const { size, isResizing, handleProps } = useResize({ size: savedWidth, defaultSize: LIST_PX, min: LIST_MIN_PX, max, edge: "right", onResizeEnd: saveWidth });
+  const byKey = (event: KeyboardEvent) => {
+    const step = event.shiftKey ? 32 : 8;
+    const next = { ArrowLeft: size - step, ArrowRight: size + step, Home: LIST_MIN_PX, End: max }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    saveWidth(Math.min(max, Math.max(LIST_MIN_PX, next)));
+  };
   const open = useCallback((report: ReportItem) => {
     setOpenId(report.id);
     if (report.readAt === null) reports.mark(report.id, true);
   }, [setOpenId, reports.mark]);
 
   return (
-    <div ref={root} className={`comp-task-reports${narrow ? " comp-task-reports--narrow" : ""}`} data-rp-type="task.reports">
-      {!(narrow && openId) && <Inbox reports={reports} openId={openId} source={resourceId} onOpen={open} />}
+    <div ref={root} className={`comp-task-reports${narrow ? " comp-task-reports--narrow" : ""}${isResizing ? " comp-task-reports--resizing" : ""}`} data-rp-type="task.reports">
+      {!(narrow && openId) && (
+        <section className="comp-task-reports__inbox" style={narrow ? undefined : { width: size }} aria-label="Reports">
+          <header className="comp-task-reports__toolbar" style={{ height: "var(--toolbar-height)" }}>
+            <SearchInput size="sm" containerClassName="comp-task-reports__search" className="comp-task-reports__search-input" placeholder="Search reports" aria-label="Search reports"
+              value={typed} onChange={(event) => setTyped(event.target.value)} onClear={() => setTyped("")}
+              onKeyDown={(event) => { if (event.key === "Escape" && typed) { event.preventDefault(); setTyped(""); } }} />
+          </header>
+          <Inbox key={query} reports={reports} query={query} openId={openId} source={resourceId} onOpen={open} />
+          {!narrow && (
+            <ResizeHandle edge="right" {...handleProps} className="comp-task-reports__divider" title="Drag to resize, double-click to reset" onDoubleClick={() => saveWidth(LIST_PX)}
+              role="separator" tabIndex={0} aria-label="List width" aria-orientation="vertical" aria-valuemin={LIST_MIN_PX} aria-valuemax={max} aria-valuenow={size} onKeyDown={byKey} />
+          )}
+        </section>
+      )}
       {!(narrow && !openId) && (
         <Reader key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={reports.items.find((r) => r.id === openId)} hint={reports.total > 0}
           onBack={narrow ? () => setOpenId(null) : undefined} onMark={reports.mark} />
@@ -55,37 +92,49 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
   );
 }
 
-function Inbox({ reports, openId, source, onOpen }: { reports: ReportsState; openId: string | null; source?: string | null; onOpen(report: ReportItem): void }) {
+function Inbox({ reports, query, openId, source, onOpen }: { reports: ReportsState; query: string; openId: string | null; source?: string | null; onOpen(report: ReportItem): void }) {
   const now = useNow();
   const scroller = useRef<HTMLDivElement>(null);
-  const { items, total, unread, loading, error, hasMore, loadMore } = reports;
+  const { items, total, loading, error, hasMore, loadMore } = reports;
+  const words = useMemo(() => query.split(/\s+/).filter(Boolean), [query]);
   const loadAhead = useCallback(() => {
     const el = scroller.current;
     if (el && hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_AHEAD_PX) loadMore();
   }, [hasMore, loadMore]);
   // A short page may not fill the column.
   useLayoutEffect(loadAhead, [loadAhead, items.length]);
+  const step = (event: KeyboardEvent) => {
+    const row = (event.target as Element).closest(".comp-task-reports__row");
+    const next = event.key === "ArrowDown" ? row?.nextElementSibling : event.key === "ArrowUp" ? row?.previousElementSibling : null;
+    if (!(next instanceof HTMLButtonElement)) return;
+    event.preventDefault();
+    next.focus();
+  };
   return (
-    <section className="comp-task-reports__inbox" aria-label="Reports">
-      <header className="comp-task-reports__toolbar" style={{ height: "var(--toolbar-height)" }}>
-        <span className="comp-task-reports__count">{loading || total === 0 ? "" : unread > 0 ? `${unread} unread` : `${total} ${total === 1 ? "report" : "reports"}`}</span>
-      </header>
-      <div ref={scroller} className="comp-task-reports__list" onScroll={loadAhead}>
-        {error != null && <div className="comp-task-reports__error" role="alert">Reports could not be read.</div>}
-        {loading && <ReportsSkeleton />}
-        {!loading && error == null && total === 0 && (
-          <div className="comp-task-reports__empty">
-            <div className="comp-task-reports__empty-title">No reports yet</div>
-            <div className="comp-task-reports__empty-text">Reports your agents send show here.</div>
-          </div>
-        )}
-        {items.map((report) => <Row key={report.id} report={report} open={report.id === openId} now={now} source={source} onOpen={onOpen} />)}
-      </div>
-    </section>
+    <div ref={scroller} className="comp-task-reports__list" onScroll={loadAhead} onKeyDown={step}>
+      {error != null && <div className="comp-task-reports__error" role="alert">Reports could not be read.</div>}
+      {loading && <ReportsSkeleton />}
+      {!loading && error == null && items.length === 0 && (
+        <div className="comp-task-reports__empty">
+          <div className="comp-task-reports__empty-title">{total === 0 ? "No reports yet" : "Nothing found"}</div>
+          {total === 0 && <div className="comp-task-reports__empty-text">Reports your agents send show here.</div>}
+        </div>
+      )}
+      {items.map((report) => <Row key={report.id} report={report} words={words} open={report.id === openId} now={now} source={source} onOpen={onOpen} />)}
+      {hasMore && <ReportsSkeleton more />}
+    </div>
   );
 }
 
-function Row({ report, open, now, source, onOpen }: { report: ReportItem; open: boolean; now: number; source?: string | null; onOpen(report: ReportItem): void }) {
+/** `text` with the searched words marked. */
+function Marked({ text, words }: { text: string; words: readonly string[] }) {
+  if (words.length === 0) return text;
+  const parts = text.split(new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi"));
+  // Every second part is a word that was found.
+  return parts.map((part, i) => (i % 2 ? <mark key={i} className="comp-task-reports__mark">{part}</mark> : part));
+}
+
+function Row({ report, words, open, now, source, onOpen }: { report: ReportItem; words: readonly string[]; open: boolean; now: number; source?: string | null; onOpen(report: ReportItem): void }) {
   const unread = report.readAt === null;
   return (
     <button
@@ -98,14 +147,14 @@ function Row({ report, open, now, source, onOpen }: { report: ReportItem; open: 
       data-rp-label={report.title}
       data-rp-source={source ?? undefined}
     >
+      {unread && <span className="comp-task-reports__dot" role="img" aria-label="Unread" />}
       <Avatar actor={report.sender} />
-      <span className="comp-task-reports__from">{nameOf(report.sender)}</span>
-      <time className="comp-task-reports__time" dateTime={new Date(report.sentAt).toISOString()} title={fullTime(report.sentAt)}>{agoLabel(report.sentAt, now)}</time>
-      <span className="comp-task-reports__line">
-        <span className="comp-task-reports__title">{report.title}</span>
-        {unread && <span className="comp-task-reports__dot" role="img" aria-label="Unread" />}
+      <span className="comp-task-reports__from">
+        <Marked text={nameOf(report.sender)} words={words} />{report.writer && <> · by <Marked text={report.writer.name} words={words} /></>}
       </span>
-      <span className="comp-task-reports__preview">{report.preview}</span>
+      <time className="comp-task-reports__time" dateTime={new Date(report.sentAt).toISOString()} title={fullTime(report.sentAt)}>{agoLabel(report.sentAt, now)}</time>
+      <span className="comp-task-reports__title"><Marked text={report.title} words={words} /></span>
+      <span className="comp-task-reports__preview"><Marked text={report.excerpt ?? report.preview} words={words} /></span>
     </button>
   );
 }
@@ -150,7 +199,7 @@ function Reader({ ctx, resourceId, id, item, hint, onBack, onMark }: ReaderProps
       <header className="comp-task-reports__toolbar" style={{ height: "var(--toolbar-height)" }}>
         {onBack && <Button variant="ghost" size="sm" className="comp-task-reports__back" onClick={onBack}><ArrowLeft aria-hidden />Reports</Button>}
         {id && shown && read && (
-          <Button variant="ghost" size="sm" className="comp-task-reports__unread" onClick={() => onMark(id, false)}><Mail aria-hidden />Mark as unread</Button>
+          <Button variant="ghost" size="icon-sm" className="comp-task-reports__unread" title="Mark as unread" aria-label="Mark as unread" onClick={() => onMark(id, false)}><Mail aria-hidden /></Button>
         )}
       </header>
       {!id ? hint && <div className="comp-task-reports__hint">Pick a report to read it.</div>

@@ -98,5 +98,6 @@ The result is the report without its body. Refusals say what to change:
 - `decisions_waiting`: pick your answers up first (skill `ask-decision` section 3).
 
 A sent report cannot be changed or taken back: read it once more before you send it.
-`listReports` and `getReport` show what was sent before; look there first when the
-person asks for "the next" report, and say what changed since the last one.
+`listReports` (with `query` to search) and `getReport` show what was sent before; look
+there first when the person asks for "the next" report, and say what changed since
+the last one.

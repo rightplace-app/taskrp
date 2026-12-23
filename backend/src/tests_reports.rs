@@ -180,13 +180,13 @@ fn read_marks_belong_to_this_device_and_can_be_taken_back() {
 
 #[test]
 fn the_first_line_is_plain_text() {
-    let md = |body: &str| report_preview::preview("markdown", body);
+    let md = |body: &str| report_text::preview("markdown", body);
     assert_eq!(md("# Release 0.52\n\n---\n\n- **Done**: `sendReport` and [the list](https://x.y/z) are in\n- more"), "Done: sendReport and the list are in");
     assert_eq!(md("```\ncode\n```\n> Quoted 2 * 3, array[0], -5%"), "Quoted 2 * 3, array[0], -5%");
     assert_eq!(md("## Only a heading"), "Only a heading");
     assert_eq!(md("| Part | State |\n|---|---|\n"), "Part State");
     assert_eq!(md(&"긴 글 ".repeat(100)).chars().count(), 160);
-    let html = |body: &str| report_preview::preview("html", body);
+    let html = |body: &str| report_text::preview("html", body);
     assert_eq!(
         html("<!doctype html><html><HEAD><title>T</title><style>p{color:red}</style></HEAD><body><h1>Release</h1><!-- <p>no</p> --><p>All &lt;five&gt; parts&nbsp;are <b>done</b>.</p><script>alert(1)</script><p>Next"),
         "All <five> parts are done."
@@ -195,4 +195,52 @@ fn the_first_line_is_plain_text() {
     assert_eq!(html("<svg><text>90 MB</text></svg><table><tr><td>North</td><td>waits</td></tr><tr><td>South</td></tr></table>"), "North waits");
     assert_eq!(html("just text"), "just text");
     assert_eq!(html("<style>never closed"), "");
+}
+
+#[test]
+fn the_search_finds_every_word_where_a_person_reads_it() {
+    board();
+    let long = format!("Nothing here. {} The Invoice of R&D waits.", "word ".repeat(60));
+    for (i, (id, extra)) in [
+        ("A", json!({"title": "Weekly", "body": long})),
+        ("B", json!({"title": "Invoice import", "body": "Done.", "writer": {"name": "Codex"}})),
+        ("C", json!({"title": "Page", "format": "html", "body": "<style>.invoice{}</style><p class=\"invoice\">Nothing.</p><p>An in<b>voice</b></p>"})),
+        ("D", json!({"title": "세금", "format": "html", "body": "<h2>R&amp;D</h2><p>계산서 확인</p>"})),
+    ].into_iter().enumerate() {
+        TEST_NOW.with(|n| n.set(T0 + i as i64));
+        send(id, extra).unwrap();
+    }
+    let find = |query: &str| list(json!({"query": query}));
+    // C holds the word in its markup; a word cut by a tag is still read as one.
+    assert_eq!(ids(&find("INVOICE")), ["C", "B", "A"]);
+    assert_eq!(ids(&find("invoice codex")), ["B"]);
+    assert_eq!(ids(&find("r&d")), ["D", "A"]);
+    assert_eq!(ids(&find("계산서")), ["D"]);
+    assert!(ids(&find("class")).is_empty(), "markup is not text");
+    assert!(ids(&find("missing")).is_empty());
+    assert_eq!(ids(&find("  ")).len(), 4);
+    let found = find("invoice");
+    let excerpt = found["items"][2]["excerpt"].as_str().unwrap();
+    assert!(excerpt.starts_with("…word") && excerpt.ends_with("The Invoice of R&D waits."), "{excerpt}");
+    assert_eq!(found["items"][1]["excerpt"], Value::Null, "its row shows the word");
+    assert!(found["items"].as_array().unwrap().iter().all(|r| r.get("body").is_none()));
+    assert_eq!(found["total"], 4, "counts stay the board's");
+    let first = list(json!({"query": "invoice", "limit": 1}));
+    let second = list(json!({"query": "invoice", "limit": 2, "before": first["next"]}));
+    assert_eq!((ids(&first), ids(&second), &second["next"]), (vec!["C"], vec!["B", "A"], &Value::Null));
+    assert!(format!("{:?}", call("listReports", json!({"query": "a b c d e f g h i"})).unwrap_err()).contains("report_query_too_long"));
+}
+
+#[test]
+fn the_search_reads_past_many_reports_that_only_look_like_a_hit() {
+    board();
+    for i in 0..35 {
+        TEST_NOW.with(|n| n.set(T0 + i));
+        let body = if i % 12 == 0 { "<p>The needle</p>" } else { "<p class=needle>No</p>" };
+        send(&format!("R{i:02}"), json!({"format": "html", "body": body})).unwrap();
+    }
+    let page = list(json!({"query": "needle", "limit": 2}));
+    assert_eq!((ids(&page), page["next"].is_object()), (vec!["R24", "R12"], true));
+    let rest = list(json!({"query": "needle", "limit": 2, "before": page["next"]}));
+    assert_eq!((ids(&rest), &rest["next"]), (vec!["R00"], &Value::Null));
 }

@@ -4101,13 +4101,18 @@
       "category": "reports",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "The board's reports without their bodies, newest first, with total and unread (not read on this device). Page with before = the previous result's next.",
+      "description": "The board's reports without their bodies, newest first, with total and unread (of the whole board; not read on this device). query finds reports by title, text, sender and writer. Page with before = the previous result's next.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
         "properties": {
           "resourceId": {
             "type": "string"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Words that must all be in the report (at most 8). Each result has excerpt: where the word is, when its first line does not show it."
           },
           "before": {
             "type": "object",

@@ -10,16 +10,16 @@ const Bar = ({ width, small }: { width: string; small?: boolean }) => (
 const ROWS = ["68%", "54%", "76%", "48%", "62%", "70%"];
 const LINES = ["92%", "86%", "94%", "58%", "88%", "72%"];
 
-/** The list, not read yet. */
-export function ReportsSkeleton() {
+/** The list, not read yet; `more`: its next page, under what is shown. */
+export function ReportsSkeleton({ more }: { more?: boolean }) {
   return (
-    <div className="comp-task-reports-skeleton" role="status" aria-label="Loading reports">
-      {ROWS.map((width) => (
+    <div className="comp-task-reports-skeleton" role="status" aria-label={more ? "Loading more" : "Loading reports"}>
+      {(more ? ROWS.slice(0, 1) : ROWS).map((width) => (
         <div key={width} className="comp-task-reports__row">
           <span className="comp-task-skeleton__dot comp-task-reports__avatar" />
           <span className="comp-task-reports__from"><Bar width="64px" small /></span>
           <span className="comp-task-reports__time"><Bar width="40px" small /></span>
-          <span className="comp-task-reports__line"><Bar width={width} /></span>
+          <span className="comp-task-reports__title"><Bar width={width} /></span>
           <span className="comp-task-reports__preview"><Bar width="90%" small /></span>
         </div>
       ))}

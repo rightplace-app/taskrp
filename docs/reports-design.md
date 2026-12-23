@@ -8,7 +8,11 @@ like an email. This version is the inbox, the tool agents send with, and the ski
   open decisions only (`resourceCount`).
 - The page is an email inbox (the owner's choice for this page): the list is a column inside the page on the left, the opened
   report on the right. Up to 640 px wide it shows one of the two, with a way back.
-- A row: the sender's icon and name, the time, the title, the first line, a dot while unread.
+- A row: the sender's icon and name, the writer, the time, the title, two lines of its text, a dot while unread.
+- The list is read 30 at a time while the person scrolls. The board changes all the time while agents work: a change reads
+  the first page only, and the rest again only when that one differs (owner, 2026-12-23).
+- A search field over the list: every word must be in the title, the text or the names. The row then shows the place that was
+  found. The list column is dragged to the width the person wants, kept per board; a double click resets it.
 - An opened report: title, sender, writer when it is someone else, the full time, Mark as unread, then the body. Opening marks it
   read.
 - A report that arrives shows by itself (`lib/boardChanges`); what is being read does not move.
@@ -22,12 +26,14 @@ like an email. This version is the inbox, the tool agents send with, and the ski
 | Method | Kind | Params → result |
 |---|---|---|
 | `sendReport` | `stage:write` | `{title, body, format?, writer?, dedupeKey?}` → the report without its body, and `duplicate` |
-| `listReports` | `stage:read` | `{before?, limit?}` → `{items, next, total, unread}`, newest first, without bodies |
+| `listReports` | `stage:read` | `{query?, before?, limit?}` → `{items, next, total, unread}`, newest first, without bodies |
 | `getReport` | `stage:read` | `{id}` → the report with `body` and `readAt`; reading marks nothing |
 | `markReport` | `stage:write` | `{id, read?}` → `{id, readAt, unread}`; page only, not a tool |
 
 - `dedupeKey`: a retried call by the same sender answers with the report it already sent (`duplicate: true`). The same key with
   another title or body is refused (`report_key_used`), so a new report is never dropped in silence.
+- The search compares in SQL on the stored text, ten bodies at a time, and decides on the plain text, so markup is never a
+  hit. Letters without case and ASCII letters in either case are found; É and é are two letters. No stored index.
 - `sendReport` ends in `commit`: the activity "report "…" from …" and the open pages' re-read.
 
 ## Limits, and where they come from
@@ -60,5 +66,5 @@ clicks from it, except by message.
 - Markdown goes through `lib/commentMarkdown`, extended with nested lists and checkboxes.
 
 ## Not in this version
-Writing a report as a person, replies, archive or delete, search, slides, a link from a report to a ticket or pipeline, read
+Writing a report as a person, replies, archive or delete, slides, a link from a report to a ticket or pipeline, read
 marks shared between a person's computers.

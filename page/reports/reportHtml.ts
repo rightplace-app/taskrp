@@ -89,7 +89,7 @@ function strip(doc: Document): void {
 // `:where` weighs nothing: any rule of the report wins over these.
 const BASE = `
 :where(html){background:var(--report-background);color:var(--report-foreground);font:var(--report-size)/1.6 var(--report-font)}
-:where(body){max-width:760px;margin:0 auto;padding:4px 20px 48px;overflow-wrap:anywhere}
+:where(body){box-sizing:border-box;max-width:760px;margin:0;padding:4px 20px 48px;overflow-wrap:anywhere}
 :where(h1){font-size:1.5em}:where(h2){font-size:1.25em}:where(h3,h4,h5,h6){font-size:1.05em}
 :where(h1,h2,h3,h4,h5,h6){margin:1.4em 0 .5em;line-height:1.3}
 :where(a){color:var(--report-accent)}

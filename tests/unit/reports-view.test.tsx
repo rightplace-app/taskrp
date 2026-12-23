@@ -21,11 +21,12 @@ const markReport = vi.fn(async ({ id, read }: { id: string; read: boolean }) => 
   board = board.map((r) => (r.id === id ? { ...r, readAt: read ? 1 : null } : r));
   return {};
 });
-const listReports = vi.fn(async ({ limit, before }: { limit: number; before?: { id: string } }) => {
-  const from = before ? board.findIndex((r) => r.id === before.id) + 1 : 0;
-  const items = board.slice(from, from + limit).map(({ body: _body, ...item }) => item);
+const listReports = vi.fn(async ({ limit, before, query }: { limit: number; before?: { id: string }; query?: string }) => {
+  const found = query ? board.filter((r) => `${r.title} ${r.body}`.toLowerCase().includes(query.toLowerCase())).map((r) => ({ ...r, excerpt: r.title.includes(query) ? null : r.body })) : board;
+  const from = before ? found.findIndex((r) => r.id === before.id) + 1 : 0;
+  const items = found.slice(from, from + limit).map(({ body: _body, ...item }) => item);
   const last = items.at(-1);
-  return { items, next: last && from + limit < board.length ? { at: last.sentAt, id: last.id } : null, total: board.length, unread: board.filter((r) => r.readAt === null).length };
+  return { items, next: last && from + limit < found.length ? { at: last.sentAt, id: last.id } : null, total: board.length, unread: board.filter((r) => r.readAt === null).length };
 });
 const makeCtx = () => ({
   resourceId: "r1",
@@ -44,7 +45,8 @@ const rows = () => [...host.querySelectorAll<HTMLButtonElement>("button.comp-tas
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 10)); });
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await settle(); };
 const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text);
-const count = () => host.querySelector(".comp-task-reports__count")!.textContent;
+const unread = () => host.querySelectorAll(".comp-task-reports__dot").length;
+const markUnread = () => host.querySelector(".comp-task-reports__unread");
 
 beforeEach(async () => {
   width = 1000;
@@ -63,22 +65,22 @@ afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(
 it("lists who sent what and marks a report read when it is opened, unread again on request", async () => {
   expect(rows().map((r) => [r.dataset.rpId, r.dataset.rpType, r.dataset.rpLabel, !!r.querySelector(".comp-task-reports__dot")])).toEqual([
     ["C", "task.report", "Report C", true], ["B", "task.report", "Report B", true], ["A", "task.report", "Report A", false]]);
-  expect(rows()[0].textContent).toContain("Release work");
+  expect(rows()[0].querySelector(".comp-task-reports__from")!.textContent).toBe("Release work · by Codex");
   expect(rows()[0].textContent).toContain("First line of C");
-  expect(count()).toBe("2 unread");
+  expect(unread()).toBe(2);
   await click(rows()[0]);
   expect(markReport).toHaveBeenCalledWith({ id: "C", read: true });
-  expect(count()).toBe("1 unread");
+  expect(unread()).toBe(1);
   const head = host.querySelector(".comp-task-reports__head")!.textContent!;
   expect(head).toContain("Report C");
   expect(head).toContain("written by Codex");
   expect(host.querySelector(".comp-task-reports__body .rp-md-h2")!.textContent).toBe("Done");
   await click(host.querySelector(".comp-task-reports__body a")!);
   expect(openExternal).toHaveBeenCalledWith("https://ok.example/C");
-  await click(button("Mark as unread")!);
+  await click(markUnread()!);
   expect(markReport).toHaveBeenLastCalledWith({ id: "C", read: false });
-  expect(count()).toBe("2 unread");
-  expect(button("Mark as unread")).toBeUndefined();
+  expect(unread()).toBe(2);
+  expect(markUnread()).toBeNull();
   // A read one is not marked again.
   markReport.mockClear();
   await click(rows()[2]);
@@ -88,7 +90,7 @@ it("lists who sent what and marks a report read when it is opened, unread again 
 it("a refused mark goes back", async () => {
   markReport.mockRejectedValueOnce(new Error("no"));
   await click(rows()[0]);
-  expect(count()).toBe("2 unread");
+  expect(unread()).toBe(2);
 });
 
 it("a report that arrives shows without a reload and leaves the opened one alone", async () => {
@@ -100,13 +102,80 @@ it("a report that arrives shows without a reload and leaves the opened one alone
   expect(host.querySelector(".comp-task-reports__heading")!.textContent).toBe("Report A");
 });
 
-it("reads the next page near the end of the list, and again as far on a change", async () => {
-  board = Array.from({ length: 120 }, (_, i) => make(`R${String(i).padStart(3, "0")}`));
-  // jsdom has no layout: every page looks short, so the list reads on to its end.
-  await act(async () => { changed(); });
-  for (let i = 0; i < 6; i++) await settle();
-  expect(rows().length).toBe(120);
-  expect(new Set(rows().map((r) => r.dataset.rpId)).size).toBe(120);
+it("reads a page at a time as the person scrolls, and on a change only the first page unless it differs", async () => {
+  board = Array.from({ length: 100 }, (_, i) => make(`R${String(i).padStart(3, "0")}`));
+  // A list of 30 rows is 3000 px high in a column of 600.
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.querySelectorAll("button.comp-task-reports__row").length * 100; } });
+  try {
+    await act(async () => { changed(); });
+    await settle();
+    expect(rows().length).toBe(30);
+    expect(host.querySelector('[aria-label="Loading more"]')).not.toBeNull();
+    const list = host.querySelector(".comp-task-reports__list")!;
+    list.scrollTop = 2100;
+    await act(async () => { list.dispatchEvent(new Event("scroll")); });
+    await settle();
+    expect(rows().length).toBe(60);
+    listReports.mockClear();
+    // Agents write to the board all the time.
+    await act(async () => { await new Promise((done) => setTimeout(done, 260)); changed(); });
+    await settle();
+    expect(listReports.mock.calls.map(([p]) => p.limit)).toEqual([30]);
+    expect(rows().length).toBe(60);
+    board = [make("NEW"), ...board];
+    await act(async () => { await new Promise((done) => setTimeout(done, 260)); changed(); });
+    await settle();
+    expect(rows()[0].dataset.rpId).toBe("NEW");
+    expect(rows().length).toBe(60);
+  } finally {
+    for (const name of ["clientHeight", "scrollHeight"]) delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+  }
+});
+
+it("searches once the typing rests, marks what was found, and Escape shows the list again", async () => {
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Search reports"]')!;
+  const type = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  listReports.mockClear();
+  await type("O");
+  await type("ok.example/A");
+  await act(async () => { await new Promise((done) => setTimeout(done, 230)); });
+  await settle();
+  expect(listReports.mock.calls.map(([p]) => p.query)).toEqual(["ok.example/A"]);
+  expect(rows().map((r) => r.dataset.rpId)).toEqual(["A"]);
+  expect(rows()[0].querySelector("mark")!.textContent).toBe("ok.example/A");
+  await type("nothing like it");
+  await act(async () => { await new Promise((done) => setTimeout(done, 230)); });
+  await settle();
+  expect(host.querySelector(".comp-task-reports__empty")!.textContent).toBe("Nothing found");
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await settle(); await settle();
+  expect(field.value).toBe("");
+  expect(rows().length).toBe(3);
+});
+
+it("the list column is resized by keys and by dragging, within its limits, and reset by a double click", async () => {
+  const inbox = () => host.querySelector<HTMLElement>(".comp-task-reports__inbox")!.style.width;
+  const divider = () => document.querySelector<HTMLElement>('[role="separator"][aria-label="List width"]')!;
+  const key = (name: string) => act(async () => { divider().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })); });
+  const mouse = (target: EventTarget, type: string, clientX: number) => act(async () => { target.dispatchEvent(new MouseEvent(type, { clientX, buttons: type === "mouseup" ? 0 : 1, bubbles: true })); });
+  expect(inbox()).toBe("320px");
+  await key("ArrowRight");
+  expect(inbox()).toBe("328px");
+  await mouse(divider(), "mousedown", 328);
+  await mouse(window, "mousemove", 428);
+  expect(host.querySelector(".comp-task-reports--resizing")).not.toBeNull();
+  await mouse(window, "mouseup", 428);
+  expect(inbox()).toBe("428px");
+  await key("End");
+  expect(inbox()).toBe("680px");
+  await key("Home");
+  expect(inbox()).toBe("200px");
+  await act(async () => { divider().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  expect(inbox()).toBe("320px");
 });
 
 it("puts an HTML report into a frame without scripts of its own, and opens its links outside", async () => {

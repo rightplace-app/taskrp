@@ -2,7 +2,7 @@
 //! One row per report in the synced `reports` table (migration 012), written once and never changed;
 //! what is read is this device's own (`report_reads`).
 use super::*;
-use report_preview::preview;
+use report_text::{excerpt, plain_text, preview};
 
 /// 012: reports. Additive: older builds ignore the table. The body has its own column, so a list
 /// never reads it.
@@ -18,6 +18,10 @@ const NAME_MAX: usize = 80;
 const KEY_MAX: usize = 100;
 const LIMIT_DEFAULT: i64 = 50;
 const LIMIT_MAX: i64 = 200;
+const QUERY_MAX: usize = 200;
+const WORDS_MAX: usize = 8;
+/// Bodies the search reads at once: each may be `BODY_MAX`.
+const SEARCH_BATCH: i64 = 10;
 
 fn refuse(code: &str, message: String, details: Value) -> MethodError {
     MethodError::coded(code, message).with_details(details)
@@ -143,7 +147,67 @@ const LIST_SQL: &str = "SELECT record FROM reports \
  WHERE ?1 IS NULL OR json_extract(record,'$.sentAt') < ?1 OR (json_extract(record,'$.sentAt') = ?1 AND id < ?2) \
  ORDER BY json_extract(record,'$.sentAt') DESC, id DESC LIMIT ?3";
 
-/// `listReports {before?, limit?}` → `{items, next, total, unread}`: newest first, without bodies.
+/// The reports that hold every word of `?4` (`[word, word as HTML writes it]`), with their bodies. SQL sees
+/// the stored text, tags included: `hit` decides on the plain one.
+const SEARCH_SQL: &str = "SELECT record, body FROM (SELECT id, record, body, json_extract(record,'$.sentAt') AS at, \
+   lower(json_extract(record,'$.title') || ' ' || json_extract(record,'$.sender.name') || ' ' || coalesce(json_extract(record,'$.writer.name'),'') || ' ' || body) AS text \
+   FROM reports) \
+ WHERE (?1 IS NULL OR at < ?1 OR (at = ?1 AND id < ?2)) \
+   AND NOT EXISTS (SELECT 1 FROM json_each(?4) w WHERE instr(text, json_extract(w.value,'$[0]')) = 0 AND instr(text, json_extract(w.value,'$[1]')) = 0) \
+ ORDER BY at DESC, id DESC LIMIT ?3";
+
+/// The words of a search, in ASCII lower case as SQLite compares.
+fn words(o: &Obj) -> Result<Vec<String>, MethodError> {
+    let query = opt_str(o, "query")?.unwrap_or_default();
+    let words: Vec<String> = query.split_whitespace().map(str::to_ascii_lowercase).collect();
+    if query.chars().count() > QUERY_MAX || words.len() > WORDS_MAX {
+        return Err(refuse("report_query_too_long", format!("Search for at most {WORDS_MAX} words."), json!({ "maxWords": WORDS_MAX, "maxLength": QUERY_MAX })));
+    }
+    Ok(words)
+}
+
+/// Whether `report` holds every word in what a person reads of it. Its body becomes `excerpt`: the
+/// place of the first word that its row does not show already.
+fn hit(mut report: Value, words: &[String]) -> Option<Value> {
+    let shown = |key: &str| report[key].as_str().unwrap_or_default().to_owned();
+    let name = |key: &str| report[key]["name"].as_str().unwrap_or_default().to_owned();
+    let row = format!("{} {} {} {}", shown("title"), name("sender"), name("writer"), shown("preview")).to_ascii_lowercase();
+    let text = plain_text(&shown("format"), &shown("body"));
+    let mut found = Value::Null;
+    for word in words.iter().filter(|word| !row.contains(*word)) {
+        let part = excerpt(&text, word)?;
+        if found.is_null() {
+            found = json!(part);
+        }
+    }
+    report["excerpt"] = found;
+    report.as_object_mut()?.remove("body");
+    Some(report)
+}
+
+/// Up to `limit + 1` found reports after the cursor.
+fn search(ctx: &Ctx, words: &[String], mut before: (Value, Value), limit: i64) -> Res<Vec<Value>> {
+    let written = |word: &String| word.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let pairs = json!(words.iter().map(|word| json!([word, written(word)])).collect::<Vec<_>>()).to_string();
+    let mut items = Vec::new();
+    loop {
+        let batch: Vec<Value> = query(ctx, SEARCH_SQL, json!([before.0, before.1, SEARCH_BATCH, pairs]))?.iter().map(record).collect();
+        let Some(last) = batch.last().filter(|_| batch.len() as i64 == SEARCH_BATCH) else {
+            items.extend(batch.into_iter().filter_map(|report| hit(report, words)));
+            break;
+        };
+        before = (last["sentAt"].clone(), last["id"].clone());
+        items.extend(batch.into_iter().filter_map(|report| hit(report, words)));
+        if items.len() as i64 > limit {
+            break;
+        }
+    }
+    items.truncate(limit as usize + 1);
+    Ok(items)
+}
+
+/// `listReports {query?, before?, limit?}` → `{items, next, total, unread}`: newest first, without bodies.
+/// With `query` the ones that hold all its words, each with the `excerpt` where they are.
 /// `total` and `unread` count the whole board, so the sidebar needs one call.
 pub fn list_reports(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -159,9 +223,14 @@ pub fn list_reports(ctx: &Ctx, params: Value) -> R {
         None => LIMIT_DEFAULT,
         Some(v) => v.as_i64().filter(|n| (1..=LIMIT_MAX).contains(n)).ok_or_else(params_invalid)?,
     };
+    let words = words(&o)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
-        let mut items: Vec<Value> = query(ctx, LIST_SQL, json!([before_at, before_id, limit + 1]))?.iter().map(record).collect();
+        let mut items: Vec<Value> = if words.is_empty() {
+            query(ctx, LIST_SQL, json!([before_at, before_id, limit + 1]))?.iter().map(record).collect()
+        } else {
+            search(ctx, &words, (before_at, before_id), limit)?
+        };
         let more = items.len() as i64 > limit;
         items.truncate(limit as usize);
         let next = items.last().filter(|_| more).map_or(Value::Null, |r| json!({"at": r["sentAt"], "id": r["id"]}));
