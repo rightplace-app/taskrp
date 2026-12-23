@@ -1,7 +1,7 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Activity, Archive, Copy, Folder, Layers, MessageCircleQuestion, Play, Rows3 } from "lucide-react";
+import { Activity, Archive, ChartColumn, Copy, Folder, Layers, MessageCircleQuestion, Play, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
@@ -17,10 +17,11 @@ import { moveRows, oneAtATime, PendingChanges } from "../lib/pendingChanges";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
-import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, PIPELINES_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
+import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, openPipelines, pipelineAncestors, PIPELINES_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, useDecisionCounts } from "../decisions/decisionsApi";
+import { INSIGHTS } from "../insights/insightsApi";
 import type { GroupStore } from "./GroupStore";
 import { boardSearchEntries, SEARCH_BLOCK, searchBoard, searchTarget } from "./boardSearch";
 
@@ -35,6 +36,8 @@ export interface TaskGroups {
   feed: boolean;
   /** The Decisions view is shown instead of the tasks. */
   decisions: boolean;
+  /** The Insights view is shown instead of the tasks. */
+  insights: boolean;
   groupsState: GroupsState;
   groupStore?: GroupStore;
   /** The tasks of the selected group (a subtask follows its root). */
@@ -87,7 +90,12 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const [pipelineOpen, setPipelineOpen] = useAppletUiState<string[]>(ctx, `rp:taskPipelineOpen:${ctx.resourceId}`, []);
   // The selected sub-pipeline's parents open by themselves, until the person closes them (owner, 2026-12-22); another selection opens its own again.
   const [pipelineClosed, setPipelineClosed] = useState<string[]>([]);
-  useEffect(() => setPipelineClosed([]), [pipelines?.selected]);
+  // Picked from a closed parent's flyout, its parents stay closed.
+  const pickedInClosed = useRef<string[]>([]);
+  useEffect(() => {
+    setPipelineClosed(pickedInClosed.current);
+    pickedInClosed.current = [];
+  }, [pipelines?.selected]);
   const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
   const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
@@ -155,6 +163,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const groupItems = useMemo<RailItem[]>(() => [
     ...(openDecisions > 0 ? [decisionsItem] : []),
     { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true, ...(feedFresh ? { fresh: true } : {}) },
+    { id: INSIGHTS, label: "Insights", count: 0, noCount: true, Icon: ChartColumn, view: true },
     { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
     ...(openDecisions > 0 ? [] : [decisionsItem]),
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
@@ -170,11 +179,11 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
 
   const inGroup = useCallback((tasks: Task[]) => (
-    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED || group === DECISIONS ? ALL_TASKS : group, groupsState) as Task[]
+    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED || group === DECISIONS || group === INSIGHTS ? ALL_TASKS : group, groupsState) as Task[]
   ), [group, groupsState]);
   const groupFor = useCallback((afterId: string | null) => {
     const assigned = afterId ? groupsState.assignment[afterId] : undefined;
-    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE && group !== FEED && group !== DECISIONS ? group : undefined);
+    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE && group !== FEED && group !== DECISIONS && group !== INSIGHTS ? group : undefined);
     return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
   }, [group, groupsState]);
 
@@ -303,7 +312,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
       ...(pipelines ? { pipelines: {
         rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, closed: pipelineClosed, loading: pipelines.loading === true,
-        flat: flatPipelines,
+        flat: flatPipelines, flyout: hostFeatures?.includes("itemFlyout") === true,
         reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true,
       } } : {}),
     }),
@@ -330,7 +339,14 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         return;
       }
       // Folder rows, their menus, drops and inline edits.
-      if (pipelines && action.type === "select" && action.blockId === PIPELINES_BLOCK) { pipelines.onSelect(action.id); return; }
+      if (pipelines && action.type === "select" && action.blockId === PIPELINES_BLOCK) {
+        if (action.id !== pipelines.selected) {
+          const open = openPipelines({ rows: pipelines.rows, selected: pipelines.selected, expanded: pipelineOpen, closed: pipelineClosed });
+          pickedInClosed.current = pipelineAncestors(pipelines.rows, action.id).filter((id) => !open.has(id));
+        }
+        pipelines.onSelect(action.id);
+        return;
+      }
       if (pipelines && action.type === "expand" && action.blockId === PIPELINES_BLOCK) { setPipelineOpen(action.expanded); return; }
       if (pipelines && action.type === "toggle" && action.blockId === PIPELINES_BLOCK) {
         setPipelineClosed((closed) => action.open ? closed.filter((id) => id !== action.id) : [...closed, action.id]);
@@ -389,5 +405,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     </nav>
   );
 
-  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
+  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
 }

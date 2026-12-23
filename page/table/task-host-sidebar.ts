@@ -7,6 +7,7 @@ import { ALL_TASKS } from "./buildRows";
 import { ARCHIVE } from "./archive";
 import { FEED } from "../feed/feedApi";
 import { DECISIONS } from "../decisions/decisionsApi";
+import { INSIGHTS } from "../insights/insightsApi";
 import { groupStrings } from "./groupStrings";
 import { agoText } from "../graph/pipelineOverlay";
 
@@ -55,21 +56,24 @@ function runningTone(row: PipelineSidebarRow): SidebarItem["iconTone"] {
   return "muted";
 }
 
+/** A row with the rows of a closed parent (SidebarItem.flyout of a newer SDK). */
+export type SidebarRow = SidebarItem & { flyout?: SidebarRow[] };
+
 /** The pipeline rows as a flat list (owner, 2026-12-21): a one-line name (cut with an ellipsis), a second line with a
  *  progress bar, passed/total and the last update, a sub-pipeline indented under its parent, and the
- *  open/close chevron on the right. Needs the host features itemIndent, itemToggle, progressBar. */
-export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: ReadonlySet<string>): SidebarItem[] {
+ *  open/close chevron on the right. Needs the host features itemIndent, itemToggle, progressBar.
+ *  With `flyout` a closed parent carries its sub-pipelines, which the host lists beside the sidebar
+ *  while the pointer is on it (owner, 2026-12-22; feature itemFlyout). */
+export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: ReadonlySet<string>, flyout = false): SidebarRow[] {
   const ids = new Set(rows.map((row) => row.id));
   const childrenOf = new Map<string, PipelineSidebarRow[]>();
   for (const row of rows) {
     if (row.parentId && ids.has(row.parentId)) childrenOf.set(row.parentId, [...(childrenOf.get(row.parentId) ?? []), row]);
   }
-  const out: SidebarItem[] = [];
-  const add = (row: PipelineSidebarRow, level: number) => {
-    const children = childrenOf.get(row.id) ?? [];
+  const toRow = (row: PipelineSidebarRow): SidebarRow => {
     const running = row.state === "running";
     const meta = `${row.passedCount}/${row.stepCount}`;
-    out.push({
+    return {
       id: row.id,
       label: row.title,
       icon: PIPELINE_ICON[row.state] ?? "Workflow",
@@ -80,9 +84,21 @@ export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: R
       ...(running && typeof row.quietSec === "number" ? { trailing: agoText(row.quietSec) } : {}),
       ...(running && !row.problem && (row.quietSec ?? 0) < 600 ? { shimmer: true } : {}),
       progress: { value: row.passedCount, max: Math.max(1, row.stepCount), style: "bar" },
+      ...(row.state === "paused" || row.state === "canceled" ? { muted: true } : {}),
+    };
+  };
+  const inFlyout = (row: PipelineSidebarRow): SidebarRow => {
+    const children = childrenOf.get(row.id) ?? [];
+    return { ...toRow(row), ...(children.length > 0 ? { flyout: children.map(inFlyout) } : {}) };
+  };
+  const out: SidebarRow[] = [];
+  const add = (row: PipelineSidebarRow, level: number) => {
+    const children = childrenOf.get(row.id) ?? [];
+    out.push({
+      ...toRow(row),
       ...(level > 0 ? { indent: Math.min(level, 4) } : {}),
       ...(children.length > 0 ? { toggle: open.has(row.id) ? "open" as const : "closed" as const } : {}),
-      ...(row.state === "paused" || row.state === "canceled" ? { muted: true } : {}),
+      ...(flyout && children.length > 0 && !open.has(row.id) ? { flyout: children.map(inFlyout) } : {}),
     });
     if (open.has(row.id)) for (const child of children) add(child, level + 1);
   };
@@ -105,6 +121,11 @@ export function pipelineSidebarPlain(rows: readonly PipelineSidebarRow[]): Sideb
   };
   for (const row of rows) if (!row.parentId || !ids.has(row.parentId)) add(row, 0);
   return out;
+}
+
+/** The parents drawn open: the ones the person opened and those above the selected one, except what they closed. */
+export function openPipelines(p: { rows: readonly PipelineSidebarRow[]; selected: string | null; expanded?: readonly string[]; closed?: readonly string[] }): Set<string> {
+  return new Set([...(p.expanded ?? []), ...pipelineAncestors(p.rows, p.selected)].filter((id) => !p.closed?.includes(id)));
 }
 
 /** The ids above a pipeline, nearest first (to open the tree down to it). */
@@ -141,7 +162,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 }
 
 export interface GroupSidebarInput {
-  /** "Decisions", "Feed", "All tasks" and "Archive" first, then the default group and the user's groups. */
+  /** "Decisions", "Feed", "Insights", "All tasks" and "Archive" first, then the default group and the user's groups. */
   items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
@@ -164,10 +185,11 @@ export interface GroupSidebarInput {
     /** The parent pipelines shown open. */ expanded?: readonly string[];
     /** Parents the person closed over the selected sub-pipeline: they stay closed. */ closed?: readonly string[];
     /** The host draws the flat two-line rows (pipelineSidebarRows); else the tree. */ flat?: boolean;
+    /** The host lists a closed parent's rows beside the sidebar on hover (sidebarFeatures "itemFlyout"). */ flyout?: boolean;
     /** Not read yet: skeleton rows, not the empty text. */ loading?: boolean };
 }
 
-const isView = (id: string) => id === DECISIONS || id === FEED || id === ALL_TASKS || id === ARCHIVE;
+const isView = (id: string) => id === DECISIONS || id === FEED || id === INSIGHTS || id === ALL_TASKS || id === ARCHIVE;
 /** The group's ring: done (green), review (yellow) and in progress (blue) arcs clockwise from the
  *  top; `value` is the done count for a host that draws one arc. An empty group is an empty ring. */
 function ringOf(item: GroupSidebarInput["items"][number]) {
@@ -191,6 +213,8 @@ const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarCont
     // The Feed is a stream, not a set of tasks: no count.
     // The Core's unread dot (sidebarFeatures itemUnread); an older host ignores it.
     if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { unread: true } : {}) };
+    // Insights: its numbers are on its page.
+    if (item.id === INSIGHTS) return { id: item.id, label: item.label, icon: "ChartColumn" };
     // Decisions: the open count, none when nothing waits for an answer.
     if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { count: item.count } : item.note ? { trailing: item.note } : {}) };
     return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
@@ -225,7 +249,13 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
     return { ...rest, badges: [{ text: "•", tone: "blue", title: "New since you last looked" }] };
   };
   const titles = new Map(pipelines?.rows.map((row) => [row.id, row.title]));
-  const withContext = (rows: SidebarItem[]) => (contexts ? rows.map((row) => ({ ...row, context: contexts.pipeline(row.id, titles.get(row.id) ?? row.label) })) : rows);
+  const withContext = (rows: SidebarRow[]): SidebarRow[] => (contexts ? rows.map((row) => ({
+    ...row, context: contexts.pipeline(row.id, titles.get(row.id) ?? row.label), ...(row.flyout ? { flyout: withContext(row.flyout) } : {}),
+  })) : rows);
+  const flatRows = pipelines?.flat ? pipelineSidebarRows(pipelines.rows, openPipelines(pipelines), pipelines.flyout) : [];
+  // In a closed parent the selected one does not show: the nearest one above that does is marked too.
+  const shownAbove = pipelines?.selected && !flatRows.some((row) => row.id === pipelines.selected)
+    ? pipelineAncestors(pipelines.rows, pipelines.selected).find((id) => flatRows.some((row) => row.id === id)) : undefined;
   const editing = renamingId ? { blockId: GROUPS_BLOCK, kind: "rename" as const, id: renamingId } : folders?.editing;
   return {
     ...(search ? { toolbar: { search: { placeholder: "Search tickets, pipelines, groups", ...search } } } : {}),
@@ -247,8 +277,8 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         content: pipelines.flat ? {
           type: "list" as const,
           id: PIPELINES_BLOCK,
-          items: withContext(pipelineSidebarRows(pipelines.rows, new Set([...(pipelines.expanded ?? []), ...pipelineAncestors(pipelines.rows, pipelines.selected)].filter((id) => !pipelines.closed?.includes(id))))),
-          selected: pipelines.selected ? [pipelines.selected] : [],
+          items: withContext(flatRows),
+          selected: pipelines.selected ? [pipelines.selected, ...(shownAbove ? [shownAbove] : [])] : [],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         } : {
           // A host without the two-line rows: a plain list (no tree, so no chevron space on the

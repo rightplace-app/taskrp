@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ALL_TASKS } from "../../page/table/buildRows";
 import { DECISIONS } from "../../page/decisions/decisionsApi";
 import { FEED } from "../../page/feed/feedApi";
-import { buildGroupSidebarModel, GROUPS_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow } from "../../page/table/task-host-sidebar";
+import { buildGroupSidebarModel, GROUPS_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow, type SidebarRow } from "../../page/table/task-host-sidebar";
 
 const items = [
   { id: ALL_TASKS, label: "All tasks", count: 3 },
@@ -21,6 +21,19 @@ describe("buildGroupSidebarModel", () => {
     };
     expect(shown([])).toEqual([["p", "open"], ["c", undefined]]);
     expect(shown(["p"])).toEqual([["p", "closed"]]);
+  });
+
+  it("a closed parent carries its sub-pipelines for the hover list and is marked for the selected one in it", () => {
+    const row = (id: string, parentId: string | null) => ({ id, title: id, state: "draft", passedCount: 0, stepCount: 2, parentId }) as unknown as PipelineSidebarRow;
+    const block = (flyout: boolean) => {
+      const model = buildGroupSidebarModel({ items, selected: "", canAdd: false, renamingId: null, error: null,
+        pipelines: { rows: [row("p", null), row("c", "p"), row("d", "c")], selected: "c", canAdd: false, flat: true, closed: ["p"], flyout } });
+      return (model.body.find((entry) => entry.type === "section" && entry.id === "task-pipelines-section") as { content: { selected: string[]; items: SidebarRow[] } }).content;
+    };
+    expect(block(true).selected).toEqual(["c", "p"]);
+    const [parent] = block(true).items;
+    expect(parent.flyout?.map((item) => [item.id, item.indent, item.toggle, item.flyout?.map((deeper) => deeper.id)])).toEqual([["c", undefined, undefined, ["d"]]]);
+    expect(block(false).items[0]).not.toHaveProperty("flyout");
   });
 
   it("open decisions are the number that stands out, plain text on an older host, and nothing at 0", () => {
