@@ -512,6 +512,10 @@ fn a_sub_pipeline_runs_inside_its_parent_step() {
     let parent = pipeline_call("getPipeline", json!({"pipelineId":"p1"}));
     assert_eq!(parent["steps"][1]["sub"]["pipelineId"], "s1");
     assert_eq!((parent["steps"][1]["sub"]["passed"].as_i64(), parent["steps"][1]["sub"]["total"].as_i64()), (Some(0), Some(2)));
+    // Several at once are the same as one by one, in the order asked, without one that is gone.
+    let both = pipeline_call("getPipelines", json!({"pipelineIds":["s1","gone","p1"]}));
+    assert_eq!(both, json!([pipeline_call("getPipeline", json!({"pipelineId":"s1"})), parent]));
+    assert_eq!(pipeline_call("getPipelines", json!({"pipelineIds":[]})), json!([]));
     let listed = pipeline_call("listPipelines", json!({}));
     let row = listed.as_array().unwrap().iter().find(|p| p["id"] == "s1").unwrap().clone();
     assert_eq!((row["depth"].as_i64(), row["parent_step_id"].as_str()), (Some(2), Some("b")));

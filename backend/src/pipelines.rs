@@ -184,8 +184,12 @@ fn status_log(ctx: &Ctx, board: &Value, task: &str, status: &str, outcome: Optio
 
 /// The pipeline with its steps (derived states) and its latest events.
 fn shape(ctx: &Ctx, board: &Value, id: &str) -> Res<Value> {
+    shape_ready(ctx, &relations::readiness(&board["tasks"], &load_relations(ctx)?), id)
+}
+
+/// `shape` with the board's readiness, which is the same for every pipeline.
+fn shape_ready(ctx: &Ctx, ready: &serde_json::Map<String, Value>, id: &str) -> Res<Value> {
     let mut p = pipeline_row(ctx, id)?;
-    let ready = relations::readiness(&board["tasks"], &load_relations(ctx)?);
     let now = now_sec();
     // A running step with an open decision waits for the person (never stalled meanwhile).
     let waiting = crate::decisions::open_by_step(ctx, id)?;
@@ -697,6 +701,26 @@ pub fn get_pipeline(ctx: &Ctx, params: Value) -> R {
     let id = req_str(&o, "pipelineId")?;
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |_, board| shape(ctx, &board, &id))?)
+}
+
+/// Several in full with one read of the board; one that is gone is left out. The page follows every
+/// pipeline: one call each kept the board locked for seconds after every change.
+pub fn get_pipelines(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = ids_param(&o, "pipelineIds")?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(with_bound_stage(ctx, &rid, |_, board| {
+        let ready = relations::readiness(&board["tasks"], &load_relations(ctx)?);
+        let mut out = Vec::new();
+        for id in &ids {
+            if query(ctx, "SELECT id FROM pipelines WHERE id=?", json!([id]))?.is_empty() {
+                continue;
+            }
+            out.push(shape_ready(ctx, &ready, id)?);
+        }
+        Ok(Value::Array(out))
+    })?)
 }
 
 /// What to do now: the running step, else the first pending step whose ticket is ready.

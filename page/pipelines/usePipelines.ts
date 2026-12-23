@@ -61,16 +61,20 @@ export function usePipelines(): PipelinesState {
       setList(moves.over(rows));
       setLoaded(true);
       const wanted = rows.filter((row) => row.state !== "canceled" || row.id === selectedRef.current);
-      const full = await Promise.all(wanted.map(async (row) => {
-        const key = JSON.stringify(row);
-        const kept = finished.current.get(row.id);
-        if (kept?.row === key) return kept.full;
-        const pipeline = await api.getPipeline(row.id);
-        if (row.state === "done") finished.current.set(row.id, { row: key, full: pipeline });
+      const keys = new Map(wanted.map((row) => [row.id, JSON.stringify(row)]));
+      const kept = (id: string) => { const was = finished.current.get(id); return was?.row === keys.get(id) ? was?.full : undefined; };
+      // One call for all of them: each call reads the whole board and holds its lock.
+      const missing = wanted.filter((row) => !kept(row.id)).map((row) => row.id);
+      const fetched = new Map((missing.length > 0 ? await api.getPipelines(missing) : []).map((pipeline) => [pipeline.id, pipeline]));
+      const full = new Map<string, Pipeline>();
+      for (const row of wanted) {
+        const pipeline = kept(row.id) ?? fetched.get(row.id);
+        if (!pipeline) continue;
+        full.set(row.id, pipeline);
+        if (row.state === "done") finished.current.set(row.id, { row: keys.get(row.id)!, full: pipeline });
         else finished.current.delete(row.id);
-        return pipeline;
-      }));
-      setDetails(new Map(full.map((pipeline) => [pipeline.id, pipeline])));
+      }
+      setDetails(full);
       setError(null);
     } catch (cause) {
       setError(String(cause));

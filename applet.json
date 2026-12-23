@@ -4541,6 +4541,39 @@
       ]
     },
     {
+      "name": "@rightplace/task.getPipelines",
+      "category": "pipelines",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Several pipelines in full at once, as getPipeline gives one; one that is gone is left out.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pipelineIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "pipelineIds"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
       "name": "@rightplace/task.nextStep",
       "category": "pipelines",
       "permission": "stage:read",
