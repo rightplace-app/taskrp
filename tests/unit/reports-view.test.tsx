@@ -15,12 +15,13 @@ const make = (id: string, more: Partial<Report> = {}): Report => ({
   sender: { kind: "agent", name: "Release work", agent: { product: "claude-code" } }, writer: null, sentAt: Date.now() - 60_000, readAt: null, ...more,
 });
 
-let board: Report[], changed: () => void, root: Root, host: HTMLDivElement, width: number, resized: () => void;
+let board: Report[], changed: () => void, root: Root, host: HTMLDivElement, width: number, resized: () => void, ctx: ReturnType<typeof makeCtx>;
 const openExternal = vi.fn();
-const markReport = vi.fn(async ({ id }: { id: string }) => {
+const readOn = async ({ id }: { id: string }) => {
   board = board.map((r) => (r.id === id ? { ...r, readAt: 1 } : r));
   return {};
-});
+};
+const markReport = vi.fn(readOn);
 const listReports = vi.fn(async ({ limit, before, query }: { limit: number; before?: { id: string }; query?: string }) => {
   const found = query ? board.filter((r) => `${r.title} ${r.body}`.toLowerCase().includes(query.toLowerCase())).map((r) => ({ ...r, excerpt: r.title.includes(query) ? null : r.body })) : board;
   const from = before ? found.findIndex((r) => r.id === before.id) + 1 : 0;
@@ -56,7 +57,8 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root.render(<ReportsView ctx={makeCtx()} resourceId="r1" />); });
+  ctx = makeCtx();
+  await act(async () => { root.render(<ReportsView ctx={ctx} resourceId="r1" />); });
   await settle();
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth; });
@@ -82,6 +84,31 @@ it("lists who sent what and marks a report read when it is opened", async () => 
   markReport.mockClear();
   await click(rows()[2]);
   expect(markReport).not.toHaveBeenCalled();
+});
+
+it("the report the page opens with is marked read without a click, once also when that is refused", async () => {
+  const remount = async () => {
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+    await act(async () => { root.render(<ReportsView ctx={ctx} resourceId="r1" />); });
+    await settle();
+  };
+  await click(rows()[0]);
+  board = board.map((r) => ({ ...r, readAt: null }));
+  markReport.mockClear();
+  await remount();
+  expect(host.querySelector(".comp-task-reports__heading")!.textContent).toBe("Report C");
+  expect(markReport.mock.calls).toEqual([[{ id: "C" }]]);
+  expect(rows().map((r) => !!r.querySelector(".comp-task-reports__dot"))).toEqual([false, true, true]);
+
+  board = board.map((r) => ({ ...r, readAt: null }));
+  markReport.mockClear();
+  markReport.mockRejectedValue(new Error("no"));
+  await remount();
+  await settle();
+  expect(markReport).toHaveBeenCalledTimes(1);
+  expect(unread()).toBe(3);
+  markReport.mockImplementation(readOn);
 });
 
 it("a refused mark goes back", async () => {

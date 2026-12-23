@@ -1,6 +1,6 @@
 /* The pipeline panel below the board views: header and the lane of steps (plan W6, W6b). */
-.comp-task-pipeline { display: flex; flex-direction: column; flex: none; max-height: 45%; border-top: 1px solid var(--border); background: var(--background); }
-.comp-task-pipeline__head { display: flex; align-items: center; gap: 8px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); }
+.comp-task-pipeline { display: flex; flex-direction: column; flex: none; max-height: 45%; border-top: 0.5px solid var(--header-border, var(--border)); background: var(--background); }
+.comp-task-pipeline__head { display: flex; align-items: center; gap: 8px; flex: none; padding: 0 8px 0 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
 .comp-task-pipeline__title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-pipeline__state, .comp-task-pipeline__summary { color: var(--muted-foreground); white-space: nowrap; }
 .comp-task-pipeline__spacer { flex: 1; }

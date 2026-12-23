@@ -14,7 +14,9 @@ like an email. This version is the inbox, the tool agents send with, and the ski
 - A search field over the list: every word must be in the title, the text or the names. The row then shows the place that was
   found. The list column is dragged to the width the person wants, kept per board; a double click resets it.
 - An opened report: title, sender, writer when it is someone else, the full time, then the body; no bar over it (owner, 2026-12-23). Opening marks it
-  read.
+  read, and so does the page when it opens with the report that was open last (owner, 2026-12-23).
+- Lines between parts of the page are the app's divider (`--header-border`, 0.5 px, as in every bar); a table, a quote and a
+  rule inside a report are `--border`, as in Docs.
 - A report that arrives shows by itself (`lib/boardChanges`); what is being read does not move.
 
 ## Sender and writer

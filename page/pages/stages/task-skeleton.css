@@ -23,7 +23,7 @@
   .comp-task-skeleton__bar, .comp-task-skeleton__dot, .comp-task-skeleton__box { animation: none; }
 }
 
-.comp-task-skeleton__toolbar { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+.comp-task-skeleton__toolbar { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
 
 /* Table */
 .comp-task-skeleton__table { flex: 1; min-height: 0; margin-top: 12px; border-top: 1px solid var(--border); }

@@ -14,7 +14,7 @@
   --insights-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
   position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0;
 }
-.comp-task-insights__toolbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.comp-task-insights__toolbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
 .comp-task-insights__scroll { flex: 1; min-height: 0; overflow: auto; background: var(--background); }
 .comp-task-insights__page { max-width: 860px; margin: 0 auto; padding: 24px 24px 72px; }
 .comp-task-insights__error, .comp-task-insights__empty { padding: 12px; color: var(--muted-foreground); }

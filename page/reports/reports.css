@@ -1,15 +1,16 @@
 /* The Reports view (docs/reports-design.md): an inbox, and the opened report beside it. Default text
    size (rule 10), opacity >= 0.7 (rule 11), no transitions (rule 12), no monospace (rule 13).
-   The narrow layout is a class, not a container query (decisions.css says why). */
+   The narrow layout is a class, not a container query (decisions.css says why). A line between two
+   parts of the page is the app's own divider (--header-border), a box's edge is --border. */
 .comp-task-reports { position: absolute; inset: 0; display: flex; min-width: 0; background: var(--background); }
-.comp-task-reports__inbox { position: relative; display: flex; flex-direction: column; flex: none; min-height: 0; border-right: 1px solid var(--border); }
+.comp-task-reports__inbox { position: relative; display: flex; flex-direction: column; flex: none; min-height: 0; border-right: 0.5px solid var(--header-border, var(--border)); }
 .comp-task-reports--narrow .comp-task-reports__inbox { flex: 1; border-right: 0; }
 .comp-task-reports__reader { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 /* The report's frame would take the pointer while the column is dragged over it. */
 .comp-task-reports--resizing { user-select: none; }
 .comp-task-reports--resizing .comp-task-reports__frame { pointer-events: none; }
 .comp-task-reports__divider:focus-visible { outline: none; background: color-mix(in srgb, var(--foreground) 10%, transparent); }
-.comp-task-reports__toolbar { display: flex; flex: none; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.comp-task-reports__toolbar { display: flex; flex: none; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); white-space: nowrap; }
 .comp-task-reports__inbox .comp-task-reports__toolbar { padding: 0 8px; }
 .comp-task-reports__search { flex: 1; min-width: 0; }
 /* Part of the bar, not a box in it. */
@@ -52,7 +53,7 @@
 .comp-task-reports__sent { margin-left: auto; }
 .comp-task-reports__body { padding-bottom: 48px; line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
 .comp-task-reports__plain { padding-bottom: 48px; font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-.comp-task-reports__frame { flex: 1; width: 100%; min-height: 0; border: 0; border-top: 1px solid var(--border); }
+.comp-task-reports__frame { flex: 1; width: 100%; min-height: 0; border: 0; border-top: 0.5px solid var(--header-border, var(--border)); }
 
 /* A formal report reads as a document: more air than a comment has. */
 .comp-task-reports__body .rp-md-h { margin: 1.4em 0 0.5em; }

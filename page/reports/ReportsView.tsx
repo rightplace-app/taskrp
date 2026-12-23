@@ -63,10 +63,7 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
     event.preventDefault();
     saveWidth(Math.min(max, Math.max(LIST_MIN_PX, next)));
   };
-  const open = useCallback((report: ReportItem) => {
-    setOpenId(report.id);
-    if (report.readAt === null) reports.markRead(report.id);
-  }, [setOpenId, reports.markRead]);
+  const open = useCallback((report: ReportItem) => setOpenId(report.id), [setOpenId]);
 
   return (
     <div ref={root} className={`comp-task-reports${narrow ? " comp-task-reports--narrow" : ""}${isResizing ? " comp-task-reports--resizing" : ""}`} data-rp-type="task.reports">
@@ -86,7 +83,7 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
       )}
       {!(narrow && !openId) && (
         <Reader key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={reports.items.find((r) => r.id === openId)} hint={reports.total > 0}
-          onBack={narrow ? () => setOpenId(null) : undefined} />
+          onShown={reports.markRead} onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
     </div>
   );
@@ -181,12 +178,23 @@ interface ReaderProps {
   item: ReportItem | undefined;
   /** There is something to pick. */
   hint: boolean;
+  /** An unread report is on the page. */
+  onShown(id: string): void;
   /** In a narrow pane: to the list. */
   onBack?: () => void;
 }
 
-function Reader({ ctx, resourceId, id, item, hint, onBack }: ReaderProps) {
+function Reader({ ctx, resourceId, id, item, hint, onShown, onBack }: ReaderProps) {
   const { report, error } = useReport(ctx, resourceId, id);
+  // Being shown is what marks it, not the click: the page also opens with the report that was open
+  // last. Once per showing, or a refused mark would be tried without end.
+  const marked = useRef(false);
+  const unread = (item ?? report)?.readAt === null;
+  useEffect(() => {
+    if (!id || !unread || marked.current) return;
+    marked.current = true;
+    onShown(id);
+  }, [id, unread, onShown]);
   const openLink = useCallback((url: string) => {
     void Promise.resolve((ctx as { sdk?: { openExternal?(url: string): unknown } }).sdk?.openExternal?.(url)).catch(() => {});
   }, [ctx]);
