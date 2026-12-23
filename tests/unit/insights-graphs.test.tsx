@@ -80,6 +80,22 @@ it("Graphs reads the chosen range and opens what is clicked", async () => {
   expect(open.onOpenDecision).toHaveBeenCalledWith("d1");
 });
 
+it("a narrow pane puts names first", async () => {
+  expect(host.querySelector(".comp-task-insights--narrow")).toBeNull();
+  let resized = () => {};
+  vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(304);
+  const small = document.createElement("div"), r = createRoot(small);
+  await act(async () => { r.render(<InsightsView ctx={{ resourceId: "r2", methods: {} }} resourceId="r2" {...open} />); });
+  expect(small.querySelector(".comp-task-insights--narrow")).not.toBeNull();
+  width.mockReturnValue(900);
+  await act(async () => { resized(); });
+  expect(small.querySelector(".comp-task-insights--narrow")).toBeNull();
+  await act(async () => { r.unmount(); });
+  width.mockRestore();
+  vi.unstubAllGlobals();
+});
+
 it("hovering says the numbers", async () => {
   const cell = host.querySelectorAll(".comp-task-insights__cell")[9];
   await act(async () => { cell.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });

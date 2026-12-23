@@ -110,3 +110,19 @@ button.comp-task-insights__name:hover .comp-task-insights__name-text { text-deco
 .comp-task-insights__cell { height: 22px; border-radius: 3px; }
 .comp-task-insights__hour { white-space: nowrap; overflow: visible; width: 0; }
 .comp-task-insights__tip { position: fixed; z-index: 20; max-width: 320px; padding: 6px 10px; border-radius: 7px; background: var(--foreground); color: var(--background); white-space: pre-line; pointer-events: none; }
+
+/* A narrow pane: the name comes first. A group's bar goes under its name; a row leaves out the step or group. */
+.comp-task-insights--narrow .comp-task-insights__page { padding: 14px 8px 48px; }
+.comp-task-insights--narrow .comp-task-insights__figure { padding: 4px 6px 10px; }
+.comp-task-insights--narrow .comp-task-insights__value { min-height: 32px; font-size: 26px; line-height: 32px; }
+.comp-task-insights--narrow .comp-task-insights__row-line { gap: 8px; padding: 6px; }
+.comp-task-insights--narrow .comp-task-insights__lead { width: auto; }
+.comp-task-insights--narrow .comp-task-insights__title { flex: 1 1 0; }
+.comp-task-insights--narrow .comp-task-insights__detail { display: none; }
+.comp-task-insights--narrow .comp-task-insights__report { padding: 0 6px 10px; }
+.comp-task-insights--narrow .comp-task-insights__heading { margin: 0 6px 8px; }
+.comp-task-insights--narrow .comp-task-insights__graph .comp-task-insights__heading { margin: 0 0 8px; }
+.comp-task-insights--narrow .comp-task-insights__legend { margin-left: 0; }
+.comp-task-insights--narrow .comp-task-insights__reason { grid-template-columns: 116px minmax(0, 1fr); gap: 8px; padding: 5px 6px; }
+.comp-task-insights--narrow .comp-task-insights__group { grid-template-columns: minmax(0, 1fr) auto 34px 34px; gap: 3px 8px; padding: 5px 6px; }
+.comp-task-insights--narrow .comp-task-insights__group > :nth-child(2) { grid-area: 2 / 1 / auto / -1; }

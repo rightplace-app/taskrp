@@ -1,7 +1,7 @@
 // The Insights view (docs/insights-design.md): four
 // numbers that open their list, what running pipelines wait for, how each group moves and whether the
 // pile shrinks. Little text; a click shows more.
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
@@ -25,6 +25,8 @@ export interface InsightsViewProps {
 /** Rows shown before "N more". */
 const SHOWN = 7;
 const BAR_PX = 118;
+/** Up to this wide, names come first (insights.css, `--narrow`): a class, not a container query (decisions.css says why). */
+const NARROW_PX = 520;
 
 type Page = "now" | "graphs";
 const PAGES: { value: Page; label: string }[] = [{ value: "now", label: "Now" }, { value: "graphs", label: "Graphs" }];
@@ -36,8 +38,19 @@ export function InsightsView(props: InsightsViewProps) {
   const [savedRange, setRange] = useAppletUiState<HistoryRange>(ctx as never, `rp:taskInsightsRange:${resourceId ?? ""}`, "week");
   const page = savedPage === "graphs" ? "graphs" : "now";
   const range = RANGES.some((r) => r.value === savedRange) ? savedRange : "week";
+  const root = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => { if (el.clientWidth > 0) setNarrow(el.clientWidth <= NARROW_PX); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="comp-task-insights" data-rp-type="task.insights">
+    <div ref={root} className={`comp-task-insights${narrow ? " comp-task-insights--narrow" : ""}`} data-rp-type="task.insights">
       <div className="comp-task-insights__toolbar" style={{ height: "var(--toolbar-height)" }}>
         <SegmentedToggle<Page> value={page} onChange={setPage} options={PAGES} />
         {page === "graphs" && <SegmentedToggle<HistoryRange> value={range} onChange={setRange} options={RANGES} />}
