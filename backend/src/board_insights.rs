@@ -5,7 +5,7 @@ use super::*;
 use crate::relations::{self, finished};
 use std::collections::{HashMap, HashSet};
 
-const DAY: i64 = 86_400_000;
+pub const DAY: i64 = 86_400_000;
 /// The days of the new and done chart, today included.
 const DAYS_SHOWN: i64 = 14;
 const LIMIT_DEFAULT: usize = 5;
@@ -46,7 +46,7 @@ pub fn clear_waits(pipeline: &str) -> Value {
 }
 
 /// `YYYY-MM-DD` of a day number counted from 1970-01-01 (Hinnant's civil-from-days).
-fn date_of(day: i64) -> String {
+pub fn date_of(day: i64) -> String {
     let z = day + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -71,16 +71,16 @@ fn reach(succ: &HashMap<String, Vec<String>>, from: &str) -> usize {
     seen.len() - 1
 }
 
-struct Ticket {
-    id: String,
+pub struct Ticket {
+    pub id: String,
     number: Value,
     title: String,
-    status: String,
-    group: String,
-    archived: bool,
+    pub status: String,
+    pub group: String,
+    pub archived: bool,
     /// Milliseconds.
-    created: i64,
-    done: Option<i64>,
+    pub created: i64,
+    pub done: Option<i64>,
     /// When it left the open tickets: done, canceled or archived.
     closed: Option<i64>,
     /// The last sign of life of the ticket or of any of its subtasks.
@@ -109,7 +109,7 @@ fn tree(rows: &[Value], children: &HashMap<&str, Vec<&Value>>, parent: Option<&s
     )
 }
 
-fn load_tickets(ctx: &Ctx, rows: &[Value], groups: &[(String, String)]) -> Res<Vec<Ticket>> {
+pub fn load_tickets(ctx: &Ctx, rows: &[Value], groups: &[(String, String)]) -> Res<Vec<Ticket>> {
     let status_at = |label: &str| {
         times(
             ctx,

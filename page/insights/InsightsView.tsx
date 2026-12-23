@@ -3,9 +3,11 @@
 // pile shrinks. Little text; a click shows more.
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { agoText } from "../graph/pipelineOverlay";
-import { useInsights, type InsightGroup, type Insights, type WaitReason } from "./insightsApi";
+import { useInsights, useInsightsHistory, type HistoryRange, type InsightGroup, type Insights, type WaitReason } from "./insightsApi";
+import { InsightsGraphs } from "./InsightsGraphs";
 import { dayLabel, hasReasons, insightRows, reasonRows, splitGroups, TABS, WAIT_LABELS, type InsightRow, type InsightTab } from "./insightsRows";
 import { InsightsSkeleton } from "./InsightsSkeleton";
 import "./insights.css";
@@ -24,19 +26,43 @@ export interface InsightsViewProps {
 const SHOWN = 7;
 const BAR_PX = 118;
 
-export function InsightsView({ ctx, resourceId, ...open }: InsightsViewProps) {
-  const { data, error } = useInsights(ctx, resourceId);
+type Page = "now" | "graphs";
+const PAGES: { value: Page; label: string }[] = [{ value: "now", label: "Now" }, { value: "graphs", label: "Graphs" }];
+const RANGES: { value: HistoryRange; label: string }[] = [{ value: "day", label: "24 hours" }, { value: "week", label: "7 days" }, { value: "all", label: "All" }];
+
+export function InsightsView(props: InsightsViewProps) {
+  const { ctx, resourceId } = props;
+  const [savedPage, setPage] = useAppletUiState<Page>(ctx as never, `rp:taskInsightsPage:${resourceId ?? ""}`, "now");
+  const [savedRange, setRange] = useAppletUiState<HistoryRange>(ctx as never, `rp:taskInsightsRange:${resourceId ?? ""}`, "week");
+  const page = savedPage === "graphs" ? "graphs" : "now";
+  const range = RANGES.some((r) => r.value === savedRange) ? savedRange : "week";
   return (
     <div className="comp-task-insights" data-rp-type="task.insights">
+      <div className="comp-task-insights__toolbar" style={{ height: "var(--toolbar-height)" }}>
+        <SegmentedToggle<Page> value={page} onChange={setPage} options={PAGES} />
+        {page === "graphs" && <SegmentedToggle<HistoryRange> value={range} onChange={setRange} options={RANGES} />}
+      </div>
       <div className="comp-task-insights__scroll">
-        <div className="comp-task-insights__page">
-          {data ? <InsightsBody ctx={ctx} resourceId={resourceId} data={data} {...open} />
-            : error ? <div className="comp-task-insights__error" role="alert">Insights could not be read.</div>
-            : <InsightsSkeleton />}
+        <div className={`comp-task-insights__page${page === "graphs" ? " comp-task-insights__page--graphs" : ""}`}>
+          {page === "graphs" ? <Graphs {...props} range={range} /> : <Now {...props} />}
         </div>
       </div>
     </div>
   );
+}
+
+const Unread = ({ error }: { error: unknown }) => (error
+  ? <div className="comp-task-insights__error" role="alert">Insights could not be read.</div>
+  : <InsightsSkeleton />);
+
+function Now(props: InsightsViewProps) {
+  const { data, error } = useInsights(props.ctx, props.resourceId);
+  return data ? <InsightsBody {...props} data={data} /> : <Unread error={error} />;
+}
+
+function Graphs({ ctx, resourceId, range, onOpenPipeline, onOpenDecision, onOpenGroup }: InsightsViewProps & { range: HistoryRange }) {
+  const { data, error } = useInsightsHistory(ctx, resourceId, range);
+  return data ? <InsightsGraphs data={data} onOpenPipeline={onOpenPipeline} onOpenDecision={onOpenDecision} onOpenGroup={onOpenGroup} /> : <Unread error={error} />;
 }
 
 function InsightsBody({ ctx, resourceId, data, ticketPrefix, onOpenTicket, onOpenPipeline, onOpenDecision, onOpenGroup }: InsightsViewProps & { data: Insights }) {

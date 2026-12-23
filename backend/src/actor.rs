@@ -8,10 +8,23 @@ use super::*;
 pub fn of(o: &Obj) -> Result<Value, MethodError> {
     let name = opt_str(o, "author")?.filter(|a| !a.is_empty());
     let kind = opt_enum(o, "authorKind", &["user", "agent"])?;
-    Ok(json!({
+    let mut actor = json!({
         "kind": kind.unwrap_or_else(|| "agent".into()),
         "name": name.unwrap_or_else(|| "Agent".into()),
-    }))
+    });
+    if actor["kind"] == "agent" {
+        with_agent(&mut actor);
+    }
+    Ok(actor)
+}
+
+/// Adds which program Core says is calling, `agent: {product}` ("claude-code", "codex", ...): Insights
+/// counts work by it (owner, 2026-12-23: by kind of agent, not by conversation). The shown name stays
+/// what the caller passed. Nothing for a person, or when Core names no agent.
+pub fn with_agent(record: &mut Value) {
+    if let Some(agent) = rp_applet_guest::caller().filter(|c| c.kind == "agent").and_then(|c| c.agent) {
+        record["agent"] = json!({"product": agent.product});
+    }
 }
 
 #[cfg(not(test))]

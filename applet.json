@@ -3992,6 +3992,26 @@
       "tags": ["kind:getter", "safety:read-only"]
     },
     {
+      "name": "@rightplace/task.insightsHistory",
+      "category": "activity",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The board's Insights over time, as the Graphs tab shows them. range: day, week (default) or all. points (times) with total and done tickets at each; race (done per group since the start of the range); groups, agents and askers (which group got the updates, which kind of agent made them, which conversation asked the person: {total, items, other}); answers (how long the person took, in ms); pipelines (line: [time, steps passed]); hours (updates per day and hour). Times are milliseconds. Read-only.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": { "type": "string", "minLength": 1 },
+          "range": { "type": "string", "enum": ["day", "week", "all"] },
+          "utcOffsetMinutes": { "type": "integer", "minimum": -840, "maximum": 840, "description": "The person's offset from UTC, for days and hours (default 0)." }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": ["kind:getter", "safety:read-only"]
+    },
+    {
       "name": "@rightplace/task.setOutcomeOptions",
       "category": "relations",
       "permission": "stage:write",
@@ -4959,6 +4979,7 @@
     "@rightplace/task.listScheduled",
     "@rightplace/task.groupStatus",
     "@rightplace/task.insights",
+    "@rightplace/task.insightsHistory",
     "@rightplace/task.setOutcomeOptions",
     "@rightplace/task.createPipeline",
     "@rightplace/task.createSubPipeline",

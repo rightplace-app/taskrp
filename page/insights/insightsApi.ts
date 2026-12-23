@@ -82,10 +82,32 @@ export interface Insights {
 
 type MethodCtx = { methods: Record<string, (p: unknown) => Promise<unknown>> };
 
-export function readInsights(ctx: unknown): Promise<Insights> {
-  const fn = (ctx as Partial<MethodCtx> | null)?.methods?.["@rightplace/task.insights"];
-  if (!fn) return Promise.reject(new Error("@rightplace/task.insights is not available"));
-  return fn({ limit: 200, reports: true, utcOffsetMinutes: -new Date().getTimezoneOffset() }) as Promise<Insights>;
+function read<T>(ctx: unknown, name: string, params: Record<string, unknown>): Promise<T> {
+  const fn = (ctx as Partial<MethodCtx> | null)?.methods?.[`@rightplace/task.${name}`];
+  if (!fn) return Promise.reject(new Error(`@rightplace/task.${name} is not available`));
+  return fn({ ...params, utcOffsetMinutes: -new Date().getTimezoneOffset() }) as Promise<T>;
+}
+
+export type HistoryRange = "day" | "week" | "all";
+export interface Slices { total: number; items: { id: string; title: string; count: number }[]; other: number }
+
+/** `insightsHistory`: the board over time. Every time is in milliseconds. */
+export interface InsightsHistory {
+  from: number;
+  to: number;
+  points: number[];
+  /** Tickets there were, and done ones, at each point. */
+  total: number[];
+  done: number[];
+  /** Done per group since `from`, at each point. */
+  race: { id: string; title: string; done: number[] }[];
+  groups: Slices;
+  agents: Slices;
+  askers: Slices;
+  answers: { id: string; at: number; ms: number; who: string; question: string }[];
+  /** `line`: the steps passed from each time on. */
+  pipelines: { id: string; title: string; startedAt: number | null; total: number; passed: number; line: [number, number][] }[];
+  hours: { date: string; hours: number[] }[];
 }
 
 /** Hours pass without a change to the board: "quiet for a day" is read again this often. */
@@ -93,24 +115,35 @@ const REFRESH_MS = 60_000;
 /** Reads of a board wait their turn: while agents keep writing, one read in this time is enough. */
 export const CHANGE_GAP_MS = 3_000;
 
-/** The Insights of the mounted board, read again on every change, from this device or another. */
-export function useInsights(ctx: unknown, resourceId: string | null | undefined): { data: Insights | null; error: unknown } {
-  const [data, setData] = useState<Insights | null>(null);
+/** What needs attention now. */
+export function useInsights(ctx: unknown, resourceId: string | null | undefined) {
+  return useLiveRead(resourceId ?? "", ctx, useCallback(() => read<Insights>(ctx, "insights", { limit: 200, reports: true }), [ctx]));
+}
+
+/** The board over a range of time. Another range replaces what is shown once it is read. */
+export function useInsightsHistory(ctx: unknown, resourceId: string | null | undefined, range: HistoryRange) {
+  return useLiveRead(resourceId ?? "", ctx, useCallback(() => read<InsightsHistory>(ctx, "insightsHistory", { range }), [ctx, range]));
+}
+
+/** `load` for the mounted board, called again on every change, from this device or another. */
+function useLiveRead<T>(board: string, ctx: unknown, load: () => Promise<T>): { data: T | null; error: unknown } {
+  const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const shown = useRef(resourceId);
-  shown.current = resourceId;
+  const shown = useRef(load);
+  shown.current = load;
   // One read at a time: a board that changes all the time still shows each finished read.
   const refresh = useMemo(() => oneAtATime(async () => {
     try {
-      const next = await readInsights(ctx);
-      if (shown.current !== resourceId) return;
+      const next = await load();
+      if (shown.current !== load) return;
       setData(next);
       setError(null);
     } catch (cause) {
-      if (shown.current === resourceId) setError(cause);
+      if (shown.current === load) setError(cause);
     }
-  }), [ctx, resourceId]);
-  useEffect(() => { setData(null); void refresh(); }, [refresh]);
+  }), [load]);
+  useEffect(() => { setData(null); }, [board]);
+  useEffect(() => { void refresh(); }, [refresh, board]);
   // The first change shows at once; the ones right after it are shown together.
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastChange = useRef(-Infinity);

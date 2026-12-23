@@ -152,6 +152,9 @@ fn author(o: &Obj) -> Result<Author, MethodError> {
 
 fn record(kind: &str, who: &Author, extra: Value) -> Value {
     let mut r = json!({"kind": kind, "author": who.name, "authorKind": who.kind});
+    if who.kind == "agent" {
+        actor::with_agent(&mut r);
+    }
     if let Value::Object(extra) = extra {
         for (k, v) in extra {
             r[&k] = v;
@@ -173,7 +176,10 @@ fn status_log(ctx: &Ctx, board: &Value, task: &str, status: &str, outcome: Optio
         return Ok(Vec::new());
     }
     let options = if outcome.is_some() { relations::load_options(ctx, task)? } else { Vec::new() };
-    let actor = json!({"kind": who.kind, "name": who.name});
+    let mut actor = json!({"kind": who.kind, "name": who.name});
+    if who.kind == "agent" {
+        actor::with_agent(&mut actor);
+    }
     Ok(actor::changes(&before, &after, &[], &options)
         .into_iter()
         .map(|(action, message)| {

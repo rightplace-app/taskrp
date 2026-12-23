@@ -22,6 +22,8 @@ mod graph;
 // Not `insights`: each method becomes a module of its own name.
 mod board_insights;
 use board_insights::insights;
+mod board_history;
+use board_history::insights_history;
 mod js;
 mod model;
 mod notices;
@@ -169,6 +171,7 @@ rp_applet_guest::methods! {
     listScheduled => list_scheduled,
     groupStatus => group_status,
     insights => insights,
+    insightsHistory => insights_history,
     resourceCount => resource_count,
     setOutcomeOptions => checked_set_outcome_options,
     createPipeline => checked_create_pipeline,

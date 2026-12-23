@@ -295,3 +295,65 @@ fn waiting_for_the_person() {
     assert_eq!(ids(&out["waiting"]), ["r1"]);
     assert_eq!(out["running"]["items"][0]["waitingFor"], "moving");
 }
+
+fn chat(name: &str, conversation: &str, product: &str) {
+    set_caller(Some(Caller {
+        kind: "agent".into(),
+        name: name.into(),
+        via: "cli".into(),
+        agent: Some(rp_applet_guest::CallerAgent { product: product.into(), conversation: conversation.into(), connection_id: None }),
+        ..Default::default()
+    }));
+}
+
+/// The board over time: work counted per kind of agent, questions per conversation.
+#[test]
+fn history_of_the_board() {
+    board();
+    uuid("g1");
+    call("addGroup", json!({"input": {"title": "Core"}})).unwrap();
+    let me = json!({"author": "Claude Code", "authorKind": "agent"});
+    let comment = |task: &str| call("addComment", json!({"taskId": task, "body": "x", "author": "Claude Code", "authorKind": "agent"})).unwrap();
+    chat("Old title", "c1", "claude-code");
+    for id in ["a", "b", "c"] {
+        add(id, json!({"groupId": "g1"}));
+    }
+    set("a", "done");
+    at(NOON - 2 * HOUR);
+    chat("Page work", "c1", "claude-code");
+    let c = comment("b");
+    assert_eq!(c["actor"], json!({"kind": "agent", "name": "Claude Code", "agent": {"product": "claude-code"}}));
+    chat("Other chat", "c2", "codex");
+    pipeline("p", &["b", "c"]);
+    step("startStep", "p", "b", me.clone());
+    at(NOON - HOUR);
+    step("passStep", "p", "b", me);
+    uuid("q1");
+    call("askDecision", json!({"taskId": "c", "kind": "choice", "question": "Which?", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]})).unwrap();
+    at(NOON - HOUR + 600_000);
+    set_caller(Some(Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), ..Default::default() }));
+    call("answerDecision", json!({"id": "q1", "revision": 1, "answer": {"optionIds": ["a"]}})).unwrap();
+    set_caller(None);
+    at(NOON);
+
+    let all = call("insightsHistory", json!({"range": "all"})).unwrap();
+    let last = |v: &Value| v.as_array().unwrap().last().unwrap().clone();
+    let points = all["points"].as_array().unwrap();
+    assert_eq!((points.len(), &points[0], last(&all["points"])), (97, &all["from"], json!(NOON)));
+    assert_eq!((last(&all["total"]), last(&all["done"]), &all["done"][0]), (json!(3), json!(2), &json!(1)));
+    let names: Vec<&str> = all["agents"]["items"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap()).collect();
+    // Codex called with the author "Claude Code": what Core says counts.
+    assert_eq!(names, ["Codex", "Claude Code", "You"]);
+    assert_eq!(all["askers"], json!({"total": 1, "items": [{"id": "Other chat", "title": "Other chat", "count": 1}], "other": 0}));
+    assert_eq!((&all["answers"][0]["ms"], &all["answers"][0]["who"]), (&json!(600_000), &json!("Other chat")));
+    assert_eq!(all["pipelines"][0]["line"], json!([[NOON - HOUR, 1]]));
+    assert_eq!((all["hours"].as_array().unwrap().len(), &all["hours"][3]["date"]), (4, &json!("2026-12-22")));
+    let updates: i64 = all["hours"].as_array().unwrap().iter().flat_map(|d| d["hours"].as_array().unwrap()).map(|n| n.as_i64().unwrap()).sum();
+    assert_eq!(all["agents"]["total"], updates);
+
+    // A day back: a was done before it, so the race starts without it.
+    let day = call("insightsHistory", json!({"range": "day"})).unwrap();
+    assert_eq!((&day["from"], &day["race"][0]["title"], last(&day["race"][0]["done"])), (&json!(NOON - 24 * HOUR), &json!("Core"), json!(1)));
+    assert_eq!(last(&day["total"]), 3);
+    assert!(call("insightsHistory", json!({"range": "year"})).is_err());
+}

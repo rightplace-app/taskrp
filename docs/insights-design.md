@@ -8,7 +8,7 @@ One page that says what needs the person, how each group moves and whether the p
 
 ## Screen
 - Sidebar entry `Insights` after Feed, without a count.
-- One page. Four numbers act as tabs; the list under them has 7 rows, then "N more". A ticket or decision row opens it; a pipeline row unfolds its last report, with Open pipeline under it.
+- The Now tab. Four numbers act as tabs; the list under them has 7 rows, then "N more". A ticket or decision row opens it; a pipeline row unfolds its last report, with Open pipeline under it.
 - "Running pipelines wait for" shows only while at least one reason is current; a bar filters the list.
 - Groups that changed in 24 h, then "N groups without change". A group row opens the group.
 - New and done per day: the last 14 days that exist, today last.
@@ -33,6 +33,18 @@ One page that says what needs the person, how each group moves and whether the p
 - `waitingFor: person` answers with a hint to use `askDecision`, which reaches him at once.
 - Skill `run-task-pipeline.md` and the method description say when to pass it.
 
+## Graphs (owner, 2026-12-23)
+A second tab beside Now, with a range: 24 hours, 7 days, All. Chosen from a mockup on his board's history.
+- Total and done as two lines; the space between them is what is open. Canceled and archived tickets are left out.
+- Three pies, the five largest and Other: which group got the updates, which conversation asked the person, which kind of agent worked (Claude Code, Codex, Grok, ...; "by kind, not by conversation name").
+- An update is a comment, a Log entry or a pipeline event. It counts records, not hours or effort.
+- Race: tickets done per group of the pie, from the start of the range.
+- Your answers: each question by when it was asked and how long the answer took.
+- Pipelines: steps passed over time; gray when none passed in 24 hours. A step that failed takes the steps it sent back off the line.
+- When work happens: updates per day and hour, the last 14 days.
+- `insightsHistory {range, utcOffsetMinutes}` computes all of it in one read (`backend/src/board_history.rs`).
+- Log entries, comments and pipeline events carry `agent: {product}` from Core's caller since 2026-12-23. Older ones are told apart by the name they carry; a name that says no program is "Not named".
+
 ## Left out, and why
 
 Tested on a board run by agents before anything was drawn.
@@ -40,5 +52,5 @@ Tested on a board run by agents before anything was drawn.
 - Cycle time and time per step: agents often record start and finish together, so it measures the recording.
 - A finish date: needs weeks of history.
 - Failed steps and second attempts: too rare to say anything.
-- Per person or agent: most entries carry a product's name, not the session's.
+- Per conversation: most entries carry a program's name, not the conversation's.
 - One overall percentage: the page's footer has it.
