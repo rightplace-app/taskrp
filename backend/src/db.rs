@@ -111,7 +111,13 @@ pub fn locked<T>(ctx: &Ctx, rid: &str, run: impl FnOnce(&Bound) -> Res<T>) -> Re
         )?;
         ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION},{"id":"003","sql":crate::decisions::WAITS_MIGRATION}]}))?;
         carry_read_marks(ctx)?;
-        if query(ctx, "SELECT id FROM board", json!([]))?.is_empty() {
+        let boards = query(ctx, "SELECT id FROM board", json!([]))?;
+        // A copy of a Resource keeps its database and gets a new Resource id: the one board in
+        // the file is this Resource's own.
+        if boards.len() == 1 && boards[0]["id"] != rid {
+            batch(ctx, vec![stmt("UPDATE board SET id=? WHERE id=?", json!([rid, boards[0]["id"]]))])?;
+        }
+        if boards.is_empty() {
             let title = entry.resource["name"].as_str().unwrap_or("Tasks");
             let slug = crate::globals::slug(&json!(title))?;
             let now = now_sec();

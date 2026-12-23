@@ -400,3 +400,38 @@ fn ticket_numbers_are_assigned_and_repaired_after_sync() {
     call("update", json!({"input":{"ticketPrefix":""}})).unwrap();
     assert!(call("getStage", json!({})).unwrap().get("ticketPrefix").is_none());
 }
+
+/// Core copies a Resource's database file to a new Resource id (copy to another project, a
+/// received file): the board it finds there is this Resource's own.
+#[test]
+fn a_copied_board_opens_under_its_new_resource_id() {
+    let path = std::env::temp_dir().join(format!("task-copied-{}.db", std::process::id()));
+    let device = path.with_extension("device.db");
+    for file in [&path, &device] {
+        let _ = std::fs::remove_file(file);
+    }
+    let (file, device_file) = (path.clone(), device.clone());
+    set_op_handler(move |op, p| match op {
+        "resources.get" => Ok(json!({"id":p["id"],"resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "resource.getConfig" => Ok(Value::Null),
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        _ => sql(&mut Connection::open(if p["database"] == "device" { &device_file } else { &file }).unwrap(), op, &p, false)
+            .map_err(|e| ("failed".into(), e.to_string())),
+    });
+    TEST_NOW.with(|n| n.set(1700000000000));
+    TEST_UUID.with(|x| *x.borrow_mut() = "root".into());
+    call("addTask", json!({"input":{"title":"Return"}})).unwrap();
+    let copy = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("R2".into()) };
+    let bootstrap = RP_METHODS.iter().find(|(v, _)| *v == "bootstrap").unwrap().1;
+    for _ in 0..2 {
+        let board = bootstrap(&copy, json!({"resourceId":"R2"})).unwrap();
+        assert_eq!((&board["id"], &board["title"]), (&json!("R2"), &json!("Board")));
+        assert_eq!(board["tasks"][0]["title"], "Return");
+    }
+    let boards: i64 = Connection::open(&path).unwrap().query_row("SELECT count(*) FROM board", [], |r| r.get(0)).unwrap();
+    assert_eq!(boards, 1);
+    for file in [&path, &device] {
+        let _ = std::fs::remove_file(file);
+    }
+}
