@@ -23,7 +23,7 @@
   "color": "#64748b",
   "category": "Operations",
   "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
-  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range. To answer what is left in a board or group, call @rightplace/task.groupStatus once (skill report-group-status) instead of reading the whole board. For what needs attention, what stands still and how the board moves, call @rightplace/task.insights once.",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range. To answer what is left in a board or group, call @rightplace/task.groupStatus once (skill report-group-status) instead of reading the whole board. For what needs attention, what stands still and how the board moves, call @rightplace/task.insights once. When a larger piece of work is finished or reached a milestone, or the person asks for a report, send one with @rightplace/task.sendReport (skill send-report).",
   "maturity": "stable",
   "systemApplet": false,
   "resourceTypes": [
@@ -222,7 +222,8 @@
     },
     { "id": "relations", "label": "Relations" },
     { "id": "pipelines", "label": "Pipelines" },
-    { "id": "decisions", "label": "Decisions" }
+    { "id": "decisions", "label": "Decisions" },
+    { "id": "reports", "label": "Reports" }
   ],
   "methods": [
     {
@@ -4012,6 +4013,239 @@
       "tags": ["kind:getter", "safety:read-only"]
     },
     {
+      "name": "@rightplace/task.sendReport",
+      "category": "reports",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Send the person a formal report, like an email: it arrives unread in the board's Reports inbox (skill send-report). For a finished larger piece of work, a milestone, or when the person asks for a report. A step's progress is reportStep, a remark on a ticket is addComment, a question is askDecision. body: markdown (default) or html, at most 256 KiB. A retry with the same dedupeKey and content sends nothing twice.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the report is about and where it stands, on one line; at most 200 characters."
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The report, outcome first. At most 256 KiB."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "description": "Default markdown. html is shown without scripts and without anything loaded from the network (skill send-report)."
+          },
+          "writer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "agent"
+                ]
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, only when that is not you."
+          },
+          "dedupeKey": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "One per report: a retried call with it answers with the report already sent. A used key with other content is refused."
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The report: id, title, format, preview (its first line), sender {kind, name, agent}, writer {kind, name} or null when the sender wrote it, sentAt (ms), without its body; duplicate: true when it had been sent already."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.listReports",
+      "category": "reports",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The board's reports without their bodies, newest first, with total and unread (not read on this device). Page with before = the previous result's next.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "before": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "id"
+            ],
+            "additionalProperties": false,
+            "description": "The previous page's next."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Reports per page (default 50)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "The report: id, title, format, preview (its first line), sender {kind, name, agent}, writer {kind, name} or null when the sender wrote it, sentAt (ms), readAt (ms, on this device; null = unread)."
+          },
+          "next": {},
+          "total": {
+            "type": "integer"
+          },
+          "unread": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "unread"
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.getReport",
+      "category": "reports",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "One report with its body. Reading it does not mark it read for the person.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The report: id, title, format, preview (its first line), sender {kind, name, agent}, writer {kind, name} or null when the sender wrote it, sentAt (ms), readAt (ms, on this device; null = unread), body."
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.markReport",
+      "category": "reports",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Mark a report as read by the person on this device, or as unread again (read: false). For the board's page; an agent does not mark the person's reports.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean",
+            "description": "Default true."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "readAt": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "readAt",
+          "unread"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.setOutcomeOptions",
       "category": "relations",
       "permission": "stage:write",
@@ -4980,6 +5214,9 @@
     "@rightplace/task.groupStatus",
     "@rightplace/task.insights",
     "@rightplace/task.insightsHistory",
+    "@rightplace/task.sendReport",
+    "@rightplace/task.listReports",
+    "@rightplace/task.getReport",
     "@rightplace/task.setOutcomeOptions",
     "@rightplace/task.createPipeline",
     "@rightplace/task.createSubPipeline",
@@ -5174,6 +5411,23 @@
       ]
     },
     {
+      "id": "send-report",
+      "title": "Send the Person a Report",
+      "description": "Use when a larger piece of work is finished or reached a milestone, or when the person asks for a report (\"write me a report\", \"where are we with X\"): send a formal report into the board's Reports inbox with sendReport, in markdown or HTML. Says what a report contains, when to use a comment, reportStep or a Decision instead, and what HTML may contain.",
+      "path": "skills/send-report.md",
+      "requires": [
+        {
+          "method": "@rightplace/task.sendReport"
+        },
+        {
+          "method": "@rightplace/task.listReports"
+        },
+        {
+          "method": "@rightplace/task.getReport"
+        }
+      ]
+    },
+    {
       "id": "ask-decision",
       "title": "Ask the Person to Decide",
       "description": "Use when the next step needs the person's judgement (\"do A or B?\", a value, a design pick) that you cannot settle from the request, the code or a sensible default: ask a Decision on the ticket (choice when the options exclude each other, multi when more than one can go together, form or text; recommended option first; at most 4 options), wait for the answer without spending tokens, then continue. Also for decision tickets in a pipeline (fromOutcome).",
@@ -5326,7 +5580,8 @@
             "pipelines",
             "pipeline_steps",
             "pipeline_events",
-            "decisions"
+            "decisions",
+            "reports"
           ],
           "exclude": [
             "read_marks"
@@ -5353,6 +5608,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "decisions": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "reports": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

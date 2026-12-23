@@ -6,6 +6,9 @@ mod decisions;
 use decisions::{answer_decision, answer_decisions, ask_decision, cancel_decision, edit_decision, get_decision, list_decisions, pick_up_decisions, relay_decision_answers};
 mod reactions;
 use reactions::react_comment;
+mod report_preview;
+mod reports;
+use reports::{get_report, list_reports, mark_report, send_report};
 use feed::list_feed;
 mod folders;
 mod groups;
@@ -75,6 +78,8 @@ checked! {
     checked_ask_decision = ask_decision,
     checked_edit_decision = edit_decision,
     checked_mark_read = mark_read,
+    checked_send_report = send_report,
+    checked_mark_report = mark_report,
     checked_add_attachment = add_attachment,
     checked_remove_attachment = remove_attachment,
     checked_save_file = save_file,
@@ -147,6 +152,10 @@ rp_applet_guest::methods! {
     listLog => list_log,
     listFeed => list_feed,
     markRead => checked_mark_read,
+    sendReport => checked_send_report,
+    listReports => list_reports,
+    getReport => get_report,
+    markReport => checked_mark_report,
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,
     addAttachment => checked_add_attachment,
@@ -835,6 +844,7 @@ fn delete_stage(ctx: &Ctx, params: Value) -> R {
             "labels",
             "tasks",
             "groups",
+            "reports",
             "board",
         ]
         .iter()
@@ -842,7 +852,7 @@ fn delete_stage(ctx: &Ctx, params: Value) -> R {
         .collect();
         db::commit(ctx, entry, writes, "Task board cleared")?;
         // This device's read marks go with the board.
-        db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM read_marks", json!([]))])
+        db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM read_marks", json!([])), stmt("DELETE FROM report_reads", json!([]))])
     })?;
     Ok(Value::Null)
 }
@@ -1377,3 +1387,5 @@ mod tests_feed;
 mod tests_insights;
 #[cfg(test)]
 mod tests_decisions;
+#[cfg(test)]
+mod tests_reports;

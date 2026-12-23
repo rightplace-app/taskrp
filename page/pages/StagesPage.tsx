@@ -77,6 +77,7 @@ import { PipelinePanel } from "../pipelines/PipelinePanel";
 import { FeedView } from "../feed/FeedView";
 import { DecisionsView } from "../decisions/DecisionsView";
 import { InsightsView } from "../insights/InsightsView";
+import { ReportsView } from "../reports/ReportsView";
 import { DECISIONS, useAnswerRelay, useLinkedDecision } from "../decisions/decisionsApi";
 import { TaskDecisionsSection } from "../decisions/TaskDecisionsSection";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
@@ -2224,6 +2225,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const feedShown = taskGroups.feed && !pipelines.selected;
   /** The sidebar's Decisions row is selected (docs/decisions-design.md). */
   const decisionsShown = taskGroups.decisions && !pipelines.selected;
+  /** The sidebar's Reports row is selected (docs/reports-design.md). */
+  const reportsShown = taskGroups.reports && !pipelines.selected;
   /** The sidebar's Insights row is selected (docs/insights-design.md). */
   const insightsShown = taskGroups.insights && !pipelines.selected;
   const pipelineTitles = useMemo(() => new Map(pipelines.list.map((p) => [p.id, p.title])), [pipelines.list]);
@@ -2397,6 +2400,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       : taskGroups.group === ARCHIVE ? "Archive"
       : taskGroups.feed ? "Feed"
       : taskGroups.decisions ? "Decisions"
+      : taskGroups.reports ? "Reports"
       : taskGroups.insights ? "Insights"
       : listGroups(taskGroups.groupsState).find((entry) => entry.id === taskGroups.group)?.title;
     const items: { text: string; title?: string; tone?: "muted"; progress?: { value: number; max: number } }[] = [{ text }];
@@ -3086,7 +3090,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
             <TabsContent value="tasks" className={TAB_CONTENT_CLASS} forceMount>
               <div className="stage-tasks absolute inset-0 flex flex-col">
                   {/* Toolbar — spans the views and the docked detail, which sit below it; the Feed has its own */}
-                  {!feedShown && !decisionsShown && !insightsShown && <StageToolbar
+                  {!feedShown && !decisionsShown && !reportsShown && !insightsShown && <StageToolbar
                     searchQuery={searchQuery}
                     onSearchQueryChange={setSearchQuery}
                     searchOpen={taskSearch.open}
@@ -3120,6 +3124,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   {decisionsShown ? (
                     <DecisionsView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} pipelineTitles={pipelineTitles} focusId={decisionFocus}
                       onOpenTicket={openTask} onOpenPipeline={(id) => pipelines.select(id)} />
+                  ) : reportsShown ? (
+                    <ReportsView ctx={ctx} resourceId={ctx.resourceId} />
                   ) : insightsShown ? (
                     <InsightsView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix}
                       onOpenTicket={openTask} onOpenPipeline={(id) => pipelines.select(id)} onOpenDecision={openDecision} onOpenGroup={taskGroups.select} />

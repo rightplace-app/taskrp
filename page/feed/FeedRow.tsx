@@ -23,8 +23,8 @@ export interface FeedRowProps {
   after?: ReactNode;
 }
 
-/** Now, again every minute, so "5m ago" stays true while the Feed is open. */
-function useNow(): number {
+/** Now, again every minute, so "5m ago" stays true while the view is open. */
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);

@@ -1,7 +1,7 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Activity, Archive, ChartColumn, Copy, Folder, Layers, MessageCircleQuestion, Play, Rows3 } from "lucide-react";
+import { Activity, Archive, ChartColumn, Copy, FileText, Folder, Layers, MessageCircleQuestion, Play, Rows3 } from "lucide-react";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
@@ -22,6 +22,7 @@ import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, useDecisionCounts } from "../decisions/decisionsApi";
 import { INSIGHTS } from "../insights/insightsApi";
+import { REPORTS, useUnreadReports } from "../reports/reportsApi";
 import type { GroupStore } from "./GroupStore";
 import { boardSearchEntries, SEARCH_BLOCK, searchBoard, searchTarget } from "./boardSearch";
 
@@ -36,6 +37,8 @@ export interface TaskGroups {
   feed: boolean;
   /** The Decisions view is shown instead of the tasks. */
   decisions: boolean;
+  /** The Reports view is shown instead of the tasks. */
+  reports: boolean;
   /** The Insights view is shown instead of the tasks. */
   insights: boolean;
   groupsState: GroupsState;
@@ -160,9 +163,12 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     if (!feedSeen || (feedOpen && feedNewest > feedSeen)) setFeedSeen(feedNewest);
   }, [feedNewest, feedSeen, feedOpen, setFeedSeen]);
   const feedFresh = !feedOpen && feedSeen > 0 && feedNewest > feedSeen;
+  // Reports not read on this device: the Reports row's count, as an inbox has it.
+  const unreadReports = useUnreadReports(ctx, ctx.resourceId);
   const groupItems = useMemo<RailItem[]>(() => [
     ...(openDecisions > 0 ? [decisionsItem] : []),
     { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true, ...(feedFresh ? { fresh: true } : {}) },
+    { id: REPORTS, label: "Reports", count: unreadReports, noCount: unreadReports === 0, waiting: true, Icon: FileText, view: true },
     { id: INSIGHTS, label: "Insights", count: 0, noCount: true, Icon: ChartColumn, view: true },
     { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
     ...(openDecisions > 0 ? [] : [decisionsItem]),
@@ -174,16 +180,16 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         return { done: counts.done, review: counts.review, inProgress: counts.inProgress };
       })(),
     })),
-  ], [allTasks, activeTasks, groupsState, openDecisions, answeredDecisions, feedFresh]);
+  ], [allTasks, activeTasks, groupsState, openDecisions, answeredDecisions, feedFresh, unreadReports]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
 
   const inGroup = useCallback((tasks: Task[]) => (
-    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED || group === DECISIONS || group === INSIGHTS ? ALL_TASKS : group, groupsState) as Task[]
+    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED || group === DECISIONS || group === REPORTS || group === INSIGHTS ? ALL_TASKS : group, groupsState) as Task[]
   ), [group, groupsState]);
   const groupFor = useCallback((afterId: string | null) => {
     const assigned = afterId ? groupsState.assignment[afterId] : undefined;
-    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE && group !== FEED && group !== DECISIONS && group !== INSIGHTS ? group : undefined);
+    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE && group !== FEED && group !== DECISIONS && group !== REPORTS && group !== INSIGHTS ? group : undefined);
     return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
   }, [group, groupsState]);
 
@@ -405,5 +411,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     </nav>
   );
 
-  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
+  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, reports: group === REPORTS, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
 }

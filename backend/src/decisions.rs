@@ -99,7 +99,7 @@ pub fn is_person(actor: &Value) -> bool {
     actor["kind"] == "user" && actor["via"] != "ui"
 }
 
-fn same_actor(a: &Value, b: &Value) -> bool {
+pub fn same_actor(a: &Value, b: &Value) -> bool {
     match (a["agent"]["conversation"].as_str(), b["agent"]["conversation"].as_str()) {
         (Some(x), Some(y)) => x == y && a["agent"]["product"] == b["agent"]["product"],
         _ => a["kind"] == b["kind"] && a["name"] == b["name"],

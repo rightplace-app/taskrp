@@ -13,7 +13,7 @@ export interface RailItem {
   review?: number;
   inProgress?: number;
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
-  /** `count` waits for the person: the number that stands out (Decisions). */
+  /** `count` waits for the person: the number that stands out (Decisions, Reports). */
   waiting?: boolean;
   /** No count on the right (the Feed). */
   noCount?: boolean;

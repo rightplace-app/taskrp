@@ -99,6 +99,9 @@ Loop until done:
    `reportStep` messages are live status; the Feed shows them folded to the latest per step, so
    they never replace a result comment. Step changes write the ticket's Log by themselves.
 
+When the pipeline is done, or reached a milestone the person waits for, send one
+report of the whole (skill `send-report`).
+
 The pipeline becomes `done` by itself when every step is passed, skipped or
 canceled. `pausePipeline`, `resumePipeline` and `cancelPipeline` take
 `{"pipelineId":"…"}`; cancel frees its tickets for another pipeline. Ask the

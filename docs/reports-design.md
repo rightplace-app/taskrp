@@ -37,7 +37,7 @@ like an email. This version is the inbox, the tool agents send with, and the ski
   `report_too_large` with the size and the limit in words.
 - `format`: `markdown` (default) or `html`; another one is refused (`report_format_unknown`).
 
-## Storage (the owner decides before it reaches a board)
+## Storage (approved by the owner on 2026-12-23, TASK-680)
 1. Board database, synced, migration `012`, additive: older builds ignore it.
    `reports(id TEXT PRIMARY KEY, record TEXT NOT NULL, body TEXT NOT NULL)`. `record` is
    `{id, title, format, preview, sender, writer, sentAt, dedupeKey}`; `preview` is the first line in plain text. The body has its
