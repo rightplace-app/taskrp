@@ -189,7 +189,10 @@ fn the_first_line_is_plain_text() {
     let html = |body: &str| report_preview::preview("html", body);
     assert_eq!(
         html("<!doctype html><html><HEAD><title>T</title><style>p{color:red}</style></HEAD><body><h1>Release</h1><!-- <p>no</p> --><p>All &lt;five&gt; parts&nbsp;are <b>done</b>.</p><script>alert(1)</script><p>Next"),
-        "All <five> parts are done . Next"
+        "All <five> parts are done."
     );
+    assert_eq!(html("<h2>Only</h2><ul><li></li><li>One <a href='x'>item</a></li><li>two</li></ul>"), "One item");
+    assert_eq!(html("<svg><text>90 MB</text></svg><table><tr><td>North</td><td>waits</td></tr><tr><td>South</td></tr></table>"), "North waits");
+    assert_eq!(html("just text"), "just text");
     assert_eq!(html("<style>never closed"), "");
 }

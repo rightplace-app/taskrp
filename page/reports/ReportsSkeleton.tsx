@@ -19,7 +19,7 @@ export function ReportsSkeleton() {
           <span className="comp-task-skeleton__dot comp-task-reports__avatar" />
           <span className="comp-task-reports__from"><Bar width="64px" small /></span>
           <span className="comp-task-reports__time"><Bar width="40px" small /></span>
-          <span className="comp-task-reports__title"><Bar width={width} /></span>
+          <span className="comp-task-reports__line"><Bar width={width} /></span>
           <span className="comp-task-reports__preview"><Bar width="90%" small /></span>
         </div>
       ))}

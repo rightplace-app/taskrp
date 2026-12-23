@@ -101,8 +101,10 @@ function Row({ report, open, now, source, onOpen }: { report: ReportItem; open: 
       <Avatar actor={report.sender} />
       <span className="comp-task-reports__from">{nameOf(report.sender)}</span>
       <time className="comp-task-reports__time" dateTime={new Date(report.sentAt).toISOString()} title={fullTime(report.sentAt)}>{agoLabel(report.sentAt, now)}</time>
-      <span className="comp-task-reports__title">{report.title}</span>
-      {unread && <span className="comp-task-reports__dot" role="img" aria-label="Unread" />}
+      <span className="comp-task-reports__line">
+        <span className="comp-task-reports__title">{report.title}</span>
+        {unread && <span className="comp-task-reports__dot" role="img" aria-label="Unread" />}
+      </span>
       <span className="comp-task-reports__preview">{report.preview}</span>
     </button>
   );

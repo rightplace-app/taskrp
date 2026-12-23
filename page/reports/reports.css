@@ -11,7 +11,7 @@
 .comp-task-reports__unread { margin: 0 -8px 0 auto; }
 
 .comp-task-reports__list { flex: 1; min-height: 0; overflow: auto; }
-/* Icon column, then name and time, the title and its unread dot, the first line. */
+/* Icon column, then name and time, the title with its unread dot, the first line. */
 .comp-task-reports__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: center; width: 100%; padding: 10px 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); text-align: left; line-height: 1.4; }
 .comp-task-reports__row:hover { background: color-mix(in srgb, var(--foreground) 4%, transparent); }
 .comp-task-reports__row--open, .comp-task-reports__row--open:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
@@ -23,9 +23,10 @@
 .comp-task-reports__from, .comp-task-reports__title, .comp-task-reports__preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-reports__from, .comp-task-reports__time, .comp-task-reports__preview { color: var(--muted-foreground); }
 .comp-task-reports__preview { grid-column: 2 / -1; }
-.comp-task-reports__title { grid-column: 2; }
+.comp-task-reports__line { display: flex; grid-column: 2 / -1; align-items: center; gap: 8px; min-width: 0; }
+.comp-task-reports__title { flex: 1; }
 .comp-task-reports__row--unread .comp-task-reports__title { font-weight: 600; }
-.comp-task-reports__dot { justify-self: end; width: 8px; height: 8px; border-radius: 50%; background: #3b82f6; }
+.comp-task-reports__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #3b82f6; }
 
 .comp-task-reports__empty { padding: 48px 16px; text-align: center; }
 .comp-task-reports__empty-title { font-weight: 600; }
