@@ -137,7 +137,8 @@ export interface DecisionsState {
   loadingMore: boolean;
   hasMore: boolean;
   error: unknown;
-  reload(): void;
+  /** Resolves once the list has been read, by this read or a newer one that took over. */
+  reload(): Promise<void>;
   loadMore(): void;
 }
 
@@ -153,14 +154,15 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
   const seq = useRef(0);
   // How many the person has scrolled to: a reload reads that many again.
   const wanted = useRef(PAGE);
-  const read = useCallback(async () => {
+  const reading = useRef<Promise<void>>(Promise.resolve());
+  const read = useCallback(async (): Promise<void> => {
     const mine = ++seq.current;
     try {
       const all: Decision[] = [];
       let offset: number | null = 0;
       while (offset !== null && all.length < wanted.current) {
         const page: Awaited<ReturnType<typeof listDecisions>> = await listDecisions(ctx, SHOWN[state], { limit: PAGE, offset, ...(taskId ? { taskId } : {}) });
-        if (mine !== seq.current) return;
+        if (mine !== seq.current) return reading.current;
         const have = new Set(all.map((d) => d.id));
         all.push(...page.items.filter((d) => !have.has(d.id)));
         offset = page.items.length > 0 ? page.next : null;
@@ -174,19 +176,19 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
       if (mine === seq.current) { setReadList(state); setLoading(false); setLoadingMore(false); }
     }
   }, [ctx, state, taskId]);
-  const reload = useCallback(() => { void read(); }, [read]);
+  const reload = useCallback(() => (reading.current = read()), [read]);
   useEffect(() => {
     wanted.current = PAGE;
     setItems([]);
     setNext(null);
     setLoading(true);
-    reload();
+    void reload();
   }, [reload, resourceId]);
   const loadMore = useCallback(() => {
     if (next === null || loading || loadingMore) return;
     wanted.current = items.length + PAGE;
     setLoadingMore(true);
-    reload();
+    void reload();
   }, [next, loading, loadingMore, items.length, reload]);
   useBoardChanges(ctx, reload);
   const every = items.some(isPending) ? REACH_REFRESH_MS : 0;

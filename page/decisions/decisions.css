@@ -91,6 +91,8 @@
 .comp-task-decision__note { flex: 1; min-width: 0; box-sizing: border-box; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; line-height: 1.4; resize: none; outline: none; }
 /* As tall as the one-line note beside it. */
 .comp-task-decision__send { height: 30px; padding: 0 14px; }
+/* Pressed: it shows what happens, so it does not fade like a button that cannot be used. */
+.comp-task-decision__sending, .comp-task-decision__sending:disabled { opacity: 1; }
 .comp-task-decision__note:focus { border-color: #6366f1; }
 .comp-task-decision__note::placeholder { color: var(--muted-foreground); }
 

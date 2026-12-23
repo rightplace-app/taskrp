@@ -932,6 +932,7 @@ fn asked_still_open_is_counted() {
     // Its other question can only be asked once the answer is picked up.
     let got = call("pickUpDecisions", json!({})).unwrap();
     assert_eq!((got["items"].as_array().unwrap().len(), got["open"].as_i64()), (1, Some(0)));
+    assert!(got["answers"].as_str().unwrap().contains("\"Which engine?\" → Redis") && got["answers"].as_str().unwrap().contains("a week"), "{}", got["answers"]);
     let d = &got["items"][0];
     assert_eq!((d["answer"]["note"].as_str(), d["task"]["title"].as_str(), d["waitsForPickup"].as_bool()), (Some("a week"), Some("T1"), Some(false)));
     assert_eq!(d["pickedUpBy"]["agent"]["conversation"], "c1");

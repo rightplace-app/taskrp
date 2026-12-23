@@ -561,11 +561,14 @@ fn pick_up_call(rid: &str) -> String {
 /// What the asker does next (skill ask-decision section 3).
 fn next_step(rid: &str, listening: bool) -> String {
     let wait = if listening {
-        "or, with nothing else to do, end your turn: the answer wakes you, so start no wait"
+        "or, with nothing else to do, just end your turn: the answer wakes you, so start no wait"
     } else {
         "or, with nothing else to do, wait for it: `rprp agent wait` in the background, again each time it ends without your answer"
     };
-    format!("Not answered yet. Go on with work that does not need the answer, {wait}. The question is yours until you picked the answer up: {} before you report or end your turn (skill ask-decision section 3).", pick_up_call(rid))
+    format!(
+        "Not answered yet. Go on with work that does not need the answer, and look for it with {} when that is done; {wait}. That call is also your receipt: the question stays yours until it returned the answer (skill ask-decision section 3).",
+        pick_up_call(rid)
+    )
 }
 
 /// `getDecision {id}` → the decision with its state as of now. A read is no receipt (`pickUpDecisions`
@@ -680,11 +683,11 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// `pickUpDecisions {ids?}` → `{items, open}`: the one receipt (owner, 2026-12-22). Every decision this
+/// `pickUpDecisions {ids?}` → `{answers, items, open}`: the one receipt (owner, 2026-12-22). Every decision this
 /// agent asked that a person closed and that it has not picked up yet, whole; they are marked in one
 /// write, so every device sees that the agent has them. `ids` also takes ones an earlier conversation
 /// asked: the person pasted the answer, which names them. `open`: how many of its questions still wait
-/// for the person.
+/// for the person. `answers` is the same as plain text: `rprp execute` prints a list as bare ids.
 pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -723,8 +726,18 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
         db::commit_with(ctx, entry, writes, None)?;
         withdraw_messages(ctx, &taken);
         let items = taken.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
-        Ok(json!({ "items": items, "open": open }))
+        let lines: Vec<String> = taken
+            .iter()
+            .map(|r| format!("{} on task {}: \"{}\" → {}", r["id"].as_str().unwrap_or_default(), r["taskId"].as_str().unwrap_or_default(), r["question"].as_str().unwrap_or_default(), closed_with(r)))
+            .collect();
+        let answers = if lines.is_empty() { "No new answers.".to_owned() } else { lines.join("\n") };
+        Ok(json!({ "answers": answers, "items": items, "open": open }))
     })?)
+}
+
+/// What the person said, in words.
+fn closed_with(rec: &Value) -> String {
+    if rec["state"] == "answered" { summary(rec, &rec["answer"]) } else { rec["cancelReason"].as_str().unwrap_or("Canceled").to_owned() }
 }
 
 /// Refuses a change to the board by an agent that has an answer to pick up (owner, 2026-12-22: "거절하기").
@@ -740,15 +753,14 @@ pub fn refuse_while_answers_wait(ctx: &Ctx) -> Result<(), MethodError> {
     if mine.is_empty() {
         return Ok(());
     }
-    let answer = |r: &Value| if r["state"] == "answered" { summary(r, &r["answer"]) } else { r["cancelReason"].as_str().unwrap_or("Canceled").to_owned() };
     let cut = |text: &str, most: usize| -> String { text.chars().take(most).collect() };
     let each = (1500 / mine.len()).max(60);
-    let lines: Vec<String> = mine.iter().map(|r| format!("- \"{}\" → {}", cut(r["question"].as_str().unwrap_or_default(), 120), cut(&answer(r), each))).collect();
+    let lines: Vec<String> = mine.iter().map(|r| format!("- \"{}\" → {}", cut(r["question"].as_str().unwrap_or_default(), 120), cut(&closed_with(r), each))).collect();
     let message = format!(
         "Nothing was changed: the person answered {} of your questions and you have not picked the answers up. Run {}, act on them, then repeat this call if it still fits.\n{}",
         mine.len(), pick_up_call(rid), lines.join("\n"),
     );
-    let waiting: Vec<Value> = mine.iter().map(|r| json!({"id": r["id"], "taskId": r["taskId"], "question": r["question"], "state": r["state"], "answer": answer(r)})).collect();
+    let waiting: Vec<Value> = mine.iter().map(|r| json!({"id": r["id"], "taskId": r["taskId"], "question": r["question"], "state": r["state"], "answer": closed_with(r)})).collect();
     Err(MethodError::coded("decisions_waiting", message).with_details(json!({ "decisions": waiting, "run": pick_up_call(rid) })))
 }
 

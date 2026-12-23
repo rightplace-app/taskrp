@@ -103,8 +103,9 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
       const failure = { code: errorCode(cause), field: errorField(cause) };
       setFailures(new Map(batch.map(({ decision }) => [decision.id, failure])));
     }
+    // Until the answered cards leave, not only until the answers are saved.
+    await decisions.reload();
     setSubmitting(false);
-    decisions.reload();
   };
   // ⌘/Ctrl+Enter submits, from a text field too.
   useEffect(() => {
@@ -158,7 +159,8 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
         {shown === "open" && openItems.length > 0 && (
           <div className="comp-task-decisions__submit">
             {failed > 0 && <span className="comp-task-decisions__progress" role="status">{failed} not sent</span>}
-            <Button size="sm" disabled={ready === 0 || submitting} title="Send every answer you chose (⌘ Enter)" onClick={() => void submit()}>
+            <Button size="sm" className={submitting ? "comp-task-decision__sending" : undefined} aria-busy={submitting} disabled={ready === 0 || submitting} title="Send every answer you chose (⌘ Enter)" onClick={() => void submit()}>
+              {submitting && <Loader2 size={14} className="animate-spin" aria-hidden />}
               {submitting ? "Submitting…" : ready > 0 ? `Submit (${ready})` : "Submit"}
             </Button>
           </div>

@@ -1983,7 +1983,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Take the answers to your questions (skill ask-decision): every decision you asked that the person answered, skipped or canceled and that you have not picked up yet, each whole. This call is your receipt: until it, the person sees the answer as waiting and your changes to this board are refused with decisions_waiting. Call it when your independent work is done, before you report or end your turn, and when a message says an answer is there. open = your questions still waiting for the person. ids only for an answer the person pasted that an earlier conversation asked for.",
+      "description": "Take the answers to your questions (skill ask-decision): every decision you asked that the person answered, skipped or canceled and that you have not picked up yet, each whole: answers in words, items as data. This call is your receipt: until it, the person sees the answer as waiting and your changes to this board are refused with decisions_waiting. Call it when your independent work is done, before you report or end your turn, and when a message says an answer is there. open = your questions still waiting for the person. ids only for an answer the person pasted that an earlier conversation asked for.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2015,6 +2015,9 @@
       "returnsSchema": {
         "type": "object",
         "properties": {
+          "answers": {
+            "type": "string"
+          },
           "items": {
             "type": "array"
           },

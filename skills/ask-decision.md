@@ -90,8 +90,9 @@ is done, and always before you report and before you end your turn, run:
 rprp execute --id @rightplace/task.pickUpDecisions --args '{"resourceId":"<rid>"}'
 ```
 
-`items` are your answered questions, each whole; `open` is how many still wait
-for the person. If the one you need is still open, go to B.
+`answers` says every answer in words, `items` has them as data (printed only by
+`rprp call`, `execute` shows the ids); `open` is how many still wait for the
+person. If the one you need is still open, go to B.
 
 **B. Ask and stop.** Do what `next` in the result of `askDecision` says:
 

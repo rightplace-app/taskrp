@@ -5,7 +5,7 @@
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Loader2 } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
@@ -26,7 +26,7 @@ export interface DecisionCardProps {
   onOpenTicket?: (taskId: string) => void;
   onOpenPipeline?: (pipelineId: string) => void;
   /** After an answer or a cancel. */
-  onDone?: () => void;
+  onDone?: () => void | Promise<void>;
   /** Inside the ticket's own Overview: no ticket line. */
   hideTicket?: boolean;
   /** Report the answer, to submit several at once (owner, 2026-12-21); Answer still sends this one. */
@@ -62,6 +62,18 @@ const MESSAGES: Record<string, string> = {
   decision_answer_invalid: "Check this answer.",
 };
 
+/** What the person pressed and how far it is, shown on that button until the card leaves the list. */
+type Sending = { button: "answer" | "skip" | "cancel"; saved: boolean };
+/** A card that left the list is still on screen while it moves out: its button does not change back then. */
+const SETTLE_MS = 600;
+
+function SendLabel({ sending, children }: { sending: Sending | null; children: string }) {
+  if (!sending) return <>{children}</>;
+  return sending.saved
+    ? <><Check size={14} strokeWidth={2.5} aria-hidden />Sent</>
+    : <><Loader2 size={14} className="animate-spin" aria-hidden />Sending…</>;
+}
+
 /** How an answer would reach the agent, said before the person answers. */
 const REACH = { listening: "Listening now", contact: "Gets it at its next step", none: "Not connected. After you answer, copy it to the agent." } as const;
 
@@ -74,8 +86,8 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const [draft, setDraft] = useState<Draft>(() => keptFor(d)?.draft ?? emptyDraft(d));
   // The person answered: a form's defaults alone are not an answer.
   const [touched, setTouched] = useState(() => keptFor(d)?.touched ?? false);
-  const [sending, setBusy] = useState(false);
-  const busy = sending || (batch?.busy ?? false);
+  const [sending, setSending] = useState<Sending | null>(null);
+  const busy = !!sending || (batch?.busy ?? false);
   const [ownError, setError] = useState<DecisionFailure | null>(null);
   const error = ownError ?? batch?.failure ?? null;
   const shownRevision = useRef(d.revision);
@@ -107,22 +119,27 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const key = ticketKey(ticketPrefix, d.task?.number);
   const ticketTitle = [key, d.task?.title].filter(Boolean).join(" ");
 
+  // Saved: the button says so until the list is read again and the card has left.
+  const saved = async (button: Sending["button"]) => {
+    setSending({ button, saved: true });
+    await onDone?.();
+    setTimeout(() => setSending(null), SETTLE_MS);
+  };
   const send = async () => {
     if (!answer || busy) return;
-    setBusy(true);
+    setSending({ button: "answer", saved: false });
     setError(null);
     batch?.onEdit(d.id);
     try {
       await answerDecision(ctx, d, answer);
       forgetDraft(d.id);
       setChanged(false);
-      onDone?.();
+      await saved("answer");
     } catch (cause) {
       const code = errorCode(cause);
       setError({ code, field: errorField(cause) });
-      if (code === "decision_changed" || code === "decision_not_open") onDone?.();
-    } finally {
-      setBusy(false);
+      if (code === "decision_changed" || code === "decision_not_open") void onDone?.();
+      setSending(null);
     }
   };
   // An agent that cannot be reached: the person takes the answer to it. It still waits until picked up.
@@ -133,10 +150,14 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     setCopied(true);
   };
   const cancel = async (reason?: string) => {
-    setBusy(true);
+    const button = reason ? "skip" : "cancel";
+    setSending({ button, saved: false });
     setError(null);
-    try { await cancelDecision(ctx, d.id, reason); forgetDraft(d.id); onDone?.(); } catch (cause) { setError({ code: errorCode(cause), field: null }); } finally { setBusy(false); }
+    try { await cancelDecision(ctx, d.id, reason); forgetDraft(d.id); await saved(button); } catch (cause) { setError({ code: errorCode(cause), field: null }); setSending(null); }
   };
+  const skipping = sending?.button === "skip" ? sending : null;
+  // The view's Submit sends this card's answer too.
+  const answering: Sending | null = sending?.button === "answer" ? sending : batch?.busy && touched && answer ? { button: "answer", saved: false } : null;
   // Skip: the agent decides itself; a note goes along (skill ask-decision section 4).
   const skip = () => cancel(draft.note.trim() ? `${SKIPPED}: ${draft.note.trim()}` : SKIPPED);
 
@@ -228,8 +249,8 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <TextareaAutosize className="comp-task-decision__note" minRows={1} maxRows={10} maxLength={2000} aria-label="Note"
               autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
               value={draft.note} disabled={busy} placeholder="Note" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
-            <Button size="lg" variant="ghost" className="comp-task-decision__send" title="Let the agent decide" disabled={busy} onClick={() => void skip()}>Skip</Button>
-            <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
+            <Button size="lg" variant="ghost" className={`comp-task-decision__send${skipping ? " comp-task-decision__sending" : ""}`} aria-busy={!!skipping} title="Let the agent decide" disabled={busy} onClick={() => void skip()}><SendLabel sending={skipping}>Skip</SendLabel></Button>
+            <Button size="lg" className={`comp-task-decision__send${answering ? " comp-task-decision__sending" : ""}`} aria-busy={!!answering} variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}><SendLabel sending={answering}>Answer</SendLabel></Button>
           </div>
           {d.reach && <div className="comp-task-decision__reach">{REACH[d.reach]}</div>}
           {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
