@@ -106,6 +106,15 @@ export default function LabelModal({ open, label, onClose, onSave, onDelete }: L
                   <div className="flex items-center gap-2">
                     <Button
                       type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={deleting}
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
                       variant="destructive"
                       size="sm"
                       disabled={deleting}
@@ -113,15 +122,6 @@ export default function LabelModal({ open, label, onClose, onSave, onDelete }: L
                     >
                       {deleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
                       {deleting ? "Deleting..." : "Delete"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={deleting}
-                      onClick={() => setConfirmDelete(false)}
-                    >
-                      Cancel
                     </Button>
                   </div>
                 </div>

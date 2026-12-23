@@ -201,11 +201,11 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                       autoFocus
                     />
                     <div className="flex items-center gap-1.5">
-                      <Button size="sm" onClick={() => saveEdit(c.id)} disabled={!editDraft.trim()}>
-                        <Check size={12} /> Save
-                      </Button>
                       <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
                         <X size={12} /> Cancel
+                      </Button>
+                      <Button size="sm" onClick={() => saveEdit(c.id)} disabled={!editDraft.trim()}>
+                        <Check size={12} /> Save
                       </Button>
                     </div>
                   </div>
