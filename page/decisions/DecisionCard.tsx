@@ -5,12 +5,12 @@
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { Check, ChevronDown, ChevronRight, Unplug, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
-import { actorName, ago, answerDecision, answerDecisions, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, notPickedUp, unread, type Decision, type DecisionAnswer, type GivenAnswer } from "./decisionsApi";
+import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, type Decision, type DecisionAnswer } from "./decisionsApi";
 import { copyText } from "../compat/copyContext";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 
@@ -44,8 +44,6 @@ export interface DecisionBatch {
   failure?: DecisionFailure | null;
   /** The answers are being sent. */
   busy: boolean;
-  /** This card's answer and the others of the same agent that failed with it: copied as one message. */
-  together?: GivenAnswer[];
 }
 
 /** Answers not sent yet, kept while the page is open so another tab, view or ticket does not lose
@@ -64,17 +62,8 @@ const MESSAGES: Record<string, string> = {
   decision_answer_invalid: "Check this answer.",
 };
 
-/** Where an answer stands on its way to the agent, with the text to paste there when it is not taken. */
-function Delivery({ text, failed, copied, count = 1, onCopy }: { text: string; failed: boolean; copied: boolean; count?: number; onCopy?: () => void }) {
-  return (
-    <div className={`comp-task-decision__delivery${failed ? " comp-task-decision__delivery--failed" : ""}`} role={failed ? "alert" : "status"}>
-      <span className={failed ? "comp-task-decision__error" : "comp-task-decision__muted"}>{text}</span>
-      <Button size="sm" variant={failed ? "outline" : "ghost"} disabled={!onCopy || copied} title="Copies the question and your answer as a message for the agent" onClick={onCopy}>
-        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{copied ? "Copied. Paste it to the agent" : count > 1 ? `Copy ${count} answers` : "Copy answer"}
-      </Button>
-    </div>
-  );
-}
+/** How an answer would reach the agent, said before the person answers. */
+const REACH = { listening: "Listening now", contact: "Gets it at its next step", none: "Not connected. After you answer, copy it to the agent." } as const;
 
 function fullTime(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
@@ -89,9 +78,6 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const busy = sending || (batch?.busy ?? false);
   const [ownError, setError] = useState<DecisionFailure | null>(null);
   const error = ownError ?? batch?.failure ?? null;
-  const gone = error?.code === "decision_agent_gone";
-  const together = batch?.together ?? [];
-  const late = notPickedUp(d);
   const shownRevision = useRef(d.revision);
   const [changed, setChanged] = useState(false);
   // The asker edited the question: start over so nobody answers words they did not read.
@@ -104,12 +90,6 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     }
   }, [d]);
   const answer = useMemo(() => draftAnswer(d, draft), [d, draft]);
-  // The asker stopped waiting (owner, 2026-12-21): the card folds to its question. It opens by hand,
-  // when an answer was begun, or when the asker comes back.
-  const lost = open && !!d.lostConnection;
-  const [unfolded, setUnfolded] = useState(false);
-  const begun = touched || !!draft.note;
-  const folded = lost && !unfolded && !begun;
   const ready = open && touched && !!answer && !sending;
   const change = (next: Draft) => { setDraft(next); setTouched(true); setError(null); batch?.onEdit(d.id); };
   useEffect(() => {
@@ -145,27 +125,12 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       setBusy(false);
     }
   };
-  // Nobody waits for it: the person takes the answer to the agent. Copied first (the click allows
-  // it), said on the card for a moment, then saved, which moves the card to Answered.
+  // An agent that cannot be reached: the person takes the answer to it. It still waits until picked up.
   const [copied, setCopied] = useState(false);
-  const copyAnswer = async (given: DecisionAnswer | null | undefined) => {
-    if (!given || copied) return;
-    const list: GivenAnswer[] = gone && together.length > 1 ? together : [{ decision: d, answer: given }];
-    const ticketOf = (x: Decision) => [x.task?.group, [ticketKey(ticketPrefix, x.task?.number), x.task?.title].filter(Boolean).join(" ")].filter(Boolean).join(" › ");
-    try { await copyText(ctx, answerPrompt(list.map((g) => ({ ...g, ticket: ticketOf(g.decision) })), (ctx as { resourceId?: string }).resourceId)); }
+  const copyAnswer = async () => {
+    try { await copyText(ctx, answerPrompt(d, [d.task?.group, ticketTitle].filter(Boolean).join(" › "), (ctx as { resourceId?: string }).resourceId)); }
     catch { setError({ code: "copy_failed", field: null }); return; }
     setCopied(true);
-    await new Promise((done) => setTimeout(done, 1500));
-    if (open || unread(d)) {
-      try {
-        const refused = await answerDecisions(ctx, list, true);
-        list.filter((g) => !refused.has(g.decision.id)).forEach((g) => forgetDraft(g.decision.id));
-        const mine = refused.get(d.id);
-        if (mine) setError(mine);
-        onDone?.();
-      } catch (cause) { setError({ code: errorCode(cause), field: errorField(cause) }); }
-    }
-    setCopied(false);
   };
   const cancel = async (reason?: string) => {
     setBusy(true);
@@ -178,7 +143,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   // Number keys pick an option (the next number focuses Other); ⌘/Ctrl+Enter sends (in a batch, the view does).
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!keyboard || !open || folded) return;
+    if (!keyboard || !open) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
@@ -212,7 +177,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   return (
     <article
       ref={root}
-      className={`comp-task-decision${open && !folded ? "" : " comp-task-decision--closed"}${lost ? " comp-task-decision--lost" : ""}${batch && ready ? " comp-task-decision--ready" : ""}${highlighted ? " comp-task-decision--highlight" : ""}`}
+      className={`comp-task-decision${open ? "" : " comp-task-decision--closed"}${batch && ready ? " comp-task-decision--ready" : ""}${highlighted ? " comp-task-decision--highlight" : ""}`}
       data-rp-id={d.id}
       data-rp-type="task.decision"
       id={`decision-${d.id}`}
@@ -227,19 +192,9 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         {machine && <span className={`comp-task-decision__machine${d.askedHere === false ? " comp-task-decision__machine--other" : ""}`} title={machine}>{machine}</span>}
         {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
         {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
-        {lost && (
-          <span className="comp-task-decision__lost" title={`${name} stopped checking for the answer. You can still answer: it reads it if it comes back.`}>
-            <Unplug size={13} aria-hidden />Lost connection
-          </span>
-        )}
-        <time className="comp-task-decision__time" title={closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt)}>
+        <time className="comp-task-decision__time" title={[closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt), d.pickedUpAt ? `Picked up ${fullTime(d.pickedUpAt)}` : ""].filter(Boolean).join("\n")}>
           {ago(open ? d.askedAt : closedAt)}
         </time>
-        {lost && !begun && (
-          <button type="button" className="comp-task-decision__menu comp-task-decision__fold" aria-expanded={!folded} aria-label={folded ? "Show" : "Fold"} title={folded ? "Show" : "Fold"} onClick={() => setUnfolded(folded)}>
-            {folded ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
-          </button>
-        )}
         {open && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -257,7 +212,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         </button>
       )}
       <div className="comp-task-decision__question">{d.question}</div>
-      {folded ? null : open ? (
+      {open ? (
         <>
           {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail) }} />}
           {changed && <div className="comp-task-decision__notice">The question changed.</div>}
@@ -276,15 +231,19 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <Button size="lg" variant="ghost" className="comp-task-decision__send" title="Let the agent decide" disabled={busy} onClick={() => void skip()}>Skip</Button>
             <Button size="lg" className="comp-task-decision__send" variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}>Answer</Button>
           </div>
-          {(gone || copied) && <Delivery failed text={`Failed to submit. ${name} is not waiting for this answer.`} copied={copied} count={together.length} onCopy={answer ? () => void copyAnswer(answer) : undefined} />}
-          {error && !gone && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
+          {d.reach && <div className="comp-task-decision__reach">{REACH[d.reach]}</div>}
+          {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>
       ) : (
         <>
           <div className="comp-task-decision__answer">{closedLine}</div>
-          {unread(d) && (
-            <Delivery failed={late} copied={copied} onCopy={() => void copyAnswer(d.answer)}
-              text={late ? `Failed to submit. ${name} did not pick up this answer.` : d.waitEnded ? `Sent. ${name} has been told and has not read it yet.` : `Sending to ${name}…`} />
+          {d.waitsForPickup && (
+            <div className="comp-task-decision__delivery" role="status">
+              <span className="comp-task-decision__muted">{error?.code === "copy_failed" ? "Could not copy the answer." : d.reach === "none" ? `${name} is not connected.` : `Waiting for ${name} to pick it up.`}</span>
+              <Button size="sm" variant={d.reach === "none" ? "outline" : "ghost"} title="Copies the question and your answer as a message for the agent" onClick={() => void copyAnswer()}>
+                {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}{copied ? "Copied. Paste it to the agent" : "Copy answer"}
+              </Button>
+            </div>
           )}
         </>
       )}

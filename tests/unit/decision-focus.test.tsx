@@ -19,7 +19,7 @@ const makeCtx = () => ({
   sdk: { appletState: { get: async () => null, set: async () => {} } },
   methods: {
     "@rightplace/task.listDecisions": async ({ state }: { state: string }) => {
-      const items = state === "pending" ? [decision("O1", "open")] : [decision("C1", "answered")];
+      const items = ({ open: [decision("O1", "open")], waiting: [{ ...decision("W1", "answered"), waitsForPickup: true }] } as Record<string, unknown[]>)[state] ?? [decision("C1", "answered")];
       return { items, next: null, total: items.length };
     },
   },
@@ -31,7 +31,7 @@ const show = async (focusId: string | null) => {
   await settle();
 };
 const lit = () => [...host.querySelectorAll("article")].map((a) => `${a.id}${a.dataset.lit === "true" ? "*" : ""}`);
-const choose = async (list: "open" | "closed") => { await act(() => setAppletUiState(ctx as never, "rp:decisionsList:r1", list)); await settle(); };
+const choose = async (list: "open" | "waiting" | "closed") => { await act(() => setAppletUiState(ctx as never, "rp:decisionsList:r1", list)); await settle(); };
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -61,4 +61,10 @@ it("shows an answered one in Answered, and leaves the person's own choice alone 
   expect(lit()).toEqual(["decision-C1*"]);
   await choose("open");
   expect(lit()).toEqual(["decision-O1"]);
+});
+
+it("finds one that waits for pickup in its own list", async () => {
+  await show("W1");
+  expect(lit()).toEqual(["decision-W1*"]);
+  expect(host.textContent).toContain("Waiting for pickup (1)");
 });

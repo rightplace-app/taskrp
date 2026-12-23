@@ -56,12 +56,11 @@ export interface Decision {
   askedBy: DecisionActor;
   /** The asker runs on the device that reads this; null when not known. */
   askedHere?: boolean | null;
-  /** How the answer went out: to a waiting agent, or copied by the person to hand over. */
-  delivery?: "submitted" | "copied" | null;
-  /** A submitted answer: the asking agent of this device has read it. Absent when not known. */
-  pickedUp?: boolean | null;
-  /** Not read yet, but the agent's wait has seen that there is an answer. */
-  waitEnded?: boolean | null;
+  /** A person closed it and its agent has not picked it up yet (owner, 2026-12-22). */
+  waitsForPickup?: boolean;
+  pickedUpAt?: number | null;
+  /** How an answer reaches an agent of this device: at once, at its next call, not at all. Absent when not known. */
+  reach?: "listening" | "contact" | "none" | null;
   askedAt: number;
   expiresAt?: number | null;
   pipelineId?: string | null;
@@ -73,11 +72,9 @@ export interface Decision {
   canceledAt?: number | null;
   cancelReason?: string | null;
   task?: { number: number | null; title: string | null; status: string | null; group?: string | null } | null;
-  /** The asker waited for the answer and stopped (no read for 2 minutes, known on its own device only). */
-  lostConnection?: boolean;
 }
 
-export type DecisionList = "open" | "closed" | "all";
+export type DecisionList = "open" | "waiting" | "closed" | "all";
 
 type MethodCtx = { methods: Record<string, (p: unknown) => Promise<unknown>> };
 /** A Task method; a host (or test) without it rejects instead of throwing. */
@@ -87,29 +84,23 @@ const call = (ctx: unknown, name: string, params: Record<string, unknown>): Prom
 };
 const ME = { author: "You", authorKind: "user" } as const;
 
-export function listDecisions(ctx: unknown, state: DecisionList | "pending" | "settled", extra: { taskId?: string; limit?: number; offset?: number } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
+export function listDecisions(ctx: unknown, state: DecisionList | "settled", extra: { taskId?: string; limit?: number; offset?: number } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
   return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
 }
 
-/** Refused with `decision_agent_gone` when no agent waits for it; `copied` saves it all the same. */
-export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer, copied = false): Promise<Decision> {
-  return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...(copied ? { copied } : {}), ...ME }) as Promise<Decision>;
+/** Always saved; it then waits until the asking agent picks it up. */
+export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer): Promise<Decision> {
+  return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...ME }) as Promise<Decision>;
 }
 
 export interface GivenAnswer { decision: Decision; answer: DecisionAnswer }
 
 /** Several answers in one call, so an agent gets all of its answers at once. Returns the refused ones. */
-export async function answerDecisions(ctx: unknown, given: GivenAnswer[], copied = false): Promise<Map<string, { code: string; field: string | null }>> {
+export async function answerDecisions(ctx: unknown, given: GivenAnswer[]): Promise<Map<string, { code: string; field: string | null }>> {
   const { results } = await call(ctx, "answerDecisions", {
-    answers: given.map(({ decision: d, answer }) => ({ id: d.id, revision: d.revision, answer })), ...(copied ? { copied } : {}), ...ME,
+    answers: given.map(({ decision: d, answer }) => ({ id: d.id, revision: d.revision, answer })), ...ME,
   }) as { results: { id: string; ok: boolean; code?: string | null; details?: { field?: string } | null }[] };
   return new Map(results.filter((r) => !r.ok).map((r) => [r.id, { code: r.code ?? "", field: r.details?.field ?? null }]));
-}
-
-/** One asking conversation on one device: its answers go together. */
-export function askerKey(d: Decision): string {
-  const by = d.askedBy;
-  return JSON.stringify([by.deviceId, by.agent?.product, by.agent?.conversation, by.name]);
 }
 
 export function cancelDecision(ctx: unknown, id: string, reason?: string): Promise<Decision> {
@@ -129,16 +120,15 @@ export function errorField(error: unknown): string | null {
   return e?.details?.field ?? e?.data?.details?.field ?? null;
 }
 
-/** The lists as the page shows them: a sent answer stays under Open until its agent has read it. */
-const SHOWN = { open: "pending", closed: "settled", all: "all" } as const;
+/** The lists as the page shows them: an answer leaves Waiting for pickup when its agent has it. */
+const SHOWN = { open: "open", waiting: "waiting", closed: "settled", all: "all" } as const;
 
 /** Decisions read at once; the next ones come when the list is scrolled to its end (owner, 2026-12-21). */
 const PAGE = 100;
-/** How often open questions are read again, to see whether their askers still wait. */
-const WAITING_REFRESH_MS = 30_000;
-const SENT_REFRESH_MS = 3_000;
-const COUNT_REFRESH_MS = 15_000;
-const settledListeners = new Set<() => void>();
+/** How often unfinished ones are read again: whether an agent is there is no board change. */
+const REACH_REFRESH_MS = 30_000;
+/** An open question can expire without a board change. */
+const COUNT_REFRESH_MS = 30_000;
 const NOT_READ: Decision[] = [];
 
 export interface DecisionsState {
@@ -199,15 +189,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     reload();
   }, [next, loading, loadingMore, items.length, reload]);
   useBoardChanges(ctx, reload);
-  // One left the sent state (read by its agent, or handed over): the counts change with it.
-  const sentCount = items.filter(unread).length;
-  const lastSent = useRef(sentCount);
-  useEffect(() => {
-    if (sentCount < lastSent.current) settledListeners.forEach((run) => run());
-    lastSent.current = sentCount;
-  }, [sentCount]);
-  // A sent answer is watched closely until its agent has it; its reads are no board change.
-  const every = items.some((d) => unread(d) && !notPickedUp(d)) ? SENT_REFRESH_MS : items.some(isPending) ? WAITING_REFRESH_MS : 0;
+  const every = items.some(isPending) ? REACH_REFRESH_MS : 0;
   useEffect(() => {
     if (!every) return;
     const timer = setInterval(reload, every);
@@ -229,23 +211,20 @@ export function useOpenDecisionCount(ctx: unknown, resourceId: string | null | u
   return useDecisionCounts(ctx, resourceId).open;
 }
 
-/** Open and answered (closed) decisions of the board, read again on every board change. */
-export function useDecisionCounts(ctx: unknown, resourceId: string | null | undefined): { open: number; closed: number } {
-  const [counts, setCounts] = useState({ open: 0, closed: 0 });
+export interface DecisionCounts { open: number; waiting: number; closed: number }
+
+/** The board's decisions by list, read again on every board change. */
+export function useDecisionCounts(ctx: unknown, resourceId: string | null | undefined): DecisionCounts {
+  const [counts, setCounts] = useState<DecisionCounts>({ open: 0, waiting: 0, closed: 0 });
   const seq = useRef(0);
   const reload = useCallback(() => {
     const mine = ++seq.current;
-    Promise.all([listDecisions(ctx, SHOWN.open, { limit: 1 }), listDecisions(ctx, SHOWN.closed, { limit: 1 })])
-      .then(([open, closed]) => {
-        if (mine === seq.current) setCounts({ open: open.total ?? open.items.length, closed: closed.total ?? closed.items.length });
-      })
+    Promise.all((["open", "waiting", "closed"] as const).map((list) => listDecisions(ctx, SHOWN[list], { limit: 1 }).then((page) => page.total ?? page.items.length)))
+      .then(([open, waiting, closed]) => { if (mine === seq.current) setCounts({ open, waiting, closed }); })
       .catch(() => {});
   }, [ctx]);
   useEffect(() => { reload(); }, [reload, resourceId]);
   useBoardChanges(ctx, reload);
-  // An agent's read settles a sent answer without changing the board: count again when a list on
-  // the page saw that, and now and then while something is open.
-  useEffect(() => { settledListeners.add(reload); return () => { settledListeners.delete(reload); }; }, [reload]);
   const watching = counts.open > 0;
   useEffect(() => {
     if (!watching) return;
@@ -305,34 +284,27 @@ export function answerSummary(d: Decision): string {
   return a.note ? `${main} — note: ${a.note}` : main;
 }
 
-/** Answers as one message to paste into the agent's conversation: it can go on from this alone. */
-export function answerPrompt(given: { decision: Decision; answer: DecisionAnswer | null | undefined; ticket: string }[], resourceId: string | null | undefined): string {
-  const many = given.length > 1;
+/** The person's word on a closed decision, in one line. */
+export function closedSummary(d: Decision): string {
+  return d.state === "canceled" ? d.cancelReason || "Canceled" : answerSummary(d);
+}
+
+/** The answer as a message to paste into the agent's conversation: it can go on from this alone, and
+ *  picks the answer up by the id, also in a conversation that did not ask. */
+export function answerPrompt(d: Decision, ticket: string, resourceId: string | null | undefined): string {
   return [
-    many ? `I answered your ${given.length} questions from RightPlace Task. Go on with these answers.` : "I answered your question from RightPlace Task. Go on with this answer.",
-    ...given.flatMap(({ decision: d, answer, ticket }, i) => [
-      "",
-      ...(ticket ? [`${many ? `${i + 1}. ` : ""}Ticket: ${ticket}`] : many ? [`${i + 1}.`] : []),
-      `Question: ${d.question}`,
-      `Answer: ${answerSummary({ ...d, answer })}`,
-      `Decision: ${d.id}`,
-    ]),
+    "I answered your question from RightPlace Task. Go on with this answer.",
     "",
-    `Saved on the board: @rightplace/task.getDecision ${JSON.stringify({ resourceId: resourceId ?? "", id: many ? "<decision>" : given[0]?.decision.id })}`,
+    ...(ticket ? [`Ticket: ${ticket}`] : []),
+    `Question: ${d.question}`,
+    `Answer: ${closedSummary(d)}`,
+    "",
+    `Pick it up first (your receipt): @rightplace/task.pickUpDecisions ${JSON.stringify({ resourceId: resourceId ?? "", ids: [d.id] })}`,
   ].join("\n");
 }
 
-/** Sent, and the agent has not read it yet: still open for the person (owner, 2026-12-21). */
-export const unread = (d: Decision) => d.state === "answered" && d.pickedUp === false;
-/** Open, or sent and not read. */
-export const isPending = (d: Decision) => d.state === "open" || unread(d);
-
-/** The wait asks every 10 seconds; an agent whose wait has ended may first finish what it is doing. */
-const WAIT_MS = 40_000;
-const READ_MS = 5 * 60_000;
-/** Nobody took the answer: its wait is gone, or it ended and the agent never read it. */
-export const notPickedUp = (d: Decision, now = Date.now()) => unread(d) && now - (d.answeredAt ?? now) > (d.waitEnded ? READ_MS : WAIT_MS);
-
+/** Open, or answered and not picked up. */
+export const isPending = (d: Decision) => d.state === "open" || !!d.waitsForPickup;
 
 /** The decision a link names (`/resource/<id>?decision=<id>`, from a notification), or null. */
 export function linkedDecision(tabPath: string | null | undefined): string | null {
@@ -365,7 +337,7 @@ export function useLinkedDecision(ctx: unknown, resourceId: string | null | unde
 export function useAnswerRelay(ctx: unknown, resourceId: string | null | undefined) {
   const relayed = useRef(new Set<string>());
   const relay = useCallback(() => {
-    void listDecisions(ctx, "closed", { limit: 50 }).then(async (page) => {
+    void listDecisions(ctx, "waiting", { limit: 50 }).then(async (page) => {
       const ids = page.items.filter(answeredElsewhere).map((d) => d.id).filter((id) => !relayed.current.has(id));
       if (ids.length === 0) return;
       ids.forEach((id) => relayed.current.add(id));

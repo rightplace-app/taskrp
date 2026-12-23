@@ -77,65 +77,55 @@ pipeline step, the step shows **Waiting for decision**; you need not
 connected through `rprp context rpid:…`). Do not also comment it: the board
 already shows the question.
 
-## 3. Wait
+## 3. Until it is answered
 
-Do not proceed on that point until it is answered; independent work may go
-on.
+**The question is yours until `pickUpDecisions` returned its answer.** The
+person can answer at any time; their answer is saved and waits for you. Do not
+proceed on that point before you have it. Choose one of two ways:
 
-**Do what `next` in the result says.** Either the answer comes to you by itself
-(then start no wait, skip the rest of this section and just end your turn when
-you have nothing else to do), or it gives you the wait command below.
-
-Wait without spending tokens, in the background:
+**A. Ask and go on.** Do the work that does not depend on the answer. When it
+is done, and always before you report and before you end your turn, run:
 
 ```bash
-until o=$(rprp call @rightplace/task.getDecision \
-  --args '{"resourceId":"<rid>","id":"<decisionId>","waiting":true}' --jq .state 2>&1)
-  echo "$o" | grep -qE '"(answered|canceled|expired)"|invalid params'; do sleep 10; done; echo "$o"
+rprp execute --id @rightplace/task.pickUpDecisions --args '{"resourceId":"<rid>"}'
 ```
 
-When it ends, **read the answer yourself, with your receipt**, at once and
-before anything else:
+`items` are your answered questions, each whole; `open` is how many still wait
+for the person. If the one you need is still open, go to B.
 
-```bash
-rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>","received":true}'
-```
+**B. Ask and stop.** Do what `next` in the result of `askDecision` says:
 
-The person's card stays "Sending…" until this read and says **Failed to
-submit** when it does not come. The wait alone is no receipt.
+- *The answer wakes you*: start **no** wait, just end your turn. (Your own wait
+  would take the place of the one RightPlace keeps for you.)
+- Otherwise wait with `rprp agent wait`, which costs no tokens. Claude Code:
+  with Bash `run_in_background`, you are woken when it ends. Codex: in the
+  foreground. It ends after 30 minutes at most: **start it again each time it
+  ends without your answer**, also after a restart of your program. If it says
+  that another wait took over, RightPlace now wakes you by itself: start none.
 
-**Asking is not waiting.** Start the loop right after `askDecision`, before you
-go on or end your turn; its result carries the exact command in `next`. A
-question without a running wait is one nobody reads: the person's Submit is
-refused ("Failed to submit") and they must copy the answer to you by hand.
+When the answer is there, run `pickUpDecisions`. It is your receipt: until it
+the person's card says "Waiting for pickup". Reading the answer with
+`getDecision`, `listDecisions` or `rprp agent wait` is none.
 
-- Several questions: one loop each. The person often answers them together, in
-  one submit: when the first loop ends, read **all** of your open questions
-  before you go on.
-- When another message or task wakes you while a question is open, check that
-  its loop still runs before you end that turn, and start it again if not. A
-  restart of your program ends background commands.
+- **`decisions_waiting`**: a change to the board was refused because an answer
+  of yours is there. Nothing was changed. Pick it up, act on it, then repeat the
+  call if it still fits. Never work around it.
+- **`messages_waiting`** (from `rprp`): run `rprp agent inbox` first, then
+  `pickUpDecisions`.
+- A message about a decision you already picked up: nothing to do.
+- Several questions: one `pickUpDecisions` takes all that are answered.
 - An answer pasted into the conversation ("I answered your question from
-  RightPlace Task") is the person's answer: go on with it.
+  RightPlace Task") is the person's answer. Run the call it names (with `ids`),
+  then go on.
+- A subagent shares your conversation: if it picks an answer up, it must pass
+  it on to you.
+- An answer given on another machine comes when it has synced here.
 
-This loop is also how the board knows you are still there: once you have
-started it, 2 minutes without a `getDecision` from you fold the question
-away as **Lost connection**. So keep it running (at most 60 seconds between
-reads) even if you also use `rprp agent wait`.
+## 4. Act on the answer
 
-Claude Code: run it with Bash `run_in_background` (you are woken when it
-ends). Codex: run it in the foreground with your own timeout and repeat.
-The card says which machine you run on, and the person may answer, skip or cancel on
-another one. That syncs here with or without the Task page open: this loop sees
-it on its next read, and a connected agent also gets it in `rprp agent wait
---follow` as `[@rightplace/task] Decision … answered …` within about 10
-seconds of the sync. If this machine was asleep or offline, it comes when it
-is back. Read it with your receipt either way.
-
-## 4. Read the answer
-
-`@rightplace/task.getDecision` `{"id":"…"}`: `state` is `answered`,
-`canceled` or `expired`; `answer` is `{optionIds, other, values, text, note}`.
+Each picked-up item: `state` is `answered` or `canceled`; `answer` is
+`{optionIds, other, values, text, note}`. (An `expired` one is not picked up;
+`getDecision` shows it.)
 
 - An `other` text or a `note` overrides your plan for that point: follow it.
 - On a decision ticket answered with Other the outcome stays unset and the
@@ -163,4 +153,4 @@ is back. Read it with your receipt either way.
 
 Refusals: `decision_invalid` (with the field), `decision_no_outcome_options`,
 `decision_image_missing`, `decision_not_open`, `decision_not_yours`,
-`task_not_found`. Only a person can answer (`decision_person_only`).
+`task_not_found`, `decisions_waiting` (section 3). Only a person can answer (`decision_person_only`).

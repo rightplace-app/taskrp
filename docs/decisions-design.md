@@ -105,6 +105,7 @@ revision, see section 7), `decision_answer_invalid` (with the field id), `decisi
 |---|---|---|
 | `askDecision` | `:write` | `{taskId, kind, question, detail?, options?, min?, max?, fields?, placeholder?, expiresAt?, dedupeKey?}` → `{id, state:"open", pipeline?: {pipelineId, stepId}}`. For an outcome decision pass `"fromOutcome": true` and no `options`: the ticket's outcome options are used. |
 | `getDecision` | `:read` | `{id}` → the decision with `state`, `answer`, `answeredBy`, `answeredAt`, `revision` |
+| `pickUpDecisions` | `:write` | `{ids?}` → `{items, open}`: the asker's answered questions, marked as picked up (section 10, "Open, Waiting for pickup, Picked up") |
 | `listDecisions` | `:read` | `{state?: "open"\|…, taskId?, pipelineId?, mine?: true, limit?, before?}` → `{items, next}` (open first; newest first) |
 | `answerDecision` | `:write` | `{id, revision, answer}` → `{state:"answered"}`; **people only** |
 | `cancelDecision` | `:write` | `{id, reason?}` → `{state:"canceled"}`; the asker or a person |
@@ -116,39 +117,11 @@ The asker is `caller()`; `askedBy` stores the actor `{kind, name, accountId, via
 
 ### 4.2 How the agent waits
 
-**Recommended: two layers.**
-
-**Layer 1, now, Task only (no Core change).** The agent waits in a *background shell loop* that
-polls `getDecision`, so it spends no tokens while it waits and wakes when the loop ends:
-
-```bash
-until [ "$(rprp execute --id @rightplace/task.getDecision \
-  --args '{"resourceId":"<rid>","id":"<decisionId>"}' --jq .state)" != open ]; do sleep 20; done
-rprp execute --id @rightplace/task.getDecision --args '{"resourceId":"<rid>","id":"<decisionId>"}'
-```
-
-Claude Code runs it with Bash `run_in_background` (or the Monitor tool); Codex runs it in the
-foreground with its own timeout and repeats. A read every 20 s is one small `:read` call; cheap.
-
-**Layer 2, Core, generic (rule 38 (b)): an Applet may post a message to an agent connection.**
-A new guest op `agentConnections.post {connectionId, text}` (scope `agent_connections:post`, new
-in the manifest permission list), executed by Core as `registry().post(id, "applet:<appletId>",
-text)`. Core allows it only when the connection is `connected` **and** lists this Resource or
-Applet in its `targets` (it is working on it). Then `answerDecision` posts
-
-```
-[@rightplace/task] Decision 7f3c… answered on TASK-41 "Cache engine": SQLite. getDecision for details.
-```
-
-and the agent, already in `rprp agent wait --follow` (which it runs anyway to hear the person),
-wakes at once. The message is a pointer; the structured answer is read with `getDecision`
-(messages are text ≤ 2000 and delivered at most once). `rprp agent wait` prints `from` as it does
-today; the Agents widget shows the message in the chat log with the Applet's name from its
-manifest. Core UI learns nothing about Task (rule 69): any Applet can post the same way.
-
-Why not Core-only: Layer 1 works today, on any Core, and for an agent that is not connected
-through an rpid (e.g. MCP only). Why not Task-only: polling has a 20 s delay and needs the agent
-to run a loop it may forget; Layer 2 uses the wait the agent is already in.
+Superseded 2026-12-22 by one receipt, `pickUpDecisions`, and two ways to work, both in the skill
+`ask-decision` section 3: ask and go on, or ask and stop. While it is idle the agent is woken by
+RightPlace's hook in Claude Code or waits in `rprp agent wait`; both carry the message Task posts with
+`agentConnections.post` (scope `agent_connections:post`). Core allows it only for a connected connection
+that works on this Resource or Applet, and learns nothing about Task (rule 69).
 
 ### 4.3 Task-only first, not a Core-wide Decisions store
 
@@ -159,32 +132,9 @@ the same question UI, the **schema and the answer renderer** move into a shared 
 (`packages/decision-form`), not into a Core store. A Core-wide inbox would have to know every
 Applet's ticket model, or stay detached from tickets.
 
-### 4.4 Skill text (new skill `skills/ask-decision.md`, linked from `manage-task-activity.md` and `run-task-pipeline.md`)
+### 4.4 Skill text
 
-```markdown
-# Ask the person to decide
-
-Ask a Decision when the next step needs the person's judgement and you cannot settle it from the
-request, the code or a sensible default. Do not ask in chat prose; do not ask what you can find
-out yourself.
-
-1. Post it on the ticket you work on: `@rightplace/task.askDecision`.
-   - At most 4 options; the recommended one first with `"recommended": true`; short labels, the
-     trade-off in each option's `detail`. "Other" is added for the person; do not add your own.
-   - `multi` only when several can be chosen together; `form` for values (port, date, amount);
-     `text` only when no option set fits.
-   - A design choice: one option per design with its `image`.
-   - On a decision ticket (it has outcome options) use `"fromOutcome": true`.
-2. Tell the person once, `rprp agent update "Waiting for your decision on TASK-41"`.
-3. Wait: if you are in `rprp agent wait --follow`, the answer arrives there as
-   `[@rightplace/task] Decision … answered`; otherwise run the `getDecision` loop in the
-   background. Do not proceed on that point until it is answered; other independent work may go on.
-4. Read the answer with `getDecision`. "Other" text and the note override your plan for that point.
-   The backend has already logged who answered; do not comment it again. If the answer changes the
-   plan, post a Result comment saying what you will do.
-5. If the question is no longer needed, `cancelDecision` with a reason. If you must change it
-   while it is open, `editDecision` (the person's half-filled answer is reset).
-```
+`skills/ask-decision.md`, linked from `manage-task-activity.md`, `update-task.md` and `run-task-pipeline.md`.
 
 ## 5. Images and files
 
@@ -238,12 +188,6 @@ No new pipeline event kinds: the Log and the decisions table carry it (D1).
   answered or canceled; the card shows "asked 3 days ago". An agent that must not wait forever
   passes `expiresAt`; after it the decision reads as `expired` (derived on read, stored on the next
   write), cannot be answered, and the waiting agent treats it as unanswered (skill: report Blocked).
-- **Lost connection (owner, 2026-12-21).** Core keeps a connection "connected" for up to 30 days, so
-  it cannot tell that a terminal was closed. The asker's own `getDecision` reads can: each is noted in
-  the device-only table `decision_waits(id, seen_at)`, and an open decision whose asker read it and
-  then was silent for 2 minutes is listed with `lostConnection: true`. Its card folds to the question
-  with "Lost connection"; the person can open and answer it. A read by the asker clears it. An asker
-  that never read it, or runs on another device, is unknown and not marked.
 - **Reading.** The view reads 100 decisions at a time, and the next 100 near the end of the list.
 - **Several agents at once.** Decisions are independent rows. The Decisions view lists open ones
   oldest first with the asker and ticket on each card; answering one never touches another.
@@ -270,10 +214,10 @@ Approved by the owner on 2026-12-19, as listed.
    the same `(task_id, id, record)` shape as `comments` and `activity`. `record`:
    `{kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state, revision,
    askedBy, askedAt, editedAt, expiresAt, dedupeKey, pipelineId, stepId, answer, answeredBy,
-   answeredAt, canceledBy, canceledAt, cancelReason}`. No index in v1 (open decisions are few; the
+   answeredAt, canceledBy, canceledAt, cancelReason, needsPickup, pickedUpAt, pickedUpBy}`. No index in v1 (open decisions are few; the
    count reads `json_extract(record,'$.state')`); measured like `listFeed`.
 2. **Log actions** in `activity.record.action`: `decision_asked`, `decision_edited`,
-   `decision_answered`, `decision_canceled`, `decision_expired` (new values of an existing field).
+   `decision_answered`, `decision_canceled`, `decision_expired`, `decision_picked_up` (new values of an existing field).
 3. **Device DB table `decision_notified(id TEXT PRIMARY KEY, at INTEGER)`** (never synced): what this
    device has already told an asking agent. Announcing to the person needs no mark (section 10, Notification).
 4. **Manifest**: methods in 4.1; Layer 2 adds the scope `agent_connections:post` (Core).
@@ -332,16 +276,35 @@ its place cannot be answered (owner, 2026-12-21). Full times are tooltips. No
 shown, nothing folds (the skill keeps it short); a single choice has no hint, several say "Choose any";
 "Note", "Other", "Submit (2)". The asking skill limits what agents write.
 
-### Sent, read, Answered (owner, 2026-12-21)
+### Open, Waiting for pickup, Picked up (owner, 2026-12-22)
 
-A question is Answered only when its agent has read the answer. Submit saves it (`delivery:
-"submitted"`), the agent's wait ends (`waitEnded`), and the agent's own read (`getDecision` with
-`received: true`, or a plain read by the same conversation) is the receipt (`pickedUp`; `got:<id>` in
-the device database's `decision_notified`). Until then the card stays under Open: "Sending to …",
-then "has been told and has not read it yet", and "Failed to submit" with Copy answer after 40 seconds
-without the wait or 5 minutes without the read. Copy answer settles it (`delivery: "copied"`). A
-submit with no wait at all is refused (`decision_agent_gone`). Answers for one agent go in one write
-(`answerDecisions`). An agent on another device cannot be judged from here: its answer counts as sent.
+An answer is always saved, whether or not its agent is there, and then waits until the agent picks it up.
+This replaces the refusal "Failed to submit" and the "Lost connection" mark of 2026-12-21.
+
+| Shown | Record | Reached |
+|---|---|---|
+| Open | `state: "open"` | asked |
+| Waiting for pickup | `needsPickup: true`, no `pickedUpAt` | a person answered, skipped or canceled an agent's question |
+| Picked up | `pickedUpAt`, `pickedUpBy`, or no `needsPickup` | the agent's `pickUpDecisions`; or nothing to pick up |
+
+- **One receipt.** `pickUpDecisions` (`stage:write`) returns the agent's answers whole and marks them. Reads
+  write nothing: Core tells open pages only about writes. Core's own "read" is no receipt, because
+  `rprp agent wait` sets it when it takes a message, also when that process dies next.
+- **Whose answer.** Equal connection, else equal product and conversation; never by name. A conversation that
+  did not ask can pick one up by its id (`ids`), as the text of Copy answer names it. A question by an agent
+  without either is finished when answered. Records from before have no `needsPickup` and are finished.
+- **The board checks** (owner: "거절하기"). A change to the board by an agent with an answer to pick up is
+  refused with `decisions_waiting`; the message carries the answers. The check sits in front of the methods
+  (`checked!` in `lib.rs`), so answering a decision ticket can pass its step. Reads, `cancelDecision`, opening
+  a board and persons are not checked.
+- **Telling the agent.** Submit posts one message per agent; what Core does not take, `relayDecisionAnswers`
+  sends again every minute, for answers of this device too. `pickUpDecisions` withdraws a message that still
+  waits in Core (`agentConnections.withdraw`; a Core without it delivers the message, whose text says that
+  nothing is left to do).
+- **Before the answer** the card says how it will reach an agent of this device (`reach`): "Listening now",
+  "Gets it at its next step", "Not connected". For an agent on another device nothing is known here; the card
+  names the machine.
+- **Copy answer** stays on a waiting card and changes no state: only the agent's receipt does.
 
 ### Which machine asks (owner, 2026-12-21)
 
@@ -358,7 +321,6 @@ rows into the local database about 0.2 s after they arrive. Two things then act 
 
 | On this device | Page open | Page closed |
 |---|---|---|
-| The agent's wait (`getDecision` every 10 s) sees the answer | yes | yes |
 | The answer is posted to the agent's connection (`rprp agent wait`) | at once | within 10 s |
 | A question asked on another device is in this device's notification list; one closed there leaves it | within 10 s | within 10 s |
 | List and count | at once | read when the page opens |
@@ -368,7 +330,7 @@ rows into the local database about 0.2 s after they arrive. Two things then act 
 `autoStart: "resource-resume"`, scope `cron:register`): an Applet has no event for "sync wrote rows here".
 
 - **Once.** `told:<id>` in the device database's `decision_notified` is set under the
-  board's lock, so page and schedule never both tell. An answer the agent has read (`got:<id>`) is not told.
+  board's lock, so page and schedule never both tell. An answer told when it was given (`msg:<id>`) or already picked up is not told.
 - **Never lost.** `told` is set only after Core took the message (Core keeps it until the agent collects
   it). Until then `tried:<id>` lets it be tried again each minute, for 30 days after the answer, which is as
   long as Core keeps a silent agent's connection. A crash in between tells twice, never not at all.
@@ -384,13 +346,13 @@ would be general, for any Applet with a synced database. Not built; the owner de
 ### Decisions view (`page/decisions/DecisionsView.tsx`)
 
 - Motion (`DecisionCards.tsx`; owner, 2026-12-21): a question that arrives while the list is shown fades in
-  from the left while the cards below move down; one that leaves (its agent read the answer, skipped,
+  from the left while the cards below move down; one that leaves (answered, skipped,
   canceled, expired) flies out to the right, then the cards below close up. The first load, another tab
   and the next page do not move, nor does anything under reduced motion. Scrolled down, the person's place
   stays: a question that arrives above does not push what is being read.
 
-- Toolbar: segmented `Open (3)` · `Answered` · `All`, then **Who** (askers) and **Group**.
-- Open: one **card** per decision, newest first (owner, 2026-12-21; a sent one keeps its place). Card: asker ("Claude Code · agent"), "asked 12
+- Toolbar: segmented `Open (3)` · `Waiting for pickup (1)` · `Picked up (20)`.
+- Open: one **card** per decision, newest first (owner, 2026-12-21). Card: asker ("Claude Code · agent"), "asked 12
   min ago", the ticket line (`TASK-41 Cache layer`, click opens the ticket), the pipeline line when
   linked ("Release 0.24 · step 3 waiting"), the question (bold), the `detail` (markdown, clamped to
   6 lines, "Show more"), the answer form, an optional note, **Answer** (primary) and, in a menu,

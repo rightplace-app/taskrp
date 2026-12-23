@@ -7,6 +7,7 @@ use rusqlite::Connection;
 
 // Core's answer to `agentConnections.status`; `None`: a Core without it.
 thread_local!(static STATUS: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) });
+thread_local!(static WITHDRAWN: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(Vec::new()) });
 thread_local!(static POSTED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) });
 thread_local!(static NOTICES: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) });
 // Every op of the current run, and whether Core knows the agent's connection.
@@ -28,6 +29,9 @@ fn board() {
     std::fs::write(files.join("files/a.png"), b"png").unwrap();
     CONNECTED.with(|c| c.set(true));
     NOTICES.with(|n| n.borrow_mut().clear());
+    POSTED.with(|p| p.borrow_mut().clear());
+    WITHDRAWN.with(|w| w.borrow_mut().clear());
+    STATUS.with(|s| *s.borrow_mut() = None);
     set_op_handler(move |op, p| { OPS.with(|o| o.borrow_mut().push(op.into())); match op {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
@@ -52,12 +56,15 @@ fn board() {
         }
         "lock.release" | "eventEmit" | "activity.create" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
         "agentConnections.status" => STATUS.with(|s| s.borrow().clone()).ok_or(("unknown_operation".into(), "agentConnections.status".into())),
+        "agentConnections.withdraw" => {
+            WITHDRAWN.with(|w| w.borrow_mut().push(p["seq"].as_i64().unwrap()));
+            Ok(json!({"withdrawn": true}))
+        }
         "agentConnections.device" => Ok(json!({"deviceId": "mac-1", "name": "Studio Mac"})),
         "agentConnections.post" if !CONNECTED.with(|c| c.get()) => Err(("failed".into(), "failed_precondition: agent_connection_not_connected".into())),
         "agentConnections.post" => {
             let sent = p_clone(&p);
-            POSTED.with(|list| list.borrow_mut().push(sent));
-            Ok(json!({"seq": 1}))
+            Ok(json!({"seq": POSTED.with(|list| { list.borrow_mut().push(sent); list.borrow().len() })}))
         }
         "project.resolvePath" | "project.resolve" => Ok(p["path"].clone()),
         "project.exists" => Ok(json!(p["path"].as_str().is_some_and(|x| x.ends_with("files/a.png")))),
@@ -78,12 +85,13 @@ fn board() {
     }
 }
 
+/// `c1` has the connection `conn-1`, and so on.
 fn agent(conversation: &str) {
     set_caller(Some(Caller {
         kind: "agent".into(),
         name: "Claude Code".into(),
         via: "cli".into(),
-        agent: Some(CallerAgent { product: "claude-code".into(), conversation: conversation.into(), connection_id: Some("conn-1".into()) }),
+        agent: Some(CallerAgent { product: "claude-code".into(), conversation: conversation.into(), connection_id: Some(conversation.replacen('c', "conn-", 1)) }),
         ..Default::default()
     }));
 }
@@ -614,6 +622,7 @@ fn a_skip_by_the_person_is_logged_and_told_to_the_agent() {
     let d = call("cancelDecision", json!({"id": "D1", "reason": long})).unwrap();
     assert_eq!((d["state"].as_str(), d["cancelReason"].as_str().map(str::len)), (Some("canceled"), Some(2009)));
     agent("c1");
+    call("pickUpDecisions", json!({})).unwrap();
     uuid("D2");
     ask(json!({"dedupeKey": "two"})).unwrap();
     person("page");
@@ -626,6 +635,7 @@ fn a_skip_by_the_person_is_logged_and_told_to_the_agent() {
     assert!(text.starts_with("Decision D2 skipped (you decide"), "{text}");
     // The agent's own withdrawal is not told back to it.
     agent("c1");
+    call("pickUpDecisions", json!({})).unwrap();
     uuid("D3");
     ask(json!({"dedupeKey": "three"})).unwrap();
     call("cancelDecision", json!({"id": "D3", "reason": "obsolete"})).unwrap();
@@ -666,6 +676,7 @@ fn an_answer_from_another_device_is_told_once_on_the_askers_device() {
     assert!(posted[0]["text"].as_str().unwrap().contains("→ Redis."));
     // Answered on the asker's own device: told then, not again here.
     on("mac-1", claude());
+    call("pickUpDecisions", json!({})).unwrap();
     uuid("D2");
     ask(json!({"dedupeKey": "two"})).unwrap();
     on("mac-1", ryan());
@@ -760,7 +771,7 @@ fn an_answer_core_did_not_take_is_tried_again_until_the_agent_is_back() {
 }
 
 #[test]
-fn an_answer_the_agent_has_already_read_is_not_told_again() {
+fn an_answer_the_agent_has_already_picked_up_is_not_told() {
     board();
     on("mac-1", claude());
     uuid("D1");
@@ -768,7 +779,7 @@ fn an_answer_the_agent_has_already_read_is_not_told_again() {
     on("pc-2", ryan());
     answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
     on("mac-1", claude());
-    call("getDecision", json!({"id": "D1", "received": true})).unwrap();
+    call("pickUpDecisions", json!({})).unwrap();
     clear();
     assert_eq!(tick("mac-1"), (0, 0));
     assert!(POSTED.with(|p| p.borrow().is_empty()));
@@ -847,38 +858,6 @@ fn a_run_with_nothing_to_do_only_reads() {
 }
 
 #[test]
-fn an_asker_that_stops_waiting_is_marked_lost_until_it_reads_again() {
-    board();
-    let lost = || call("listDecisions", json!({})).unwrap()["items"][0]["lostConnection"].clone();
-    let later = |ms: i64| TEST_NOW.with(|n| n.set(n.get() + ms));
-    agent("c1");
-    uuid("D1");
-    ask(json!({})).unwrap();
-    // It never waited: nothing is known.
-    later(600_000);
-    assert_eq!(lost(), Value::Null);
-    call("getDecision", json!({"id": "D1"})).unwrap();
-    later(119_000);
-    assert_eq!(lost(), Value::Null);
-    // Reads by the person or another agent do not count.
-    person("page");
-    call("getDecision", json!({"id": "D1"})).unwrap();
-    agent("c2");
-    call("getDecision", json!({"id": "D1"})).unwrap();
-    later(2_000);
-    assert_eq!(lost(), json!(true));
-    agent("c1");
-    call("getDecision", json!({"id": "D1"})).unwrap();
-    assert_eq!(lost(), Value::Null);
-    // A closed one carries no mark.
-    later(300_000);
-    person("page");
-    call("answerDecision", json!({"id": "D1", "revision": 1, "answer": {"optionIds": ["o2"]}, "copied": true})).unwrap();
-    let closed = call("listDecisions", json!({"state": "closed"})).unwrap();
-    assert_eq!((closed["items"][0]["state"].as_str(), closed["items"][0]["lostConnection"].clone()), (Some("answered"), Value::Null));
-}
-
-#[test]
 fn decisions_are_read_page_by_page() {
     board();
     agent("c1");
@@ -914,146 +893,256 @@ fn a_decision_names_its_tickets_group_through_the_parents() {
     assert_eq!(d["task"]["group"], "Tasks");
 }
 
-#[test]
-fn an_answer_nobody_waits_for_is_refused_and_can_be_handed_over_by_copy() {
-    board();
-    let later = |ms: i64| TEST_NOW.with(|n| n.set(n.get() + ms));
-    let submit = |id: &str| { person("page"); answer(id, 1, json!({"optionIds": ["o2"]})) };
-    let read = |id: &str| { agent("c1"); call("getDecision", json!({"id": id})).unwrap() };
-    for id in ["D1", "D2", "D3"] {
-        agent("c1");
-        uuid(id);
-        let asked = ask(json!({"dedupeKey": id})).unwrap();
-        assert!(asked["next"].as_str().unwrap().contains(&format!("\"id\":\"{id}\"")), "{}", asked["next"]);
-    }
-    // Asked and never waited for: refused, still open.
-    later(300_000);
-    assert!(code(submit("D1")).contains("decision_agent_gone"));
-    assert_eq!(read("D1")["state"], "open");
-    // That read counts as waiting. The answer goes through; it is Answered once the agent reads it.
-    let sent = submit("D1").unwrap();
-    assert_eq!(sent["delivery"], "submitted");
-    let shown = |id: &str| { person("page"); let d = call("getDecision", json!({"id": id})).unwrap(); (d["pickedUp"].clone(), d["waitEnded"].clone()) };
-    let listed = |state: &str| -> Vec<String> {
-        person("page");
-        let out = call("listDecisions", json!({"state": state})).unwrap();
-        out["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect()
-    };
-    assert_eq!(shown("D1"), (json!(false), json!(false)));
-    assert_eq!((listed("pending")[0].as_str(), listed("settled").len()), ("D1", 0), "a sent one keeps its place");
-    // The wait sees the answer: not yet the agent's own read.
-    later(1_000);
-    agent("c1");
-    call("getDecision", json!({"id": "D1", "waiting": true})).unwrap();
-    assert_eq!(shown("D1"), (json!(false), json!(true)));
-    read("D1");
-    assert_eq!(shown("D1"), (json!(true), Value::Null));
-    assert_eq!((listed("pending").contains(&"D1".to_owned()), listed("settled")), (false, vec!["D1".to_owned()]));
-    // Copied by hand after nobody read it: settled, with the answer as it was sent.
-    read("D3");
-    submit("D3").unwrap();
-    person("page");
-    let moved = call("answerDecision", json!({"id": "D3", "revision": 1, "answer": {"optionIds": ["o1"]}, "copied": true})).unwrap();
-    assert_eq!((moved["delivery"].as_str(), moved["answer"]["optionIds"][0].as_str()), (Some("copied"), Some("o2")));
-    assert!(listed("settled").contains(&"D3".to_owned()));
-    let answered = call("listLog", json!({"taskId": "T1"})).unwrap().as_array().unwrap().iter().filter(|e| e["action"] == "decision_answered").count();
-    assert_eq!(answered, 2, "handing over is no second answer");
-    // The asker's program restarted and waits under another conversation id: it says so.
-    agent("c1");
-    uuid("D4");
-    ask(json!({"dedupeKey": "D4"})).unwrap();
-    later(300_000);
-    agent("c9");
-    call("getDecision", json!({"id": "D4"})).unwrap();
-    assert!(code(submit("D4")).contains("decision_agent_gone"), "another agent's plain read is no wait");
-    agent("c9");
-    call("getDecision", json!({"id": "D4", "waiting": true})).unwrap();
-    submit("D4").unwrap();
-    // Copied by hand: saved without a waiter, and nothing is claimed about a pickup.
-    later(300_000);
-    person("page");
-    let copied = call("answerDecision", json!({"id": "D2", "revision": 1, "answer": {"optionIds": ["o1"]}, "copied": true})).unwrap();
-    assert_eq!((copied["state"].as_str(), copied["delivery"].as_str(), copied["pickedUp"].clone()), (Some("answered"), Some("copied"), Value::Null));
-    // An agent that reads its answers from a list has them too, and so has one under another
-    // conversation id that says it received them.
-    assert_eq!(shown("D4").0, json!(false));
-    agent("c9");
-    call("getDecision", json!({"id": "D4"})).unwrap();
-    assert_eq!(shown("D4").0, json!(false));
-    agent("c9");
-    call("getDecision", json!({"id": "D4", "received": true})).unwrap();
-    assert_eq!(shown("D4").0, json!(true));
-    agent("c1");
-    uuid("D5");
-    ask(json!({"dedupeKey": "D5"})).unwrap();
-    submit("D5").unwrap();
-    agent("c1");
-    call("listDecisions", json!({"state": "all", "mine": true})).unwrap();
-    assert_eq!(shown("D5").0, json!(true));
+fn listed(state: &str) -> Vec<String> {
+    let out = call("listDecisions", json!({"state": state})).unwrap();
+    out["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect()
+}
+
+fn asked(id: &str) {
+    uuid(id);
+    ask(json!({"dedupeKey": id})).unwrap();
 }
 
 #[test]
-fn answers_given_together_reach_the_agent_together() {
+fn an_answer_is_saved_with_nobody_there_and_waits_until_its_agent_picks_it_up() {
     board();
-    POSTED.with(|p| p.borrow_mut().clear());
-    let later = |ms: i64| TEST_NOW.with(|n| n.set(n.get() + ms));
-    for (id, who) in [("D1", "c1"), ("D2", "c1"), ("D3", "c1"), ("E1", "c2")] {
-        agent(who);
-        uuid(id);
-        ask(json!({"dedupeKey": id})).unwrap();
-    }
-    later(300_000);
-    // c1 waits for one of its three questions; c2 is gone.
+    CONNECTED.with(|c| c.set(false));
     agent("c1");
-    call("getDecision", json!({"id": "D1"})).unwrap();
+    asked("D1");
+    later(600_000);
+    person("page");
+    let sent = answer("D1", 1, json!({"optionIds": ["o2"], "note": "a week"})).unwrap();
+    assert_eq!((sent["state"].as_str(), sent["waitsForPickup"].as_bool()), (Some("answered"), Some(true)));
+    assert_eq!((listed("open"), listed("waiting"), listed("settled")), (vec![], vec!["D1".to_owned()], vec![]));
+    // Reads are no receipt, by whomever, also in the words of the old wait loop.
+    for who in ["c1", "c2"] {
+        agent(who);
+        call("getDecision", json!({"id": "D1", "waiting": true})).unwrap();
+        call("getDecision", json!({"id": "D1", "received": true})).unwrap();
+        assert_eq!(call("listDecisions", json!({"state": "all", "mine": who == "c1"})).unwrap()["items"][0]["waitsForPickup"], true);
+    }
+    // Nor does a person pick up.
+    person("page");
+    assert!(code(call("pickUpDecisions", json!({}))).contains("decision_agent_only"));
+    agent("c1");
+    asked_still_open_is_counted();
+}
+
+fn asked_still_open_is_counted() {
+    // Its other question can only be asked once the answer is picked up.
+    let got = call("pickUpDecisions", json!({})).unwrap();
+    assert_eq!((got["items"].as_array().unwrap().len(), got["open"].as_i64()), (1, Some(0)));
+    let d = &got["items"][0];
+    assert_eq!((d["answer"]["note"].as_str(), d["task"]["title"].as_str(), d["waitsForPickup"].as_bool()), (Some("a week"), Some("T1"), Some(false)));
+    assert_eq!(d["pickedUpBy"]["agent"]["conversation"], "c1");
+    asked("D2");
+    let again = call("pickUpDecisions", json!({})).unwrap();
+    assert_eq!((again["items"].clone(), again["open"].as_i64()), (json!([]), Some(1)));
+    assert_eq!((listed("waiting"), listed("settled")), (vec![], vec!["D1".to_owned()]));
+    let log = call("listLog", json!({"taskId": "T1"})).unwrap();
+    assert_eq!(log.as_array().unwrap().iter().filter(|e| e["action"] == "decision_picked_up").count(), 1);
+}
+
+#[test]
+fn only_the_asker_picks_up_or_a_conversation_that_names_the_question() {
+    board();
+    agent("c1");
+    asked("D1");
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    agent("c2");
+    assert_eq!(call("pickUpDecisions", json!({})).unwrap()["items"], json!([]));
+    // The person pasted the answer into a new conversation.
+    assert_eq!(call("pickUpDecisions", json!({"ids": ["D1"]})).unwrap()["items"][0]["id"], "D1");
+    agent("c1");
+    assert_eq!(call("pickUpDecisions", json!({})).unwrap()["items"], json!([]));
+}
+
+#[test]
+fn the_boards_changes_are_refused_while_an_answer_waits() {
+    board();
+    agent("c1");
+    asked("D1");
+    asked("D2");
+    let comment = || call("addComment", json!({"taskId": "T1", "body": "on it"}));
+    comment().unwrap();
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["o2"], "note": "a week"})).unwrap();
+    agent("c1");
+    let refused = comment().unwrap_err();
+    assert_eq!(refused.code.as_deref(), Some("decisions_waiting"));
+    assert!(refused.message.contains("Redis") && refused.message.contains("a week") && refused.message.contains("pickUpDecisions"), "{}", refused.message);
+    assert_eq!(refused.details.unwrap()["decisions"][0]["id"], "D1");
+    // It can still read, and withdraw its own question.
+    call("getStage", json!({})).unwrap();
+    call("cancelDecision", json!({"id": "D2"})).unwrap();
+    // Others go on.
+    agent("c2");
+    comment().unwrap();
+    person("page");
+    comment().unwrap();
+    agent("c1");
+    call("pickUpDecisions", json!({})).unwrap();
+    comment().unwrap();
+}
+
+/// Every method that changes the board checks, but these.
+#[test]
+fn every_change_of_the_manifest_is_checked() {
+    let free = ["create", "bootstrap", "answerDecision", "answerDecisions", "cancelDecision", "pickUpDecisions"];
+    let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
+    board();
+    agent("c1");
+    asked("D1");
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    agent("c1");
+    for method in manifest["methods"].as_array().unwrap() {
+        let name = method["name"].as_str().unwrap().rsplit('.').next().unwrap();
+        if method["permission"] == "stage:read" || free.contains(&name) {
+            continue;
+        }
+        let refused = call(name, json!({})).unwrap_err();
+        assert_eq!(refused.code.as_deref(), Some("decisions_waiting"), "{name}");
+    }
+}
+
+#[test]
+fn an_answer_on_a_decision_ticket_passes_its_step_and_waits_for_the_agent() {
+    board();
+    agent("c1");
+    call("setOutcomeOptions", json!({"taskId": "T1", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]})).unwrap();
+    uuid("D1");
+    call("askDecision", json!({"taskId": "T1", "kind": "choice", "question": "Which?", "fromOutcome": true})).unwrap();
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["b"]})).unwrap();
+    assert_eq!(listed("waiting"), ["D1"]);
+}
+
+#[test]
+fn agents_without_a_conversation_never_meet_each_others_answers() {
+    board();
+    let nameless = || set_caller(Some(Caller { kind: "agent".into(), name: "Agent".into(), via: "cli".into(), ..Default::default() }));
+    nameless();
+    asked("D1");
+    person("page");
+    // Nobody could pick it up: finished with the answer.
+    assert_eq!(answer("D1", 1, json!({"optionIds": ["o1"]})).unwrap()["waitsForPickup"], false);
+    nameless();
+    call("addComment", json!({"taskId": "T1", "body": "x"})).unwrap();
+    assert_eq!(call("pickUpDecisions", json!({})).unwrap()["items"], json!([]));
+}
+
+#[test]
+fn what_a_person_closes_waits_and_what_the_agent_closes_does_not() {
+    board();
+    agent("c1");
+    for id in ["D1", "D2", "D3"] {
+        asked(id);
+    }
+    call("cancelDecision", json!({"id": "D3"})).unwrap();
+    person("page");
+    call("cancelDecision", json!({"id": "D1", "reason": "Skipped: your pick"})).unwrap();
+    call("cancelDecision", json!({"id": "D2"})).unwrap();
+    uuid("P1");
+    call("askDecision", json!({"taskId": "T1", "kind": "text", "question": "Mine?"})).unwrap();
+    answer("P1", 1, json!({"text": "yes"})).unwrap();
+    let mut waiting = listed("waiting");
+    waiting.sort();
+    assert_eq!(waiting, ["D1", "D2"]);
+    agent("c1");
+    let got = call("pickUpDecisions", json!({})).unwrap();
+    assert_eq!(got["items"][0]["cancelReason"], "Skipped: your pick");
+}
+
+#[test]
+fn records_of_the_old_version_are_finished() {
+    board();
+    agent("c1");
+    for id in ["D1", "D2"] {
+        asked(id);
+    }
+    person("page");
+    answer("D1", 1, json!({"optionIds": ["o1"]})).unwrap();
+    call("cancelDecision", json!({"id": "D2", "reason": "Skipped"})).unwrap();
+    // As version 0.46 wrote them.
+    let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("R1".into()) };
+    ctx.op("resourceDb.batch", json!({"database": "tasks", "statements": [
+        {"sql": "UPDATE decisions SET record=json_set(json_remove(record,'$.needsPickup'),'$.delivery','submitted')", "params": []}]})).unwrap();
+    assert_eq!((listed("waiting").len(), listed("settled").len()), (0, 2));
+    agent("c1");
+    call("addComment", json!({"taskId": "T1", "body": "x"})).unwrap();
+}
+
+#[test]
+fn answers_given_together_are_one_message_that_is_taken_back_once() {
+    board();
+    agent("c1");
+    for id in ["D1", "D2", "D3"] {
+        asked(id);
+    }
     person("page");
     let one = |id: &str, option: &str| json!({"id": id, "revision": 1, "answer": {"optionIds": [option]}});
-    let given = json!({"answers": [one("D1", "o1"), one("D2", "o2"), one("D3", "nope"), one("E1", "o1")]});
-    let out = call("answerDecisions", given).unwrap();
+    let out = call("answerDecisions", json!({"answers": [one("D1", "o1"), one("D2", "o2"), one("D3", "nope")]})).unwrap();
     let codes: Vec<Value> = out["results"].as_array().unwrap().iter().map(|r| if r["ok"] == true { json!("ok") } else { r["code"].clone() }).collect();
-    assert_eq!(codes, ["ok", "ok", "decision_answer_invalid", "decision_agent_gone"]);
-    // One message with both answers.
+    assert_eq!(codes, ["ok", "ok", "decision_answer_invalid"]);
     let posted = POSTED.with(|p| p.borrow().clone());
     assert_eq!(posted.len(), 1);
     let text = posted[0]["text"].as_str().unwrap();
     assert!(text.contains("D1 \"Which engine?\" → SQLite") && text.contains("D2 \"Which engine?\" → Redis"), "{text}");
-    // Copied by hand, the one without an agent is saved too; the same decision twice is refused.
-    assert_eq!(call("answerDecisions", json!({"copied": true, "answers": [one("E1", "o1")]})).unwrap()["results"][0]["decision"]["delivery"], "copied");
+    assert!(text.contains("pickUpDecisions {\"resourceId\":\"R1\"}"), "{text}");
     assert!(call("answerDecisions", json!({"answers": [one("D3", "o1"), one("D3", "o2")]})).is_err());
     agent("c1");
     assert!(code(call("answerDecisions", json!({"answers": [one("D3", "o1")]}))).contains("decision_person_only"));
+    assert_eq!(call("pickUpDecisions", json!({})).unwrap()["items"].as_array().unwrap().len(), 2);
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
 }
 
 #[test]
-fn an_agent_whose_program_brings_messages_needs_no_wait_of_its_own() {
+fn an_answer_given_here_that_core_did_not_take_is_sent_again() {
     board();
-    let core = |value: Value| STATUS.with(|s| *s.borrow_mut() = Some(value));
-    let picked = || { person("page"); let d = call("getDecision", json!({"id": "D1"})).unwrap(); (d["pickedUp"].clone(), d["waitEnded"].clone()) };
-    core(json!({"connected": true, "listening": true, "message": null}));
-    agent("c1");
-    uuid("D1");
-    let asked = ask(json!({})).unwrap();
-    assert!(asked["next"].as_str().unwrap().contains("Start no wait"), "{}", asked["next"]);
-    // Long after, without any read by the agent: its program listens, so the answer goes out.
-    TEST_NOW.with(|n| n.set(n.get() + 3_600_000));
-    person("page");
+    on("mac-1", claude());
+    asked("D1");
+    asked("D2");
+    on("mac-1", ryan());
+    CONNECTED.with(|c| c.set(false));
     answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
-    core(json!({"connected": true, "listening": false, "message": "queued"}));
-    assert_eq!(picked(), (json!(false), json!(false)));
-    core(json!({"connected": true, "listening": false, "message": "handed"}));
-    assert_eq!(picked(), (json!(false), json!(true)));
-    core(json!({"connected": true, "listening": true, "message": "read"}));
-    assert_eq!(picked(), (json!(true), Value::Null));
-    // Kept, also when Core no longer has the message.
+    call("cancelDecision", json!({"id": "D2", "reason": "Skipped"})).unwrap();
+    assert_eq!(tick("mac-1"), (0, 0));
+    CONNECTED.with(|c| c.set(true));
+    later(60_000);
+    assert_eq!(tick("mac-1"), (2, 0));
+    assert_eq!(tick("mac-1"), (0, 0));
+}
+
+#[test]
+fn the_person_sees_how_an_answer_would_reach_the_agent() {
+    board();
+    on("mac-1", claude());
+    asked("D1");
+    let core = |value: Value| STATUS.with(|s| *s.borrow_mut() = Some(value));
+    let shown = |device: &str| { on(device, ryan()); call("listDecisions", json!({})).unwrap()["items"][0]["reach"].clone() };
+    assert_eq!(shown("mac-1"), Value::Null, "a Core that cannot tell");
+    core(json!({"connected": true, "listening": true, "message": null}));
+    assert_eq!((shown("mac-1"), shown("pc-2")), (json!("listening"), Value::Null));
+    core(json!({"connected": true, "listening": false, "message": null}));
+    assert_eq!(shown("mac-1"), "contact");
     core(json!({"connected": false, "listening": false, "message": null}));
-    assert_eq!(picked(), (json!(true), Value::Null));
-    // Nobody listens and nobody read: refused as before.
-    agent("c1");
-    uuid("D2");
-    let asked = ask(json!({"dedupeKey": "two"})).unwrap();
-    assert!(asked["next"].as_str().unwrap().contains("until o="), "{}", asked["next"]);
-    TEST_NOW.with(|n| n.set(n.get() + 3_600_000));
-    person("page");
-    assert!(code(answer("D2", 1, json!({"optionIds": ["o1"]}))).contains("decision_agent_gone"));
-    STATUS.with(|s| *s.borrow_mut() = None);
+    assert_eq!(shown("mac-1"), "none");
+    // A Core that says it itself.
+    core(json!({"connected": true, "listening": false, "message": null, "reach": "none"}));
+    assert_eq!(shown("mac-1"), "none");
+}
+
+#[test]
+fn the_asker_is_told_what_to_do_next() {
+    board();
+    let next = |id: &str| { agent("c1"); uuid(id); ask(json!({"dedupeKey": id})).unwrap()["next"].as_str().unwrap().to_owned() };
+    let there = |listening: bool| STATUS.with(|s| *s.borrow_mut() = Some(json!({"connected": true, "listening": listening, "message": null})));
+    there(true);
+    let text = next("D1");
+    assert!(text.contains("start no wait") && text.contains("pickUpDecisions"), "{text}");
+    there(false);
+    let text = next("D2");
+    assert!(text.contains("rprp agent wait") && text.contains("pickUpDecisions"), "{text}");
 }

@@ -54,3 +54,7 @@ comment only for a meaningful result or a blocker (skill `manage-task-activity`)
 <!-- pf-test: rename this task -->
 <!-- pf-test: mark this task done -->
 <!-- pf-test: change the task status -->
+
+Refused with `decisions_waiting`: the person answered a question of yours. Run
+`@rightplace/task.pickUpDecisions`, act on the answer, then repeat the call
+(skill `ask-decision` section 3).

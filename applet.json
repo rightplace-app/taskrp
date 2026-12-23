@@ -1619,7 +1619,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "The person answers an open decision (people only; agents are refused decision_person_only). revision must be the one shown (decision_changed otherwise). Refused with decision_agent_gone when the asking agent of this device no longer waits (the question stays open). answer: {optionIds, other, values, text, note}. On a decision ticket an option sets its outcome and finishes it (and passes its running pipeline step).",
+      "description": "The person answers an open decision (people only; agents are refused decision_person_only). Always saved; the decision then waits until the asking agent picks it up (pickUpDecisions). revision must be the one shown (decision_changed otherwise). answer: {optionIds, other, values, text, note}. On a decision ticket an option sets its outcome and finishes it (and passes its running pipeline step).",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -1664,10 +1664,6 @@
                 ]
               }
             }
-          },
-          "copied": {
-            "type": "boolean",
-            "description": "The person hands the answer to the agent by hand: save it although no agent waits."
           },
           "author": {
             "type": "string",
@@ -1763,10 +1759,6 @@
               "additionalProperties": false
             }
           },
-          "copied": {
-            "type": "boolean",
-            "description": "The person hands the answer to the agent by hand: save it although no agent waits."
-          },
           "author": {
             "type": "string",
             "description": "Your name, e.g. Claude Code."
@@ -1809,7 +1801,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options that exclude each other, recommended first), multi (options that can go together: use it whenever the person might want more than one; min..max optional), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision with next: the wait command to start at once in the background. Without a running wait the person cannot submit the answer to you. Keep it short: a question of about 60 characters, labels of 1-5 words, option detail of at most 8 words, detail left out or 1-2 short sentences. A retry with the same dedupeKey returns the same open decision.",
+      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options that exclude each other, recommended first), multi (options that can go together: use it whenever the person might want more than one; min..max optional), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision with next: what to do until it is answered. The question stays yours until pickUpDecisions returned its answer. Keep it short: a question of about 60 characters, labels of 1-5 words, option detail of at most 8 words, detail left out or 1-2 short sentences. A retry with the same dedupeKey returns the same open decision.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -1987,11 +1979,65 @@
       ]
     },
     {
+      "name": "@rightplace/task.pickUpDecisions",
+      "category": "decisions",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Take the answers to your questions (skill ask-decision): every decision you asked that the person answered, skipped or canceled and that you have not picked up yet, each whole. This call is your receipt: until it, the person sees the answer as waiting and your changes to this board are refused with decisions_waiting. Call it when your independent work is done, before you report or end your turn, and when a message says an answer is there. open = your questions still waiting for the person. ids only for an answer the person pasted that an earlier conversation asked for.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array"
+          },
+          "open": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "open"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.getDecision",
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "One decision with its state as of now (open, answered, canceled, expired) and, when answered, answer {optionIds, other, values, text, note}, answeredBy, answeredAt.",
+      "description": "One decision with its state as of now (open, answered, canceled, expired) and, when answered, answer {optionIds, other, values, text, note}, answeredBy, answeredAt. Reading it is no receipt: the asking agent takes its answers with pickUpDecisions.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2004,11 +2050,11 @@
           },
           "waiting": {
             "type": "boolean",
-            "description": "Set by the wait command: this agent takes the answer. Until it reads, the person cannot submit to it."
+            "description": "No longer used."
           },
           "received": {
             "type": "boolean",
-            "description": "Your receipt: you read this answer and go on with it. Until then the person sees it as not picked up."
+            "description": "No longer used: pickUpDecisions is the receipt."
           },
           "author": {
             "type": "string",
@@ -2077,7 +2123,7 @@
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "The board's decisions: newest first, open ones before the others (default state open). Filter by state (open|answered|canceled|expired|closed|all), taskId, pipelineId, mine (asked by you). Page with offset = the previous result's next. lostConnection: true on an open one whose asker waited for the answer and stopped (no getDecision for 2 minutes).",
+      "description": "The board's decisions: newest first, open ones before the others (default state open). Filter by state (open|answered|canceled|expired|closed|all; waiting = closed by a person and not picked up by its agent yet, settled = the other closed ones), taskId, pipelineId, mine (asked by you). Page with offset = the previous result's next. reach on one asked on this device: listening (an answer reaches the agent at once), contact (at its next call), none (not connected).",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2094,7 +2140,7 @@
               "expired",
               "closed",
               "all",
-              "pending",
+              "waiting",
               "settled"
             ]
           },
@@ -4805,6 +4851,7 @@
     "@rightplace/task.listFeed",
     "@rightplace/task.askDecision",
     "@rightplace/task.answerDecision",
+    "@rightplace/task.pickUpDecisions",
     "@rightplace/task.getDecision",
     "@rightplace/task.listDecisions",
     "@rightplace/task.cancelDecision",

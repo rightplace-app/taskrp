@@ -15,7 +15,7 @@ const page = (items: unknown[]) => Promise.resolve({ items, next: null, total: i
 const ctx = {
   resourceId: "r1",
   methods: {
-    "@rightplace/task.listDecisions": ({ state }: { state: string }) => page(state === "open" || state === "pending" ? open : closed),
+    "@rightplace/task.listDecisions": ({ state }: { state: string }) => page(state === "open" ? open : state === "waiting" ? closed : []),
     "@rightplace/task.relayDecisionAnswers": async () => { calls.relay(); return { sent: 1, announced: 0 }; },
   },
   sdk: {

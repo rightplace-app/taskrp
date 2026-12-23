@@ -5,11 +5,11 @@ use crate::{object, R};
 use rp_applet_guest::Ctx;
 use serde_json::{json, Value};
 
-/// `resourceCount {resourceId}` -> `{count, title}`: the decisions under Open, as the board's own
-/// sidebar counts them (a sent answer its agent has not read included).
+/// `resourceCount {resourceId}` -> `{count, title}`: the open decisions, as the board's own
+/// sidebar counts them. An answered one that waits for its agent asks nothing of the person.
 pub fn resource_count(ctx: &Ctx, params: Value) -> R {
     let mut asked = object(&params)?;
-    asked.insert("state".into(), json!("pending"));
+    asked.insert("state".into(), json!("open"));
     asked.insert("limit".into(), json!(1));
     let listed = list_decisions(ctx, Value::Object(asked))?;
     let count = listed["total"].as_i64().unwrap_or(0);

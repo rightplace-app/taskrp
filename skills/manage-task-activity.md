@@ -66,6 +66,8 @@ A question only the person can answer ("do A or B?", a value, a design pick)
 is a **Decision**, not a comment: skill `ask-decision`
 (`@rightplace/task.askDecision`). The backend logs "asked" and "answered"
 with the names; do not repeat them in comments.
+While an answer to your question waits, your comments and other changes are refused with
+`decisions_waiting`: run `pickUpDecisions` first (skill `ask-decision` section 3).
 
 ## Read the Feed
 

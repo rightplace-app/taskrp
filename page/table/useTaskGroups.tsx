@@ -131,11 +131,12 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   // Open decisions: the Decisions row's count (hidden at 0).
   const decisionCounts = useDecisionCounts(ctx, ctx.resourceId);
   const openDecisions = decisionCounts.open;
+  const answeredDecisions = decisionCounts.waiting + decisionCounts.closed;
   // Decisions sits at the top only while one waits for an answer; otherwise below All tasks, with
   // "All answered" beside it once there were any (owner, 2026-12-21).
   const decisionsItem: RailItem = {
     id: DECISIONS, label: "Decisions", count: openDecisions, noCount: openDecisions === 0, waiting: true, Icon: MessageCircleQuestion, view: true,
-    ...(openDecisions === 0 && decisionCounts.closed > 0 ? { note: "All answered" } : {}),
+    ...(openDecisions === 0 && answeredDecisions > 0 ? { note: "All answered" } : {}),
   };
   // The Feed's blue dot: something new since the Feed was last opened on this device (owner,
   // 2026-12-21: no count, the dot goes when the Feed is opened).
@@ -161,7 +162,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         return { done: counts.done, review: counts.review, inProgress: counts.inProgress };
       })(),
     })),
-  ], [allTasks, activeTasks, groupsState, openDecisions, decisionCounts.closed, feedFresh]);
+  ], [allTasks, activeTasks, groupsState, openDecisions, answeredDecisions, feedFresh]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : ALL_TASKS;
 

@@ -1,6 +1,6 @@
 // The Decisions view (docs/decisions-design.md section 10): the board's open decisions as cards,
-// newest first, answerable in place; Answered shows the closed ones, newest first. Both tabs carry
-// their counts (owner, 2026-12-21: no All tab). Answers are collected on the cards and sent together
+// newest first, answerable in place; then the answered ones their agents have yet to pick up, and the
+// finished ones (owner, 2026-12-22). The tabs carry their counts (owner, 2026-12-21: no All tab). Answers are collected on the cards and sent together
 // with Submit answers at the top (owner, 2026-12-21).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
@@ -8,7 +8,7 @@ import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, type DecisionFailure } from "./DecisionCard";
 import { DecisionCards } from "./DecisionCards";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
-import { answerDecisions, askerKey, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList, type GivenAnswer } from "./decisionsApi";
+import { answerDecisions, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
 import "./decisions.css";
 
 export interface DecisionsViewProps {
@@ -30,19 +30,20 @@ const NARROW_PX = 640;
 
 const LISTS: { value: DecisionList; label: string }[] = [
   { value: "open", label: "Open" },
-  { value: "closed", label: "Answered" },
+  { value: "waiting", label: "Waiting for pickup" },
+  { value: "closed", label: "Picked up" },
 ];
 
 export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, focusId, onOpenTicket, onOpenPipeline }: DecisionsViewProps) {
   const [list, setList] = useAppletUiState<DecisionList>(ctx as never, `rp:decisionsList:${resourceId ?? ""}`, "open");
   // A list kept from before (the removed "All") reads as Open.
-  const shown: DecisionList = list === "closed" ? "closed" : "open";
+  const shown = list === "closed" || list === "waiting" ? list : "open";
   const decisions = useDecisions(ctx, resourceId, shown);
   const { hasMore, loadingMore, loadMore } = decisions;
   const counts = useDecisionCounts(ctx, resourceId);
   const [highlight, setHighlight] = useState<string | null>(null);
   // Scroll to the focused decision once per focus, when its card is there: looked for among the open
-  // ones first, whichever list was left on, then (answered meanwhile) among the closed ones.
+  // ones first, whichever list was left on, then (answered meanwhile) among the others.
   const search = useRef<{ id: string; list: DecisionList; done: boolean } | null>(null);
   useEffect(() => {
     if (!focusId) { search.current = null; return; }
@@ -54,7 +55,8 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
     if (looking.done || shown !== looking.list || decisions.loading) return;
     const el = document.getElementById(`decision-${focusId}`);
     if (!el && hasMore) { loadMore(); return; }
-    if (!el && looking.list === "open") { looking.list = "closed"; setList("closed"); return; }
+    const following = LISTS[LISTS.findIndex((l) => l.value === looking.list) + 1]?.value;
+    if (!el && following) { looking.list = following; setList(following); return; }
     looking.done = true;
     if (!el) return;
     el.scrollIntoView({ block: "center" });
@@ -113,10 +115,6 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  /** The answers that found no agent, of the agent that asked `d`. */
-  const undelivered = (d: Decision): GivenAnswer[] => failures.get(d.id)?.code !== "decision_agent_gone" ? [] : decisions.items
-    .filter((x) => failures.get(x.id)?.code === "decision_agent_gone" && askerKey(x) === askerKey(d))
-    .flatMap((x) => answers.get(x.id) ?? []);
   const openItems = decisions.items.filter((d) => d.state === "open");
   const ready = openItems.filter((d) => answers.has(d.id)).length;
   const failed = openItems.filter((d) => failures.has(d.id)).length;
@@ -124,7 +122,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   const [active, setActive] = useState<string | null>(null);
   const held = openItems.find((d) => d.id === active && d.kind === "multi"
     && (answers.get(d.id)?.answer.optionIds?.length ?? 0) < (d.max ?? d.options?.length ?? 0));
-  const keyboardId = (held ?? openItems.find((d) => !answers.has(d.id) && !d.lostConnection))?.id;
+  const keyboardId = (held ?? openItems.find((d) => !answers.has(d.id)))?.id;
   useEffect(() => { if (keyboardId) setActive(keyboardId); }, [keyboardId]);
 
   // The next page when the end of the list comes near (also when a page does not fill the view).
@@ -155,7 +153,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
           aria-label="Show"
           value={shown}
           onChange={(value) => setList(value as DecisionList)}
-          options={LISTS.map((l) => ({ value: l.value, label: `${l.label} (${l.value === "open" ? counts.open : counts.closed})`, title: l.label }))}
+          options={LISTS.map((l) => ({ value: l.value, label: `${l.label} (${counts[l.value as keyof typeof counts]})`, title: l.label }))}
         />
         {shown === "open" && openItems.length > 0 && (
           <div className="comp-task-decisions__submit">
@@ -169,10 +167,10 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
       <div ref={scroller} className="comp-task-decisions__scroll" onScroll={loadNear}>
         <div className="comp-task-decisions__list">
           {decisions.error != null && <div className="comp-task-decisions__error">Could not read the decisions: {String((decisions.error as Error)?.message ?? decisions.error)}</div>}
-          {decisions.loading && decisions.items.length === 0 && <DecisionsSkeleton closed={shown === "closed"} />}
+          {decisions.loading && decisions.items.length === 0 && <DecisionsSkeleton closed={shown !== "open"} />}
           <DecisionCards list={`${resourceId ?? ""}:${shown}`} items={decisions.items} ready={!decisions.loading} hasMore={hasMore} empty={decisions.error == null && (
             <div className="comp-task-decisions__empty">
-              <div className="comp-task-decisions__empty-title">{shown === "open" ? "No open decisions" : "No decisions yet"}</div>
+              <div className="comp-task-decisions__empty-title">{{ open: "No open decisions", waiting: "Nothing waits for pickup", closed: "No decisions yet" }[shown]}</div>
             </div>
           )} render={(d) => (
             <DecisionCard
@@ -183,13 +181,13 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
               pipelineTitle={d.pipelineId ? pipelineTitles?.get(d.pipelineId) ?? null : null}
               highlighted={highlight === d.id}
               keyboard={d.id === keyboardId}
-              batch={d.state === "open" ? { onAnswer, onEdit, failure: failures.get(d.id) ?? null, busy: submitting, together: undelivered(d) } : undefined}
+              batch={d.state === "open" ? { onAnswer, onEdit, failure: failures.get(d.id) ?? null, busy: submitting } : undefined}
               onOpenTicket={onOpenTicket}
               onOpenPipeline={onOpenPipeline}
               onDone={decisions.reload}
             />
           )} />
-          {hasMore && <div ref={end}><DecisionsSkeleton closed={shown === "closed"} more /></div>}
+          {hasMore && <div ref={end}><DecisionsSkeleton closed={shown !== "open"} more /></div>}
         </div>
       </div>
     </div>

@@ -77,7 +77,8 @@ Loop until done:
    - a decision ticket whose outcome is the person's call: ask it with
      `askDecision` `{"taskId":"<the step's ticket>","kind":"choice","fromOutcome":true,"question":"…"}`
      (skill `ask-decision`) and wait. The person's answer passes the step
-     with that outcome by itself; then call `nextStep` again.
+     with that outcome by itself; pick it up (`pickUpDecisions`), then call
+     `nextStep` again.
    - a step that needs the person's judgement mid-work: ask a Decision on
      its ticket; the step shows **Waiting for decision** (never "no update")
      until answered. Canceling the pipeline or sending the step back cancels

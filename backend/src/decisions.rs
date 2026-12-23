@@ -10,16 +10,11 @@ use bound::Bound;
 pub const DECISIONS_MIGRATION: &str = "CREATE TABLE decisions (task_id TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(task_id,id));";
 
 /// Device DB 002: what this device has already done about a decision (never synced): `told:`,
-/// `got:`, `tried:` and `msg:` marks. Rows without a prefix are of older versions.
+/// `tried:` and `msg:` marks. Rows with another prefix or none are of older versions.
 pub const NOTIFIED_MIGRATION: &str = "CREATE TABLE decision_notified (id TEXT PRIMARY KEY, at INTEGER NOT NULL);";
 
-/// When the asking agent last came to read its open decision (`getDecision`), on this device only
-/// (owner decision, 2026-12-21). Its wait loop reads every 20 seconds, so a silence means it is gone.
+/// No longer used: until 2026-12-22 the asker's reads, by which an answer was refused.
 pub const WAITS_MIGRATION: &str = "CREATE TABLE decision_waits (id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL);";
-/// The asker is taken as gone after this long without a read.
-const LOST_AFTER_MS: i64 = 120_000;
-/// A read is written at most this often.
-const SEEN_EVERY_MS: i64 = 15_000;
 
 const KINDS: [&str; 4] = ["choice", "multi", "form", "text"];
 const FIELD_TYPES: [&str; 7] = ["text", "longtext", "number", "slider", "date", "toggle", "select"];
@@ -109,6 +104,30 @@ fn same_actor(a: &Value, b: &Value) -> bool {
         (Some(x), Some(y)) => x == y && a["agent"]["product"] == b["agent"]["product"],
         _ => a["kind"] == b["kind"] && a["name"] == b["name"],
     }
+}
+
+/// Whether `me` is the conversation that asked. Unlike `same_actor` never by name: two agents that
+/// name no conversation must not take each other's answers.
+fn asked_by(rec: &Value, me: &Value) -> bool {
+    let (asker, me) = (&rec["askedBy"]["agent"], &me["agent"]);
+    let same = |key: &str| asker[key].as_str().is_some_and(|x| !x.is_empty()) && asker[key] == me[key];
+    same("connectionId") || (same("conversation") && asker["product"] == me["product"])
+}
+
+/// Marks a record a person closes: its agent has to pick it up. Not for a question of a person, or
+/// of an agent that could not be known again.
+fn needs_pickup(rec: &mut Value, by: &Value) {
+    let agent = &rec["askedBy"]["agent"];
+    let known = ["connectionId", "conversation"].iter().any(|key| agent[*key].as_str().is_some_and(|x| !x.is_empty()));
+    if is_person(by) && rec["askedBy"]["kind"] == "agent" && known {
+        rec["needsPickup"] = json!(true);
+    }
+}
+
+/// Closed by a person and not picked up by its agent yet. Records of before 2026-12-22 have no
+/// `needsPickup` and are finished.
+fn waits_for_pickup(rec: &Value) -> bool {
+    rec["needsPickup"] == true && rec["pickedUpAt"].is_null()
 }
 
 /// The record's state now: an open decision past `expiresAt` reads as expired.
@@ -434,6 +453,7 @@ fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
         (Some(asked), Some(here)) => json!(asked == here),
         _ => Value::Null,
     };
+    out["waitsForPickup"] = json!(waits_for_pickup(rec));
     let task = query(ctx, TASK_PLACE_SQL, json!([rec["taskId"]]))?;
     out["task"] =
         task.first().map_or(Value::Null, |t| json!({"number": t["number"], "title": t["title"], "status": t["status"], "group": t["grp"]}));
@@ -528,187 +548,81 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
         let rid = entry.resource_id().to_owned();
         notices::sync(ctx, &rid);
         let mut out = shaped(ctx, &rec)?;
-        // Asking is not waiting: agents ended their turn here and never read the answer.
-        out["next"] = json!(if is_listening(ctx, &rec) {
-            "The answer comes to you by itself, also while you are idle. Start no wait: go on with other work, or end your turn.".to_owned()
-        } else {
-            wait_command(&rid, &id)
-        });
+        out["next"] = json!(next_step(&rid, reach(ctx, &rec) == Some("listening")));
         Ok(out)
     })?)
 }
 
-/// What the asker runs next. It ends only on a closed state, so an app restart or a refused call
-/// does not end it early.
-fn wait_command(rid: &str, id: &str) -> String {
-    format!(
-        "Not answered yet. Start this wait now, in the background, before anything else and before you end your turn (skill ask-decision section 3); without it the answer cannot reach you. When it ends, read every question you have open with getDecision {{\"id\":\"…\",\"received\":true}}: that read is your receipt, and until it the person sees the answer as not picked up. \
-         until o=$(rprp call @rightplace/task.getDecision --args '{{\"resourceId\":\"{rid}\",\"id\":\"{id}\",\"waiting\":true}}' --jq .state 2>&1); echo \"$o\" | grep -qE '\"(answered|canceled|expired)\"|invalid params'; do sleep 10; done; echo \"$o\""
-    )
+/// The call that is an agent's receipt.
+fn pick_up_call(rid: &str) -> String {
+    format!("@rightplace/task.pickUpDecisions {{\"resourceId\":\"{rid}\"}}")
 }
 
-/// `getDecision {id, waiting?, received?}` → the decision with its state as of now.
+/// What the asker does next (skill ask-decision section 3).
+fn next_step(rid: &str, listening: bool) -> String {
+    let wait = if listening {
+        "or, with nothing else to do, end your turn: the answer wakes you, so start no wait"
+    } else {
+        "or, with nothing else to do, wait for it: `rprp agent wait` in the background, again each time it ends without your answer"
+    };
+    format!("Not answered yet. Go on with work that does not need the answer, {wait}. The question is yours until you picked the answer up: {} before you report or end your turn (skill ask-decision section 3).", pick_up_call(rid))
+}
+
+/// `getDecision {id}` → the decision with its state as of now. A read is no receipt (`pickUpDecisions`
+/// is): Core tells the open pages of a board only about writes.
 pub fn get_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "id")?;
-    let waiting = opt_bool(&o, "waiting")?.unwrap_or(false);
-    let received = opt_bool(&o, "received")?.unwrap_or(false);
-    let me = who(&o)?;
+    // Of the wait loop until 2026-12-22, which a conversation may still run.
+    opt_bool(&o, "waiting")?;
+    opt_bool(&o, "received")?;
+    who(&o)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
-        let rec = load(ctx, &id)?;
-        // The asker's own read of its open question: it is still waiting. A failure to note that
-        // never fails the read.
-        // `waiting: true` is the wait command's own word: a program that restarts goes on under
-        // another conversation id, and its wait must still count.
-        if me["kind"] == "agent" && (waiting || same_actor(&rec["askedBy"], &me)) {
-            let _ = note_wait(ctx, &id, closed_time(&rec));
-        }
-        // The wait only sees that there is an answer; reading it is the agent's receipt.
-        if me["kind"] == "agent" && rec["state"] == "answered" && (received || (!waiting && same_actor(&rec["askedBy"], &me))) {
-            let _ = note_got(ctx, &id);
-        }
-        let mut out = shaped(ctx, &rec)?;
-        mark_picked_up(ctx, std::slice::from_mut(&mut out))?;
+        let mut out = shaped(ctx, &load(ctx, &id)?)?;
+        add_reach(ctx, std::slice::from_mut(&mut out))?;
         Ok(out)
     })?)
 }
 
-fn closed_time(rec: &Value) -> Option<i64> {
-    rec["answeredAt"].as_i64().or(rec["canceledAt"].as_i64())
-}
-
-/// When the asker last read `id` on this device, if it did.
-fn last_read(ctx: &Ctx, id: &str) -> Res<Option<i64>> {
-    Ok(db::query_in(ctx, db::DEVICE_DB, "SELECT seen_at FROM decision_waits WHERE id=?", json!([id]))?.first().and_then(|r| r["seen_at"].as_i64()))
-}
-
-/// Whether anyone is there to take the answer. Only an agent of this device can be judged: its
-/// reads are noted here. A question asked a moment ago counts, its wait is just starting.
-fn asker_waits(ctx: &Ctx, rec: &Value) -> Res<bool> {
-    let elsewhere = matches!((rec["askedBy"]["deviceId"].as_str(), this_device()), (Some(asked), Some(here)) if asked != here);
-    if rec["askedBy"]["kind"] != "agent" || elsewhere {
-        return Ok(true);
+/// How an answer would reach the asker, for the person: `listening` (at once), `contact` (at its next
+/// call), `none` (not connected); `None` when this device cannot know: an agent of another one, or a
+/// Core without the operation.
+fn reach(ctx: &Ctx, rec: &Value) -> Option<&'static str> {
+    if rec["askedBy"]["deviceId"].as_str() != this_device().as_deref() {
+        return None;
     }
-    let recent = now() - LOST_AFTER_MS;
-    Ok(rec["askedAt"].as_i64().is_some_and(|at| at >= recent)
-        || last_read(ctx, to_js_string(&rec["id"]).as_str())?.is_some_and(|at| at >= recent)
-        || is_listening(ctx, rec))
+    let connection = rec["askedBy"]["agent"]["connectionId"].as_str()?;
+    match ctx.op("agentConnections.status", json!({ "connectionId": connection })) {
+        Ok(status) => Some(match (status["reach"].as_str(), status["connected"] == true, status["listening"] == true) {
+            (Some("none"), ..) | (None, false, _) => "none",
+            (Some("listening"), ..) | (None, true, true) => "listening",
+            _ => "contact",
+        }),
+        // Core forgot the connection, or it no longer works on this board: a message is refused too.
+        Err(error) if error.message.contains("agent_connection_") => Some("none"),
+        Err(_) => None,
+    }
 }
 
-/// The mark, in this device's `decision_notified`, that the asker has read the answer.
-fn got_mark(id: &str) -> String {
-    format!("got:{id}")
-}
-
-fn note_got(ctx: &Ctx, id: &str) -> Res<()> {
-    let mark = got_mark(id);
-    if db::query_in(ctx, db::DEVICE_DB, "SELECT id FROM decision_notified WHERE id=?", json!([mark]))?.is_empty() {
-        db::batch_in(ctx, db::DEVICE_DB, vec![db::stmt("INSERT OR IGNORE INTO decision_notified(id,at) VALUES(?,?)", json!([mark, now()]))])?;
+/// `reach` for what the person still waits on, asked once per connection.
+fn add_reach(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
+    let mut known: std::collections::HashMap<String, Option<&'static str>> = Default::default();
+    for d in items.iter_mut().filter(|d| d["state"] == "open" || d["waitsForPickup"] == true) {
+        let key = d["askedBy"]["agent"]["connectionId"].as_str().unwrap_or_default().to_owned();
+        d["reach"] = json!(*known.entry(key).or_insert_with(|| reach(ctx, d)));
     }
     Ok(())
 }
 
-/// An answer sent to an agent of this device, which has to confirm it by reading it.
-fn needs_receipt(rec: &Value) -> bool {
-    let elsewhere = matches!((rec["askedBy"]["deviceId"].as_str(), this_device()), (Some(asked), Some(here)) if asked != here);
-    rec["state"] == "answered" && rec["delivery"] == "submitted" && rec["askedBy"]["kind"] == "agent" && !elsewhere
-}
-
-/// Of `recs`, the answers their agents have not read yet (owner, 2026-12-21: only the agent's own
-/// read makes a question Answered).
-fn unread(ctx: &Ctx, recs: &[Value]) -> Res<std::collections::HashSet<String>> {
-    let ids: Vec<String> = recs.iter().filter(|r| needs_receipt(r)).map(|r| to_js_string(&r["id"])).collect();
-    if ids.is_empty() {
-        return Ok(Default::default());
-    }
-    let marks: Vec<String> = ids.iter().map(|id| got_mark(id)).collect();
-    let got: std::collections::HashSet<String> = db::query_in(
-        ctx,
-        db::DEVICE_DB,
-        "SELECT id FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))",
-        json!([json!(marks).to_string()]),
-    )?
-    .iter()
-    .map(|r| to_js_string(&r["id"]))
-    .collect();
-    let mut left = std::collections::HashSet::new();
-    for id in ids.into_iter().filter(|id| !got.contains(&got_mark(id))) {
-        // Brought to the agent as a message, and a turn has ended since: that is its receipt too.
-        let read = recs.iter().find(|r| r["id"] == id.as_str()).map(|rec| message_progress(ctx, rec)).transpose()?.flatten();
-        if read.as_deref() == Some("read") {
-            let _ = note_got(ctx, &id);
-        } else {
-            left.insert(id);
-        }
-    }
-    Ok(left)
-}
-
-/// `pickedUp`: the agent has read the answer sent to it. While not, `waitEnded` says whether its
-/// wait has seen the answer, so the agent is about to.
-fn mark_picked_up(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
-    let waiting = unread(ctx, items)?;
-    for d in items.iter_mut().filter(|d| needs_receipt(d)) {
-        let id = to_js_string(&d["id"]);
-        d["pickedUp"] = json!(!waiting.contains(&id));
-        if waiting.contains(&id) {
-            let seen = last_read(ctx, &id)?.is_some_and(|at| closed_time(d).is_some_and(|closed| at > closed));
-            d["waitEnded"] = json!(seen || message_progress(ctx, d)?.as_deref() == Some("handed"));
-        }
-    }
-    Ok(())
-}
-
-/// `closed`: when the decision was closed; its first read after that is always noted.
-fn note_wait(ctx: &Ctx, id: &str, closed: Option<i64>) -> Res<()> {
-    let at = now();
-    if last_read(ctx, id)?.is_some_and(|s| closed.map_or(at - s < SEEN_EVERY_MS, |closed| s > closed)) {
-        return Ok(());
-    }
-    db::batch_in(
-        ctx,
-        db::DEVICE_DB,
-        vec![
-            db::stmt("INSERT INTO decision_waits(id,seen_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET seen_at=excluded.seen_at", json!([id, at])),
-            db::stmt("DELETE FROM decision_waits WHERE seen_at<?", json!([at - 30 * 86_400_000])),
-        ],
-    )?;
-    Ok(())
-}
-
-/// Marks the open decisions whose asker waited for the answer and stopped: `lostConnection: true`.
-/// An asker that never waited, or that waits on another device, is not known and not marked.
-fn mark_lost(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
-    let ids: Vec<&str> = items.iter().filter(|d| d["state"] == "open").filter_map(|d| d["id"].as_str()).collect();
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let lost: Vec<String> = db::query_in(
-        ctx,
-        db::DEVICE_DB,
-        "SELECT id FROM decision_waits WHERE seen_at<? AND id IN (SELECT value FROM json_each(?))",
-        json!([now() - LOST_AFTER_MS, json!(ids).to_string()]),
-    )?
-    .iter()
-    .map(|r| to_js_string(&r["id"]))
-    .collect();
-    for d in items.iter_mut() {
-        if d["id"].as_str().is_some_and(|id| lost.iter().any(|l| l == id)) {
-            d["lostConnection"] = json!(true);
-        }
-    }
-    Ok(())
-}
-
-/// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next}`. Open
-/// decisions oldest first, the others newest first; `pending` = open or sent and not read by its
-/// agent yet, `settled` = the rest; `state: "all"` lists open ones first.
+/// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next, total}`,
+/// newest first. `waiting` = closed by a person and not picked up by its agent yet, `settled` = the
+/// other closed ones; `state: "all"` lists open ones first.
 pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
-    let state = opt_enum(&o, "state", &["open", "answered", "canceled", "expired", "closed", "all", "pending", "settled"])?.unwrap_or_else(|| "open".into());
+    let state = opt_enum(&o, "state", &["open", "answered", "canceled", "expired", "closed", "all", "waiting", "settled"])?.unwrap_or_else(|| "open".into());
     let task = opt_str(&o, "taskId")?;
     let pipeline = opt_str(&o, "pipelineId")?;
     let mine = opt_bool(&o, "mine")?.unwrap_or(false);
@@ -720,8 +634,7 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         None | Some(Value::Null) => 0,
         Some(v) => v.as_i64().filter(|n| *n >= 0).ok_or_else(params_invalid)?,
     };
-    let caller = who(&o)?;
-    let me = mine.then(|| caller.clone());
+    let me = mine.then_some(who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
         let rows = query(
@@ -732,7 +645,6 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         )?;
         let all: Vec<Value> =
             rows.iter().map(|r| serde_json::from_str::<Value>(r["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null)).collect();
-        let sent = if matches!(state.as_str(), "pending" | "settled") { unread(ctx, &all)? } else { Default::default() };
         let mut items: Vec<Value> = all
             .into_iter()
             .filter(|rec| {
@@ -740,15 +652,14 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
                 (match state.as_str() {
                     "all" => true,
                     "closed" => s != "open",
-                    "pending" => s == "open" || sent.contains(rec["id"].as_str().unwrap_or_default()),
-                    "settled" => s != "open" && !sent.contains(rec["id"].as_str().unwrap_or_default()),
+                    "waiting" => waits_for_pickup(rec),
+                    "settled" => s != "open" && !waits_for_pickup(rec),
                     st => s == st,
-                }) && me.as_ref().is_none_or(|m| same_actor(&rec["askedBy"], m))
+                }) && me.as_ref().is_none_or(|m| asked_by(rec, m) || same_actor(&rec["askedBy"], m))
             })
             .collect();
         // Newest first (owner, 2026-12-21): open by when it was asked, then closed by when it closed.
-        // A sent answer its agent has not read keeps its place among the open ones.
-        let open = |r: &Value| state == "pending" || state_now(r) == "open";
+        let open = |r: &Value| state_now(r) == "open";
         let closed_at = |r: &Value| r["answeredAt"].as_i64().or(r["canceledAt"].as_i64()).or(r["expiresAt"].as_i64()).unwrap_or(0);
         items.sort_by(|a, b| {
             let (oa, ob) = (open(a), open(b));
@@ -764,16 +675,81 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         let page: Vec<Value> = items.into_iter().skip(offset as usize).take(limit as usize).collect();
         let next = if offset + limit < total { json!(offset + limit) } else { Value::Null };
         let mut shaped_items = page.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
-        // An agent that reads its answers from a list has them too.
-        if caller["kind"] == "agent" {
-            for rec in page.iter().filter(|r| r["state"] == "answered" && r["delivery"] == "submitted" && same_actor(&r["askedBy"], &caller)) {
-                let _ = note_got(ctx, to_js_string(&rec["id"]).as_str());
-            }
-        }
-        mark_lost(ctx, &mut shaped_items)?;
-        mark_picked_up(ctx, &mut shaped_items)?;
+        add_reach(ctx, &mut shaped_items)?;
         Ok(json!({"items": shaped_items, "next": next, "total": total}))
     })?)
+}
+
+/// `pickUpDecisions {ids?}` → `{items, open}`: the one receipt (owner, 2026-12-22). Every decision this
+/// agent asked that a person closed and that it has not picked up yet, whole; they are marked in one
+/// write, so every device sees that the agent has them. `ids` also takes ones an earlier conversation
+/// asked: the person pasted the answer, which names them. `open`: how many of its questions still wait
+/// for the person.
+pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids: Vec<String> = match o.get("ids") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(list)) => list.iter().map(|v| plain_id(Some(v), "ids")?.ok_or_else(params_invalid)).collect::<Result<_, _>>()?,
+        _ => return Err(params_invalid()),
+    };
+    let me = who(&o)?;
+    if me["kind"] != "agent" {
+        return Err(MethodError::coded("decision_agent_only", "Only the agent that asked picks an answer up."));
+    }
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let all: Vec<Value> = query(ctx, "SELECT record FROM decisions", json!([]))?
+            .iter()
+            .filter_map(|r| serde_json::from_str(r["record"].as_str()?).ok())
+            .collect();
+        let open = all.iter().filter(|r| state_now(r) == "open" && asked_by(r, &me)).count();
+        let mut taken: Vec<Value> =
+            all.into_iter().filter(|r| waits_for_pickup(r) && (asked_by(r, &me) || r["id"].as_str().is_some_and(|id| ids.iter().any(|x| x == id)))).collect();
+        taken.sort_by_key(|r| r["answeredAt"].as_i64().or(r["canceledAt"].as_i64()));
+        let mut writes = Vec::new();
+        let mut logged = std::collections::HashSet::new();
+        for rec in taken.iter_mut() {
+            rec["pickedUpAt"] = json!(now());
+            rec["pickedUpBy"] = me.clone();
+            writes.push(put(rec));
+        }
+        for rec in &taken {
+            let task = to_js_string(&rec["taskId"]);
+            if logged.insert(task.clone()) {
+                writes.push(log(&task, "decision_picked_up", "picked up the answer".into(), &me, rec["id"].as_str().unwrap_or_default()));
+            }
+        }
+        db::commit_with(ctx, entry, writes, None)?;
+        withdraw_messages(ctx, &taken);
+        let items = taken.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
+        Ok(json!({ "items": items, "open": open }))
+    })?)
+}
+
+/// Refuses a change to the board by an agent that has an answer to pick up (owner, 2026-12-22: "거절하기").
+/// An error, not a note in the result: agents call through scripts that drop the output. Runs before the
+/// method (`checked!` in lib.rs), never inside one: answering a decision ticket passes its step by itself.
+pub fn refuse_while_answers_wait(ctx: &Ctx) -> Result<(), MethodError> {
+    let Some(me) = core_caller().filter(|c| c["kind"] == "agent") else { return Ok(()) };
+    let Some(rid) = ctx.resource_id.as_deref() else { return Ok(()) };
+    // A board not opened on this device yet has no table: nothing can wait, and the method opens it.
+    let rows = query(ctx, "SELECT record FROM decisions WHERE json_extract(record,'$.needsPickup')=1 AND json_extract(record,'$.pickedUpAt') IS NULL", json!([]))
+        .unwrap_or_default();
+    let mine: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str::<Value>(r["record"].as_str()?).ok()).filter(|r| asked_by(r, &me)).collect();
+    if mine.is_empty() {
+        return Ok(());
+    }
+    let answer = |r: &Value| if r["state"] == "answered" { summary(r, &r["answer"]) } else { r["cancelReason"].as_str().unwrap_or("Canceled").to_owned() };
+    let cut = |text: &str, most: usize| -> String { text.chars().take(most).collect() };
+    let each = (1500 / mine.len()).max(60);
+    let lines: Vec<String> = mine.iter().map(|r| format!("- \"{}\" → {}", cut(r["question"].as_str().unwrap_or_default(), 120), cut(&answer(r), each))).collect();
+    let message = format!(
+        "Nothing was changed: the person answered {} of your questions and you have not picked the answers up. Run {}, act on them, then repeat this call if it still fits.\n{}",
+        mine.len(), pick_up_call(rid), lines.join("\n"),
+    );
+    let waiting: Vec<Value> = mine.iter().map(|r| json!({"id": r["id"], "taskId": r["taskId"], "question": r["question"], "state": r["state"], "answer": answer(r)})).collect();
+    Err(MethodError::coded("decisions_waiting", message).with_details(json!({ "decisions": waiting, "run": pick_up_call(rid) })))
 }
 
 /// `cancelDecision {id, reason?}`: the asker or a person.
@@ -789,14 +765,14 @@ pub fn cancel_decision(ctx: &Ctx, params: Value) -> R {
         if state_now(&rec) != "open" {
             return fail_with("decision_not_open", json!({"state": state_now(&rec)}));
         }
-        if !is_person(&me) && !same_actor(&rec["askedBy"], &me) {
+        if !is_person(&me) && !asked_by(&rec, &me) && !same_actor(&rec["askedBy"], &me) {
             return fail("decision_not_yours");
         }
         let writes = cancel_writes(&mut rec, &me, reason.as_deref());
         db::commit_with(ctx, entry, writes, None)?;
-        // The person closed it: the agent that waits is told, as with an answer.
-        if is_person(&me) {
-            tell_asker(ctx, &rec, cancel_message(&rec));
+        // The person closed it: the agent that asked is told, as with an answer.
+        if waits_for_pickup(&rec) {
+            tell_asker(ctx, &rec, cancel_message(ctx, &rec));
         }
         notices::sync(ctx, &rid);
         shaped(ctx, &rec)
@@ -809,6 +785,7 @@ pub fn cancel_writes(rec: &mut Value, who: &Value, reason: Option<&str>) -> Vec<
     rec["canceledBy"] = who.clone();
     rec["canceledAt"] = json!(now());
     rec["cancelReason"] = json!(reason);
+    needs_pickup(rec, who);
     let message = match reason {
         Some(r) if r.starts_with(SKIPPED) => format!("skipped the question{}", &r[SKIPPED.len()..]),
         Some(r) => format!("canceled the question: {r}"),
@@ -1029,21 +1006,10 @@ fn given(o: &Obj) -> Result<Given, MethodError> {
     Ok(Given { id: req_str(o, "id")?, revision: o.get("revision").and_then(Value::as_i64).ok_or_else(params_invalid)?, answer: req_obj(o, "answer")? })
 }
 
-/// Who gets the answer: one asking conversation on one device.
-fn asker_key(rec: &Value) -> String {
-    let by = &rec["askedBy"];
-    json!([by["deviceId"], by["agent"]["product"], by["agent"]["conversation"], by["name"]]).to_string()
-}
-
 /// Checks one answer against the open question and fills it in; nothing is written.
-fn filled(ctx: &Ctx, given: &Given, copied: bool, me: &Value) -> Res<Value> {
+fn filled(ctx: &Ctx, given: &Given, me: &Value) -> Res<Value> {
     let mut rec = load(ctx, &given.id)?;
     let state = state_now(&rec);
-    // Sent, not read, and now handed over by hand: the saved answer stays as it was.
-    if copied && needs_receipt(&rec) {
-        rec["delivery"] = json!("copied");
-        return Ok(rec);
-    }
     if state != "open" {
         return fail_with("decision_not_open", json!({ "state": state }));
     }
@@ -1051,47 +1017,32 @@ fn filled(ctx: &Ctx, given: &Given, copied: bool, me: &Value) -> Res<Value> {
         return fail_with("decision_changed", json!({ "revision": rec["revision"] }));
     }
     let checked = checked_answer(&rec, &given.answer)?;
-    rec["delivery"] = json!(if copied { "copied" } else { "submitted" });
     rec["state"] = json!("answered");
     rec["answer"] = checked;
     rec["answeredBy"] = me.clone();
     rec["answeredAt"] = json!(now());
+    needs_pickup(&mut rec, me);
     Ok(rec)
 }
 
 /// Saves the answers in one write, so an agent that wakes on one of them finds all of them (owner,
-/// 2026-12-21), then tells each agent once. A refused answer stays open and stops no other.
-/// Without `copied`, an agent's answers need it to wait for at least one of them.
-fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], copied: bool, me: &Value) -> Result<Vec<Result<Value, MethodError>>, MethodError> {
+/// 2026-12-21), then tells each agent once. A refused answer stays open and stops no other. An answer
+/// is always saved, whether or not its agent is there (owner, 2026-12-22): it waits to be picked up,
+/// and a message Core did not take is sent again by the schedule.
+fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], me: &Value) -> Result<Vec<Result<Value, MethodError>>, MethodError> {
     let saved: Vec<Res<Value>> = db::locked(ctx, rid, |entry| {
-        let mut out: Vec<Res<Value>> = list.iter().map(|g| filled(ctx, g, copied, me)).collect();
-        if !copied {
-            let mut there = std::collections::HashSet::new();
-            for rec in out.iter().flatten() {
-                if asker_waits(ctx, rec)? {
-                    there.insert(asker_key(rec));
-                }
-            }
-            for slot in out.iter_mut() {
-                if slot.as_ref().is_ok_and(|rec| !there.contains(&asker_key(rec))) {
-                    *slot = fail("decision_agent_gone");
-                }
-            }
-        }
+        let out: Vec<Res<Value>> = list.iter().map(|g| filled(ctx, g, me)).collect();
         let mut writes = Vec::new();
-        for (rec, g) in out.iter().zip(list).filter_map(|(slot, g)| slot.as_ref().ok().map(|rec| (rec, g))) {
-            if state_now(&load(ctx, &g.id)?) != "open" {
-                writes.push(put(rec));
-                continue;
-            }
+        for rec in out.iter().flatten() {
             let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(rec, &rec["answer"]));
             writes.push(put(rec));
             writes.push(log(&to_js_string(&rec["taskId"]), "decision_answered", message, me, &to_js_string(&rec["id"])));
         }
         db::commit_with(ctx, entry, writes, None)?;
+        // Under the board's lock, so the schedule cannot tell them a second time.
+        tell_askers(ctx, &out.iter().flatten().collect::<Vec<_>>());
         Ok(out)
     })?;
-    tell_askers(ctx, &saved.iter().flatten().collect::<Vec<_>>());
     notices::sync(ctx, rid);
     let mut out = Vec::new();
     for slot in saved {
@@ -1108,22 +1059,18 @@ fn answering_person(o: &Obj) -> Result<Value, MethodError> {
     if is_person(&me) { Ok(me) } else { Err(E::Fail("decision_person_only".into(), None).into()) }
 }
 
-/// `answerDecision {id, revision, answer, copied?}`: a person answers. With no agent there to take
-/// it the answer is refused (`decision_agent_gone`, owner 2026-12-21) and the question stays open;
-/// `copied: true` saves it all the same, for a person who hands the text over by hand. A decision
-/// on a decision ticket answered with an option sets the ticket's outcome and finishes it (D4/D5:
-/// Other leaves it).
+/// `answerDecision {id, revision, answer}`: a person answers. A decision on a decision ticket answered
+/// with an option sets the ticket's outcome and finishes it (D4/D5: Other leaves it).
 pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let one = given(&o)?;
-    let copied = opt_bool(&o, "copied")?.unwrap_or(false);
     let me = answering_person(&o)?;
     let rid = bound_resource(ctx, &o)?;
-    answer_all(ctx, &rid, &[one], copied, &me)?.remove(0)
+    answer_all(ctx, &rid, &[one], &me)?.remove(0)
 }
 
-/// `answerDecisions {answers: [{id, revision, answer}], copied?}` → `{results}`: several answers
+/// `answerDecisions {answers: [{id, revision, answer}]}` → `{results}`: several answers
 /// at once, in one write. Each result is `{id, ok, decision}` or `{id, ok: false, code, details}`.
 pub fn answer_decisions(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -1134,10 +1081,9 @@ pub fn answer_decisions(ctx: &Ctx, params: Value) -> R {
     if list.is_empty() || list.len() > LIMIT_MAX as usize || distinct.len() != list.len() {
         return Err(params_invalid());
     }
-    let copied = opt_bool(&o, "copied")?.unwrap_or(false);
     let me = answering_person(&o)?;
     let rid = bound_resource(ctx, &o)?;
-    let results: Vec<Value> = answer_all(ctx, &rid, &list, copied, &me)?
+    let results: Vec<Value> = answer_all(ctx, &rid, &list, &me)?
         .into_iter()
         .zip(&list)
         .map(|(result, g)| match result {
@@ -1219,42 +1165,54 @@ pub fn cancel_linked(ctx: &Ctx, pipeline_id: &str, steps: Option<&[String]>, who
 // ---------------------------------------------------------------------------
 // Telling the waiting agent (DEC7)
 
-/// The waiting agent's message: the question and the answer, enough to go on from. A long one is
-/// cut and names where the rest is.
-pub fn answer_message(rec: &Value) -> String {
+/// The asking agent's message: the question and the answer, enough to go on from. A long one is cut;
+/// `pickUpDecisions` has it whole.
+fn answer_message(ctx: &Ctx, rec: &Value) -> String {
     let question: String = rec["question"].as_str().unwrap_or_default().chars().take(200).collect();
-    let answer: String = summary(rec, &rec["answer"]).chars().take(1200).collect();
+    let answer: String = summary(rec, &rec["answer"]).chars().take(1100).collect();
     format!(
-        "Decision {} answered on task {}: \"{question}\" → {answer}. Read it with @rightplace/task.getDecision {{\"id\":\"{}\"}}.",
+        "Decision {} answered on task {}: \"{question}\" → {answer}. {}",
         rec["id"].as_str().unwrap_or_default(),
         rec["taskId"].as_str().unwrap_or_default(),
-        rec["id"].as_str().unwrap_or_default(),
+        pick_up_line(ctx),
     )
 }
 
-/// "Decision D1 skipped on task T1: \"Which engine?\". Skipped: … Read it with …".
-fn cancel_message(rec: &Value) -> String {
+/// Ends every message to an agent.
+fn pick_up_line(ctx: &Ctx) -> String {
+    format!("Pick it up now, your receipt: {}. Already picked up: nothing to do.", pick_up_call(ctx.resource_id.as_deref().unwrap_or_default()))
+}
+
+/// "Decision D1 skipped on task T1: \"Which engine?\" → Skipped: … Pick it up …".
+fn cancel_message(ctx: &Ctx, rec: &Value) -> String {
     let question: String = rec["question"].as_str().unwrap_or_default().chars().take(200).collect();
     let reason: String = rec["cancelReason"].as_str().unwrap_or_default().chars().take(600).collect();
     let id = rec["id"].as_str().unwrap_or_default();
     let how = if reason.starts_with(SKIPPED) { "skipped (you decide, skill ask-decision section 4)" } else { "canceled" };
     format!(
-        "Decision {id} {how} on task {}: \"{question}\"{}{reason}. Read it with @rightplace/task.getDecision {{\"id\":\"{id}\"}}.",
+        "Decision {id} {how} on task {}: \"{question}\"{}{reason}. {}",
         rec["taskId"].as_str().unwrap_or_default(),
         if reason.is_empty() { "" } else { " → " },
+        pick_up_line(ctx),
     )
 }
 
-/// Posts the answer (or the person's skip or cancel) to the asking agent's `rprp agent wait` through Core's `agentConnections.post`
-/// when Core knows its connection; true when Core took it (it keeps the message until the agent
-/// collects it). Best effort: a Core without the op, an agent no longer connected or one not
-/// working on this board leaves it to the agent's `getDecision` loop.
+/// Posts the person's skip or cancel to the asking agent; true when Core took it (it keeps the
+/// message until the agent collects it).
 fn tell_asker(ctx: &Ctx, rec: &Value, text: String) -> bool {
-    post_to_asker(ctx, rec, text).is_some()
+    let sent = post_to_asker(ctx, rec, text);
+    if let Some(seq) = sent {
+        let _ = note_sent(ctx, &to_js_string(&rec["id"]), seq);
+    }
+    sent.is_some()
 }
 
 /// The message's number in the connection, by which its way can be followed; `None`: not taken.
 fn post_to_asker(ctx: &Ctx, rec: &Value, text: String) -> Option<i64> {
+    // A connection is known only to the Core it runs on: the asker's own device tells it.
+    if rec["askedBy"]["deviceId"].as_str() != this_device().as_deref() {
+        return None;
+    }
     let connection = rec["askedBy"]["agent"]["connectionId"].as_str()?;
     let taken = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text })).ok()?;
     Some(taken["seq"].as_i64().unwrap_or(0))
@@ -1266,29 +1224,21 @@ fn note_sent(ctx: &Ctx, id: &str, seq: i64) -> Res<()> {
     Ok(())
 }
 
-/// What Core knows of the asker's connection: `connected`, `listening` (a wait of its program is
-/// there now) and how far message `seq` got. `None` on a Core without the operation, for a
-/// connection it does not know, or for an asker on another device.
-fn asker_status(ctx: &Ctx, rec: &Value, seq: Option<i64>) -> Option<Value> {
-    let connection = rec["askedBy"]["agent"]["connectionId"].as_str()?;
-    let mut params = json!({ "connectionId": connection });
-    if let Some(seq) = seq {
-        params["seq"] = json!(seq);
+/// Takes back the messages of picked-up decisions that still wait in Core: they would wake or hold up
+/// the agent for nothing. Best effort: a Core without the operation delivers them, and their text
+/// says what to do then. One message can carry several answers.
+fn withdraw_messages(ctx: &Ctx, recs: &[Value]) {
+    let marks: Vec<String> = recs.iter().map(|r| format!("msg:{}", to_js_string(&r["id"]))).collect();
+    let rows = db::query_in(ctx, db::DEVICE_DB, "SELECT id, at FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))", json!([json!(marks).to_string()]))
+        .unwrap_or_default();
+    let mut done = std::collections::HashSet::new();
+    for (mark, rec) in marks.iter().zip(recs) {
+        let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { continue };
+        let Some(seq) = rows.iter().find(|r| r["id"] == mark.as_str()).and_then(|r| r["at"].as_i64()) else { continue };
+        if done.insert((connection, seq)) {
+            let _ = ctx.op("agentConnections.withdraw", json!({ "connectionId": connection, "seq": seq }));
+        }
     }
-    ctx.op("agentConnections.status", params).ok()
-}
-
-/// Whether the agent's program brings it messages by itself, also while it is idle.
-fn is_listening(ctx: &Ctx, rec: &Value) -> bool {
-    asker_status(ctx, rec, None).is_some_and(|status| status["listening"] == true)
-}
-
-/// How far the answer's message got: `queued`, `handed` or `read`.
-fn message_progress(ctx: &Ctx, rec: &Value) -> Res<Option<String>> {
-    let mark = format!("msg:{}", rec["id"].as_str().unwrap_or_default());
-    let row = db::query_in(ctx, db::DEVICE_DB, "SELECT at FROM decision_notified WHERE id=?", json!([mark]))?;
-    let Some(seq) = row.first().and_then(|r| r["at"].as_i64()) else { return Ok(None) };
-    Ok(asker_status(ctx, rec, Some(seq)).and_then(|status| status["message"].as_str().map(str::to_owned)))
 }
 
 /// Tells each asking agent its answers in one message; the ids Core took.
@@ -1304,14 +1254,14 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) -> Vec<String> {
     let mut told = Vec::new();
     for (_, list) in groups {
         let text = if let [one] = list[..] {
-            answer_message(one)
+            answer_message(ctx, one)
         } else {
             let lines: Vec<String> = list.iter().map(|r| {
                 let question: String = r["question"].as_str().unwrap_or_default().chars().take(120).collect();
                 let answer: String = summary(r, &r["answer"]).chars().take(300).collect();
                 format!("- {} \"{question}\" → {answer}", r["id"].as_str().unwrap_or_default())
             }).collect();
-            let head = format!("{} of your decisions were answered together (a long one is cut; @rightplace/task.getDecision has it whole):\n", list.len());
+            let head = format!("{} of your decisions were answered together (a long one is cut here). {}\n", list.len(), pick_up_line(ctx));
             // Core takes 2000 characters.
             head.chars().chain(lines.join("\n").chars()).take(1900).collect()
         };
@@ -1334,30 +1284,25 @@ const RELAY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// An answer Core did not take (its agent is not connected) is tried again this often.
 const RELAY_RETRY_MS: i64 = 60_000;
 
-/// The closed decisions that synced in and are not passed on yet to the agents of this device.
-/// Reads only.
-fn synced_in(ctx: &Ctx, here: &str) -> Res<Vec<Value>> {
+/// The decisions a person closed, here or on another device, that wait for pickup by an agent of this
+/// device and that Core has no message of yet. Reads only.
+fn not_told(ctx: &Ctx, here: &str) -> Res<Vec<Value>> {
     let at = now();
     let rows = query(
         ctx,
         "SELECT record FROM decisions WHERE \
-         json_extract(record,'$.state') IN ('answered','canceled') \
+         json_extract(record,'$.needsPickup')=1 AND json_extract(record,'$.pickedUpAt') IS NULL \
          AND json_extract(record,'$.askedBy.deviceId')=?1 AND json_extract(record,'$.askedBy.agent.connectionId') IS NOT NULL \
          AND COALESCE(json_extract(record,'$.answeredAt'),json_extract(record,'$.canceledAt'))>?2",
         json!([here, at - RELAY_WINDOW_MS]),
     )?;
     let mut close: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str(r["record"].as_str()?).ok()).collect();
-    // Answered here: told when it was answered. An agent's own withdrawal is not told back.
-    close.retain(|r| {
-        let by = if r["state"] == "answered" { &r["answeredBy"] } else { &r["canceledBy"] };
-        is_person(by) && by["deviceId"].as_str().is_some_and(|d| d != here)
-    });
     if close.is_empty() {
         return Ok(close);
     }
     let marks: Vec<String> = close
         .iter()
-        .flat_map(|r| ["told", "got", "tried"].map(|m| format!("{m}:{}", to_js_string(&r["id"]))))
+        .flat_map(|r| ["told", "msg", "tried"].map(|m| format!("{m}:{}", to_js_string(&r["id"]))))
         .collect();
     let seen: std::collections::HashMap<String, i64> = db::query_in(
         ctx,
@@ -1369,15 +1314,14 @@ fn synced_in(ctx: &Ctx, here: &str) -> Res<Vec<Value>> {
     .map(|r| (to_js_string(&r["id"]), r["at"].as_i64().unwrap_or(0)))
     .collect();
     let mark = |kind: &str, r: &Value| seen.get(&format!("{kind}:{}", to_js_string(&r["id"]))).copied();
-    // `got`: the agent's own wait was faster and it has read the answer already.
-    close.retain(|r| mark("told", r).is_none() && mark("got", r).is_none() && mark("tried", r).is_none_or(|t| at - t >= RELAY_RETRY_MS));
+    close.retain(|r| mark("told", r).is_none() && mark("msg", r).is_none() && mark("tried", r).is_none_or(|t| at - t >= RELAY_RETRY_MS));
     Ok(close)
 }
 
-/// `relayDecisionAnswers {}` → `{sent, announced}`: what other devices did, taken up on this one.
-/// Answers (and a person's skips and cancels) given there are told once to the agents of this
-/// device: an agent's connection is known only to the Core it runs on, so the device that answered
-/// cannot reach it. The notification list follows what synced in (`notices`).
+/// `relayDecisionAnswers {}` → `{sent, announced}`: tells the agents of this device what they were not
+/// told yet. An answer, skip or cancel given on another device: an agent's connection is known only to
+/// the Core it runs on, so the device that answered cannot reach it. One given here that Core did not
+/// take then. The notification list follows what synced in (`notices`).
 ///
 /// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So
 /// a run with nothing to do only reads, and a board never opened on this device is left alone.
@@ -1394,15 +1338,15 @@ pub fn relay_decision_answers(ctx: &Ctx, params: Value) -> R {
         return Ok(nothing);
     }
     let announced = notices::sync(ctx, &rid);
-    if synced_in(ctx, &here)?.is_empty() {
+    if not_told(ctx, &here)?.is_empty() {
         return Ok(json!({ "sent": 0, "announced": announced }));
     }
     Ok(db::locked(ctx, &rid, |_| {
         // Read again under the board's lock: an open page may have done it meanwhile.
-        let close = synced_in(ctx, &here)?;
+        let close = not_told(ctx, &here)?;
         let (answered, canceled): (Vec<&Value>, Vec<&Value>) = close.iter().partition(|r| r["state"] == "answered");
         let mut told = tell_askers(ctx, &answered);
-        told.extend(canceled.iter().filter(|r| tell_asker(ctx, r, cancel_message(r))).map(|r| to_js_string(&r["id"])));
+        told.extend(canceled.iter().filter(|r| tell_asker(ctx, r, cancel_message(ctx, r))).map(|r| to_js_string(&r["id"])));
         // Marked after Core took it: a failure in between tells twice, never not at all.
         let mark = |kind: &str, id: &str| {
             db::stmt("INSERT INTO decision_notified(id,at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at", json!([format!("{kind}:{id}"), now()]))
