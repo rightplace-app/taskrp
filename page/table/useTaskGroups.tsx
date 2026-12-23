@@ -85,6 +85,9 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   }, [pipelines, setSavedGroup]);
   // The parent pipelines open in the sidebar's tree, on this device.
   const [pipelineOpen, setPipelineOpen] = useAppletUiState<string[]>(ctx, `rp:taskPipelineOpen:${ctx.resourceId}`, []);
+  // The selected sub-pipeline's parents open by themselves, until the person closes them (owner, 2026-12-22); another selection opens its own again.
+  const [pipelineClosed, setPipelineClosed] = useState<string[]>([]);
+  useEffect(() => setPipelineClosed([]), [pipelines?.selected]);
   const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
   const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
@@ -299,12 +302,12 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       countBadge: hostFeatures?.includes("itemCount") === true,
       ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
       ...(pipelines ? { pipelines: {
-        rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, loading: pipelines.loading === true,
+        rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, closed: pipelineClosed, loading: pipelines.loading === true,
         flat: flatPipelines,
         reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true,
       } } : {}),
     }),
-    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, flatPipelines],
+    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines],
   );
   const { hostSidebar } = useSidebarHost({
     ctx,
@@ -330,6 +333,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       if (pipelines && action.type === "select" && action.blockId === PIPELINES_BLOCK) { pipelines.onSelect(action.id); return; }
       if (pipelines && action.type === "expand" && action.blockId === PIPELINES_BLOCK) { setPipelineOpen(action.expanded); return; }
       if (pipelines && action.type === "toggle" && action.blockId === PIPELINES_BLOCK) {
+        setPipelineClosed((closed) => action.open ? closed.filter((id) => id !== action.id) : [...closed, action.id]);
         setPipelineOpen(action.open ? [...new Set([...pipelineOpen, action.id])] : pipelineOpen.filter((id) => id !== action.id));
         return;
       }

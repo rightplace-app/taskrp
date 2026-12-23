@@ -162,6 +162,7 @@ export interface GroupSidebarInput {
   /** The board's Pipelines block, above the groups (owner, 2026-12-19) and never inside one; absent = not shown. */
   pipelines?: { rows: readonly PipelineSidebarRow[]; selected: string | null; canAdd: boolean; /** Rows can be dragged to a new place. */ reorderable?: boolean;
     /** The parent pipelines shown open. */ expanded?: readonly string[];
+    /** Parents the person closed over the selected sub-pipeline: they stay closed. */ closed?: readonly string[];
     /** The host draws the flat two-line rows (pipelineSidebarRows); else the tree. */ flat?: boolean;
     /** Not read yet: skeleton rows, not the empty text. */ loading?: boolean };
 }
@@ -246,7 +247,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         content: pipelines.flat ? {
           type: "list" as const,
           id: PIPELINES_BLOCK,
-          items: withContext(pipelineSidebarRows(pipelines.rows, new Set([...(pipelines.expanded ?? []), ...pipelineAncestors(pipelines.rows, pipelines.selected)]))),
+          items: withContext(pipelineSidebarRows(pipelines.rows, new Set([...(pipelines.expanded ?? []), ...pipelineAncestors(pipelines.rows, pipelines.selected)].filter((id) => !pipelines.closed?.includes(id))))),
           selected: pipelines.selected ? [pipelines.selected] : [],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         } : {
