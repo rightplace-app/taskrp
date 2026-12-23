@@ -914,6 +914,7 @@ fn an_answer_is_saved_with_nobody_there_and_waits_until_its_agent_picks_it_up() 
     let sent = answer("D1", 1, json!({"optionIds": ["o2"], "note": "a week"})).unwrap();
     assert_eq!((sent["state"].as_str(), sent["waitsForPickup"].as_bool()), (Some("answered"), Some(true)));
     assert_eq!((listed("open"), listed("waiting"), listed("settled")), (vec![], vec!["D1".to_owned()], vec![]));
+    assert_eq!(call("listDecisions", json!({"limit": 1})).unwrap()["counts"], json!({"open": 0, "waiting": 1, "settled": 0}));
     // Reads are no receipt, by whomever, also in the words of the old wait loop.
     for who in ["c1", "c2"] {
         agent(who);

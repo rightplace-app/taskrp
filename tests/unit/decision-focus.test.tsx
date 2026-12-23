@@ -20,7 +20,7 @@ const makeCtx = () => ({
   methods: {
     "@rightplace/task.listDecisions": async ({ state }: { state: string }) => {
       const items = ({ open: [decision("O1", "open")], waiting: [{ ...decision("W1", "answered"), waitsForPickup: true }] } as Record<string, unknown[]>)[state] ?? [decision("C1", "answered")];
-      return { items, next: null, total: items.length };
+      return { items, next: null, total: items.length, counts: { open: 1, waiting: 1, settled: 1 } };
     },
   },
 });

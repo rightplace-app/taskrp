@@ -224,8 +224,9 @@ export function useDecisionCounts(ctx: unknown, resourceId: string | null | unde
   const seq = useRef(0);
   const reload = useCallback(() => {
     const mine = ++seq.current;
-    Promise.all((["open", "waiting", "closed"] as const).map((list) => listDecisions(ctx, SHOWN[list], { limit: 1 }).then((page) => page.total ?? page.items.length)))
-      .then(([open, waiting, closed]) => { if (mine === seq.current) setCounts({ open, waiting, closed }); })
+    // One call: every read of the board waits its turn there.
+    (listDecisions(ctx, "open", { limit: 1 }) as Promise<{ total?: number; counts?: { open: number; waiting: number; settled: number } }>)
+      .then(({ total, counts: all }) => { if (mine === seq.current) setCounts({ open: all?.open ?? total ?? 0, waiting: all?.waiting ?? 0, closed: all?.settled ?? 0 }); })
       .catch(() => {});
   }, [ctx]);
   useEffect(() => { reload(); }, [reload, resourceId]);

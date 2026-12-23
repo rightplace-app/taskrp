@@ -619,8 +619,8 @@ fn add_reach(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
     Ok(())
 }
 
-/// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next, total}`,
-/// newest first. `waiting` = closed by a person and not picked up by its agent yet, `settled` = the
+/// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next, total,
+/// counts}`, newest first. `counts` `{open, waiting, settled}` is the whole board's, so its page needs one call. `waiting` = closed by a person and not picked up by its agent yet, `settled` = the
 /// other closed ones; `state: "all"` lists open ones first.
 pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -648,6 +648,10 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         )?;
         let all: Vec<Value> =
             rows.iter().map(|r| serde_json::from_str::<Value>(r["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null)).collect();
+        let (mut n_open, mut n_waiting, mut n_settled) = (0, 0, 0);
+        for rec in &all {
+            *(if state_now(rec) == "open" { &mut n_open } else if waits_for_pickup(rec) { &mut n_waiting } else { &mut n_settled }) += 1;
+        }
         let mut items: Vec<Value> = all
             .into_iter()
             .filter(|rec| {
@@ -679,7 +683,7 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         let next = if offset + limit < total { json!(offset + limit) } else { Value::Null };
         let mut shaped_items = page.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
         add_reach(ctx, &mut shaped_items)?;
-        Ok(json!({"items": shaped_items, "next": next, "total": total}))
+        Ok(json!({"items": shaped_items, "next": next, "total": total, "counts": {"open": n_open, "waiting": n_waiting, "settled": n_settled}}))
     })?)
 }
 
@@ -1059,6 +1063,9 @@ fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], me: &Value) -> Result<Vec<Re
             let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(rec, &rec["answer"]));
             writes.push(put(rec));
             writes.push(log(&to_js_string(&rec["taskId"]), "decision_answered", message, me, &to_js_string(&rec["id"])));
+            if let (Some(pipeline), Some(step)) = (rec["pipelineId"].as_str(), rec["stepId"].as_str()) {
+                writes.push(crate::insights::clear_person_wait(pipeline, step));
+            }
         }
         db::commit_with(ctx, entry, writes, None)?;
         // Under the board's lock, so the schedule cannot tell them a second time.
