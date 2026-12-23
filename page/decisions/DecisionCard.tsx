@@ -258,6 +258,11 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       ) : (
         <>
           <div className="comp-task-decision__answer">{closedLine}</div>
+          {d.pickedUpAt && (
+            <div className="comp-task-decision__receipt" title={`Picked up by ${actorName(d.pickedUpBy)}, ${fullTime(d.pickedUpAt)}`}>
+              {d.receipt ? `Receipt ${d.receipt} · ` : ""}Picked up {ago(d.pickedUpAt)}
+            </div>
+          )}
           {d.waitsForPickup && (
             <div className="comp-task-decision__delivery" role="status">
               <span className="comp-task-decision__muted">{error?.code === "copy_failed" ? "Could not copy the answer." : d.reach === "none" ? `${name} is not connected.` : `Waiting for ${name} to pick it up.`}</span>

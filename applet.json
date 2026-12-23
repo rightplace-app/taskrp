@@ -2015,6 +2015,10 @@
       "returnsSchema": {
         "type": "object",
         "properties": {
+          "receipt": {
+            "type": ["string", "null"],
+            "description": "The number of this receipt, e.g. R-3F9A21C4."
+          },
           "answers": {
             "type": "string"
           },

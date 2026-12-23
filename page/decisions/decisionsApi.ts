@@ -59,6 +59,9 @@ export interface Decision {
   /** A person closed it and its agent has not picked it up yet (owner, 2026-12-22). */
   waitsForPickup?: boolean;
   pickedUpAt?: number | null;
+  /** The number of the agent's receipt, `R-3F9A21C4`; answers picked up together share it. */
+  receipt?: string | null;
+  pickedUpBy?: DecisionActor | null;
   /** How an answer reaches an agent of this device: at once, at its next call, not at all. Absent when not known. */
   reach?: "listening" | "contact" | "none" | null;
   askedAt: number;

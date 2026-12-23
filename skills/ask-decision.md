@@ -105,7 +105,8 @@ person. If the one you need is still open, go to B.
   that another wait took over, RightPlace now wakes you by itself: start none.
 
 When the answer is there, run `pickUpDecisions`. It is your receipt: until it
-the person's card says "Waiting for pickup". Reading the answer with
+the person's card says "Waiting for pickup", after it "Receipt R-…", the number
+in `receipt`. Reading the answer with
 `getDecision`, `listDecisions` or `rprp agent wait` is none.
 
 - **`decisions_waiting`**: a change to the board was refused because an answer

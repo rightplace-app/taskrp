@@ -683,7 +683,9 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// `pickUpDecisions {ids?}` → `{answers, items, open}`: the one receipt (owner, 2026-12-22). Every decision this
+/// `pickUpDecisions {ids?}` → `{receipt, answers, items, open}`: the one receipt (owner,
+/// 2026-12-22). `receipt` is its number, `R-3F9A21C4`, one for all answers of a call; the card, the Log and
+/// the agent have the same. Every decision this
 /// agent asked that a person closed and that it has not picked up yet, whole; they are marked in one
 /// write, so every device sees that the agent has them. `ids` also takes ones an earlier conversation
 /// asked: the person pasted the answer, which names them. `open`: how many of its questions still wait
@@ -712,7 +714,9 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
         taken.sort_by_key(|r| r["answeredAt"].as_i64().or(r["canceledAt"].as_i64()));
         let mut writes = Vec::new();
         let mut logged = std::collections::HashSet::new();
+        let receipt = receipt_number();
         for rec in taken.iter_mut() {
+            rec["receipt"] = json!(receipt);
             rec["pickedUpAt"] = json!(now());
             rec["pickedUpBy"] = me.clone();
             writes.push(put(rec));
@@ -720,7 +724,7 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
         for rec in &taken {
             let task = to_js_string(&rec["taskId"]);
             if logged.insert(task.clone()) {
-                writes.push(log(&task, "decision_picked_up", "picked up the answer".into(), &me, rec["id"].as_str().unwrap_or_default()));
+                writes.push(log(&task, "decision_picked_up", format!("picked up the answer, receipt {receipt}"), &me, rec["id"].as_str().unwrap_or_default()));
             }
         }
         db::commit_with(ctx, entry, writes, None)?;
@@ -731,8 +735,14 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
             .map(|r| format!("{} on task {}: \"{}\" → {}", r["id"].as_str().unwrap_or_default(), r["taskId"].as_str().unwrap_or_default(), r["question"].as_str().unwrap_or_default(), closed_with(r)))
             .collect();
         let answers = if lines.is_empty() { "No new answers.".to_owned() } else { lines.join("\n") };
-        Ok(json!({ "answers": answers, "items": items, "open": open }))
+        let receipt = if taken.is_empty() { Value::Null } else { json!(receipt) };
+        Ok(json!({ "receipt": receipt, "answers": answers, "items": items, "open": open }))
     })?)
+}
+
+/// Random, not counted: two devices that are offline must not give the same number.
+fn receipt_number() -> String {
+    format!("R-{}", new_uuid().chars().filter(char::is_ascii_alphanumeric).take(8).collect::<String>().to_uppercase())
 }
 
 /// What the person said, in words.

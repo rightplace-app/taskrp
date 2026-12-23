@@ -214,7 +214,7 @@ Approved by the owner on 2026-12-19, as listed.
    the same `(task_id, id, record)` shape as `comments` and `activity`. `record`:
    `{kind, question, detail, options, min, max, fields, placeholder, fromOutcome, state, revision,
    askedBy, askedAt, editedAt, expiresAt, dedupeKey, pipelineId, stepId, answer, answeredBy,
-   answeredAt, canceledBy, canceledAt, cancelReason, needsPickup, pickedUpAt, pickedUpBy}`. No index in v1 (open decisions are few; the
+   answeredAt, canceledBy, canceledAt, cancelReason, needsPickup, pickedUpAt, pickedUpBy, receipt}`. No index in v1 (open decisions are few; the
    count reads `json_extract(record,'$.state')`); measured like `listFeed`.
 2. **Log actions** in `activity.record.action`: `decision_asked`, `decision_edited`,
    `decision_answered`, `decision_canceled`, `decision_expired`, `decision_picked_up` (new values of an existing field).
@@ -287,7 +287,8 @@ This replaces the refusal "Failed to submit" and the "Lost connection" mark of 2
 | Waiting for pickup | `needsPickup: true`, no `pickedUpAt` | a person answered, skipped or canceled an agent's question |
 | Picked up | `pickedUpAt`, `pickedUpBy`, or no `needsPickup` | the agent's `pickUpDecisions`; or nothing to pick up |
 
-- **One receipt.** `pickUpDecisions` (`stage:write`) returns the agent's answers whole and marks them. Reads
+- **One receipt.** `pickUpDecisions` (`stage:write`) returns the agent's answers whole and marks them with a
+  receipt number (`receipt`, `R-3F9A21C4`), shown on the card and in the Log and returned to the agent. Reads
   write nothing: Core tells open pages only about writes. Core's own "read" is no receipt, because
   `rprp agent wait` sets it when it takes a message, also when that process dies next.
 - **Whose answer.** Equal connection, else equal product and conversation; never by name. A conversation that

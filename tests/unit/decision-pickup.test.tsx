@@ -39,8 +39,9 @@ it("waits for the agent, with the answer to copy, and never says it failed", asy
   expect(copy()).toBe(true);
   await show(base({ ...answered, reach: "none" }));
   expect(host.textContent).toContain("Release work is not connected.");
-  await show(base({ ...answered, waitsForPickup: false, pickedUpAt: Date.now() }));
+  await show(base({ ...answered, waitsForPickup: false, pickedUpAt: Date.now(), receipt: "R-3F9A21C4" }));
   expect(copy()).toBe(false);
+  expect(host.textContent).toContain("Receipt R-3F9A21C4 · Picked up just now");
 });
 
 it("a skipped one waits too, and the copied message names the receipt", async () => {

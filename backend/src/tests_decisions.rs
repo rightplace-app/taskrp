@@ -930,18 +930,21 @@ fn an_answer_is_saved_with_nobody_there_and_waits_until_its_agent_picks_it_up() 
 
 fn asked_still_open_is_counted() {
     // Its other question can only be asked once the answer is picked up.
+    uuid("3f9a21c4-aaaa-4bbb");
     let got = call("pickUpDecisions", json!({})).unwrap();
     assert_eq!((got["items"].as_array().unwrap().len(), got["open"].as_i64()), (1, Some(0)));
     assert!(got["answers"].as_str().unwrap().contains("\"Which engine?\" → Redis") && got["answers"].as_str().unwrap().contains("a week"), "{}", got["answers"]);
     let d = &got["items"][0];
     assert_eq!((d["answer"]["note"].as_str(), d["task"]["title"].as_str(), d["waitsForPickup"].as_bool()), (Some("a week"), Some("T1"), Some(false)));
     assert_eq!(d["pickedUpBy"]["agent"]["conversation"], "c1");
+    assert_eq!((got["receipt"].as_str(), d["receipt"].as_str()), (Some("R-3F9A21C4"), Some("R-3F9A21C4")));
     asked("D2");
     let again = call("pickUpDecisions", json!({})).unwrap();
-    assert_eq!((again["items"].clone(), again["open"].as_i64()), (json!([]), Some(1)));
+    assert_eq!((again["items"].clone(), again["open"].as_i64(), again["receipt"].clone()), (json!([]), Some(1), Value::Null));
     assert_eq!((listed("waiting"), listed("settled")), (vec![], vec!["D1".to_owned()]));
     let log = call("listLog", json!({"taskId": "T1"})).unwrap();
-    assert_eq!(log.as_array().unwrap().iter().filter(|e| e["action"] == "decision_picked_up").count(), 1);
+    let lines: Vec<&Value> = log.as_array().unwrap().iter().filter(|e| e["action"] == "decision_picked_up").collect();
+    assert_eq!((lines.len(), lines[0]["message"].as_str()), (1, Some("picked up the answer, receipt R-3F9A21C4")));
 }
 
 #[test]

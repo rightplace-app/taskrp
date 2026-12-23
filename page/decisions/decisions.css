@@ -124,3 +124,4 @@
 /* Where the answer stands on its way to the agent. */
 .comp-task-decision__delivery { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .comp-task-decision__reach { margin-top: 6px; color: var(--muted-foreground); }
+.comp-task-decision__receipt { margin-top: 4px; color: var(--muted-foreground); user-select: text; }
