@@ -17,8 +17,8 @@ const make = (id: string, more: Partial<Report> = {}): Report => ({
 
 let board: Report[], changed: () => void, root: Root, host: HTMLDivElement, width: number, resized: () => void;
 const openExternal = vi.fn();
-const markReport = vi.fn(async ({ id, read }: { id: string; read: boolean }) => {
-  board = board.map((r) => (r.id === id ? { ...r, readAt: read ? 1 : null } : r));
+const markReport = vi.fn(async ({ id }: { id: string }) => {
+  board = board.map((r) => (r.id === id ? { ...r, readAt: 1 } : r));
   return {};
 });
 const listReports = vi.fn(async ({ limit, before, query }: { limit: number; before?: { id: string }; query?: string }) => {
@@ -46,7 +46,6 @@ const settle = () => act(async () => { await new Promise((done) => setTimeout(do
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await settle(); };
 const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text);
 const unread = () => host.querySelectorAll(".comp-task-reports__dot").length;
-const markUnread = () => host.querySelector(".comp-task-reports__unread");
 
 beforeEach(async () => {
   width = 1000;
@@ -62,14 +61,16 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth; });
 
-it("lists who sent what and marks a report read when it is opened, unread again on request", async () => {
+it("lists who sent what and marks a report read when it is opened", async () => {
   expect(rows().map((r) => [r.dataset.rpId, r.dataset.rpType, r.dataset.rpLabel, !!r.querySelector(".comp-task-reports__dot")])).toEqual([
     ["C", "task.report", "Report C", true], ["B", "task.report", "Report B", true], ["A", "task.report", "Report A", false]]);
   expect(rows()[0].querySelector(".comp-task-reports__from")!.textContent).toBe("Release work · by Codex");
   expect(rows()[0].textContent).toContain("First line of C");
   expect(unread()).toBe(2);
   await click(rows()[0]);
-  expect(markReport).toHaveBeenCalledWith({ id: "C", read: true });
+  expect(markReport).toHaveBeenCalledWith({ id: "C" });
+  // Nothing stands over the report.
+  expect(host.querySelector(".comp-task-reports__reader header")).toBeNull();
   expect(unread()).toBe(1);
   const head = host.querySelector(".comp-task-reports__head")!.textContent!;
   expect(head).toContain("Report C");
@@ -77,10 +78,6 @@ it("lists who sent what and marks a report read when it is opened, unread again 
   expect(host.querySelector(".comp-task-reports__body .rp-md-h2")!.textContent).toBe("Done");
   await click(host.querySelector(".comp-task-reports__body a")!);
   expect(openExternal).toHaveBeenCalledWith("https://ok.example/C");
-  await click(markUnread()!);
-  expect(markReport).toHaveBeenLastCalledWith({ id: "C", read: false });
-  expect(unread()).toBe(2);
-  expect(markUnread()).toBeNull();
   // A read one is not marked again.
   markReport.mockClear();
   await click(rows()[2]);

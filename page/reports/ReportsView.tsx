@@ -1,7 +1,7 @@
 // The Reports view (docs/reports-design.md): an inbox. The list is a column of the page on the left
 // (the owner's choice for this page), the opened report on the right; a narrow pane shows one of them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, Mail } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Button, ResizeHandle, SearchInput, useResize } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { actorLabel, type TaskActor } from "../lib/taskActivity";
@@ -65,8 +65,8 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
   };
   const open = useCallback((report: ReportItem) => {
     setOpenId(report.id);
-    if (report.readAt === null) reports.mark(report.id, true);
-  }, [setOpenId, reports.mark]);
+    if (report.readAt === null) reports.markRead(report.id);
+  }, [setOpenId, reports.markRead]);
 
   return (
     <div ref={root} className={`comp-task-reports${narrow ? " comp-task-reports--narrow" : ""}${isResizing ? " comp-task-reports--resizing" : ""}`} data-rp-type="task.reports">
@@ -86,7 +86,7 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
       )}
       {!(narrow && !openId) && (
         <Reader key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={reports.items.find((r) => r.id === openId)} hint={reports.total > 0}
-          onBack={narrow ? () => setOpenId(null) : undefined} onMark={reports.mark} />
+          onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
     </div>
   );
@@ -181,27 +181,24 @@ interface ReaderProps {
   item: ReportItem | undefined;
   /** There is something to pick. */
   hint: boolean;
+  /** In a narrow pane: to the list. */
   onBack?: () => void;
-  onMark(id: string, read: boolean): void;
 }
 
-function Reader({ ctx, resourceId, id, item, hint, onBack, onMark }: ReaderProps) {
+function Reader({ ctx, resourceId, id, item, hint, onBack }: ReaderProps) {
   const { report, error } = useReport(ctx, resourceId, id);
   const openLink = useCallback((url: string) => {
     void Promise.resolve((ctx as { sdk?: { openExternal?(url: string): unknown } }).sdk?.openExternal?.(url)).catch(() => {});
   }, [ctx]);
   const shown = item ?? report;
   const gone = error != null && !shown;
-  // Read again after "Mark as unread": the list says so, the opened report was read before.
-  const read = item ? item.readAt !== null : true;
   return (
     <section className="comp-task-reports__reader" aria-label="Report">
-      <header className="comp-task-reports__toolbar" style={{ height: "var(--toolbar-height)" }}>
-        {onBack && <Button variant="ghost" size="sm" className="comp-task-reports__back" onClick={onBack}><ArrowLeft aria-hidden />Reports</Button>}
-        {id && shown && read && (
-          <Button variant="ghost" size="icon-sm" className="comp-task-reports__unread" title="Mark as unread" aria-label="Mark as unread" onClick={() => onMark(id, false)}><Mail aria-hidden /></Button>
-        )}
-      </header>
+      {onBack && (
+        <header className="comp-task-reports__toolbar" style={{ height: "var(--toolbar-height)" }}>
+          <Button variant="ghost" size="sm" className="comp-task-reports__back" onClick={onBack}><ArrowLeft aria-hidden />Reports</Button>
+        </header>
+      )}
       {!id ? hint && <div className="comp-task-reports__hint">Pick a report to read it.</div>
         : gone ? <div className="comp-task-reports__hint">This report is no longer here.</div>
         : (

@@ -15,7 +15,6 @@
 /* Part of the bar, not a box in it. */
 .comp-task-reports__search-input { height: 24px; padding: 0 28px; border-color: transparent; background: none; box-shadow: none; font-size: inherit; }
 .comp-task-reports__back { margin-left: -8px; }
-.comp-task-reports__unread { margin: 0 -6px 0 auto; }
 
 .comp-task-reports__list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
 /* Icon column, then name and time, the title, two lines of its text. The unread dot stands before the icon. */

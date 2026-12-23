@@ -43,11 +43,11 @@ const MOST = 200;
 type Inbox = Page;
 const EMPTY: Inbox = { items: [], next: null, total: 0, unread: 0 };
 
-/** `inbox` with one report read, or unread again. */
-function marked(inbox: Inbox, id: string, readAt: number | null): Inbox {
+/** `inbox` with one report read. */
+function withRead(inbox: Inbox, id: string, readAt: number): Inbox {
   const item = inbox.items.find((r) => r.id === id);
-  if (!item || (item.readAt === null) === (readAt === null)) return inbox;
-  return { ...inbox, unread: inbox.unread + (readAt === null ? 1 : -1), items: inbox.items.map((r) => (r === item ? { ...r, readAt } : r)) };
+  if (!item || item.readAt !== null) return inbox;
+  return { ...inbox, unread: inbox.unread - 1, items: inbox.items.map((r) => (r === item ? { ...r, readAt } : r)) };
 }
 
 /** Whether `head`, the first page read just now, says nothing that `inbox` does not show. */
@@ -62,7 +62,7 @@ export interface ReportsState extends Omit<Inbox, "next"> {
   error: unknown;
   hasMore: boolean;
   loadMore(): void;
-  mark(id: string, read: boolean): void;
+  markRead(id: string): void;
 }
 
 /** The list, newest first, or with `query` what the search finds. It is read page by page as the person
@@ -113,16 +113,17 @@ export function useReports(ctx: unknown, resourceId: string | null | undefined, 
     wanted.current = stored.current.items.length + PAGE;
     void refresh();
   }, [next, refresh]);
-  const mark = useCallback((id: string, read: boolean) => {
+  const markRead = useCallback((id: string) => {
+    const at = Date.now();
     // Shown at once; a refused one goes back.
-    const change = marks.add((state) => marked(state, id, read ? Date.now() : null));
-    setInbox((now) => now && marked(now, id, read ? Date.now() : null));
-    call(ctx, "markReport", { id, read })
+    const change = marks.add((state) => withRead(state, id, at));
+    setInbox((now) => now && withRead(now, id, at));
+    call(ctx, "markReport", { id })
       .then(() => { change.stored = true; return refresh(); })
       .catch((cause) => { marks.drop(change); setInbox(marks.over(stored.current)); setError(cause); });
   }, [ctx, marks, refresh]);
   const { items, total, unread } = inbox ?? EMPTY;
-  return { items, total, unread, loading: inbox === null && error === null, error, hasMore: next !== null, loadMore, mark };
+  return { items, total, unread, loading: inbox === null && error === null, error, hasMore: next !== null, loadMore, markRead };
 }
 
 /** The opened report. One is never changed after it was sent, so it is read once. */
