@@ -283,8 +283,9 @@ Core's frame policy: hostile HTML ran nothing and requested nothing, while the s
 The owner answered a message on the page: the idle Claude Code was woken, its changes were refused until it picked the answer up (15 s after it
 was sent), and it answered in the thread.
 
-**In Dev mode the new tables do not sync.** Core reads which tables a board syncs when an Applet is installed, when the app starts and when a
-sync switch changes, not when a Dev session builds a new manifest (`sync_v4/resource_dbs.rs`, `resume`). A release brings them.
+**Sync:** released as 0.53.0 the same evening. The first pass after the install sent all 33 messages, the delivery and the read marks from this
+computer. In Dev mode new tables did not sync, because Core read a board's tables only at an install and at the start of the app; rightplace-project
+`f11ad7bbd8` changes that with the next desktop build.
 
 **Still to be seen:** the same with the agent busy; a reply given
 on a second computer; a new message to an agent; a closed conversation that is opened later; read marks and folders on two computers. An
