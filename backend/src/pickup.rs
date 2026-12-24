@@ -141,7 +141,7 @@ fn call_line(rid: &str) -> String {
 
 /// Who wrote it, as its agent is told. Another person on the board has access to it, and the agent must know that it is
 /// not the one it works for.
-fn writer_of(message: &Value, to: &Value) -> String {
+pub fn writer_of(message: &Value, to: &Value) -> String {
     let name = message["sender"]["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Your person");
     if message["sender"]["accountId"] == to["accountId"] || to["accountId"].is_null() {
         name.to_owned()
@@ -150,7 +150,7 @@ fn writer_of(message: &Value, to: &Value) -> String {
     }
 }
 
-fn cut(text: &str, most: usize) -> String {
+pub fn cut(text: &str, most: usize) -> String {
     let mut out: String = text.chars().take(most).collect();
     if out.len() < text.len() {
         out.push('…');
@@ -204,13 +204,13 @@ pub fn next_step(ctx: &Ctx, rid: &str, me: &Value) -> String {
 const WAITING: &str = "json_extract(d.record,'$.pickedUpAt') IS NULL AND (d.reader=?1 OR (json_extract(d.record,'$.to.agent.conversation')=?2 AND json_extract(d.record,'$.to.agent.product')=?3))";
 const TITLE: &str = concat!(messages::subject!(), " AS title");
 
-fn agent_params(me: &Value) -> [Value; 3] {
+pub fn agent_params(me: &Value) -> [Value; 3] {
     ["connectionId", "conversation", "product"].map(|key| me["agent"][key].clone())
 }
 
 /// `pickUpMessages {ids?}` → `{receipt, text, items, more}`: the messages to this agent that it has not picked up yet, whole, the
 /// oldest first. They are marked in one write, so every device sees that the agent has them. `ids` also takes ones to an
-/// earlier conversation: the person pasted the text, which names them. `text` is the same as plain words: `rprp execute`
+/// earlier conversation: the person pasted the text, which names them. New reactions to its own messages come with it (`message_reactions`). `text` is the same as plain words: `rprp execute`
 /// prints a list as bare ids.
 pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -239,8 +239,16 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             })
             .map(|(_, row)| row)
             .collect();
+        let reactions = message_reactions::untold(ctx, entry, &me)?;
+        let with_reactions = |mut out: Value| {
+            if let Some((text, items)) = reactions {
+                out["text"] = json!(format!("{}\n\n{text}", out["text"].as_str().unwrap_or_default()));
+                out["reactions"] = json!(items);
+            }
+            Ok(out)
+        };
         if taken.is_empty() {
-            return Ok(json!({"receipt": null, "text": "No new messages. If you were just told of one, the person took it back: leave it.", "items": [], "more": 0}));
+            return with_reactions(json!({"receipt": null, "text": "No new messages. If you were just told of one, the person took it back: leave it.", "items": [], "more": 0}));
         }
         let receipt = receipt_number();
         let mut writes = Vec::new();
@@ -272,7 +280,7 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
                 "sentAt": m["sentAt"], "format": m["format"], "body": row["body"], "attachments": attachments,
             }));
         }
-        Ok(json!({"receipt": receipt, "text": text.join("\n\n"), "items": items, "more": rows.len() - taken.len()}))
+        with_reactions(json!({"receipt": receipt, "text": text.join("\n\n"), "items": items, "more": rows.len() - taken.len()}))
     })?)
 }
 

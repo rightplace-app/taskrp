@@ -430,6 +430,74 @@ fn a_thread_keeps_its_title_without_its_first_message_and_goes_with_its_last() {
 }
 
 #[test]
+fn people_and_agents_react_and_the_agent_reads_it_with_its_next_pickup() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    let react = |p: Value| call("reactMessage", p);
+    let shown = |id: &str| thread("A")["messages"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap()["reactions"].clone();
+    ryan();
+    let told = posted().len();
+    react(json!({"id": "A", "emoji": "👍"})).unwrap();
+    react(json!({"id": "A", "emoji": "👍"})).unwrap();
+    jay();
+    react(json!({"id": "A", "emoji": "👍🏽"})).unwrap();
+    react(json!({"id": "A", "emoji": "👍"})).unwrap();
+    react(json!({"id": "A", "text": "Good, but shorter\nnext time"})).unwrap();
+    // The other text takes its place.
+    at(1);
+    let now = react(json!({"id": "A", "text": "Shorter next time"})).unwrap();
+    assert_eq!(now["reactions"].as_array().unwrap().iter().map(|r| (r["emoji"].clone(), r["count"].clone(), r["text"].clone(), r["mine"].clone())).collect::<Vec<_>>(), [
+        (json!("👍"), json!(2), Value::Null, json!(true)), (json!("👍🏽"), json!(1), Value::Null, json!(true)), (Value::Null, Value::Null, json!("Shorter next time"), json!(true))]);
+    // It wakes nobody, and does not hold the agent's work up.
+    assert_eq!(posted().len(), told);
+    agent(1);
+    react(json!({"id": "A", "emoji": "✅"})).unwrap();
+    let got = pickup();
+    assert_eq!((&got["receipt"], got["reactions"].as_array().unwrap().len()), (&Value::Null, 4), "{got}");
+    let text = got["text"].as_str().unwrap();
+    assert!(text.contains("- Ryan: 👍 to") && text.contains("- Jay (another person on this board, not the one you work for): \"Shorter next time\" to"), "{text}");
+    // Once, and a text that was changed again.
+    assert!(pickup()["reactions"].is_null());
+    jay();
+    react(json!({"id": "A", "text": "Fine now"})).unwrap();
+    ryan();
+    reply("B", "A");
+    agent(1);
+    let got = pickup();
+    assert_eq!((got["items"][0]["id"].as_str(), got["reactions"][0]["text"].as_str(), got["reactions"].as_array().unwrap().len()), (Some("B"), Some("Fine now"), 1));
+    // Taken back; only one's own.
+    ryan();
+    react(json!({"id": "A", "emoji": "👍", "on": false})).unwrap();
+    react(json!({"id": "A", "emoji": "✅", "on": false})).unwrap();
+    assert_eq!(shown("A").as_array().unwrap().iter().map(|r| r["mine"] == true).collect::<Vec<_>>(), [false; 4]);
+    assert_eq!(shown("A")[0]["actors"][0]["name"], "Jay");
+}
+
+#[test]
+fn a_reaction_is_one_emoji_or_a_short_text_and_goes_with_its_message() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    let react = |p: Value| call("reactMessage", p);
+    for emoji in ["❤️", "👩‍💻", "🇰🇷", "1️⃣", "✔", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"] {
+        react(json!({"id": "A", "emoji": emoji})).unwrap_or_else(|e| panic!("{emoji}: {e:?}"));
+    }
+    for emoji in ["", "ok", "12", "👍 ok", "가", "👍👍👍👍👍👍👍👍👍👍👍👍👍", "\u{fe0f}"] {
+        assert!(code(react(json!({"id": "A", "emoji": emoji}))).contains("message_reaction_emoji"), "{emoji}");
+    }
+    assert!(react(json!({"id": "A", "text": "가".repeat(256)})).is_ok());
+    assert!(code(react(json!({"id": "A", "text": "가".repeat(257)}))).contains("message_reaction_text"));
+    assert!(code(react(json!({"id": "A", "text": " "}))).contains("message_reaction_text"));
+    assert!(react(json!({"id": "A"})).is_err() && react(json!({"id": "A", "emoji": "👍", "text": "x"})).is_err());
+    assert!(code(react(json!({"id": "gone", "emoji": "👍"}))).contains("message_not_found"));
+    assert_eq!(rows("message_reactions"), 7);
+    call("deleteMessages", json!({"threadIds": ["A"]})).unwrap();
+    assert_eq!(rows("message_reactions"), 0);
+}
+
+#[test]
 fn an_agent_does_not_write_to_an_agent() {
     board();
     agent(1);

@@ -181,6 +181,7 @@ pub fn erase(ctx: &Ctx, entry: &Bound, ids: &[&Value], threads: &[&str], more: V
     writes.extend([
         stmt("DELETE FROM message_deliveries WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
         stmt("DELETE FROM message_attachments WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
+        stmt("DELETE FROM message_reactions WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
         stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
         stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
         stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),

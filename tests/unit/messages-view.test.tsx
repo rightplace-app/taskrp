@@ -11,7 +11,7 @@ import { PeopleProvider } from "../../page/lib/people";
 import { answered } from "../../page/messages/MessageComposer";
 import { MessagesView } from "../../page/messages/MessagesView";
 import { folded } from "../../page/messages/ThreadView";
-import type { Message, Party } from "../../page/messages/messagesApi";
+import { reacted, type Given, type Message, type Party } from "../../page/messages/messagesApi";
 import { deliveryText, pasteText, toWhom } from "../../page/messages/messageText";
 import { buildGroupSidebarModel, VIEWS_BLOCK } from "../../page/table/task-host-sidebar";
 
@@ -85,13 +85,17 @@ const getMessageFile = vi.fn(async (_p: { id: string }): Promise<{ state: string
 const openPath = vi.fn(async () => {}), claimDrop = vi.fn(async () => ({ files: ["/Users/ryan/Plan.pdf"] })), copyInto = vi.fn(async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
 let dropped: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void;
 const cancelMessage = vi.fn(async ({ id }: { id: string }) => { const before = board.length; board = board.map((t) => ({ ...t, messages: t.messages.filter((m) => m.id !== id) })).filter((t) => t.messages.length > 0); return { threadGone: board.length < before }; });
+const reactMessage = vi.fn(async ({ id, on, ...given }: { id: string; on: boolean; emoji?: string; text?: string }) => {
+  board = board.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, reactions: reacted(m.reactions ?? [], given as Given, on, { kind: "user", name: "Ryan", accountId: "ryan" }, 9) } : m)) }));
+  return {};
+});
 const copied: string[] = [];
 const createContext = vi.fn(async (_input: { title: string; refs: { id: string }[] }) => ({ rpid: "rpid:k3f9x2a7" }));
 const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, addMessageFile, discardMessageFile, getMessageFile,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, reactMessage, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
   sdk: { openExternal, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
@@ -136,7 +140,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [cancelMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [cancelMessage, reactMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -409,6 +413,52 @@ it("a message nobody picked up can be cancelled, after a question, and a thread 
   await click(cancel("N1")!);
   await answer("Cancel message");
   expect([opened(), shown().includes("N1")]).toEqual([null, false]);
+});
+
+it("the person reacts with an emoji or a few words, and sees who gave what", async () => {
+  const jay = { kind: "user" as const, name: "Jay", accountId: "jay" };
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1, reactions: [{ emoji: "👍", count: 1, mine: false, actors: [jay] }, { text: "Too long for me", at: 5, mine: false, actors: [jay] }] })] }];
+  await again();
+  await click(rows()[0]);
+  const part = () => host.querySelector('[data-message="T1"]')!;
+  const chips = () => [...part().querySelectorAll(".comp-task-messages__reaction")].map((el) => `${el.textContent}${el.className.includes("--mine") ? "*" : ""}|${el.getAttribute("aria-label")}`);
+  expect(chips()).toEqual(["👍1|👍 1, Jay", "|Jay: Too long for me"].map((x) => expect.stringContaining(x)));
+  // A click on one adds mine at once, another takes it back.
+  await click(part().querySelector(".comp-task-messages__reaction")!);
+  expect(reactMessage.mock.lastCall).toEqual([{ id: "T1", emoji: "👍", on: true }]);
+  expect(chips()[0]).toContain("👍2*|👍 2, Jay, ");
+  await click(part().querySelector(".comp-task-messages__reaction")!);
+  expect([reactMessage.mock.lastCall![0], chips()[0]]).toEqual([{ id: "T1", emoji: "👍", on: false }, expect.stringContaining("👍1|")]);
+  // The panel: words find an emoji, or are left as they are.
+  const field = () => part().querySelector<HTMLTextAreaElement>('[aria-label="Reaction"]')!;
+  const open = () => click(part().querySelector('[aria-label="React"]')!);
+  const typeIn = (el: HTMLTextAreaElement, value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const key = (el: Element, name: string) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
+  await open();
+  await typeIn(field(), "rock");
+  expect([...part().querySelectorAll(".comp-task-messages__react-emoji button")].map((el) => el.textContent)).toEqual(["🚀"]);
+  await click(part().querySelector(".comp-task-messages__react-emoji button")!);
+  expect([field(), chips()[1]]).toEqual([null, expect.stringContaining("🚀1*|")]);
+  await open();
+  await typeIn(field(), "Shorter  next time ");
+  await key(field(), "Enter");
+  expect(reactMessage.mock.lastCall).toEqual([{ id: "T1", text: "Shorter next time", on: true }]);
+  expect(chips().at(-1)).toMatch(/\*\|.*: Shorter next time$/);
+  // My bubble opens it again, to change or remove it.
+  await click(part().querySelector(".comp-task-messages__reaction--text.comp-task-messages__reaction--mine")!);
+  expect(field().value).toBe("Shorter next time");
+  await click([...part().querySelectorAll("button")].find((el) => el.textContent === "Remove my text")!);
+  expect([reactMessage.mock.lastCall![0], chips().length]).toEqual([{ id: "T1", text: "Shorter next time", on: false }, 3]);
+  // 256 characters, an emoji counts as one.
+  await open();
+  await typeIn(field(), "😀".repeat(300));
+  expect([...field().value].length).toBe(256);
+  await key(field(), "Escape");
+  expect(field()).toBeNull();
+  // A refused one goes back.
+  reactMessage.mockRejectedValueOnce(Object.assign(new Error("At most 20 different emoji on one message."), { code: "message_reactions_many" }));
+  await click(part().querySelector(".comp-task-messages__reaction")!);
+  expect([chips()[0], host.querySelector('.comp-task-messages__thread > [role="alert"]')!.textContent]).toEqual([expect.stringContaining("👍1|"), "At most 20 different emoji on one message."]);
 });
 
 it("a draft stays with its thread", async () => {

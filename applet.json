@@ -4325,6 +4325,92 @@
       ]
     },
     {
+      "name": "@rightplace/task.reactMessage",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "React to a message like in Slack: one `emoji`, or a `text` of up to 256 characters that shows as a bubble with the text on hover (one per author; another one replaces it). `on: false` takes it back. It wakes nobody. Agents may react instead of writing \"OK\" or \"thanks\".",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "The message."
+          },
+          "emoji": {
+            "type": "string",
+            "description": "One emoji, for example 👍. Not together with text."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "At most 256 characters, one line."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Default true."
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "reactions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emoji": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "mine": {
+                  "type": "boolean"
+                },
+                "actors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.addMessageFile",
       "category": "messages",
       "permission": "stage:write",
@@ -5992,6 +6078,7 @@
     "@rightplace/task.insights",
     "@rightplace/task.insightsHistory",
     "@rightplace/task.sendMessage",
+    "@rightplace/task.reactMessage",
     "@rightplace/task.pickUpMessages",
     "@rightplace/task.getMessageFile",
     "@rightplace/task.addMessageFile",
@@ -6374,7 +6461,8 @@
             "message_deliveries",
             "message_links",
             "message_mine",
-            "message_attachments"
+            "message_attachments",
+            "message_reactions"
           ],
           "exclude": [
             "read_marks"
@@ -6425,6 +6513,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "message_attachments": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "message_reactions": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

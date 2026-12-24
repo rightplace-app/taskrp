@@ -615,9 +615,18 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         *(if thread.answered { &mut thread.mine } else { &mut thread.theirs }) = rec;
     }
     let mut labels: HashMap<String, Vec<Value>> = HashMap::new();
-    for row in query(ctx, "SELECT thread_id, ref FROM message_links WHERE kind='label' AND ref IN (SELECT id FROM labels) AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY ref", ids)? {
+    for row in query(ctx, "SELECT thread_id, ref FROM message_links WHERE kind='label' AND ref IN (SELECT id FROM labels) AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY ref", ids.clone())? {
         labels.entry(to_js_string(&row["thread_id"])).or_default().push(row["ref"].clone());
     }
+    // Another value for every reaction given, changed or taken back.
+    let mut reacted: HashMap<String, Value> = query(
+        ctx,
+        "SELECT m.thread_id, count(*)||':'||sum(json_extract(r.record,'$.at')) AS state FROM message_reactions r JOIN messages m ON m.id=r.message_id WHERE m.thread_id IN (SELECT value FROM json_each(?)) GROUP BY m.thread_id",
+        ids,
+    )?
+    .iter()
+    .map(|row| (to_js_string(&row["thread_id"]), row["state"].clone()))
+    .collect();
     let sent: Vec<&Value> = threads.values().filter(|t| own || t.answered).map(|t| &t.mine["id"]).filter(|id| id.is_string()).collect();
     let deliveries = pickup::deliveries(ctx, &sent)?;
     Ok(rows
@@ -628,7 +637,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
             let got = deliveries.get(thread.mine["id"].as_str().unwrap_or_default());
             let last = if thread.theirs.is_null() || (own && !thread.mine.is_null()) { &thread.mine } else { &thread.theirs };
             json!({
-                "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(), "edited": thread.edited,
+                "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(), "edited": thread.edited, "reacted": reacted.remove(&id),
                 // Since when it waits: changed, it starts again.
                 "deliverySince": got.map(|_| thread.mine["editedAt"].as_i64().or(thread.mine["sentAt"].as_i64())),
                 "delivery": got.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
@@ -736,6 +745,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
         let read = mailbox::read_marks(ctx, &box_, &ids)?;
         let deliveries = pickup::deliveries(ctx, &ids)?;
         let files = message_files::of(ctx, &ids, person)?;
+        let mut reactions = message_reactions::of(ctx, &ids, &party_key(&who))?;
         let rows = query(ctx, "SELECT record, body FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([json!(ids).to_string()]))?;
         let messages: Vec<Value> = rows
             .iter()
@@ -747,6 +757,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
                 m["readAt"] = read.get(&id).cloned().unwrap_or(Value::Null);
                 m["deliveries"] = json!(deliveries.get(&id).cloned().unwrap_or_default());
                 m["attachments"] = json!(files.get(&id).cloned().unwrap_or_default());
+                m["reactions"] = json!(reactions.remove(&id).unwrap_or_default());
                 if let Some(fields) = m.as_object_mut() {
                     fields.remove("dedupeKey");
                 }

@@ -41,6 +41,8 @@ export interface ThreadItem {
   labels: string[];
   /** When a message in it was changed last. */
   edited?: number | null;
+  /** Another value after every change of the reactions in it. */
+  reacted?: string | null;
   /** How far the person's own last message got with its agent. */
   delivery: "waiting" | "picked-up" | null;
   /** When that message was sent, or changed last. */
@@ -53,6 +55,10 @@ export interface ThreadItem {
 
 /** A file with a message. The original is on the computer it was added on; `picture` is a small one of an image. */
 export interface Attachment { id: string; file: string; name: string; mime: string; size?: number | null; width?: number | null; height?: number | null; picture?: string; deviceName?: string | null }
+/** What is given to a message, or taken back. */
+export type Given = { emoji: string } | { text: string };
+/** Of a message: an emoji with everybody who gave it, or one person's or agent's text. */
+export interface Reaction { emoji?: string; count?: number; text?: string; at?: number; mine: boolean; actors: TaskActor[] }
 export interface Delivery { to: Party; pickedUpAt: number | null; receipt: string | null; reach?: Reach }
 export interface Message {
   id: string;
@@ -70,9 +76,26 @@ export interface Message {
   deliveries: Delivery[];
   editedAt?: number | null;
   attachments?: Attachment[];
+  reactions?: Reaction[];
   /** Shown already and not stored yet. */
   sending?: boolean;
 }
+/** The reactions once `given` is added or taken back by `me`, for an answer at once. */
+export function reacted(reactions: readonly Reaction[], given: Given, on: boolean, me: TaskActor, at: number): Reaction[] {
+  const isMe = (actor: TaskActor) => actor.kind === "user" && (!actor.accountId || !me.accountId || actor.accountId === me.accountId);
+  if ("text" in given) {
+    const others = reactions.filter((r) => r.text === undefined || !r.mine);
+    return on ? [...others, { text: given.text, at, mine: true, actors: [me] }] : others;
+  }
+  const known = reactions.find((r) => r.emoji === given.emoji);
+  const actors = [...(known?.actors ?? []).filter((actor) => !isMe(actor)), ...(on ? [me] : [])];
+  const now: Reaction = { emoji: given.emoji, count: actors.length, mine: on, actors };
+  if (known) return actors.length > 0 ? reactions.map((r) => (r === known ? now : r)) : reactions.filter((r) => r !== known);
+  if (!on) return [...reactions];
+  const texts = reactions.findIndex((r) => r.text !== undefined);
+  return texts < 0 ? [...reactions, now] : [...reactions.slice(0, texts), now, ...reactions.slice(texts)];
+}
+
 /** The person's own message that no agent has picked up: it can still be changed. */
 export const isOpen = (message: Message) => message.own && !message.sending && message.deliveries.length > 0 && message.deliveries.every((d) => d.pickedUpAt === null);
 
@@ -247,6 +270,8 @@ export interface ThreadState {
   change(id: string, body: string): Promise<void>;
   /** Takes one of theirs off the board. True when the thread went with it. */
   cancel(id: string): Promise<boolean>;
+  /** Gives a reaction of theirs to a message, or takes it back. */
+  react(id: string, given: Given, on: boolean): Promise<void>;
 }
 
 /** A computer's clock and the moment of storing are apart by less than this. */
@@ -339,7 +364,11 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
     if (page && page.messages.length <= 1 && !page.next) return run();
     return store((now) => ({ ...now, messages: now.messages.filter((m) => m.id !== message) }), run);
   }, [ctx, store]);
-  return { ...state, loadEarlier, send, change, cancel };
+  const react = useCallback((message: string, given: Given, on: boolean) => store(
+    (page) => ({ ...page, messages: page.messages.map((m) => (m.id === message ? { ...m, reactions: reacted(m.reactions ?? [], given, on, { kind: "user", name: "You", accountId: page.account }, Date.now()) } : m)) }),
+    async () => { await call(ctx, "reactMessage", { id: message, ...given, on }); },
+  ), [ctx, store]);
+  return { ...state, loadEarlier, send, change, cancel, react };
 }
 
 export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }

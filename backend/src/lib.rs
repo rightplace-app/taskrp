@@ -9,6 +9,8 @@ use reactions::react_comment;
 mod messages;
 mod message_files;
 mod message_text;
+mod message_reactions;
+use message_reactions::react_message;
 use message_files::{add_message_file, discard_message_file, get_message_file};
 use messages::{cancel_message, edit_message, get_message_thread, list_message_contacts, list_message_threads, send_message};
 mod mailbox;
@@ -89,6 +91,7 @@ checked! {
     checked_send_message = send_message,
     checked_edit_message = edit_message,
     checked_cancel_message = cancel_message,
+    checked_react_message = react_message,
     checked_add_message_file = add_message_file,
     checked_discard_message_file = discard_message_file,
     checked_get_message_file = get_message_file,
@@ -173,6 +176,7 @@ rp_applet_guest::methods! {
     sendMessage => checked_send_message,
     editMessage => checked_edit_message,
     cancelMessage => checked_cancel_message,
+    reactMessage => checked_react_message,
     addMessageFile => checked_add_message_file,
     discardMessageFile => checked_discard_message_file,
     getMessageFile => checked_get_message_file,

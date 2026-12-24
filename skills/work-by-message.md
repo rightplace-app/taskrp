@@ -27,6 +27,11 @@ change to the board is refused with `messages_waiting`. Each time:
 4. Answer in the same thread: `sendMessage {"replyTo": "<message id>", "body": "…"}`. No title.
 
 Do not send "understood" or "I am on it": the receipt says that. Answer when there is a result, a real obstacle, or a question.
+When a message needs no answer in words, react to it: `@rightplace/task.reactMessage {"id": "<message id>", "emoji": "👍"}`, or
+`"text"` instead of `"emoji"`: up to 256 characters, shown as a bubble with the text on hover. `"on": false` takes it back.
+
+`pickUpMessages` also brings the **reactions** to your own messages (`reactions`, and at the end of `text`). They never wake you. An
+emoji needs nothing. A text is a short remark of the person: follow it where it asks for something, and do not answer it otherwise.
 A message whose earlier part you do not know: `getMessageThread {id}` first.
 
 When the work came by message, everything about it goes into the thread, not into your chat; one line in the chat ("answered by

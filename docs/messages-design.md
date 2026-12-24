@@ -100,6 +100,13 @@ a page's drag ends at its own edge.
   `cancelMessage {id}`: only the person who wrote it, refused with `message_picked_up` as an edit is. It leaves the board with its files,
   and the text its agent was woken with is taken back; an agent that saw it already gets nothing at its pickup, and is told to leave it.
   A thread it was alone in goes too. Where it was the first of several, the next message carries the title.
+- **Reactions** (owner, 2026-12-24): people and agents give an emoji, as in Slack, or a **text of up to 256 characters** that stands
+  as a bubble under the message and shows its words on hover. `reactMessage {id, emoji | text, on?}`; any one emoji, at most 20
+  different ones of one author; one text per author, another one replaces it. Table `message_reactions` (migration 015; the owner chose a
+  table of its own, so that two given at the same moment on two computers both stay), key message, author, emoji (empty for the text).
+  A reaction wakes no agent and holds none up: the author of the message gets it with its next `pickUpMessages`, once (`toldAt` in the
+  record). It changes neither the order of the threads nor the unread number. A thread's row carries `reacted`, another value after
+  every change, so that an open thread reads itself again.
 - Each message: icon, writer, "to …", when, text. When is said as in the list ("5m ago", one clock for both), with the date in our own
   tooltip (owner, 2026-12-23), not the system's. HTML is shown as today, in its frame. The frame's own script now also reports its
   height, so that the thread scrolls as one (section 7).

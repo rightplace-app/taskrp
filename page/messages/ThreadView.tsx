@@ -18,10 +18,11 @@ import { GrowingText } from "./GrowingText";
 import { ContactPicker } from "./ContactPicker";
 import { MessageComposer, useAddressees } from "./MessageComposer";
 import { Waiting } from "./Waiting";
+import { ReactButton, Reactions } from "./MessageReactions";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { isWebAddress } from "./messageHtml";
-import { isOpen, partyKey, refusal, useThread, type Delivery, type Message, type Party, type ThreadItem } from "./messagesApi";
+import { isOpen, partyKey, refusal, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
 import { deliveryText, fullTime, nameOf, pasteText, toWhom } from "./messageText";
 
 /** This many of the newest are always there; the read ones before them are one line (owner, 2026-12-24). */
@@ -51,8 +52,8 @@ export interface ThreadViewProps {
 }
 
 export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onBack }: ThreadViewProps) {
-  const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited]) : null;
-  const { page, error, loadEarlier, send, change, cancel } = useThread(ctx, resourceId, id, version);
+  const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited, item.reacted]) : null;
+  const { page, error, loadEarlier, send, change, cancel, react } = useThread(ctx, resourceId, id, version);
   const confirm = useConfirm();
   /** Why a message could not be cancelled. */
   const [problem, setProblem] = useState<string | null>(null);
@@ -61,6 +62,10 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
     setProblem(null);
     await cancel(message.id).then((gone) => { if (gone) onGone(); }, (cause) => setProblem(refusal(cause, "The message could not be cancelled.")));
   }, [confirm, cancel, onGone]);
+  const reactTo = useCallback((message: Message, given: Given, on: boolean) => {
+    setProblem(null);
+    react(message.id, given, on).catch((cause) => setProblem(refusal(cause, "The reaction could not be saved.")));
+  }, [react]);
   const thread = item ?? page?.thread ?? null;
   const messages = page?.messages;
   const scroller = useRef<HTMLDivElement>(null);
@@ -93,7 +98,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
                 </div>
               )}
               {problem && <div className="comp-task-messages__error" role="alert">{problem}</div>}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} onEarlier={page.next ? loadEarlier : undefined} />
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} onReact={readOnly ? undefined : reactTo} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
             </article>
@@ -169,6 +174,7 @@ interface MessagesProps {
   /** Changes one of the person's messages. */
   onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
   onCancel?: (message: Message) => Promise<void>;
+  onReact?: (message: Message, given: Given, on: boolean) => void;
   onEarlier?: () => Promise<void>;
 }
 
@@ -180,7 +186,7 @@ export function folded(messages: readonly Pick<Message, "own" | "readAt">[]): nu
   return end >= 2 ? end : 0;
 }
 
-function Messages({ ctx, resourceId, title, messages, now, account, scroller, onOpenLink, onChange, onCancel, onEarlier }: MessagesProps) {
+function Messages({ ctx, resourceId, title, messages, now, account, scroller, onOpenLink, onChange, onCancel, onReact, onEarlier }: MessagesProps) {
   // Decided when the thread opens: what is read while it is open does not fold under the person's eyes.
   const [fold, setFold] = useState(() => {
     const count = folded(messages);
@@ -238,7 +244,7 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
       {shown.map((message, i) => (
         fold?.has(message.id)
           ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} smooth={!first.has(message.id)} />
+          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} onReact={message.sending ? undefined : onReact} smooth={!first.has(message.id)} />
       ))}
       {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
@@ -263,15 +269,18 @@ interface MessageItemProps {
   /** While it can still be changed. */
   onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
   onCancel?: (message: Message) => Promise<void>;
+  onReact?: (message: Message, given: Given, on: boolean) => void;
   /** Whom it goes to, without those who are in the thread anyway. */
   chosen: Party[];
   smooth: boolean;
 }
 
-function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, onCancel, smooth }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, onCancel, onReact, smooth }: MessageItemProps) {
   const who = useWho();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
   const [editing, setEditing] = useState<{ body: string; to: Party[]; error?: string } | null>(null);
+  const [reacting, setReacting] = useState(false);
+  const reactions = message.reactions ?? [];
   const save = async () => {
     const body = editing?.body.trim() ?? "";
     if ((!body && !message.attachments?.length) || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
@@ -291,10 +300,12 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
           <span className="comp-task-messages__whom" title={to}>{to}</span>
           {message.editedAt && <span>edited</span>}
           <Ago className="comp-task-messages__sent" at={message.sentAt} now={now} />
+          {onReact && <ReactButton reactions={reactions} open={reacting} onOpen={setReacting} onReact={(given, on) => onReact(message, given, on)} />}
         </div>
         {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={(message.attachments?.length ?? 0) > 0} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
           : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
         <Attachments ctx={ctx} files={message.attachments ?? []} />
+        <Reactions reactions={reactions} now={now} onReact={onReact && ((given, on) => onReact(message, given, on))} onEditText={onReact && (() => setReacting(true))} />
         {message.deliveries.map((delivery, i) => (
           <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} since={message.editedAt ?? message.sentAt} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
             onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body, to: chosen }) : undefined}

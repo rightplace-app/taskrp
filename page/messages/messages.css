@@ -101,6 +101,31 @@
 .comp-task-messages__composer--edit { margin-top: 2px; }
 .comp-task-messages__copy { display: inline-flex; align-items: center; gap: 5px; color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
 
+/* Reactions: the emoji with their number, a text as a bubble, and the panel that gives them. */
+.comp-task-messages__reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.comp-task-messages__reactions > * { display: inline-flex; }
+.comp-task-messages__reaction { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 13px; color: var(--foreground); }
+.comp-task-messages__reaction span { color: var(--muted-foreground); }
+.comp-task-messages__reaction--mine { border-color: color-mix(in srgb, #3b82f6 60%, transparent); background: color-mix(in srgb, #3b82f6 12%, transparent); }
+.comp-task-messages__reaction:not(:disabled):hover { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.comp-task-messages__reaction--text { padding-left: 5px; border-bottom-left-radius: 3px; }
+.comp-task-messages__reaction--text .comp-task-messages__avatar:not(.comp-task-messages__avatar--person) { flex: none; width: 16px; height: 16px; background: none; }
+.comp-task-messages__reaction--text > svg { color: var(--muted-foreground); }
+.comp-task-messages__said { max-width: 340px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover, var(--background)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.comp-task-messages__said-by { margin-top: 4px; color: var(--muted-foreground); }
+.comp-task-messages__react { position: relative; display: inline-flex; flex: none; margin-left: 0; }
+.comp-task-messages__react-button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-messages__react-button:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--foreground); }
+.comp-task-messages__react-panel { position: absolute; z-index: 20; top: 100%; right: 0; width: 328px; margin-top: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover, var(--background)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); white-space: normal; }
+.comp-task-messages__react-say { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: left; }
+.comp-task-messages__react-say > span:first-of-type { flex: 1; }
+.comp-task-messages__react-say > span:not(:first-of-type) { color: var(--muted-foreground); }
+.comp-task-messages__react-say:hover { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.comp-task-messages__react-emoji { display: grid; grid-template-columns: repeat(8, 1fr); max-height: 204px; margin-top: 4px; padding-top: 4px; overflow: auto; border-top: 0.5px solid var(--border); }
+.comp-task-messages__react-emoji button { height: 34px; border-radius: 6px; font-size: 19px; line-height: 1; }
+.comp-task-messages__react-emoji button:hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.comp-task-messages__react-emoji button[aria-pressed="true"] { background: color-mix(in srgb, #3b82f6 16%, transparent); }
+
 /* Writing: whom it goes to, the text, and what happens with it. */
 .comp-task-messages__composer { position: relative; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--card, var(--background)); }
 .comp-task-messages__composer:focus-within { border-color: color-mix(in srgb, var(--foreground) 30%, transparent); }
