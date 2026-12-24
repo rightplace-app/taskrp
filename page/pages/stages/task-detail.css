@@ -171,3 +171,6 @@
 .comp-task-log__link { padding: 0; border: 0; background: transparent; color: var(--primary); font-weight: 500; cursor: pointer; }
 .comp-task-log__link:hover { text-decoration: underline; }
 .comp-task-log__link-text { font-weight: 500; }
+
+/* The icon of an agent's program beside its comment. */
+.comp-task-comments__avatar--app svg { width: 14px; height: 14px; }
