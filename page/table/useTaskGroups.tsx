@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, Mail, MessageCircleQuestion, Play, Rows3, Send, SquarePen } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
-import { useAppletUiState, useSidebarHost, type SidebarHostMenuPresenter } from "@rightplace/applet-sdk/v2";
+import { setAppletUiState, useAppletUiState, useSidebarHost, type SidebarHostMenuPresenter } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
@@ -21,7 +21,7 @@ import { PaneDivider, panelSize } from "./PaneDivider";
 import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, openPipelines, pipelineAncestors, PIPELINES_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
-import { DECISIONS, useDecisionCounts } from "../decisions/decisionsApi";
+import { DECISIONS, decisionListKey, useDecisionCounts } from "../decisions/decisionsApi";
 import { INSIGHTS } from "../insights/insightsApi";
 import { FolderNameModal } from "../messages/FolderNameModal";
 import { deleteFolder, isFolder, isMessagesRow, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
@@ -99,10 +99,13 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const groupStore = readOnly ? undefined : storedGroups;
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
   // Choosing a group or view ends a shown pipeline (one selection in the sidebar).
+  const openDecisions = useRef(0);
   const selectGroup = useCallback((id: string) => {
     pipelines?.onClear();
+    // What waits for an answer comes first, whichever list was left there (owner, 2026-12-24).
+    if (id === DECISIONS && openDecisions.current > 0) void setAppletUiState(ctx, decisionListKey(ctx.resourceId), "open").catch(() => {});
     setSavedGroup(id);
-  }, [pipelines, setSavedGroup]);
+  }, [ctx, pipelines, setSavedGroup]);
   // The parent pipelines open in the sidebar's tree, on this device.
   const [pipelineOpen, setPipelineOpen] = useAppletUiState<string[]>(ctx, `rp:taskPipelineOpen:${ctx.resourceId}`, []);
   // The selected sub-pipeline's parents open by themselves, until the person closes them (owner, 2026-12-22); another selection opens its own again.
@@ -162,13 +165,13 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const activeTasks = useMemo(() => withoutArchived(allTasks), [allTasks]);
   // Open decisions: the Decisions row's count (hidden at 0).
   const decisionCounts = useDecisionCounts(ctx, ctx.resourceId);
-  const openDecisions = decisionCounts.open;
+  openDecisions.current = decisionCounts.open;
   const answeredDecisions = decisionCounts.waiting + decisionCounts.closed;
   // Decisions sits at the top only while one waits for an answer; otherwise below All tasks, with
   // "All answered" beside it once there were any (owner, 2026-12-21).
   const decisionsItem: RailItem = {
-    id: DECISIONS, label: "Decisions", count: openDecisions, noCount: openDecisions === 0, waiting: true, Icon: MessageCircleQuestion, view: true,
-    ...(openDecisions === 0 && answeredDecisions > 0 ? { note: "All answered" } : {}),
+    id: DECISIONS, label: "Decisions", count: decisionCounts.open, noCount: decisionCounts.open === 0, waiting: true, Icon: MessageCircleQuestion, view: true,
+    ...(decisionCounts.open === 0 && answeredDecisions > 0 ? { note: "All answered" } : {}),
   };
   // The Feed's blue dot: something new since the Feed was last opened on this device (owner,
   // 2026-12-21: no count, the dot goes when the Feed is opened).
@@ -200,12 +203,12 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     ];
   }, [mailbox.folders, mailbox.counts, messagesOpen]);
   const groupItems = useMemo<RailItem[]>(() => [
-    ...(openDecisions > 0 ? [decisionsItem] : []),
+    ...(decisionCounts.open > 0 ? [decisionsItem] : []),
     { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true, ...(feedFresh ? { fresh: true } : {}) },
     ...messageItems,
     { id: INSIGHTS, label: "Insights", count: 0, noCount: true, Icon: ChartColumn, view: true },
     { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
-    ...(openDecisions > 0 ? [] : [decisionsItem]),
+    ...(decisionCounts.open > 0 ? [] : [decisionsItem]),
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
     ...listGroups(groupsState).map((entry) => ({
       id: entry.id, label: entry.title, count: countInGroup(activeTasks, entry.id, groupsState), Icon: Rows3,
@@ -214,7 +217,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         return { done: counts.done, review: counts.review, inProgress: counts.inProgress };
       })(),
     })),
-  ], [allTasks, activeTasks, groupsState, openDecisions, answeredDecisions, feedFresh, messageItems]);
+  ], [allTasks, activeTasks, groupsState, decisionCounts.open, answeredDecisions, feedFresh, messageItems]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
   // A folder of messages that is gone, or whose rows are closed, reads as the inbox.
   const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : isMessagesRow(savedGroup) ? MESSAGES : ALL_TASKS;

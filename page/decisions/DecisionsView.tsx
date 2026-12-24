@@ -9,7 +9,7 @@ import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, hasDraft, type DecisionFailure } from "./DecisionCard";
 import { DecisionCards } from "./DecisionCards";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
-import { answerDecisions, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
+import { answerDecisions, decisionListKey, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
 import "./decisions.css";
 import { useReadOnly } from "../lib/readOnly";
 
@@ -38,7 +38,7 @@ const LISTS: { value: DecisionList; label: string }[] = [
 
 export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, focusId, onOpenTicket, onOpenPipeline }: DecisionsViewProps) {
   const readOnly = useReadOnly();
-  const [list, setList] = useAppletUiState<DecisionList>(ctx as never, `rp:decisionsList:${resourceId ?? ""}`, "open");
+  const [list, setList] = useAppletUiState<DecisionList>(ctx as never, decisionListKey(resourceId), "open");
   // A list kept from before (the removed "All") reads as Open.
   const shown = list === "closed" || list === "waiting" ? list : "open";
   const decisions = useDecisions(ctx, resourceId, shown);

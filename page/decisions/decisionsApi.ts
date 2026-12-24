@@ -11,6 +11,9 @@ import { useTabLink } from "../lib/tabLink";
 /** The sidebar's Decisions row: shown above the Feed, with the open count. */
 export const DECISIONS = "decisions";
 
+/** Where the list that the Decisions view shows is kept, on this device. */
+export const decisionListKey = (resourceId: string | null | undefined) => `rp:decisionsList:${resourceId ?? ""}`;
+
 export type DecisionKind = "choice" | "multi" | "form" | "text";
 export type DecisionState = "open" | "answered" | "canceled" | "expired";
 export type FieldType = "text" | "longtext" | "number" | "slider" | "date" | "toggle" | "select";

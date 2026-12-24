@@ -356,6 +356,8 @@ would be general, for any Applet with a synced database. Not built; the owner de
 
 ### Decisions view (`page/decisions/DecisionsView.tsx`)
 
+- Which list is shown is kept, but a click on **Decisions** in the sidebar shows **Open** whenever something waits for an answer
+  (owner, 2026-12-24; `useTaskGroups`, `selectGroup`). With nothing open the list is the one the person left.
 - Motion (`DecisionCards.tsx`; owner, 2026-12-21): a question that arrives while the list is shown fades in
   from the left while the cards below move down; one that leaves (answered, skipped,
   canceled, expired) flies out to the right, then the cards below close up. The first load, another tab
