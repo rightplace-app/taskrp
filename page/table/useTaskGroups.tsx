@@ -43,6 +43,8 @@ export interface TaskGroups {
   messages: string | null;
   /** Counts up when "New message" is chosen in the sidebar. */
   composeMessage: number;
+  /** The person at this computer, as the board's records name them; undefined until it is read. */
+  account: string | undefined;
   /** The dialog that names a folder of messages. */
   dialogs: ReactNode;
   /** The Insights view is shown instead of the tasks. */
@@ -182,7 +184,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       { id: MESSAGES, label: "Messages", count: unread("inbox"), noCount: unread("inbox") === 0, waiting: true, Icon: Mail, view: true, toggle: messagesOpen ? "open" : "closed" },
       ...(messagesOpen ? [
         ...mailbox.folders.map((folder) => row(folder.id, folder.name, Folder, unread(folder.id))),
-        row("sent", "Sent", Send),
+        { ...row("sent", "Sent", Send, mailbox.counts.sent?.waiting ?? 0), hint: "Not picked up yet" },
         row("archive", "Archive", Archive),
       ] : []),
     ];
@@ -464,5 +466,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       onSave={async (name) => { await saveFolder(ctx, name, namedFolder?.id); mailbox.reload(); }} />
   );
 
-  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, messages: isMessagesRow(group) ? placeOfRow(group) : null, composeMessage, dialogs, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
+  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, messages: isMessagesRow(group) ? placeOfRow(group) : null, composeMessage, account: mailbox.account, dialogs, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
 }

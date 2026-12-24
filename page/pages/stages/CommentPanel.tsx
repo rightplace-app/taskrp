@@ -14,7 +14,7 @@ import {
 } from "../../lib/taskActivity";
 import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdown";
 import { useFocusEntry } from "../../lib/focusEntry";
-import { agentApp, agentIconSvg } from "../../lib/agentIcons";
+import { ActorAvatar } from "../../lib/people";
 import { FeedReactions, toggled } from "../../feed/FeedReactions";
 import { reactComment } from "../../feed/feedApi";
 
@@ -27,10 +27,6 @@ function relTime(ms: number): string {
   const days = Math.floor(diff / 86400);
   if (days < 7) return `${days}d ago`;
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-function authorInitial(author: string): string {
-  return (author.trim()[0] ?? "?").toUpperCase();
 }
 
 interface CommentPanelProps {
@@ -152,20 +148,9 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
               data-rp-label={c.body}
               data-rp-source={stageId}
             >
-              {agentIconSvg(agentApp(c.actor ?? { kind: c.authorKind, name: c.author })) ? (
-                <span
-                  className="comp-task-comments__avatar comp-task-comments__avatar--app shrink-0 flex items-center justify-center w-6 h-6 rounded-full mt-0.5 bg-foreground/[0.05] [&>svg]:w-3.5 [&>svg]:h-3.5"
-                  title={actorLabel(c)}
-                  dangerouslySetInnerHTML={{ __html: agentIconSvg(agentApp(c.actor ?? { kind: c.authorKind, name: c.author })) ?? "" }}
-                />
-              ) : (
-                <span
-                  className={`comp-task-comments__avatar shrink-0 flex items-center justify-center w-6 h-6 rounded-full text-[10px] font-semibold mt-0.5 ${c.authorKind === "agent" ? "bg-blue-500/15 text-blue-500" : "bg-foreground/[0.08]"}`}
-                  title={actorLabel(c)}
-                >
-                  {authorInitial(actorLabel(c))}
-                </span>
-              )}
+              <ActorAvatar actor={{ ...(c.actor ?? { kind: c.authorKind }), name: actorLabel(c) }} title={actorLabel(c)} className="comp-task-comments__avatar"
+                extra={`shrink-0 flex items-center justify-center w-6 h-6 rounded-full mt-0.5 object-cover [&>svg]:w-3.5 [&>svg]:h-3.5 ${c.authorKind === "agent" ? "bg-foreground/[0.05]" : "bg-foreground/[0.08]"}`}
+                letterClass={`text-[10px] font-semibold${c.authorKind === "agent" ? " bg-blue-500/15 text-blue-500" : ""}`} />
               <div className="comp-task-comments__body flex-1 min-w-0">
                 <div className="comp-task-comments__meta flex items-center gap-1.5">
                   <span className="comp-task-comments__author font-medium">{actorLabel(c)}</span>

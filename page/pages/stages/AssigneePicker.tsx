@@ -3,6 +3,7 @@ import { Bot, User, UserX } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../../compat/appletCtx.js";
+import { usePicture } from "../../lib/people";
 import type { Task, TaskAssignee } from "../../compat/stageAtoms";
 
 /**
@@ -35,7 +36,11 @@ export function assigneesOf(tasks: Task[]): TaskAssignee[] {
 }
 
 export function AssigneeIcon({ assignee, size = 13 }: { assignee?: TaskAssignee; size?: number }) {
+  const name = useAppletUiState<string>(useAppletCtx(), ME_KEY, "")[0].trim();
+  // An assignee has a typed name, not an account: it is the person at this computer when it is the name they gave.
+  const picture = usePicture(assignee?.kind === "user" && (!assignee.id || assignee.id === name) ? { kind: "user" } : null);
   if (!assignee) return <UserX size={size} className="comp-task-assignee__icon opacity-50" />;
+  if (picture) return <img src={picture} width={size + 3} height={size + 3} alt="" className="comp-task-assignee__icon comp-task-assignee__icon--picture rounded-full object-cover" draggable={false} />;
   return assignee.kind === "agent"
     ? <Bot size={size} className="comp-task-assignee__icon text-blue-500" />
     : <User size={size} className="comp-task-assignee__icon" />;

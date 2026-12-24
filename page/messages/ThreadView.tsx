@@ -71,13 +71,21 @@ export function ThreadView({ ctx, resourceId, id, item, labels, folder, readOnly
               {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} account={page.account} scroller={scroller} onOpenLink={openLink} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
-              {messages && !readOnly && <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages }} onSent={(threadId) => { refresh(); onSent(threadId); }} />}
+              {messages && !readOnly && (
+                <div className="comp-task-messages__message comp-task-messages__message--write">
+                  <ActorIcon actor={{ kind: "user", name: ownName(messages), accountId: page.account }} />
+                  <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages }} onSent={(threadId) => { refresh(); onSent(threadId); }} />
+                </div>
+              )}
             </article>
           </div>
         )}
     </section>
   );
 }
+
+/** The person's own name, from what they wrote; "You" before they did. */
+const ownName = (messages: readonly Message[]) => messages.find((m) => m.own)?.sender.name || "You";
 
 /** Marks what the person sees. What is there when the thread opens is marked at once; what arrives later only when they do
  *  something here, since the page may stand open with nobody in front of it. Each message once: a refused mark is not tried

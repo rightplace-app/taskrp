@@ -14,6 +14,9 @@ pub fn of(o: &Obj) -> Result<Value, MethodError> {
     });
     if actor["kind"] == "agent" {
         with_agent(&mut actor);
+    } else if let Some(account) = rp_applet_guest::caller().filter(|c| c.kind == "user").and_then(|c| c.account_id) {
+        // Whose picture a shared board shows beside it.
+        actor["accountId"] = json!(account);
     }
     Ok(actor)
 }

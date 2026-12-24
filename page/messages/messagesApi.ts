@@ -32,13 +32,16 @@ export interface ThreadItem {
   title: string | null;
   /** Its messages, and those of others the person has not read. */
   count: number;
+  /** How many of them somebody else wrote. */
+  others: number;
   unread: number;
-  /** "inbox", "archive" or a folder's id; null for a thread of others. */
+  /** "inbox", "archive", a folder's id, or "sent" while nobody else has written in it; null for a thread of others. */
   place: string | null;
   labels: string[];
   /** How far the person's own last message got with its agent. */
   delivery: "waiting" | "picked-up" | null;
-  last: { id: string; preview: string; format: string; sender: TaskActor; writer: { name: string } | null; sentAt: number };
+  /** The message the row is about: the last one of somebody else, in Sent the person's own. */
+  last: { id: string; preview: string; format: string; sender: TaskActor; writer: { name: string } | null; to?: Party[]; sentAt: number };
   /** In a search: the message that was found, and the place in it when the row does not show it already. */
   hit?: { id: string; sentAt: number; excerpt: string | null };
 }
@@ -61,7 +64,8 @@ export interface Message {
 }
 
 export interface Folder { id: string; name: string }
-export type Counts = Record<string, { threads: number; unread: number } | undefined>;
+/** `waiting` (Sent): the person's messages that no agent has picked up yet. */
+export type Counts = Record<string, { threads?: number; unread?: number; waiting?: number } | undefined>;
 interface Cursor { at: number; id: string }
 interface Page { items: ThreadItem[]; next: Cursor | null; folders: Folder[]; counts: Counts; account?: string }
 
@@ -82,6 +86,9 @@ const params = ({ place, query, unread, label }: ThreadFilter) => ({
   ...(query ? { query } : isFolder(place) ? { folderId: place } : { view: place }),
   ...(!query && unread ? { unread } : {}), ...(!query && label ? { label } : {}),
 });
+
+/** Nobody else has written in it. */
+export const isOwn = (thread: Pick<ThreadItem, "others">) => thread.others === 0;
 
 const EMPTY: Page = { items: [], next: null, folders: [], counts: {} };
 
@@ -186,7 +193,9 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
     const set = new Set(ids);
     // Sent and a search show threads of every place.
     const leaves = !query && place !== "sent" && place !== to;
-    store("change", (state) => changed(state, set, (thread) => (leaves ? null : { ...thread, place: to })), "moveMessages", { threadIds: ids, to });
+    // Out of every other place, one that nobody else wrote in is in Sent only.
+    const back = (thread: ThreadItem) => (to === "inbox" && isOwn(thread) ? "sent" : to);
+    store("change", (state) => changed(state, set, (thread) => (leaves ? null : { ...thread, place: back(thread) })), "moveMessages", { threadIds: ids, to });
   }, [store, query, place]);
   const label = useCallback((ids: readonly string[], id: string, on: boolean) => {
     const set = new Set(ids);
@@ -282,12 +291,12 @@ export function useContacts(ctx: unknown, resourceId: string | null | undefined)
 }
 
 /** The folders and the unread numbers for the sidebar. */
-export function useMailbox(ctx: unknown, resourceId: string | null | undefined): { folders: Folder[]; counts: Counts; reload(): void } {
-  const [box, setBox] = useState<{ folders: Folder[]; counts: Counts }>(EMPTY);
+export function useMailbox(ctx: unknown, resourceId: string | null | undefined): { folders: Folder[]; counts: Counts; account?: string; reload(): void } {
+  const [box, setBox] = useState<{ folders: Folder[]; counts: Counts; account?: string }>(EMPTY);
   const seq = useRef(0);
   const reload = useCallback(() => {
     const mine = ++seq.current;
-    call<Page>(ctx, "listMessageThreads", { limit: 1 }).then(({ folders, counts }) => { if (mine === seq.current) setBox({ folders, counts }); }).catch(() => {});
+    call<Page>(ctx, "listMessageThreads", { limit: 1 }).then(({ folders, counts, account }) => { if (mine === seq.current) setBox({ folders, counts, account }); }).catch(() => {});
   }, [ctx]);
   useEffect(() => { reload(); }, [reload, resourceId]);
   useBoardChanges(ctx, reload);

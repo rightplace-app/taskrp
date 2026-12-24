@@ -80,6 +80,7 @@ import { DecisionsView } from "../decisions/DecisionsView";
 import { InsightsView } from "../insights/InsightsView";
 import { MessagesView } from "../messages/MessagesView";
 import { MESSAGES } from "../messages/messagesApi";
+import { PeopleProvider } from "../lib/people";
 import { DECISIONS, useAnswerRelay, useLinkedItem } from "../decisions/decisionsApi";
 import { TaskDecisionsSection } from "../decisions/TaskDecisionsSection";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
@@ -3067,6 +3068,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   ) : null;
 
   return (
+    <PeopleProvider ctx={ctx} account={taskGroups.account}>
     <>
     <CommentSummaryContext.Provider value={commentSummaryMap}>
     <OpenCommentsContext.Provider value={openComments}>
@@ -3366,6 +3368,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     </OpenCommentsContext.Provider>
     </CommentSummaryContext.Provider>
     </>
+    </PeopleProvider>
   );
 }
 

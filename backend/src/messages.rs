@@ -350,24 +350,31 @@ pub fn list_message_contacts(ctx: &Ctx, params: Value) -> R {
 // ---------------------------------------------------------------------------
 // Threads
 
-/// The threads the person ?1 (written ?2) takes part in: `place` is one of their folders, `archive` or `inbox`,
-/// `fresh` how many messages of others they have not read. ?3: ids read on this device only.
-pub const THREADS: &str = "WITH t AS (SELECT thread_id, max(sent_at) AS at, count(*) AS n, max(author=?2) AS wrote, \
+/// The threads the person ?1 (written ?2) takes part in. `heard` and `said`: the time of the last message of others and
+/// of the person; `fresh` how many of others they have not read; `place` one of their folders, `archive`, `sent` while
+/// nobody else has written in it (owner, 2026-12-23), or `inbox`. ?3: ids read on this device only.
+pub const THREADS: &str = "WITH t AS (SELECT thread_id, count(*) AS n, max(CASE WHEN author<>?2 THEN sent_at END) AS heard, max(CASE WHEN author=?2 THEN sent_at END) AS said, \
    sum(author<>?2 AND id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND id NOT IN (SELECT value FROM json_each(?3))) AS fresh \
    FROM messages GROUP BY thread_id), \
  mine AS (SELECT t.*, CASE WHEN json_extract(p.record,'$.folderId') IN (SELECT id FROM message_mine WHERE account=?1 AND kind='folder') THEN json_extract(p.record,'$.folderId') \
-   WHEN json_extract(p.record,'$.archived')>=t.n THEN 'archive' ELSE 'inbox' END AS place \
+   WHEN json_extract(p.record,'$.archived')>=t.n THEN 'archive' WHEN t.heard IS NULL THEN 'sent' ELSE 'inbox' END AS place \
    FROM t LEFT JOIN message_mine p ON p.account=?1 AND p.kind='place' AND p.id=t.thread_id \
-   WHERE t.wrote=1 OR EXISTS(SELECT 1 FROM messages m, json_each(m.record,'$.to') x WHERE m.thread_id=t.thread_id \
+   WHERE t.said IS NOT NULL OR EXISTS(SELECT 1 FROM messages m, json_each(m.record,'$.to') x WHERE m.thread_id=t.thread_id \
      AND (json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?1)))) ";
 
-/// `?4`, `?5` the cursor; `?6` the view; `?7` a label; `?8` unread only; `?9` an agent's own threads; `?10` how many.
-const LIST: &str = "SELECT thread_id, at, n, fresh, place FROM mine WHERE (?4 IS NULL OR at<?4 OR (at=?4 AND thread_id<?5)) \
-   AND (?6='all' OR (?6='sent' AND wrote=1) OR place=?6) \
-   AND (?7 IS NULL OR EXISTS(SELECT 1 FROM message_links l WHERE l.thread_id=mine.thread_id AND l.kind='label' AND l.ref=?7)) \
+/// `?4`, `?5` the cursor; `?6` the view; `?7` a label; `?8` unread only; `?9` an agent's own threads; `?10` how many. The one
+/// somebody else wrote in last is first: an answer of the person's own does not move a thread up. Sent goes by their own.
+const LIST: &str = "SELECT * FROM (SELECT thread_id, n, fresh, place, said, CASE WHEN ?6='sent' THEN said ELSE coalesce(heard,said) END AS at FROM mine) listed \
+   WHERE (?4 IS NULL OR at<?4 OR (at=?4 AND thread_id<?5)) \
+   AND (?6='all' OR (?6='sent' AND said IS NOT NULL) OR (?6<>'sent' AND place=?6)) \
+   AND (?7 IS NULL OR EXISTS(SELECT 1 FROM message_links l WHERE l.thread_id=listed.thread_id AND l.kind='label' AND l.ref=?7)) \
    AND (?8=0 OR fresh>0) \
-   AND (?9 IS NULL OR EXISTS(SELECT 1 FROM messages a WHERE a.thread_id=mine.thread_id AND (a.author=?9 OR EXISTS(SELECT 1 FROM message_deliveries d WHERE 'agent:'||d.reader=?9 AND d.message_id=a.id)))) \
+   AND (?9 IS NULL OR EXISTS(SELECT 1 FROM messages a WHERE a.thread_id=listed.thread_id AND (a.author=?9 OR EXISTS(SELECT 1 FROM message_deliveries d WHERE 'agent:'||d.reader=?9 AND d.message_id=a.id)))) \
  ORDER BY at DESC, thread_id DESC LIMIT ?10";
+
+/// The person's own messages that an agent has not picked up, outside the archive: what is put away waits for nobody.
+const UNPICKED: &str = "SELECT count(DISTINCT d.message_id) AS n FROM message_deliveries d JOIN messages m ON m.id=d.message_id JOIN mine ON mine.thread_id=m.thread_id \
+   WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND m.author=?2 AND mine.place<>'archive'";
 
 /// The messages, newest first, that hold every word of `?6` (`[word, word as HTML writes it]`). SQL sees the stored
 /// text, tags included: `hit` decides on the plain one.
@@ -407,8 +414,8 @@ fn words(o: &Obj) -> Result<Vec<String>, MethodError> {
 }
 
 /// `listMessageThreads {view?, folderId?, label?, unread?, mine?, query?, before?, limit?}` → `{items, next, folders,
-/// counts}`: the newest thread first, without bodies. `counts` is `{inbox, archive, <folderId>: {threads, unread}}` of
-/// everything, so the sidebar needs one call. A search looks everywhere and answers with `hit`, the place.
+/// counts}`: the newest thread first, without bodies. `counts` is `{inbox, archive, <folderId>: {threads, unread}, sent: {waiting}}`
+/// of everything, so the sidebar needs one call; `waiting` are the person's messages no agent has picked up yet. A search looks everywhere and answers with `hit`, the place.
 pub fn list_message_threads(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -427,52 +434,68 @@ pub fn list_message_threads(ctx: &Ctx, params: Value) -> R {
         let here = mailbox::read_here(ctx)?;
         let (items, next) = if words.is_empty() {
             // Another view than its own for an agent that asks for its threads: they may be filed anywhere.
-            let place = folder.unwrap_or(if agent.is_some() { "all".into() } else { view });
-            let mut rows = query(ctx, &format!("{THREADS}{LIST}"), json!([box_.account, box_.author, here, before.0, before.1, place, label, unread, agent, limit + 1]))?;
+            let place: String = folder.unwrap_or(if agent.is_some() { "all".into() } else { view });
+            let mut rows = query(ctx, &format!("{THREADS}{LIST}"), json!([box_.account, box_.author, here, before.0, before.1, place.clone(), label, unread, agent, limit + 1]))?;
             let more = rows.len() as i64 > limit;
             rows.truncate(limit as usize);
             let next = rows.last().filter(|_| more).map_or(Value::Null, |r| json!({"at": r["at"], "id": r["thread_id"]}));
-            (shaped(ctx, &box_, rows)?, next)
+            (shaped(ctx, &box_, rows, place == "sent")?, next)
         } else {
             search(ctx, &box_, &here, &words, before, limit)?
         };
-        let counts: Map<String, Value> = query(ctx, &format!("{THREADS}SELECT place, count(*) AS threads, sum(fresh>0) AS unread FROM mine GROUP BY place"), json!([box_.account, box_.author, here]))?
+        let mut counts: Map<String, Value> = query(ctx, &format!("{THREADS}SELECT place, count(*) AS threads, sum(fresh>0) AS unread FROM mine GROUP BY place"), json!([box_.account, box_.author, here]))?
             .iter()
             .map(|r| (to_js_string(&r["place"]), json!({"threads": r["threads"], "unread": r["unread"]})))
             .collect();
+        let waiting = query(ctx, &format!("{THREADS}{UNPICKED}"), json!([box_.account, box_.author, here]))?;
+        counts.entry("sent").or_insert(json!({}))["waiting"] = waiting.first().map_or(json!(0), |r| r["n"].clone());
         Ok(json!({"items": items, "next": next, "folders": mailbox::folders(ctx, &box_)?, "counts": counts, "account": box_.account}))
     })?)
 }
 
-/// `[{thread_id, n, fresh, place}]` as the list shows them: title, last message, labels, and how far the person's own
-/// last message got.
-fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>) -> Res<Vec<Value>> {
+/// `[{thread_id, n, fresh, place}]` as the list shows them: title, labels, how many messages `others` wrote, and `last`, the message the row
+/// is about: the last one of somebody else, in Sent (`own`) and where nobody else wrote the person's own. `delivery`: how
+/// far the person's last message got, while nobody has written after it or where the row is about it.
+fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Value>> {
+    #[derive(Default)]
+    struct Thread {
+        title: Value,
+        theirs: Value,
+        mine: Value,
+        /// Messages of somebody else.
+        others: i64,
+        /// The person wrote last.
+        answered: bool,
+    }
     let ids = json!([json!(rows.iter().map(|r| &r["thread_id"]).collect::<Vec<_>>()).to_string()]);
-    let mut titles: HashMap<String, Value> = HashMap::new();
-    let mut last: HashMap<String, Value> = HashMap::new();
-    for row in query(ctx, "SELECT thread_id, record FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", ids.clone())? {
-        let (thread, rec) = (to_js_string(&row["thread_id"]), parsed(&row, "record"));
-        if rec["title"].is_string() {
-            titles.entry(thread.clone()).or_insert_with(|| rec["title"].clone());
+    let mut threads: HashMap<String, Thread> = HashMap::new();
+    for row in query(ctx, "SELECT thread_id, author, record FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", ids.clone())? {
+        let thread = threads.entry(to_js_string(&row["thread_id"])).or_default();
+        let rec = parsed(&row, "record");
+        if thread.title.is_null() {
+            thread.title = rec["title"].clone();
         }
-        last.insert(thread, rec);
+        thread.answered = row["author"] == box_.author.as_str();
+        thread.others += i64::from(!thread.answered);
+        *(if thread.answered { &mut thread.mine } else { &mut thread.theirs }) = rec;
     }
     let mut labels: HashMap<String, Vec<Value>> = HashMap::new();
     for row in query(ctx, "SELECT thread_id, ref FROM message_links WHERE kind='label' AND ref IN (SELECT id FROM labels) AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY ref", ids)? {
         labels.entry(to_js_string(&row["thread_id"])).or_default().push(row["ref"].clone());
     }
-    let own: Vec<&Value> = last.values().filter(|m| party_key(&m["sender"]) == box_.author).map(|m| &m["id"]).collect();
-    let deliveries = pickup::deliveries(ctx, &own)?;
+    let sent: Vec<&Value> = threads.values().filter(|t| own || t.answered).map(|t| &t.mine["id"]).filter(|id| id.is_string()).collect();
+    let deliveries = pickup::deliveries(ctx, &sent)?;
     Ok(rows
         .into_iter()
         .map(|row| {
             let id = to_js_string(&row["thread_id"]);
-            let message = last.remove(&id).unwrap_or(Value::Null);
-            let sent = deliveries.get(message["id"].as_str().unwrap_or_default());
+            let thread = threads.remove(&id).unwrap_or_default();
+            let got = deliveries.get(thread.mine["id"].as_str().unwrap_or_default());
+            let last = if thread.theirs.is_null() || (own && !thread.mine.is_null()) { &thread.mine } else { &thread.theirs };
             json!({
-                "id": id, "title": titles.remove(&id), "count": row["n"], "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(),
-                "delivery": sent.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
-                "last": {"id": message["id"], "preview": message["preview"], "format": message["format"], "sender": message["sender"], "writer": message["writer"], "sentAt": message["sentAt"]},
+                "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(),
+                "delivery": got.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
+                "last": {"id": last["id"], "preview": last["preview"], "format": last["format"], "sender": last["sender"], "writer": last["writer"], "to": last["to"], "sentAt": last["sentAt"]},
             })
         })
         .collect())
@@ -527,8 +550,8 @@ fn search(ctx: &Ctx, box_: &Mailbox, here: &Value, words: &[String], mut before:
         }
     }
     let ids = json!(found.iter().map(|(id, _)| id).collect::<Vec<_>>()).to_string();
-    let rows = query(ctx, &format!("{THREADS}SELECT thread_id, at, n, fresh, place FROM mine WHERE thread_id IN (SELECT value FROM json_each(?4))"), json!([box_.account, box_.author, here, ids]))?;
-    let mut threads: HashMap<String, Value> = shaped(ctx, box_, rows)?.into_iter().map(|t| (to_js_string(&t["id"]), t)).collect();
+    let rows = query(ctx, &format!("{THREADS}SELECT thread_id, n, fresh, place FROM mine WHERE thread_id IN (SELECT value FROM json_each(?4))"), json!([box_.account, box_.author, here, ids]))?;
+    let mut threads: HashMap<String, Value> = shaped(ctx, box_, rows, false)?.into_iter().map(|t| (to_js_string(&t["id"]), t)).collect();
     let items = found
         .into_iter()
         .filter_map(|(id, hit)| {
@@ -589,10 +612,10 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
             })
             .collect();
         let here = mailbox::read_here(ctx)?;
-        let row = query(ctx, &format!("{THREADS}SELECT thread_id, at, n, fresh, place FROM mine WHERE thread_id=?4"), json!([box_.account, box_.author, here, thread]))?;
+        let row = query(ctx, &format!("{THREADS}SELECT thread_id, n, fresh, place FROM mine WHERE thread_id=?4"), json!([box_.account, box_.author, here, thread]))?;
         // One that somebody else on the board has with their agent: readable, in no place of this person.
-        let row = if row.is_empty() { query(ctx, "SELECT thread_id, max(sent_at) AS at, count(*) AS n, 0 AS fresh, NULL AS place FROM messages WHERE thread_id=? GROUP BY thread_id", json!([thread]))? } else { row };
-        Ok(json!({"thread": shaped(ctx, &box_, row)?.pop(), "messages": with_reach(ctx, messages), "next": next, "account": box_.account}))
+        let row = if row.is_empty() { query(ctx, "SELECT thread_id, count(*) AS n, 0 AS fresh, NULL AS place FROM messages WHERE thread_id=? GROUP BY thread_id", json!([thread]))? } else { row };
+        Ok(json!({"thread": shaped(ctx, &box_, row, false)?.pop(), "messages": with_reach(ctx, messages), "next": next, "account": box_.account}))
     })?)
 }
 

@@ -207,8 +207,11 @@ fn a_person_starts_a_thread_with_an_agent_that_worked_here() {
     let sent = send("A", json!({"to": to})).unwrap();
     assert_eq!(names(&sent["to"]), ["agent:conn-1"]);
     assert!(sent["to"][0].get("lastAt").is_none());
-    assert_eq!((posted().len(), ids(&list(json!({}))), ids(&list(json!({"view": "sent"})))), (1, vec!["A"], vec!["A"]));
-    assert_eq!(list(json!({}))["items"][0]["unread"], 0, "one's own message is read");
+    // Only in Sent until somebody else writes in it.
+    let own = list(json!({"view": "sent"}));
+    assert_eq!((posted().len(), ids(&list(json!({}))).len(), ids(&own)), (1, 0, vec!["A"]));
+    assert_eq!((own["items"][0]["unread"].as_i64(), own["items"][0]["place"].as_str(), own["items"][0]["delivery"].as_str()), (Some(0), Some("sent"), Some("waiting")));
+    assert_eq!((own["counts"]["sent"]["waiting"].as_i64(), own["counts"].get("inbox")), (Some(1), None));
     // An answer under one's own message goes to the same agent; an empty list goes to nobody's agent.
     assert_eq!(names(&reply("B", "A")["to"]), ["agent:conn-1"]);
     assert_eq!(names(&send("C", json!({"replyTo": "A", "to": []})).unwrap()["to"]), Vec::<String>::new());
@@ -216,7 +219,13 @@ fn a_person_starts_a_thread_with_an_agent_that_worked_here() {
     assert!(code(send("D", json!({"to": [{"kind": "agent", "connectionId": "gone"}]}))).contains("message_agent_unknown"));
     // Two at once come in one pickup, the oldest first.
     agent(1);
+    assert_eq!(list(json!({}))["counts"]["sent"]["waiting"], 2);
     assert_eq!(pickup()["items"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["A", "B"]);
+    assert_eq!(list(json!({}))["counts"]["sent"]["waiting"], 0);
+    at(1);
+    reply("Z", "A");
+    ryan();
+    assert_eq!((ids(&list(json!({}))), list(json!({}))["items"][0]["last"]["id"].as_str()), (vec!["A"], Some("Z")), "the agent answered: now it is in the inbox");
     // 30 days without a trace: Core has forgotten the connection too.
     at(31 * 24 * 60);
     ryan();
@@ -376,7 +385,7 @@ fn folders_archive_and_read_marks_are_each_persons_own() {
     assert!(code(call("moveMessages", json!({"threadIds": ["B"], "to": "F9"}))).contains("message_folder_not_found"));
     let inbox = list(json!({}));
     assert_eq!((ids(&inbox), ids(&list(json!({"folderId": "F1"}))), ids(&list(json!({"view": "archive"})))), (vec!["C"], vec!["A"], vec!["B"]));
-    assert_eq!(inbox["counts"], json!({"F1": {"threads": 1, "unread": 1}, "archive": {"threads": 1, "unread": 1}, "inbox": {"threads": 1, "unread": 1}}));
+    assert_eq!(inbox["counts"], json!({"F1": {"threads": 1, "unread": 1}, "archive": {"threads": 1, "unread": 1}, "inbox": {"threads": 1, "unread": 1}, "sent": {"waiting": 0}}));
     assert_eq!(inbox["folders"], json!([{"id": "F1", "name": "Releases"}]));
     assert_eq!(ids(&list(json!({"view": "all"}))).len(), 3);
     jay();
@@ -527,10 +536,26 @@ fn threads_and_long_threads_are_read_in_pages() {
     let second = list(json!({"limit": 2, "before": first["next"]}));
     assert_eq!((ids(&second), &second["next"]), (vec!["B", "A"], &Value::Null), "the same time is neither skipped nor repeated");
     assert!(call("listMessageThreads", json!({"limit": 201})).is_err() && call("listMessageThreads", json!({"before": {"at": 1}})).is_err());
-    // An answer moves its thread up.
+    // The person's own answer leaves the order, and the row is about what somebody else wrote.
     at(20);
     reply("A2", "A");
+    let page = list(json!({}));
+    assert_eq!((ids(&page), page["items"][3]["last"]["id"].as_str(), page["items"][3]["delivery"].as_str(), page["items"][3]["count"].as_i64()), (vec!["D", "C", "B", "A"], Some("A"), Some("waiting"), Some(2)));
+    let own = list(json!({"view": "sent"}));
+    assert_eq!((ids(&own), own["items"][0]["last"]["id"].as_str(), names(&own["items"][0]["last"]["to"])), (vec!["A"], Some("A2"), vec!["agent:conn-1".to_owned()]));
+    // Put away, it is not counted as waiting any more.
+    assert_eq!(own["counts"]["sent"]["waiting"], 1);
+    call("moveMessages", json!({"threadIds": ["A"], "to": "archive"})).unwrap();
+    assert_eq!(list(json!({}))["counts"]["sent"]["waiting"], 0);
+    call("moveMessages", json!({"threadIds": ["A"], "to": "inbox"})).unwrap();
+    // An answer of somebody else moves the thread up.
+    agent(1);
+    pickup();
+    at(20);
+    reply("A2b", "A");
+    ryan();
     assert_eq!(ids(&list(json!({})))[0], "A");
+    call("deleteMessages", json!({"threadIds": ["none"]})).unwrap();
     for i in 0..5 {
         at(21 + i);
         reply(&format!("A{}", 3 + i), "A");
@@ -539,7 +564,7 @@ fn threads_and_long_threads_are_read_in_pages() {
     let newest = call("getMessageThread", json!({"id": "A", "limit": 3})).unwrap();
     assert_eq!(of(&newest), ["A5", "A6", "A7"]);
     let older = call("getMessageThread", json!({"id": "A", "limit": 10, "before": newest["next"]})).unwrap();
-    assert_eq!((of(&older), &older["next"]), (vec!["A".to_owned(), "A2".into(), "A3".into(), "A4".into()], &Value::Null));
+    assert_eq!((of(&older), &older["next"]), (vec!["A".to_owned(), "A2".into(), "A2b".into(), "A3".into(), "A4".into()], &Value::Null));
     // The agent's own threads, wherever its person put them.
     call("moveMessages", json!({"threadIds": ["A"], "to": "archive"})).unwrap();
     agent(1);

@@ -7,6 +7,7 @@ import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import type { FeedItem } from "./feedApi";
 import { agoLabel, pipelineText, ticketKey } from "./feedText";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
+import { ActorAvatar } from "../lib/people";
 
 export interface FeedRowProps {
   item: FeedItem;
@@ -51,8 +52,6 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
   const now = useNow();
   const name = actorLabel({ author: item.actor.name, actor: item.actor });
   const agent = item.actor.kind === "agent";
-  // An agent's comment shows its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes).
-  const appIcon = agentIconSvg(agentApp(item.actor));
   const ticket = ticketText(item, ticketPrefix);
   const body = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -67,13 +66,8 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
       data-rp-id={item.id}
       data-rp-type="task.feed.comment"
     >
-      {appIcon ? (
-        <span className="comp-task-feed__avatar comp-task-feed__avatar--app" aria-hidden="true" dangerouslySetInnerHTML={{ __html: appIcon }} />
-      ) : (
-        <span className={`comp-task-feed__avatar ${agent ? "comp-task-feed__avatar--agent" : ""}`} aria-hidden="true">
-          {(name.trim()[0] ?? "?").toUpperCase()}
-        </span>
-      )}
+      {/* An agent's comment shows its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes), a person's their picture. */}
+      <ActorAvatar actor={{ ...item.actor, name }} className="comp-task-feed__avatar" />
       <div className="comp-task-feed__head">
         <span className="comp-task-feed__actor">{name}</span>
         {agent && <span className="comp-task-feed__muted">· agent</span>}

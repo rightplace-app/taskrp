@@ -25,6 +25,8 @@ export interface RailItem {
   view?: boolean;
   /** A folder of groups: a heading over the groups it holds, not a row to select. */
   folder?: boolean;
+  /** What `count` counts, when the row alone does not say it. */
+  hint?: string;
   /** Messages: whether the rows under it show. */
   toggle?: "open" | "closed";
   /** How many folders the row is inside. */

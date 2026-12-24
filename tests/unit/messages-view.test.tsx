@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // The Messages view: an inbox of threads that shows what arrives, marks what is seen, files and labels, and the place to
 // answer or to write a new message.
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@rightplace/ui";
 import { AppletCtxProvider } from "../../page/compat/appletCtx";
+import { ActorAvatar, PeopleProvider } from "../../page/lib/people";
 import { MessagesView } from "../../page/messages/MessagesView";
 import { folded } from "../../page/messages/ThreadView";
 import type { Message, Party } from "../../page/messages/messagesApi";
@@ -29,19 +30,23 @@ const make = (id: string, more: Partial<Message> = {}): Thread => ({ id, title: 
 let board: Thread[], folders: { id: string; name: string }[], changed: () => void, root: Root, host: HTMLDivElement, width: number, resized: () => void, ctx: ReturnType<typeof makeCtx>, sent: number;
 const openExternal = vi.fn();
 const unreadOf = (t: Thread) => t.messages.filter((m) => !m.own && m.readAt === null).length;
-const item = (t: Thread) => {
-  const last = t.messages.at(-1)!;
+/** As the backend: the row is about the last message of somebody else, in Sent about one's own. */
+const item = (t: Thread, sent = false) => {
+  const newest = t.messages.at(-1)!;
+  const mine = t.messages.filter((m) => m.own).at(-1), theirs = t.messages.filter((m) => !m.own).at(-1);
+  const last = (!sent && theirs) || mine || newest;
+  const waits = sent || newest.own ? mine : undefined;
   return {
-    id: t.id, title: t.title, count: t.messages.length, unread: unreadOf(t), place: t.place, labels: t.labels,
-    delivery: last.own && last.deliveries.length > 0 ? (last.deliveries.every((d) => d.pickedUpAt) ? "picked-up" : "waiting") : null,
-    last: { id: last.id, preview: `First line of ${last.id}`, format: last.format, sender: last.sender, writer: last.writer, sentAt: last.sentAt },
+    id: t.id, title: t.title, count: t.messages.length, others: t.messages.filter((m) => !m.own).length, unread: unreadOf(t), place: t.place, labels: t.labels,
+    delivery: waits && waits.deliveries.length > 0 ? (waits.deliveries.every((d) => d.pickedUpAt) ? "picked-up" : "waiting") : null,
+    last: { id: last.id, preview: `First line of ${last.id}`, format: last.format, sender: last.sender, writer: last.writer, to: last.to, sentAt: last.sentAt },
   };
 };
 const listMessageThreads = vi.fn(async ({ limit, before, query, view, folderId, label, unread }: { limit: number; before?: { id: string }; query?: string; view?: string; folderId?: string; label?: string; unread?: boolean }) => {
   const found = board.filter((t) => (query ? `${t.title} ${t.messages.map((m) => m.body).join(" ")}`.toLowerCase().includes(query.toLowerCase())
     : (folderId ? t.place === folderId : view === "sent" ? t.messages.some((m) => m.own) : t.place === view) && (!label || t.labels.includes(label)) && (!unread || unreadOf(t) > 0)));
   const from = before ? found.findIndex((t) => t.id === before.id) + 1 : 0;
-  const items = found.slice(from, from + limit).map((t) => ({ ...item(t), ...(query ? { hit: { id: t.id, sentAt: 0, excerpt: t.title.includes(query) ? null : t.messages[0].body } } : {}) }));
+  const items = found.slice(from, from + limit).map((t) => ({ ...item(t, view === "sent"), ...(query ? { hit: { id: t.id, sentAt: 0, excerpt: t.title.includes(query) ? null : t.messages[0].body } } : {}) }));
   const last = items.at(-1);
   return { items, next: last && from + limit < found.length ? { at: last.last.sentAt, id: last.id } : null, folders, counts: {}, account: "ryan" };
 });
@@ -65,7 +70,7 @@ const sendMessage = vi.fn(async ({ title, replyTo, body, to }: { title?: string;
   const mine = own(id, { body, sentAt: Date.now(), deliveries: to.filter((p) => p.connectionId).map(() => ({ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const })) });
   const thread = board.find((t) => t.messages.some((m) => m.id === replyTo));
   if (thread) edit([thread.id], (t) => ({ ...t, messages: [...t.messages, mine] }));
-  else board = [{ ...make(id), title: title!, messages: [mine] }, ...board];
+  else board = [{ ...make(id), title: title!, place: "sent", messages: [mine] }, ...board];
   return { id, threadId: thread?.id ?? id };
 });
 const copied: string[] = [];
@@ -167,9 +172,11 @@ it("answers in the thread, to the agent that wrote, and shows how far the answer
   expect(sendMessage.mock.lastCall![0]).toMatchObject({ replyTo: "C", body: "Do the fifth bank too.", to: [{ kind: "agent", connectionId: "conn-1" }] });
   expect(field("Reply").value).toBe("");
   await again();
-  expect(host.querySelectorAll(".comp-task-messages__message").length).toBe(2);
+  expect(host.querySelectorAll("[data-message]").length).toBe(2);
   expect(host.querySelector(".comp-task-messages__delivery")!.textContent).toBe("Waiting · gets it at its next step");
-  expect(rows()[0].textContent).toContain("You · 2");
+  // The row stays what the other one wrote, with the number of answers under the icon.
+  expect(rows()[0].querySelector(".comp-task-messages__from")!.textContent).toBe("Release work · by Codex");
+  expect([rows()[0].textContent!.includes("First line of C"), rows()[0].querySelector(".comp-task-messages__answers")!.textContent, rows()[1].querySelector(".comp-task-messages__answers")]).toEqual([true, "1", null]);
   expect(rows()[0].textContent).toContain("Waiting");
   // Still to the same agent under one's own message; without a chip only the people get it.
   expect(chips()).toEqual(["Release work"]);
@@ -230,7 +237,15 @@ it("a new message goes to who is chosen, the ones that can be reached first", as
   await click(button("Send")!);
   expect(sendMessage.mock.lastCall![0]).toMatchObject({ title: "Second computer", body: "Run it on the office computer.", to: [{ kind: "agent", connectionId: "conn-1" }] });
   await again();
-  expect([opened(), shown()[0]]).toEqual(["Second computer", "S1"]);
+  // It opens, and is in Sent only until somebody else writes in it.
+  expect([opened(), shown()]).toEqual(["Second computer", ["C", "B", "A"]]);
+  await render({ place: "sent" });
+  expect([shown(), rows()[0].querySelector(".comp-task-messages__from")!.textContent]).toEqual([["S1"], "To Release work"]);
+  await mouse(rows()[0], "contextmenu");
+  expect(menu().map((b) => b.textContent)).toEqual(["Archive", "Move to", "Labels", "Copy context", "Delete"]);
+  await mouse(menu().find((b) => b.textContent === "Move to")!, "mouseover");
+  expect([...document.querySelectorAll("button")].filter((b) => !host.contains(b)).map((b) => b.textContent)).not.toContain("Inbox");
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
 });
 
 it("what arrives in the open thread is unread until the person does something here", async () => {
@@ -238,7 +253,7 @@ it("what arrives in the open thread is unread until the person does something he
   markMessages.mockClear();
   edit(["C"], (t) => ({ ...t, messages: [...t.messages, message("C2", { sentAt: Date.now() })] }));
   await again();
-  expect([host.querySelectorAll(".comp-task-messages__message").length, unread(), markMessages.mock.calls.length]).toEqual([2, 2, 0]);
+  expect([host.querySelectorAll("[data-message]").length, unread(), markMessages.mock.calls.length]).toEqual([2, 2, 0]);
   await act(async () => { host.querySelector(".comp-task-messages__scroll")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
   await settle();
   expect(markMessages.mock.calls).toEqual([[{ messageIds: ["C2"], read: true }]]);
@@ -523,6 +538,29 @@ it("the read messages in the middle of a long thread are one line", () => {
   ]).toEqual([0, 2, 3, 0, 2, 0]);
 });
 
+it("a person has their RightPlace picture, others a letter until RightPlace gives theirs", async () => {
+  const picture = "data:image/png;base64,AAAA";
+  const own = vi.fn(async () => ({ name: "Ryan Lee", url: picture }));
+  const Pictures = ({ sdk }: { sdk: object }) => {
+    const [host_] = useState(() => ({ sdk }));
+    return (
+      <PeopleProvider ctx={host_} account="ryan">
+        {[RYAN, { kind: "user", name: "You" }, { kind: "user", accountId: "jay", name: "Jay" }, AGENT, { kind: "agent", name: "Tool" }].map((actor, i) => <ActorAvatar key={i} actor={actor} className="x" />)}
+      </PeopleProvider>
+    );
+  };
+  const drawn = () => [...host.querySelectorAll(".x")].map((el) => (el instanceof HTMLImageElement ? el.getAttribute("src") : el.querySelector("svg") ? "icon" : el.textContent));
+  await act(async () => { root.render(<Pictures key="1" sdk={{ avatars: { own } }} />); });
+  await settle();
+  expect([drawn(), own.mock.calls.length]).toEqual([[picture, picture, "J", "icon", "T"], 1]);
+  // An older RightPlace, or one that refuses.
+  for (const sdk of [{}, { avatars: { own: async () => { throw new Error("SCOPE_DENIED"); } } }]) {
+    await act(async () => { root.render(<Pictures key={JSON.stringify(sdk)} sdk={sdk} />); });
+    await settle();
+    expect(drawn()).toEqual(["R", "Y", "J", "icon", "T"]);
+  }
+});
+
 it("says to whom a message went, and how far it got", () => {
   const names = new Map([["user:jay", "Jay"]]);
   expect(toWhom({ to: [RYAN, { kind: "user", accountId: "jay", name: null }, AGENT, { kind: "everyone" }] }, "ryan", names)).toBe("to you, Jay, Release work, everyone");
@@ -536,11 +574,11 @@ it("says to whom a message went, and how far it got", () => {
 it("the sidebar has the inbox with its unread number and the folders under it", () => {
   const model = (nested: boolean) => {
     const built = buildGroupSidebarModel({ items: [
-      { id: "messages", label: "Messages", count: 2, toggle: "open" }, { id: "messages:F1", label: "Releases", count: 1 }, { id: "messages:sent", label: "Sent", count: 0 }, { id: "messages:archive", label: "Archive", count: 0 },
+      { id: "messages", label: "Messages", count: 2, toggle: "open" }, { id: "messages:F1", label: "Releases", count: 1 }, { id: "messages:sent", label: "Sent", count: 3, hint: "Not picked up yet" }, { id: "messages:archive", label: "Archive", count: 0 },
     ], selected: "messages:F1", canAdd: false, renamingId: null, error: null, countBadge: true, nested });
     return built.body.find((block) => block.type === "list" && block.id === VIEWS_BLOCK) as unknown as { items: Record<string, unknown>[]; selected: string[] };
   };
   expect(model(true)).toMatchObject({ selected: ["messages:F1"], items: [
-    { icon: "Mail", count: 2, toggle: "open" }, { icon: "Folder", label: "Releases", indent: 1, trailing: "1" }, { icon: "Send", label: "Sent", indent: 1 }, { icon: "Archive", indent: 1 }] });
+    { icon: "Mail", count: 2, toggle: "open" }, { icon: "Folder", label: "Releases", indent: 1, trailing: "1" }, { icon: "Send", label: "Sent", indent: 1, badges: [{ text: "3", tone: "amber", title: "Not picked up yet" }] }, { icon: "Archive", indent: 1 }] });
   expect(model(false).items.map((row) => [row.label, row.indent, row.toggle])).toEqual([["Messages", undefined, undefined], ["↳ Releases", undefined, undefined], ["↳ Sent", undefined, undefined], ["↳ Archive", undefined, undefined]]);
 });

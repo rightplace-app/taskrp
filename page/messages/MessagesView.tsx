@@ -18,8 +18,8 @@ import { MessageComposer } from "./MessageComposer";
 import { MessageSelectionBar, type ThreadActions } from "./MessageSelectionBar";
 import { MessagesSkeleton } from "./MessagesSkeleton";
 import { ThreadView } from "./ThreadView";
-import { isFolder, saveFolder, useThreads, type Folder, type ThreadItem, type ThreadsState } from "./messagesApi";
-import { fullTime, nameOf } from "./messageText";
+import { isFolder, isOwn, saveFolder, useThreads, type Folder, type ThreadItem, type ThreadsState } from "./messagesApi";
+import { fullTime, nameOf, toWhom } from "./messageText";
 import "./messages.css";
 
 export interface MessagesViewProps {
@@ -206,15 +206,15 @@ interface MenuContext {
 function menuItems(threads: readonly ThreadItem[], { actions, folders, labels, readOnly }: MenuContext): ContextMenuItem[] {
   const item = (text: string, icon: ContextMenuItem["icon"], onAction: () => void, more?: Partial<ContextMenuItem>): ContextMenuItem => ({ label: text, icon, onAction, ...more });
   const allIn = (place: string) => threads.every((thread) => thread.place === place);
-  // What others wrote can be unread; a thread with only one's own messages cannot.
-  const others = threads.filter((thread) => thread.unread > 0 || thread.count > 1 || thread.last.sender.kind === "agent");
+  // What others wrote can be unread, and be in the inbox; a thread with only one's own messages cannot.
+  const others = threads.filter((thread) => !isOwn(thread));
   return [
     ...(threads.some((thread) => thread.unread > 0) ? [item("Mark as read", MailOpen, () => actions.mark(threads, true))] : []),
     ...(others.some((thread) => thread.unread === 0) ? [item("Mark as unread", Mail, () => actions.mark(threads, false))] : []),
     ...(readOnly ? [] : [
-      ...(allIn("archive") ? [item("Move to inbox", InboxIcon, () => actions.move(threads, "inbox"))] : [item("Archive", Archive, () => actions.move(threads, "archive"))]),
+      ...(allIn("archive") ? [item("Unarchive", InboxIcon, () => actions.move(threads, "inbox"))] : [item("Archive", Archive, () => actions.move(threads, "archive"))]),
       item("Move to", FolderInput, () => {}, { children: [
-        ...(allIn("inbox") ? [] : [item("Inbox", undefined, () => actions.move(threads, "inbox"))]),
+        ...(allIn("inbox") || others.length === 0 ? [] : [item("Inbox", undefined, () => actions.move(threads, "inbox"))]),
         ...folders.filter((folder) => !allIn(folder.id)).map((folder) => item(folder.name, undefined, () => actions.move(threads, folder.id))),
         item("New folder…", undefined, () => actions.newFolder(threads)),
       ] }),
@@ -303,6 +303,9 @@ function Marked({ text, words }: { text: string; words: readonly string[] }) {
   return parts.map((part, i) => (i % 2 ? <mark key={i} className="comp-task-messages__mark">{part}</mark> : part));
 }
 
+const NOBODY: ReadonlyMap<string, string> = new Map();
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 interface RowProps extends RowActions {
   thread: ThreadItem;
   account: string | undefined;
@@ -317,9 +320,11 @@ interface RowProps extends RowActions {
 }
 
 function Row({ thread, account, words, labels, open, selected, now, source, context, onOpen, onSelect, onMenu }: RowProps) {
-  const unread = thread.unread > 0;
   const { last, delivery } = thread;
+  const answers = thread.count - 1;
   const own = last.sender.kind === "user" && last.sender.accountId === account;
+  // In Sent the row is about what the person wrote; what came back is unread in its own place.
+  const unread = thread.unread > 0 && !own;
   const title = thread.title ?? "No subject";
   return (
     <button
@@ -343,8 +348,9 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
         <ActorIcon actor={last.sender} />
         <span className="comp-task-messages__box" role={selected ? "img" : undefined} aria-label={selected ? "Selected" : undefined}>{selected && <Check aria-hidden />}</span>
       </span>
+      {answers > 0 && <span className="comp-task-messages__answers" title={answers === 1 ? "1 reply" : `${answers} replies`}>{answers > 999 ? "999+" : answers}</span>}
       <span className="comp-task-messages__from">
-        {own ? "You" : <Marked text={nameOf(last.sender)} words={words} />}{last.writer && <> · by <Marked text={last.writer.name} words={words} /></>}{thread.count > 1 && <span title={`${thread.count} messages`}> · {thread.count}</span>}
+        {own ? <Marked text={capital(toWhom({ to: last.to ?? [] }, account, NOBODY)) || "You"} words={words} /> : <Marked text={nameOf(last.sender)} words={words} />}{last.writer && <> · by <Marked text={last.writer.name} words={words} /></>}
       </span>
       <span className="comp-task-messages__time">
         {delivery && <span className={`comp-task-messages__state${delivery === "waiting" ? " comp-task-messages__state--waiting" : ""}`}>{delivery === "waiting" ? "Waiting" : "Picked up"}</span>}

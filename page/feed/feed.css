@@ -72,6 +72,7 @@
 /* Agent app icons (Claude Code, Codex, Grok, OpenCode, Hermes): the avatar of a comment, the mark of a timeline line. */
 .comp-task-feed__avatar--app { background: color-mix(in srgb, var(--foreground) 5%, transparent); color: var(--foreground); }
 .comp-task-feed__avatar--app svg { width: 16px; height: 16px; }
+.comp-task-feed__avatar--picture { object-fit: cover; }
 .comp-task-feed__log-mark--app { width: 13px; height: 13px; border-radius: 3px; background: var(--background); color: var(--foreground); box-shadow: 0 0 0 2px var(--background); display: inline-flex; margin: 0 -3px; }
 .comp-task-feed__log-mark--app svg { width: 13px; height: 13px; }
 
