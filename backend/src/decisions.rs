@@ -1270,17 +1270,26 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) -> Vec<String> {
 /// The decisions a person closed, here or on another device, that wait for pickup by an agent of this
 /// device and that Core has no message of yet. Reads only.
 pub fn answers_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<Value>> {
-    let rows = query(
-        ctx,
-        "SELECT record FROM decisions WHERE \
-         json_extract(record,'$.needsPickup')=1 AND json_extract(record,'$.pickedUpAt') IS NULL \
-         AND json_extract(record,'$.askedBy.deviceId')=?1 AND json_extract(record,'$.askedBy.agent.connectionId') IS NOT NULL \
-         AND COALESCE(json_extract(record,'$.answeredAt'),json_extract(record,'$.canceledAt'))>?2",
-        json!([here, now() - pickup::RELAY_WINDOW_MS]),
-    )?;
-    let close: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str(r["record"].as_str()?).ok()).collect();
+    let close = answers_in(&answers_read(here).rows(ctx)?);
     let open = pickup::untold(ctx, &close.iter().map(|r| to_js_string(&r["id"])).collect::<Vec<_>>())?;
     Ok(close.into_iter().filter(|r| open.contains(&to_js_string(&r["id"]))).collect())
+}
+
+pub fn answers_in(rows: &[Value]) -> Vec<Value> {
+    rows.iter().filter_map(|r| serde_json::from_str(r["record"].as_str()?).ok()).collect()
+}
+
+/// The closed decisions whose asker is an agent of this device that has not picked them up.
+pub fn answers_read(here: &str) -> db::Read {
+    db::Read {
+        sql: "SELECT record FROM decisions WHERE \
+         json_extract(record,'$.needsPickup')=1 AND json_extract(record,'$.pickedUpAt') IS NULL \
+         AND json_extract(record,'$.askedBy.deviceId')=?1 AND json_extract(record,'$.askedBy.agent.connectionId') IS NOT NULL \
+         AND COALESCE(json_extract(record,'$.answeredAt'),json_extract(record,'$.canceledAt'))>?2"
+            .into(),
+        columns: &["record"],
+        params: vec![json!(here), json!(now() - pickup::RELAY_WINDOW_MS)],
+    }
 }
 
 /// Tells the agents of this device what a person decided and they were not told yet; how many Core took. Under the board's

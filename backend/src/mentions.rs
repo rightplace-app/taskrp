@@ -176,18 +176,20 @@ pub fn forget(ctx: &Ctx, rid: &str, comment: Option<&str>, tasks: &[String]) {
 }
 
 /// The notifications of the tickets that name the person of this device, until they look at the ticket.
-pub fn notices(ctx: &Ctx, rid: &str) -> Res<Vec<Value>> {
-    let Some(caller) = decisions::core_caller() else { return Ok(Vec::new()) };
-    let box_ = Mailbox::of(&caller);
-    let rows = query(
-        ctx,
-        "SELECT m.record FROM messages m WHERE m.thread_id>='ticket:' AND m.thread_id<'ticket;' AND m.author<>?2 AND m.sent_at>?3 AND m.sent_at<=?4 \
+pub fn notices_read(box_: &Mailbox, read_here: &Value) -> db::Read {
+    db::Read {
+        sql: "SELECT m.record FROM messages m WHERE m.thread_id>='ticket:' AND m.thread_id<'ticket;' AND m.author<>?2 AND m.sent_at>?3 AND m.sent_at<=?4 \
          AND EXISTS(SELECT 1 FROM json_each(m.record,'$.to') x WHERE json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?1) \
-         AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND m.id NOT IN (SELECT value FROM json_each(?5)) ORDER BY m.sent_at DESC, m.id DESC",
-        json!([box_.account, box_.author, now() - NOTICE_MS, now(), mailbox::read_here(ctx)?]),
-    )?;
-    Ok(rows
-        .iter()
+         AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND m.id NOT IN (SELECT value FROM json_each(?5))"
+            .into(),
+        columns: &["record"],
+        params: vec![json!(box_.account), json!(box_.author), json!(now() - NOTICE_MS), json!(now()), read_here.clone()],
+    }
+}
+
+/// The entries of what `notices_read` found.
+pub fn notices(rid: &str, rows: &[Value]) -> Vec<Value> {
+    rows.iter()
         .map(|row| {
             let m = parsed(row, "record");
             let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
@@ -196,5 +198,5 @@ pub fn notices(ctx: &Ctx, rid: &str) -> Res<Vec<Value>> {
                 "body": text(&m["preview"]), "openUrl": format!("rightplace://app/resource/{rid}?item=task:{}", text(&m["source"]["taskId"])),
             })
         })
-        .collect())
+        .collect()
 }

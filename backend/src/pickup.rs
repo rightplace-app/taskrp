@@ -396,15 +396,32 @@ pub fn refuse_while_waiting(ctx: &Ctx) -> Result<(), MethodError> {
 
 /// The deliveries to agents of this device that Core has no text of yet, as `(mark, row)`. Reads only.
 fn mail_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<(String, Value)>> {
-    let rows = query(
-        ctx,
-        &format!("SELECT d.record, m.record AS message, substr(m.body,1,4000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
-                  WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND json_extract(d.record,'$.to.deviceId')=?1 AND m.sent_at>?2 AND m.sent_at<=?3 ORDER BY m.sent_at, m.id"),
-        json!([here, now() - RELAY_WINDOW_MS, now()]),
-    )?;
-    let named: Vec<(String, Value)> = rows.into_iter().map(|row| (mark(parsed(&row, "message")["id"].as_str().unwrap_or_default(), &parsed(&row, "record")["to"]), row)).collect();
+    let named = mail_in(mail_read(here).rows(ctx)?);
     let open = untold(ctx, &named.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?;
     Ok(named.into_iter().filter(|(id, _)| open.contains(id)).collect())
+}
+
+/// Each delivery with its mark, the oldest first.
+fn mail_in(rows: Vec<Value>) -> Vec<(String, Value)> {
+    let mut mail: Vec<(Value, Value)> = rows.into_iter().map(|row| (parsed(&row, "message"), row)).collect();
+    mail.sort_by_key(|(message, _)| (message["sentAt"].as_i64(), to_js_string(&message["id"])));
+    mail.into_iter().map(|(message, row)| (mark(message["id"].as_str().unwrap_or_default(), &parsed(&row, "record")["to"]), row)).collect()
+}
+
+/// The messages to agents of this device that were not picked up.
+fn mail_read(here: &str) -> db::Read {
+    db::Read {
+        sql: format!(
+            "SELECT d.record, m.record AS message, substr(m.body,1,4000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
+                  WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND json_extract(d.record,'$.to.deviceId')=?1 AND m.sent_at>?2 AND m.sent_at<=?3"
+        ),
+        columns: &["record", "message", "body", "title"],
+        params: vec![json!(here), json!(now() - RELAY_WINDOW_MS), json!(now())],
+    }
+}
+
+fn has_table(ctx: &Ctx, database: &str, name: &str) -> Res<bool> {
+    Ok(!db::query_in(ctx, database, "SELECT name FROM sqlite_master WHERE type='table' AND name=?1", json!([name]))?.is_empty())
 }
 
 /// `relayToAgents {}` → `{sent, announced}`: tells the agents of this device what they were not told yet: an answer or a
@@ -413,7 +430,7 @@ fn mail_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<(String, Value)>> {
 /// follows what synced in (`notices`).
 ///
 /// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So a run with nothing to do
-/// only reads, and a board never opened on this device is left alone. Its permission is a read, or every open page would read
+/// only reads, as few times as it can (`a_quiet_relay_reads_little`), and a board never opened on this device is left alone. Its permission is a read, or every open page would read
 /// the board again on each run: it changes marks of this device, and the board only while a file is on its way.
 pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -421,19 +438,34 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let nothing = json!({ "sent": 0, "announced": 0 });
     let Some(here) = decisions::this_device() else { return Ok(nothing) };
     let rid = bound_resource(ctx, &o)?;
-    let opened = db::query_in(ctx, db::DEVICE_DB, "SELECT name FROM sqlite_master WHERE type='table' AND name='decision_notified'", json!([]))?;
-    if opened.is_empty() {
+    let mut read_here = mailbox::read_here(ctx);
+    if read_here.is_err() && !has_table(ctx, db::DEVICE_DB, "decision_notified")? {
         return Ok(nothing);
     }
+    let ask = |read_here: &Res<Value>| {
+        let asked = db::Read { sql: "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1".into(), columns: &["id"], params: Vec::new() };
+        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked];
+        if let Ok(read_here) = read_here {
+            reads.extend(notices::reads(read_here));
+        }
+        db::query_each(ctx, &reads).into_iter()
+    };
+    let mut found = ask(&read_here);
     // Opened before, but not since Task was updated: the new tables are made now, or nothing could sync into them.
-    if query(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='message_attachments'", json!([]))?.is_empty() {
+    if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !has_table(ctx, db::BOARD_DB, "message_attachments")? {
         db::locked(ctx, &rid, |_| Ok(()))?;
+        read_here = mailbox::read_here(ctx);
+        found = ask(&read_here);
     }
-    let announced = notices::sync(ctx, &rid);
-    if !query(ctx, "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1", json!([]))?.is_empty() {
+    let [answers, mail, asked] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
+    // Never fails the run: the next one makes it good.
+    let announced = if read_here.is_ok() { notices::apply(ctx, &rid, found.collect()).unwrap_or(0) } else { 0 };
+    if !asked?.is_empty() {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
     }
-    if decisions::answers_to_tell(ctx, &here)?.is_empty() && mail_to_tell(ctx, &here)?.is_empty() {
+    let mut waiting: Vec<String> = decisions::answers_in(&answers?).iter().map(|r| to_js_string(&r["id"])).collect();
+    waiting.extend(mail_in(mail?).into_iter().map(|(id, _)| id));
+    if untold(ctx, &waiting)?.is_empty() {
         return Ok(json!({ "sent": 0, "announced": announced }));
     }
     Ok(db::locked(ctx, &rid, |_| {

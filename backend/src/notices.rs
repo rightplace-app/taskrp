@@ -4,7 +4,7 @@
 //! `?message=`).
 use super::*;
 use crate::bound::Res;
-use crate::db::query;
+use crate::db::{query_each, Read};
 use rp_applet_guest::Ctx;
 use std::collections::HashMap;
 
@@ -19,28 +19,48 @@ const TITLE_MAX: usize = 200;
 
 /// Makes the list match the board: each open decision and each thread with an unread message has
 /// its entry, and one that was answered, skipped, withdrawn, expired or read, here or on another device, has none. Answers how many are new.
-/// Runs on every schedule tick, so with nothing to change it only reads. Never fails its caller:
+/// With nothing to change it only reads. Never fails its caller:
 /// what goes wrong here is made good by the next tick.
 pub fn sync(ctx: &Ctx, rid: &str) -> i64 {
     try_sync(ctx, rid).unwrap_or(0)
 }
 
 fn try_sync(ctx: &Ctx, rid: &str) -> Res<i64> {
+    apply(ctx, rid, query_each(ctx, &reads(&mailbox::read_here(ctx)?)))
+}
+
+/// What `apply` needs of the board: the open decisions, and for a known person their unread messages and mentions.
+pub fn reads(read_here: &Value) -> Vec<Read> {
+    let mut reads = vec![Read {
+        sql: "SELECT d.record,t.number,t.title,(SELECT ticket_prefix FROM board LIMIT 1) AS prefix FROM decisions d JOIN tasks t ON t.id=d.task_id \
+              WHERE json_extract(d.record,'$.state')='open'"
+            .into(),
+        columns: &["record", "number", "title", "prefix"],
+        params: Vec::new(),
+    }];
+    if let Some(caller) = decisions::core_caller() {
+        let box_ = mailbox::Mailbox::of(&caller);
+        reads.push(unread_read(&box_, read_here));
+        reads.push(mentions::notices_read(&box_, read_here));
+    }
+    reads
+}
+
+/// Brings the list in line with what `reads` found; how many entries are new.
+pub fn apply(ctx: &Ctx, rid: &str, found: Vec<Res<Vec<Value>>>) -> Res<i64> {
+    let found = found.into_iter().collect::<Res<Vec<_>>>()?;
+    let rows = |part: usize| found.get(part).map_or(&[][..], Vec::as_slice);
     // A Core without the list.
     let Ok(listed) = ctx.op("notifications.list", json!({})) else { return Ok(0) };
     let known: HashMap<&str, &Value> =
         listed.as_array().into_iter().flatten().filter_map(|e| Some((e["key"].as_str().filter(|k| k.starts_with(PREFIX) || k.starts_with(MESSAGE))?, e))).collect();
-    let mut open: Vec<Value> = query(
-        ctx,
-        "SELECT d.record,t.number,t.title,(SELECT ticket_prefix FROM board LIMIT 1) AS prefix FROM decisions d JOIN tasks t ON t.id=d.task_id \
-         WHERE json_extract(d.record,'$.state')='open' ORDER BY json_extract(d.record,'$.askedAt') DESC",
-        json!([]),
-    )?
-    .iter()
-    .filter_map(|row| entry(rid, row))
-    .collect();
-    open.extend(unread(ctx, rid)?);
-    open.extend(mentions::notices(ctx, rid)?);
+    let newest_first = |mut entries: Vec<Value>| {
+        entries.sort_by_key(|e| std::cmp::Reverse(e["at"].as_i64()));
+        entries
+    };
+    let mut open = newest_first(rows(0).iter().filter_map(|row| entry(rid, row)).collect());
+    open.extend(newest_first(unread(rid, rows(1))));
+    open.extend(newest_first(mentions::notices(rid, rows(2))));
     let keys: std::collections::HashSet<&str> = open.iter().filter_map(|e| e["key"].as_str()).collect();
     // Ended ones first: they make room under the limit.
     for (key, seen) in &known {
@@ -62,36 +82,38 @@ fn try_sync(ctx: &Ctx, rid: &str) -> Res<i64> {
 }
 
 /// The entries of the threads with a message of the last days that the person of this device has not read.
-fn unread(ctx: &Ctx, rid: &str) -> Res<Vec<Value>> {
-    let Some(caller) = decisions::core_caller() else { return Ok(Vec::new()) };
-    let box_ = mailbox::Mailbox::of(&caller);
-    let rows = query(
-        ctx,
-        &format!(
+fn unread_read(box_: &mailbox::Mailbox, read_here: &Value) -> Read {
+    Read {
+        sql: format!(
             "{}SELECT mine.thread_id AS thread, m.record, {} AS title \
              FROM mine JOIN messages m ON m.thread_id=mine.thread_id \
              WHERE mine.fresh>0 AND m.author<>?2 AND m.sent_at>?4 AND m.id NOT IN (SELECT value FROM json_each(?3)) \
-             AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') ORDER BY m.sent_at DESC, m.id DESC",
+             AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read')",
             messages::THREADS,
             messages::SUBJECT
         ),
-        json!([box_.account, box_.author, mailbox::read_here(ctx)?, now() - MESSAGE_MS]),
-    )?;
+        columns: &["thread", "record", "title"],
+        params: vec![json!(box_.account), json!(box_.author), read_here.clone(), json!(now() - MESSAGE_MS)],
+    }
+}
+
+/// One entry for each thread of what `unread_read` found, from its newest message.
+fn unread(rid: &str, rows: &[Value]) -> Vec<Value> {
+    let mut rows: Vec<(String, Value, &Value)> = rows.iter().map(|row| (to_js_string(&row["thread"]), messages::parsed(row, "record"), &row["title"])).collect();
+    rows.sort_by_key(|(_, message, _)| std::cmp::Reverse((message["sentAt"].as_i64(), to_js_string(&message["id"]))));
     let mut seen = std::collections::HashSet::new();
     let cut = |text: String, most: usize| if text.chars().count() > most { text.chars().take(most - 1).chain(['…']).collect() } else { text };
-    Ok(rows
-        .iter()
-        .filter(|row| seen.insert(to_js_string(&row["thread"])))
-        .map(|row| {
-            let (thread, message) = (to_js_string(&row["thread"]), messages::parsed(row, "record"));
+    rows.iter()
+        .filter(|(thread, _, _)| seen.insert(thread.clone()))
+        .map(|(thread, message, title)| {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
             json!({
                 "key": format!("{MESSAGE}{thread}"), "at": message["sentAt"], "kind": "read",
-                "title": cut(format!("{}: {}", text(&message["sender"]["name"]), text(&row["title"])), TITLE_MAX), "body": text(&message["preview"]),
+                "title": cut(format!("{}: {}", text(&message["sender"]["name"]), text(title)), TITLE_MAX), "body": text(&message["preview"]),
                 "openUrl": format!("rightplace://app/resource/{rid}?message={thread}"),
             })
         })
-        .collect())
+        .collect()
 }
 
 /// The entry of a stored decision, or `None` when it is not open any more.

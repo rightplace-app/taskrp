@@ -14,6 +14,7 @@ const MINUTE: i64 = 60_000;
 thread_local!(static POSTED: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) });
 thread_local!(static WITHDRAWN: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) });
 thread_local!(static NOTICES: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) });
+thread_local!(static READS: Cell<usize> = const { Cell::new(0) });
 thread_local!(static CONNECTED: Cell<bool> = const { Cell::new(true) });
 // A Viewer of a shared board: Core refuses writes to the synced database.
 thread_local!(static VIEWER: Cell<bool> = const { Cell::new(false) });
@@ -35,7 +36,11 @@ fn board() {
     WITHDRAWN.with(|p| p.borrow_mut().clear());
     NOTICES.with(|p| p.borrow_mut().clear());
     DISK.with(|d| d.borrow_mut().clear());
-    set_op_handler(move |op, p| match op {
+    set_op_handler(move |op, p| {
+        if op == "resourceDb.query" {
+            READS.with(|n| n.set(n.get() + 1));
+        }
+        match op {
         _ if op.starts_with("project.") => disk(op, &p),
         "projects.list" => Ok(json!([])),
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
@@ -67,6 +72,7 @@ fn board() {
         "resourceDb.batch" if p["database"] == "tasks" && VIEWER.with(Cell::get) => Err(("resource_read_only".into(), "resource_read_only: this Applet is shared with you to read".into())),
         _ => sql(&mut Connection::open(if p["database"] == "device" { path.with_extension("device.db") } else { path.clone() }).unwrap(), op, &p, false)
             .map_err(|e| ("failed".into(), e.to_string())),
+        }
     });
     at(0);
     ryan();
@@ -170,6 +176,39 @@ fn pickup() -> Value {
 fn posted() -> Vec<String> {
     POSTED.with(|p| p.borrow().iter().map(|m| m["text"].as_str().unwrap().to_owned()).collect())
 }
+
+/// Core runs it on every board every ten seconds, and each read costs the computer about the same (2026-12-24).
+#[test]
+fn a_quiet_relay_reads_little() {
+    board();
+    call("relayToAgents", json!({})).unwrap();
+    READS.with(|n| n.set(0));
+    assert_eq!(call("relayToAgents", json!({})).unwrap(), json!({"sent": 0, "announced": 0}));
+    assert_eq!(READS.with(Cell::get), 2, "one read of this device, one of the board");
+}
+
+/// The same with something waiting: an unread message for the person and one an agent has not picked up.
+#[test]
+fn a_relay_with_messages_waiting_reads_as_one_too() {
+    board();
+    agent(1);
+    send("A", json!({"title": "Import", "body": "x"})).unwrap();
+    call("relayToAgents", json!({})).unwrap();
+    READS.with(|n| n.set(0));
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(READS.with(Cell::get), 2);
+    assert_eq!(waiting_notices(), ["Work c1: Import"]);
+}
+
+/// Before every call the board is made ready; that is one read when there is nothing to do.
+#[test]
+fn a_ready_board_takes_one_read_before_a_call() {
+    board();
+    READS.with(|n| n.set(0));
+    call("listLabels", json!({})).unwrap();
+    assert_eq!(READS.with(Cell::get), 2);
+}
+
 fn waiting_notices() -> Vec<String> {
     NOTICES.with(|n| n.borrow().iter().filter(|e| e["waiting"] == true).map(|e| e["title"].as_str().unwrap().to_owned()).collect())
 }

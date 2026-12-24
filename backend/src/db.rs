@@ -52,6 +52,61 @@ pub fn query(ctx: &Ctx, sql: &str, params: Value) -> Res<Vec<Value>> {
     query_in(ctx, BOARD_DB, sql, params)
 }
 
+/// A read of the board that can be asked together with others (`query_many`). Its parameters are numbered from `?1`.
+pub struct Read {
+    pub sql: String,
+    /// The columns it answers with.
+    pub columns: &'static [&'static str],
+    pub params: Vec<Value>,
+}
+
+impl Read {
+    pub fn rows(&self, ctx: &Ctx) -> Res<Vec<Value>> {
+        query(ctx, &self.sql, Value::Array(self.params.clone()))
+    }
+}
+
+/// The rows of each of `reads`, asked as one: for Core a read costs about the same whatever it answers (10 ms of processor
+/// time, measured 2026-12-24), and what runs on a timer adds up. The rows of one read come in no promised order. When they
+/// cannot be asked as one, each is asked alone: a read that fails takes only itself away.
+pub fn query_each(ctx: &Ctx, reads: &[Read]) -> Vec<Res<Vec<Value>>> {
+    match query_many(ctx, reads) {
+        Ok(found) => found.into_iter().map(Ok).collect(),
+        Err(_) => reads.iter().map(|read| read.rows(ctx)).collect(),
+    }
+}
+
+fn query_many(ctx: &Ctx, reads: &[Read]) -> Res<Vec<Vec<Value>>> {
+    let mut found = vec![Vec::new(); reads.len()];
+    let (mut parts, mut params) = (Vec::new(), Vec::new());
+    for (part, read) in reads.iter().enumerate() {
+        let columns = read.columns.iter().map(|c| format!("'{c}',\"{c}\"")).collect::<Vec<_>>().join(",");
+        parts.push(format!("SELECT {part} AS part, json_object({columns}) AS found FROM ({})", renumbered(&read.sql, params.len())));
+        params.extend(read.params.iter().cloned());
+    }
+    for row in query(ctx, &parts.join(" UNION ALL "), Value::Array(params))? {
+        let rows = row["part"].as_u64().and_then(|part| found.get_mut(part as usize));
+        let value = row["found"].as_str().and_then(|text| serde_json::from_str(text).ok());
+        match (rows, value) {
+            (Some(rows), Some(value)) => rows.push(value),
+            _ => return fail("task_query_invalid"),
+        }
+    }
+    Ok(found)
+}
+
+/// `sql` with `?1`, `?2`, … counted from `after`.
+fn renumbered(sql: &str, after: usize) -> String {
+    let mut pieces = sql.split('?');
+    let mut out = pieces.next().unwrap_or_default().to_owned();
+    for piece in pieces {
+        let digits = piece.find(|c: char| !c.is_ascii_digit()).unwrap_or(piece.len());
+        let number: usize = piece[..digits].parse().expect("a read asked with others numbers its parameters");
+        out.push_str(&format!("?{}{}", number + after, &piece[digits..]));
+    }
+    out
+}
+
 fn batch(ctx: &Ctx, statements: Vec<Value>) -> Res<()> {
     batch_in(ctx, BOARD_DB, statements)
 }
@@ -138,8 +193,17 @@ fn opened(ctx: &Ctx, rid: &str) -> Res<Bound> {
             {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION},{"id":"010","sql":crate::decisions::DECISIONS_MIGRATION},{"id":"011","sql":crate::pipelines::SUB_PIPELINES_MIGRATION},{"id":"012","sql":crate::messages::REPORTS_MIGRATION},{"id":"013","sql":crate::messages::MESSAGES_MIGRATION},{"id":"014","sql":crate::message_files::ATTACHMENTS_MIGRATION},{"id":"015","sql":crate::message_reactions::REACTIONS_MIGRATION}]}),
     )?;
     ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION},{"id":"003","sql":crate::decisions::WAITS_MIGRATION},{"id":"004","sql":crate::messages::READS_MIGRATION}]}))?;
-    carry_read_marks(ctx)?;
-    let boards = query(ctx, "SELECT id, EXISTS(SELECT 1 FROM reports WHERE id NOT IN (SELECT id FROM messages)) AS reports FROM board", json!([]))?;
+    // One read says whether there is anything to do: this runs before every call.
+    let boards = query(
+        ctx,
+        "SELECT id, EXISTS(SELECT 1 FROM reports WHERE id NOT IN (SELECT id FROM messages)) AS reports, EXISTS(SELECT 1 FROM read_marks) AS marks, \
+         (EXISTS(SELECT 1 FROM tasks WHERE number IS NULL) OR EXISTS(SELECT 1 FROM tasks GROUP BY number HAVING COUNT(*)>1)) AS numbers FROM board",
+        json!([]),
+    )?;
+    let due = |what: &str| boards.is_empty() || boards.iter().any(|b| b[what] == 1);
+    if due("marks") {
+        carry_read_marks(ctx)?;
+    }
     if boards.iter().any(|b| b["reports"] == 1) {
         crate::messages::carry_reports(ctx)?;
     }
@@ -155,7 +219,9 @@ fn opened(ctx: &Ctx, rid: &str) -> Res<Bound> {
         batch(ctx,vec![stmt("INSERT INTO board (id,title,slug,description,archived,version,created_at,updated_at) VALUES (?,?,?,?,0,1,?,?)",
             json!([rid,title,slug,entry.config.get("description"),now,now]))])?;
     }
-    number_tasks(ctx)?;
+    if due("numbers") {
+        number_tasks(ctx)?;
+    }
     Ok(entry)
 }
 
