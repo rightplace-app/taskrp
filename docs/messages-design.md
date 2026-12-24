@@ -1,6 +1,6 @@
 # Messages: working with agents and people by mail
 
-Status, 2026-12-23: **design only, nothing built.** Ordered by the owner the same day: Reports becomes Messages. A person answers
+Status, 2026-12-23: designed and both decisions of section 10 answered by the owner; being built. Ordered by the owner the same day: Reports becomes Messages. A person answers
 a message, the agent picks the answer up as it picks up a decision, and the two go back and forth in a thread, as in email,
 instead of in chat windows. A person can write first, and another person can answer. Rules that put an agent's messages into a
 folder by themselves come later (owner).
@@ -106,13 +106,12 @@ of today.
 | Agent | its own person (when it names nobody), everyone, or in a thread the people in it | arrives |
 | Agent | an agent | refused (`message_agent_to_agent`): two agents that wake each other never stop |
 | Person | an agent of their own account | arrives |
-| Person | another person's agent | **waits for that person** (below; decision D-2) |
+| Person | another person's agent on the same board | arrives (owner, D-2) |
 | Person | people | arrives |
 
-**Another person's text and my agent.** An agent works with my files and my plan. On a shared board, somebody else's message to it
-would be an order to my computer. So it waits, and I see it in the thread with **Pass to Invoice import** and **Ignore**. Passed on, it
-arrives with the writer's name and "passed on by Ryan". Boards are not shared between people yet, so today nobody meets this; it is
-settled now because it is stored with the message.
+**Another person's text and my agent.** It arrives like my own (owner, 2026-12-23: whoever is on the board was given access to it). The
+agent is told who wrote it, by name, and that it is another person than its own; so are the thread and the pickup. Somebody with a
+Viewer's role cannot write to the board and so cannot write to an agent.
 
 Who somebody is comes from Core (`caller()`), never from a parameter. A call by an agent that drives the page counts as the agent's
 (`decisions::is_person`). In a local profile without an account the person is `local`.
@@ -129,7 +128,7 @@ Who somebody is comes from Core (`caller()`), never from a parameter. A call by 
 | `moveMessages` | `stage:write` | `{threadIds, to: "inbox" \| "archive" \| <folderId>}` |
 | `labelMessages` | `stage:write` | `{threadIds, add?, remove?}` |
 | `listMessageContacts` | `stage:read` | → `{people, agents}`; an agent has `reach` |
-| `markMessages`, `deleteMessages`, `saveMessageFolder`, `deleteMessageFolder`, `releaseMessage` | `stage:write`, delete ones `stage:delete` | page only, not tools |
+| `markMessages`, `deleteMessages`, `saveMessageFolder`, `deleteMessageFolder` | `stage:write`, delete ones `stage:delete` | page only, not tools |
 
 - `sendReport`, `listReports`, `getReport`, `markReports` and `deleteReports` go away with no second name (rule 27). Skills ship in the
   same package, so an agent that reads the skill finds the new names.
@@ -163,7 +162,7 @@ A delivery is the caller's when the connection is equal, else when product and c
 - after sending, end the turn; picking up is the receipt, so no message that only says "understood";
 - a question with a choice stays a decision (`askDecision`): it has its own card and changes the ticket.
 
-## 6. Storage (new stored formats: the owner's decision, D-1)
+## 6. Storage (approved by the owner on 2026-12-23, D-1)
 
 Board database, synced, migration `013`. Additive: an older Task ignores the tables. Merge policy as for all others (`natural-key`,
 `field-lww-preserve-loser`).
@@ -180,7 +179,7 @@ CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NO
 | Table | Holds | Changes |
 |---|---|---|
 | `messages` | `author` is `user:<accountId>` or `agent:<connectionId>`. `record`: `{id, threadId, replyTo, title, format, preview, sender, writer, to, sentAt, dedupeKey}`; `title` in the first message only | never |
-| `message_deliveries` | One row per agent in To. `reader` is its connection. `record`: `{to, held, releasedBy, ignoredAt, pickedUpAt, pickedUpBy, receipt}` | held, passed on, picked up |
+| `message_deliveries` | One row per agent in To. `reader` is its connection. `record`: `{to, pickedUpAt, pickedUpBy, receipt}` | once, when picked up |
 | `message_links` | Labels of a thread: `kind` `label`, `ref` the label's id. **The board's own labels**, so tickets and messages share one set. `kind` leaves room for a linked ticket | labels |
 | `message_mine` | What belongs to one person: `read` (id of a message), `place` (id of a thread: `{folderId, archivedAt}`), `folder` (`{name}`). Rules come here later | reading, filing |
 
@@ -242,7 +241,7 @@ works on this board. People come from the same records. RightPlace has no list o
 Applet can read; until then somebody who never wrote here is reached through Everyone.
 
 **Backend tests** (`tests_messages.rs`, real SQLite as today): reply joins the thread; people in the thread and only the agents in To get
-it; an agent cannot address an agent; another account's text to my agent is held, passed on, ignored; a waiting delivery refuses each
+it; an agent cannot address an agent; another account's text to my agent arrives and names its writer; a waiting delivery refuses each
 `checked!` method with its text and lets go after pickup; both kinds waiting give one refusal; pickup by connection, by conversation,
 by `ids`, never by name; a second pickup is empty; the 512 KiB rest keeps waiting; read, folder and archive are per account; a newer
 message brings an archived thread back, not a filed one; a Viewer's marks go to the device; carrying reports over twice changes nothing;
@@ -259,16 +258,9 @@ that is opened later; folder, label, archive and read marks on two computers; th
 - A ticket made from a message, and a ticket linked to a thread (`message_links` has room).
 - Private messages between people: that is the Chat Applet's.
 
-## 10. Readiness
+## 10. Decided
+- **D-1 Storage** (owner, 2026-12-23): the four tables of section 6; read marks and folders follow the person to every computer.
+- **D-2 Another person's text to my agent** (owner, 2026-12-23): arrives at once. "Whoever is in here already has access."
+- Decided in the design: labels are the board's own; folders have one level; agents do not write to agents; delete is for everyone.
 
-| Part | Ready to build | Missing |
-|---|---|---|
-| M1, M4 | after D-1 | D-1 (storage) |
-| M2 | after D-1, D-2 | D-2 decides the default of `held`; the code is the same |
-| M3, M5, M6 | yes, after M1 | none |
-| Two people on one board | the data, yes; not testable | project sharing has not run in the app yet |
-
-## 11. Decisions
-- **D-1 Storage:** the four tables of section 6, read marks and folders synced with the board. *Open.*
-- **D-2 Another person's text to my agent:** waits until I pass it on (recommended), or arrives at once. *Open.*
-- Decided here: labels are the board's own; folders have one level; agents do not write to agents; delete is for everyone.
+Not testable yet: two people on one board, until project sharing runs in the app.

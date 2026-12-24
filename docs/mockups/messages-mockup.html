@@ -112,7 +112,7 @@ const T = [
     { by: ME, to: "Sync tests", at: "13:55", html: "<p>Before you go on: run the same test on the office computer and tell me how long the first sync takes.</p>", foot: '<span class="state">Waiting</span> <span class="muted">· Sync tests gets it at its next step</span>' } ], state: "Waiting" },
   { id: 3, place: "inbox", title: "Prices on the website", at: "11:30", label: ["#f59e0b", "Website"], m: [
     { by: SITE, to: "you, Jay", at: "10:58", html: "<p>The pricing page has the new prices. Two questions are open as decisions on the ticket.</p>" },
-    { by: JAY, to: "you, Website copy", at: "11:30", html: "<p>Looks right to me. The yearly price should stand first.</p>", foot: '<span class="muted">Not sent to Website copy.</span> <button class="link">Pass to Website copy</button> <span class="muted">·</span> <button class="link">Ignore</button>' } ] },
+    { by: JAY, to: "you, Website copy", at: "11:30", html: "<p>Looks right to me. The yearly price should stand first.</p>", foot: '<span class="state ok">Picked up 11:31</span>' } ] },
   { id: 4, place: "Releases", title: "Version 0.53.0 is out", at: "Mon", m: [ { by: agent("Release"), to: "you", at: "Mon 17:20", html: "<p>Installed and read back. Nothing for you to do.</p>" } ] },
 ];
 let open = 1, view = "inbox", writing = false;
