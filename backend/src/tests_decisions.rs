@@ -60,7 +60,10 @@ fn board() {
             WITHDRAWN.with(|w| w.borrow_mut().push(p["seq"].as_i64().unwrap()));
             Ok(json!({"withdrawn": true}))
         }
-        "agentConnections.device" => Ok(json!({"deviceId": "mac-1", "name": "Studio Mac"})),
+        "agentConnections.device" => {
+            let device = rp_applet_guest::caller().and_then(|c| c.device_id);
+            Ok(json!({"deviceId": device, "name": if device.as_deref() == Some("pc-2") { "Office PC" } else { "Studio Mac" }}))
+        }
         "agentConnections.post" if !CONNECTED.with(|c| c.get()) => Err(("failed".into(), "failed_precondition: agent_connection_not_connected".into())),
         "agentConnections.post" => {
             let sent = p_clone(&p);
@@ -664,7 +667,13 @@ fn an_answer_from_another_device_is_told_once_on_the_askers_device() {
     assert_eq!((asked["askedBy"]["deviceName"].as_str(), asked["askedHere"].as_bool()), (Some("Studio Mac"), Some(true)));
     on("pc-2", ryan());
     assert_eq!(call("getDecision", json!({"id": "D1"})).unwrap()["askedHere"], false);
-    answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    let answered = answer("D1", 1, json!({"optionIds": ["o2"]})).unwrap();
+    // The record says where it was answered, and each device whether that was itself.
+    assert_eq!((answered["answeredBy"]["deviceName"].as_str(), answered["closedHere"].as_bool()), (Some("Office PC"), Some(true)));
+    on("mac-1", ryan());
+    let seen = call("getDecision", json!({"id": "D1"})).unwrap();
+    assert_eq!((seen["answeredBy"]["deviceName"].as_str(), seen["closedHere"].as_bool()), (Some("Office PC"), Some(false)));
+    on("pc-2", ryan());
     POSTED.with(|p| p.borrow_mut().clear());
     // Not the asker's device: nothing to pass on.
     assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);

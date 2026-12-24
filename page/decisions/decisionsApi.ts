@@ -56,6 +56,8 @@ export interface Decision {
   askedBy: DecisionActor;
   /** The asker runs on the device that reads this; null when not known. */
   askedHere?: boolean | null;
+  /** It was answered or canceled on the device that reads this; null when not known, or still open. */
+  closedHere?: boolean | null;
   /** A person closed it and its agent has not picked it up yet (owner, 2026-12-22). */
   waitsForPickup?: boolean;
   pickedUpAt?: number | null;
@@ -245,11 +247,23 @@ export function actorName(actor: DecisionActor | null | undefined): string {
   return actor?.name || (actor?.kind === "user" ? "You" : "Agent");
 }
 
-/** Where the asking agent runs, seen from this device: "on this machine (Studio Mac)"; null when not known. */
-export function askedOn(d: Pick<Decision, "askedHere" | "askedBy">): string | null {
-  const where = d.askedHere === true ? "on this machine" : d.askedHere === false ? "on another machine" : null;
-  const name = d.askedBy?.deviceName;
+/** "on this machine (Studio Mac)", seen from this device; null when not known. */
+function onMachine(here: boolean | null | undefined, name: string | undefined): string | null {
+  const where = here === true ? "on this machine" : here === false ? "on another machine" : null;
   return where && name ? `${where} (${name})` : where;
+}
+
+/** Where the asking agent runs. */
+export const askedOn = (d: Pick<Decision, "askedHere" | "askedBy">) => onMachine(d.askedHere, d.askedBy?.deviceName);
+
+/** The cancel reason of a skipped question begins with it (the backend and the skill read it). */
+export const SKIPPED = "Skipped";
+
+/** Where the person answered, skipped or canceled it: "Answered on another machine (Office PC)"; null for an agent. */
+export function closedOn(d: Pick<Decision, "state" | "closedHere" | "answeredBy" | "canceledBy" | "cancelReason">): string | null {
+  const by = d.state === "answered" ? d.answeredBy : d.state === "canceled" ? d.canceledBy : null;
+  const where = by?.kind === "user" ? onMachine(d.closedHere, by.deviceName) : null;
+  return where && `${d.state === "answered" ? "Answered" : d.cancelReason?.startsWith(SKIPPED) ? "Skipped" : "Canceled"} ${where}`;
 }
 
 /** Asked by an agent of this device and closed by a person on another one. */

@@ -94,6 +94,20 @@ pub fn who(o: &Obj) -> Result<Value, MethodError> {
     }
 }
 
+/// `actor` with the name of the computer this call runs on, as a decision records it: a person on another
+/// one sees where the agent runs, and where an answer was given. Best effort: a Core without the
+/// operation leaves it out.
+fn with_device_name(ctx: &Ctx, mut actor: Value) -> Value {
+    if actor["deviceId"].is_string() {
+        if let Ok(device) = ctx.op("agentConnections.device", json!({})) {
+            if let Some(name) = device["name"].as_str().filter(|n| !n.is_empty()) {
+                actor["deviceName"] = json!(name);
+            }
+        }
+    }
+    actor
+}
+
 /// A person using the app with their own hands: not an agent, not an agent driving the UI.
 pub fn is_person(actor: &Value) -> bool {
     actor["kind"] == "user" && actor["via"] != "ui"
@@ -448,11 +462,15 @@ SELECT t.number AS number, t.title AS title, t.status AS status,
 fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
     let mut out = rec.clone();
     out["state"] = json!(state_now(rec));
-    // Whether the asker runs on the device that reads this; null when either is not known.
-    out["askedHere"] = match (rec["askedBy"]["deviceId"].as_str(), this_device()) {
-        (Some(asked), Some(here)) => json!(asked == here),
+    // Whether the asker runs, and the one who closed it was, on the device that reads this; null when
+    // either is not known.
+    let here = this_device();
+    let on_this = |actor: &Value| match (actor["deviceId"].as_str(), here.as_deref()) {
+        (Some(device), Some(here)) => json!(device == here),
         _ => Value::Null,
     };
+    out["askedHere"] = on_this(&rec["askedBy"]);
+    out["closedHere"] = on_this(&rec[if rec["state"] == "canceled" { "canceledBy" } else { "answeredBy" }]);
     out["waitsForPickup"] = json!(waits_for_pickup(rec));
     let task = query(ctx, TASK_PLACE_SQL, json!([rec["taskId"]]))?;
     out["task"] =
@@ -493,16 +511,7 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
         },
     };
     let dedupe = text_within(o.get("dedupeKey"), "dedupeKey", DEDUPE_MAX, false)?;
-    let mut asker = who(&o)?;
-    // This computer's name, so a person answering on another one sees where the agent runs.
-    // Best effort: a Core without the operation leaves it out.
-    if asker["deviceId"].is_string() {
-        if let Ok(device) = ctx.op("agentConnections.device", json!({})) {
-            if let Some(name) = device["name"].as_str().filter(|n| !n.is_empty()) {
-                asker["deviceName"] = json!(name);
-            }
-        }
-    }
+    let asker = with_device_name(ctx, who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         if query(ctx, "SELECT id FROM tasks WHERE id=?", json!([task_id]))?.is_empty() {
@@ -784,7 +793,7 @@ pub fn cancel_decision(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "id")?;
     let reason = text_within(o.get("reason"), "reason", REASON_MAX, false)?;
-    let me = who(&o)?;
+    let me = with_device_name(ctx, who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         let mut rec = load(ctx, &id)?;
@@ -1083,9 +1092,9 @@ fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], me: &Value) -> Result<Vec<Re
     Ok(out)
 }
 
-fn answering_person(o: &Obj) -> Result<Value, MethodError> {
+fn answering_person(ctx: &Ctx, o: &Obj) -> Result<Value, MethodError> {
     let me = who(o)?;
-    if is_person(&me) { Ok(me) } else { Err(E::Fail("decision_person_only".into(), None).into()) }
+    if is_person(&me) { Ok(with_device_name(ctx, me)) } else { Err(E::Fail("decision_person_only".into(), None).into()) }
 }
 
 /// `answerDecision {id, revision, answer}`: a person answers. A decision on a decision ticket answered
@@ -1094,7 +1103,7 @@ pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let one = given(&o)?;
-    let me = answering_person(&o)?;
+    let me = answering_person(ctx, &o)?;
     let rid = bound_resource(ctx, &o)?;
     answer_all(ctx, &rid, &[one], &me)?.remove(0)
 }
@@ -1110,7 +1119,7 @@ pub fn answer_decisions(ctx: &Ctx, params: Value) -> R {
     if list.is_empty() || list.len() > LIMIT_MAX as usize || distinct.len() != list.len() {
         return Err(params_invalid());
     }
-    let me = answering_person(&o)?;
+    let me = answering_person(ctx, &o)?;
     let rid = bound_resource(ctx, &o)?;
     let results: Vec<Value> = answer_all(ctx, &rid, &list, &me)?
         .into_iter()

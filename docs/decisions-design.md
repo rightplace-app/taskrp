@@ -315,6 +315,11 @@ computed on every read from `askedBy.deviceId` and the calling device; the name 
 (`askedBy.deviceName`, Core op `agentConnections.device`) and is seen by everyone the board is shared
 with. What was done on another device is taken up as the next section says.
 
+A closed card says the same of the person (owner, 2026-12-23): "Answered on another machine (Office PC)", also for a
+skip and a cancel. `answeredBy.deviceName` / `canceledBy.deviceName` are stored like the asker's, on the computer
+where it was closed, so that one needs Task 0.53.0; `closedHere` is computed on read. An older answer has the
+computer's id only and shows no name.
+
 ### Across devices (owner, 2026-12-21)
 
 The board syncs with no Task page open: Core runs one sync lane per board and writes the other device's
@@ -337,6 +342,11 @@ rows into the local database about 0.2 s after they arrive. Two things then act 
   long as Core keeps a silent agent's connection. A crash in between tells twice, never not at all.
 - **Cheap when idle.** A run with nothing to do makes two or three small reads and no write. The method is a
   `stage:read`: a write would make every open page read the board again on each run.
+- **An agent at work.** All of the above ends in the agent's queue in Core. What takes it out is a wait of the agent
+  (`rprp agent wait`, or the Claude Code hook, which waits only between turns), or its next `rprp` command. An agent in
+  the middle of a long turn that runs no `rprp` command gets the answer when the turn ends, wherever it was given.
+  Measured 2026-12-23 (TASK-747): answered on another computer 18:21:43, in this one's database 18:21:48, passed on
+  18:21:51; the agent wrote code from 18:20:32 on and had the message still unread at 18:24:30.
 - **Limits.** A board that was never opened on a device does not sync to it, so nothing is announced there.
   A question older than 24 hours is not announced.
 

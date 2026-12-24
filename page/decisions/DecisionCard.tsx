@@ -10,7 +10,7 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { ticketKey } from "../feed/feedText";
-import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, errorCode, errorField, type Decision, type DecisionAnswer } from "./decisionsApi";
+import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, closedOn, errorCode, errorField, SKIPPED, type Decision, type DecisionAnswer } from "./decisionsApi";
 import { copyText } from "../compat/copyContext";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 
@@ -52,8 +52,6 @@ const kept = new Map<string, { revision: number; draft: Draft; touched: boolean 
 const keptFor = (d: Decision) => { const k = kept.get(d.id); return k && k.revision === d.revision ? k : null; };
 export const forgetDraft = (id: string) => { kept.delete(id); };
 
-/** The cancel reason of a skipped question (the backend and the skill read it). */
-const SKIPPED = "Skipped";
 
 const MESSAGES: Record<string, string> = {
   decision_changed: "The question changed.",
@@ -193,6 +191,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         : <><span className="comp-task-decision__muted">Canceled{d.cancelReason ? ":" : ""}</span> {d.cancelReason ?? ""}</>
       : <span className="comp-task-decision__muted">Expired</span>;
   const closedBy = d.state === "answered" ? actorName(d.answeredBy) : d.state === "canceled" ? actorName(d.canceledBy) : null;
+  const closedWhere = closedOn(d);
   const closedAt = d.answeredAt ?? d.canceledAt ?? d.expiresAt ?? d.askedAt;
 
   return (
@@ -258,9 +257,11 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       ) : (
         <>
           <div className="comp-task-decision__answer">{closedLine}</div>
-          {d.pickedUpAt && (
-            <div className="comp-task-decision__receipt" title={`Picked up by ${actorName(d.pickedUpBy)}, ${fullTime(d.pickedUpAt)}`}>
-              {d.receipt ? `Receipt ${d.receipt} · ` : ""}Picked up {ago(d.pickedUpAt)}
+          {(closedWhere || d.pickedUpAt) && (
+            <div className="comp-task-decision__receipt">
+              {closedWhere && <span className="comp-task-decision__closed-on">{closedWhere}</span>}
+              {closedWhere && d.pickedUpAt && " · "}
+              {d.pickedUpAt && <span title={`Picked up by ${actorName(d.pickedUpBy)}, ${fullTime(d.pickedUpAt)}`}>{d.receipt ? `Receipt ${d.receipt} · ` : ""}Picked up {ago(d.pickedUpAt)}</span>}
             </div>
           )}
           {d.waitsForPickup && (
