@@ -1,6 +1,7 @@
-// An opened thread: its title, the messages from old to new, and the place to answer. No bar over it (owner, 2026-12-23).
+// An opened thread: its title, the place to answer, and the messages with the newest on top, as an inbox has them (owner,
+// 2026-12-23: a new message must not be somewhere to scroll to). No bar over it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { ArrowLeft, Copy, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, ArrowUp, Copy, MoreHorizontal } from "lucide-react";
 import { Button } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
@@ -15,8 +16,6 @@ import { deliveryText, fullTime, nameOf, pasteText, shortTime, toWhom } from "./
 
 /** More messages than this and the read ones in the middle are one line. */
 const SHOWN = 3;
-/** So long after opening the place in the thread is held while HTML messages find their height. */
-const SETTLE_MS = 2000;
 
 export interface ThreadViewProps {
   ctx: unknown;
@@ -68,15 +67,15 @@ export function ThreadView({ ctx, resourceId, id, item, labels, folder, readOnly
                   <Tags thread={thread} labels={labels} folder={folder} />
                 </div>
               )}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} account={page.account} scroller={scroller} onOpenLink={openLink} onEarlier={page.next ? loadEarlier : undefined} />
-                : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
-                : <ThreadSkeleton />}
               {messages && !readOnly && (
                 <div className="comp-task-messages__message comp-task-messages__message--write">
                   <ActorIcon actor={{ kind: "user", name: ownName(messages), accountId: page.account }} />
                   <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages }} onSent={(threadId) => { refresh(); onSent(threadId); }} />
                 </div>
               )}
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} account={page.account} scroller={scroller} onOpenLink={openLink} onEarlier={page.next ? loadEarlier : undefined} />
+                : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
+                : <ThreadSkeleton />}
             </article>
           </div>
         )}
@@ -87,34 +86,42 @@ export function ThreadView({ ctx, resourceId, id, item, labels, folder, readOnly
 /** The person's own name, from what they wrote; "You" before they did. */
 const ownName = (messages: readonly Message[]) => messages.find((m) => m.own)?.sender.name || "You";
 
+/** The message `id` in the opened thread, and whether some of it is in view. */
+const messageIn = (el: HTMLElement | null, id: string) => [...el?.querySelectorAll<HTMLElement>("[data-message]") ?? []].find((one) => one.dataset.message === id);
+function inView(el: HTMLElement | null, id: string): boolean {
+  const at = messageIn(el, id)?.getBoundingClientRect(), pane = el?.getBoundingClientRect();
+  return !!at && !!pane && at.bottom >= pane.top && at.top <= pane.bottom;
+}
+
 /** Marks what the person sees. What is there when the thread opens is marked at once; what arrives later only when they do
- *  something here, since the page may stand open with nobody in front of it. Each message once: a refused mark is not tried
- *  without end, and one marked unread in another window stays unread. */
+ *  something here with it in view, since the page may stand open with nobody in front of it, or further down. Each message
+ *  once: a refused mark is not tried without end, and one marked unread in another window stays unread. */
 function useMarkShown(thread: ThreadItem | null, messages: Message[] | undefined, scroller: RefObject<HTMLDivElement | null>, onShown: ThreadViewProps["onShown"]) {
   const looked = useRef<{ of: string | null; ids: Set<string> }>({ of: null, ids: new Set() });
   const waiting = useRef<string[]>([]);
   const latest = useRef({ thread, onShown });
   latest.current = { thread, onShown };
-  const mark = useCallback(() => {
+  const mark = useCallback((ids: readonly string[]) => {
     const { thread: shown, onShown: tell } = latest.current;
-    if (!shown || waiting.current.length === 0) return;
-    waiting.current.forEach((id) => looked.current.ids.add(id));
-    tell(shown, waiting.current);
-    waiting.current = [];
+    if (!shown || ids.length === 0) return;
+    ids.forEach((id) => looked.current.ids.add(id));
+    waiting.current = waiting.current.filter((id) => !ids.includes(id));
+    tell(shown, [...ids]);
   }, []);
   useEffect(() => {
     if (!thread || !messages) return;
     const first = looked.current.of !== thread.id;
     if (first) looked.current = { of: thread.id, ids: new Set() };
     waiting.current = messages.filter((m) => !m.own && m.readAt === null && !looked.current.ids.has(m.id)).map((m) => m.id);
-    if (first) mark();
+    if (first) mark(waiting.current);
   }, [thread, messages, mark]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    const seen = () => { if (waiting.current.length > 0) mark(waiting.current.filter((id) => inView(el, id))); };
     const kinds = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
-    kinds.forEach((kind) => el.addEventListener(kind, mark, { passive: true }));
-    return () => kinds.forEach((kind) => el.removeEventListener(kind, mark));
+    kinds.forEach((kind) => el.addEventListener(kind, seen, { passive: true }));
+    return () => kinds.forEach((kind) => el.removeEventListener(kind, seen));
   }, [scroller, mark, thread?.id]);
 }
 
@@ -155,11 +162,6 @@ function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenL
     const count = folded(messages);
     return count > 0 ? new Set(messages.slice(1, 1 + count).map((m) => m.id)) : null;
   });
-  // Where reading starts: the first unread message, else the last. The first of all is under the title anyway.
-  const [start] = useState(() => {
-    const id = messages.find((m) => !m.own && m.readAt === null)?.id ?? messages.at(-1)?.id;
-    return id && id !== messages[0].id ? id : null;
-  });
   const names = useMemo(() => {
     const known = new Map<string, string>();
     for (const message of messages) {
@@ -167,36 +169,46 @@ function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenL
     }
     return known;
   }, [messages]);
-  // The place to read from is held until the HTML messages above have their height, or the person moves.
-  const holding = useRef(start !== null);
-  const hold = useCallback(() => {
-    if (!holding.current || !start) return;
-    const el = scroller.current?.querySelector(`[data-message="${CSS.escape(start)}"]`);
-    if (el && scroller.current) scroller.current.scrollTop += el.getBoundingClientRect().top - scroller.current.getBoundingClientRect().top;
-  }, [scroller, start]);
+  // Who reads further down keeps their place when a message arrives above it, and is told; else it just shows.
+  const newest = messages.at(-1)?.id;
+  const before = useRef(newest);
+  const [above, setAbove] = useState(false);
   useLayoutEffect(() => {
-    hold();
+    const was = before.current, el = scroller.current;
+    before.current = newest;
+    if (!el || !newest || !was || was === newest) return;
+    const at = messageIn(el, newest)?.getBoundingClientRect().top, old = messageIn(el, was)?.getBoundingClientRect().top;
+    if (at === undefined || old === undefined || at >= el.getBoundingClientRect().top) return;
+    el.scrollTop += old - at;
+    setAbove(true);
+  }, [newest, scroller]);
+  useEffect(() => {
     const el = scroller.current;
-    const stop = () => { holding.current = false; };
-    const timer = setTimeout(stop, SETTLE_MS);
-    const kinds = ["wheel", "pointerdown", "keydown"] as const;
-    kinds.forEach((kind) => el?.addEventListener(kind, stop, { passive: true }));
-    return () => { clearTimeout(timer); kinds.forEach((kind) => el?.removeEventListener(kind, stop)); };
-  }, [hold, scroller]);
+    if (!above || !el || !newest) return;
+    const look = () => { if (inView(el, newest)) setAbove(false); };
+    el.addEventListener("scroll", look, { passive: true });
+    return () => el.removeEventListener("scroll", look);
+  }, [above, newest, scroller]);
   const [loading, setLoading] = useState(false);
   const earlier = () => {
     if (!onEarlier || loading) return;
     setLoading(true);
     void onEarlier().catch(() => {}).finally(() => setLoading(false));
   };
+  const shown = useMemo(() => [...messages].reverse(), [messages]);
   return (
     <>
-      {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
-      {messages.map((message, i) => (
+      {above && (
+        <div className="comp-task-messages__arrived">
+          <button type="button" onClick={() => { scroller.current?.scrollTo({ top: 0 }); setAbove(false); }}><ArrowUp size={14} aria-hidden />New message</button>
+        </div>
+      )}
+      {shown.map((message, i) => (
         fold?.has(message.id)
-          ? !fold.has(messages[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} to={toWhom(message, account, names)} scroller={scroller} onOpenLink={onOpenLink} onHeight={hold} />
+          ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
+          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} to={toWhom(message, account, names)} scroller={scroller} onOpenLink={onOpenLink} />
       ))}
+      {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
   );
 }
@@ -209,10 +221,9 @@ interface MessageItemProps {
   to: string;
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
-  onHeight(): void;
 }
 
-function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink, onHeight }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink }: MessageItemProps) {
   return (
     <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80)}>
       <ActorIcon actor={message.sender} />
@@ -223,7 +234,7 @@ function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink
           <span className="comp-task-messages__whom" title={to}>{to}</span>
           <time className="comp-task-messages__sent" dateTime={new Date(message.sentAt).toISOString()} title={fullTime(message.sentAt)}>{shortTime(message.sentAt)}</time>
         </div>
-        <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} onHeight={onHeight} />
+        <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} />
         {message.deliveries.map((delivery) => (
           <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")} />
         ))}
@@ -247,9 +258,9 @@ function DeliveryLine({ ctx, delivery, named, paste }: { ctx: unknown; delivery:
   );
 }
 
-function Body({ message, title, scroller, onOpenLink, onHeight }: Pick<MessageItemProps, "message" | "title" | "scroller" | "onOpenLink" | "onHeight">) {
+function Body({ message, title, scroller, onOpenLink }: Pick<MessageItemProps, "message" | "title" | "scroller" | "onOpenLink">) {
   const html = useMemo(() => (message.format === "markdown" ? renderCommentMarkdown(message.body) : ""), [message]);
-  if (message.format === "html") return <MessageHtmlFrame html={message.body} title={title} scroller={scroller} onOpenLink={onOpenLink} onHeight={onHeight} />;
+  if (message.format === "html") return <MessageHtmlFrame html={message.body} title={title} scroller={scroller} onOpenLink={onOpenLink} />;
   // A format this version does not know is shown as the text it is.
   if (message.format !== "markdown") return <pre className="comp-task-messages__plain">{message.body}</pre>;
   return (

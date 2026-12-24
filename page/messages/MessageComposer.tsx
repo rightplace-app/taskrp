@@ -1,4 +1,4 @@
-// Writing: an answer at the end of a thread, or a new message. What is typed is kept on this computer until it is sent.
+// Writing: an answer over the messages of a thread, one line until the person writes there, or a new message. What is typed is kept on this computer until it is sent.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import { Button } from "@rightplace/ui";
@@ -59,6 +59,8 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   const contacts = useContacts(ctx, resourceId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Once open it stays so until it is sent: closing under a click further down would move what is clicked.
+  const [open, setOpen] = useState(!thread);
   const known = useCallback((party: Party) => contacts.agents.find((agent) => sameAgent(agent, party)), [contacts.agents]);
   // An agent of an old message is written to under the connection it has now.
   const usual = useMemo(() => (thread ? answeredAgents(thread.messages).flatMap((party) => known(party) ?? (party.agent?.connectionId ? party : [])) : []), [thread, known]);
@@ -78,6 +80,7 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
       // The same words again are a new message.
       key.current = null;
       clear();
+      setOpen(!thread);
       onSent(sent.threadId);
     } catch (cause) {
       setError(refusal(cause, "The message could not be sent. Your text is kept."));
@@ -92,21 +95,24 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   const reach = agents.length === 1 ? known(agents[0])?.reach : undefined;
   const shared = contacts.people.length > 0 || (ctx as { resource?: { shared?: boolean } }).resource?.shared === true;
   const note = [reach === undefined ? null : reach === "none" ? "Not connected: it gets this when its conversation is opened again" : REACH[String(reach)], shared ? "Everyone on this board can read this" : null].filter(Boolean).join(" · ");
+  const whole = open || draft.body !== "" || draft.to !== null;
   return (
-    <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}`} onKeyDown={onKey}>
-      <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} autoFocus={!thread} />
+    <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}>
+      {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} autoFocus={!thread} />}
       {!thread && (
         <input className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, title: event.target.value })} />
       )}
-      <TextareaAutosize className="comp-task-messages__write" minRows={thread ? 2 : 8} maxRows={24} value={draft.body} placeholder={thread ? "Reply" : "Message"} aria-label={thread ? "Reply" : "Message"}
+      <TextareaAutosize className="comp-task-messages__write" minRows={!thread ? 8 : whole ? 2 : 1} maxRows={24} value={draft.body} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].name}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
         autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, body: event.target.value })} />
       {error && <div className="comp-task-messages__error" role="alert">{error}</div>}
-      <div className="comp-task-messages__send">
-        <span className="comp-task-messages__note">{note}</span>
-        {onClose && <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}
-        <Button size="sm" onClick={() => void send()} disabled={!ready || sending} title="⌘ Enter">Send</Button>
-      </div>
+      {whole && (
+        <div className="comp-task-messages__send">
+          <span className="comp-task-messages__note">{note}</span>
+          {onClose && <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}
+          <Button size="sm" onClick={() => void send()} disabled={!ready || sending} title="⌘ Enter">Send</Button>
+        </div>
+      )}
     </div>
   );
 }

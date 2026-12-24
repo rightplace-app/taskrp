@@ -164,6 +164,10 @@ it("lists who wrote what and marks the messages of a thread read when it is open
 
 it("answers in the thread, to the agent that wrote, and shows how far the answer got", async () => {
   await click(rows()[0]);
+  // One line until the person writes there.
+  expect([(field("Reply") as HTMLTextAreaElement).placeholder, chips(), button("Send")]).toEqual(["Reply to Release work", [], undefined]);
+  await act(async () => { field("Reply").focus(); });
+  await settle();
   expect(chips()).toEqual(["Release work"]);
   expect(host.querySelector(".comp-task-messages__note")!.textContent).toBe("Listening now · Everyone on this board can read this");
   expect(button("Send")!.disabled).toBe(true);
@@ -179,6 +183,8 @@ it("answers in the thread, to the agent that wrote, and shows how far the answer
   expect([rows()[0].textContent!.includes("First line of C"), rows()[0].querySelector(".comp-task-messages__answers")!.textContent, rows()[1].querySelector(".comp-task-messages__answers")]).toEqual([true, "1", null]);
   expect(rows()[0].textContent).toContain("Waiting");
   // Still to the same agent under one's own message; without a chip only the people get it.
+  expect(chips()).toEqual([]);
+  await act(async () => { field("Reply").blur(); field("Reply").focus(); });
   expect(chips()).toEqual(["Release work"]);
   await click(host.querySelector('[aria-label="Remove Release work"]')!);
   await type("Reply", "Note");
@@ -274,6 +280,62 @@ it("the thread the page opens with is marked read without a click, once also whe
   expect([markMessages.mock.calls.length, unread()]).toEqual([1, 3]);
   expect(host.querySelector('.comp-task-messages__list [role="alert"]')!.textContent).toBe("The change could not be saved.");
   markMessages.mockImplementation(markOn);
+});
+
+it("the opened thread has the newest message on top, the older ones under it, and the place to answer first", async () => {
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 }), own("T2"), message("T3")] }];
+  await again();
+  await click(rows()[0]);
+  const parts = () => [...host.querySelectorAll<HTMLElement>(".comp-task-messages__message")].map((el) => el.dataset.message ?? "write");
+  expect(parts()).toEqual(["write", "T3", "T2", "T1"]);
+  edit(["T1"], (t) => ({ ...t, messages: [...t.messages, message("T4", { sentAt: START + 1000 })] }));
+  await again();
+  expect(parts()).toEqual(["write", "T4", "T3", "T2", "T1"]);
+});
+
+it("a message that arrives above what the person reads keeps their place, says so, and is unread until it is seen", async () => {
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 }), message("T2", { readAt: 1 })] }];
+  await again();
+  await click(rows()[0]);
+  const scroller = host.querySelector<HTMLElement>(".comp-task-messages__scroll")!;
+  // Every message is 600 high, under a head of 100, in a pane of 500.
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const at = [...scroller.querySelectorAll("[data-message]")].indexOf(this);
+    const top = at < 0 ? 0 : 100 + at * 600 - scroller.scrollTop;
+    return { top, bottom: top + (at < 0 ? 500 : 600) } as DOMRect;
+  });
+  scroller.scrollTo = (({ top }: { top: number }) => { scroller.scrollTop = top; }) as never;
+  const move = async () => { await act(async () => { scroller.dispatchEvent(new Event("pointermove")); }); await settle(); };
+  try {
+    scroller.scrollTop = 900;
+    markMessages.mockClear();
+    edit(["T1"], (t) => ({ ...t, messages: [...t.messages, message("T3", { sentAt: START + 1000 })] }));
+    await again();
+    expect(scroller.scrollTop).toBe(1500);
+    await move();
+    expect(markMessages).not.toHaveBeenCalled();
+    await click(button("New message")!);
+    expect([scroller.scrollTop, button("New message")]).toEqual([0, undefined]);
+    await move();
+    expect(markMessages.mock.calls).toEqual([[{ messageIds: ["T3"], read: true }]]);
+    // At the top the next one just shows.
+    edit(["T1"], (t) => ({ ...t, messages: [...t.messages, message("T4", { sentAt: START + 2000 })] }));
+    await again();
+    expect([scroller.scrollTop, button("New message")]).toEqual([0, undefined]);
+  } finally { rect.mockRestore(); }
+});
+
+it("the opened thread is read again when a read of it failed", async () => {
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 })] }];
+  await again();
+  await click(rows()[0]);
+  getMessageThread.mockRejectedValueOnce(new Error("busy"));
+  edit(["T1"], (t) => ({ ...t, messages: [...t.messages, message("T2")] }));
+  await again();
+  expect(host.querySelector('[data-message="T2"]')).toBeNull();
+  // Nothing new is in the thread: its row is the same as before.
+  await again();
+  expect(host.querySelector('[data-message="T2"]')).not.toBeNull();
 });
 
 it("a link opens its thread", async () => {

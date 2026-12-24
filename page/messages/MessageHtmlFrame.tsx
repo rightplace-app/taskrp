@@ -1,7 +1,7 @@
 // An HTML message in its frame (messageHtml.ts). The frame is Core's HTML preview page, the only one the
 // Applet's own frame may open; it asks for its document once. A page in an opaque frame cannot learn
 // the height of another: the document says it, by the few lines of ours in it.
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { FRAME, isWebAddress, MOST_PX, reportDocument, themeOf, themeVariables } from "./messageHtml";
 
 const PREVIEW = "/_rp-html-preview.html";
@@ -14,17 +14,21 @@ export interface MessageHtmlFrameProps {
   /** The thread around it, which scrolls to a place inside the document. */
   scroller: RefObject<HTMLElement | null>;
   onOpenLink(url: string): void;
-  onHeight(): void;
 }
 
-export function MessageHtmlFrame({ html, title, scroller, onOpenLink, onHeight }: MessageHtmlFrameProps) {
+export function MessageHtmlFrame({ html, title, scroller, onOpenLink }: MessageHtmlFrameProps) {
   const [height, setHeight] = useState(FIRST_PX);
   const frame = useRef<HTMLIFrameElement>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
-  const told = useRef(onHeight);
-  told.current = onHeight;
-  useEffect(() => { told.current(); }, [height]);
+  // One that finds its height above what the person reads does not push it away.
+  const before = useRef(height);
+  useLayoutEffect(() => {
+    const more = height - before.current;
+    before.current = height;
+    if (more === 0 || !frame.current || !scroller.current) return;
+    if (frame.current.getBoundingClientRect().bottom - more < scroller.current.getBoundingClientRect().top) scroller.current.scrollTop += more;
+  }, [height, scroller]);
   useEffect(() => {
     let paper = true;
     const post = (message: unknown) => frame.current?.contentWindow?.postMessage(message, "*");

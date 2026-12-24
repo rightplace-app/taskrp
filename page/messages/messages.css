@@ -61,7 +61,8 @@
 .comp-task-messages__hint { margin: auto; padding: 24px; }
 
 /* The opened thread: one column of messages that scrolls with its head and the place to answer. */
-.comp-task-messages__scroll { flex: 1; min-height: 0; overflow: auto; }
+/* The place of who reads further down is kept by ThreadView: WebKit does not do it, and Chromium would do it once more. */
+.comp-task-messages__scroll { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; }
 .comp-task-messages__thread, .comp-task-messages__new { width: 100%; max-width: 808px; padding: 20px 24px 40px; }
 .comp-task-messages__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
 .comp-task-messages__heading { font-size: 1.5em; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
@@ -70,12 +71,14 @@
 .comp-task-messages__tags { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted-foreground); }
 .comp-task-messages__tag { display: inline-flex; align-items: center; gap: 6px; }
 .comp-task-messages__label { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
-/* One thread: a line runs from avatar to avatar, down to the place to answer. */
+/* One thread: a line runs from the place to answer down from avatar to avatar, the newest first. */
 .comp-task-messages__message { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 0 0 26px; }
 .comp-task-messages__message > .comp-task-messages__avatar { width: 28px; height: 28px; }
 .comp-task-messages__message > .comp-task-messages__avatar--app svg { width: 24px; height: 24px; }
 .comp-task-messages__message:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: 6px; left: 13px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 13%, transparent); }
-.comp-task-messages__message--write { padding-bottom: 0; }
+/* A message came while the person reads further down. */
+.comp-task-messages__arrived { position: sticky; z-index: 5; top: 12px; display: flex; justify-content: center; height: 0; }
+.comp-task-messages__arrived button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 14px; background: var(--primary); color: var(--primary-foreground); box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
 .comp-task-messages__meta { display: flex; align-items: center; gap: 0 8px; min-height: 28px; color: var(--muted-foreground); white-space: nowrap; }
 .comp-task-messages__sender { color: var(--foreground); font-weight: 600; }
 .comp-task-messages__whom { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

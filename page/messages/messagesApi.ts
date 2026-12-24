@@ -213,16 +213,19 @@ interface ThreadPage { thread: ThreadItem | null; messages: Message[]; next: Cur
 export interface ThreadState { page: ThreadPage | null; error: unknown; loadEarlier(): Promise<void>; refresh(): void }
 
 /** The opened thread. A message is never changed, so what was read stays; `version` says when there is something new
- *  (from its row in the list), and without one every change of the board reads it again. */
+ *  (from its row in the list), and without one every change of the board reads it again. So does every change after a read
+ *  that failed: the row's version came once, and what it told of would never show. */
 export function useThread(ctx: unknown, resourceId: string | null | undefined, id: string | null, version: string | null): ThreadState {
   const [state, setState] = useState<{ of: string; page: ThreadPage | null; error: unknown } | null>(null);
   const live = useRef<string | null>(null);
   live.current = id;
+  const failed = useRef(false);
   const refresh = useMemo(() => oneAtATime(async () => {
     if (!id) return;
     try {
       const read = await call<ThreadPage>(ctx, "getMessageThread", { id });
       if (live.current !== id) return;
+      failed.current = false;
       setState((before) => {
         // Earlier messages the person asked for stay above the newest ones.
         const known = new Set(read.messages.map((m) => m.id));
@@ -231,11 +234,13 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
         return { of: id, page, error: null };
       });
     } catch (error) {
-      if (live.current === id) setState((before) => ({ of: id, page: before?.of === id ? before.page : null, error }));
+      if (live.current !== id) return;
+      failed.current = true;
+      setState((before) => ({ of: id, page: before?.of === id ? before.page : null, error }));
     }
   }), [ctx, resourceId, id]);
   useEffect(() => { void refresh(); }, [refresh, version]);
-  useBoardChanges(ctx, () => { if (version === null) void refresh(); });
+  useBoardChanges(ctx, () => { if (version === null || failed.current) void refresh(); });
   const shown = state?.of === id ? state : null;
   const next = shown?.page?.next ?? null;
   const loadEarlier = useCallback(async () => {
