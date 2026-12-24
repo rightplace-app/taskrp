@@ -264,9 +264,13 @@ by `ids`, never by name; a second pickup is empty; the 512 KiB rest keeps waitin
 message brings an archived thread back, not a filed one; a Viewer's marks go to the device; carrying reports over twice changes nothing;
 deleting a label and a board leaves no rows. **Page tests:** collapsing, composer (draft, key, failed send keeps the text), To defaults.
 
-**Seen in the app before it counts as done:** an agent sends, the person replies, an idle Claude Code answers in the thread with nobody
-touching its chat; the same with the agent busy; a reply given on a second computer; a new message to an agent; a closed conversation
-that is opened later; folder, label, archive and read marks on two computers; the old reports are there.
+**Seen in the app** (라코인, Dev mode, 2026-12-23): 33 old reports as threads, unread numbers, a thread and an HTML message, a new folder,
+filing, label, archive and its return, search, the notification and its end, refusal of agent to agent, a repeated send. In a browser under
+Core's frame policy: hostile HTML ran nothing and requested nothing, while the same HTML without our policy ran three ways.
+
+**Still to be seen:** a person's answer that an idle Claude Code gets and answers in the thread; the same with the agent busy; a reply given
+on a second computer; a new message to an agent; a closed conversation that is opened later; read marks and folders on two computers. An
+agent that drives the page counts as an agent, so the first ones need the person.
 
 ## 10. Later
 - Rules: "messages of this agent go to this folder" (owner: later).
