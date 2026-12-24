@@ -1,6 +1,6 @@
 //! Messages (docs/messages-design.md): threads between agents and people, read like email. A message is one row
-//! of the synced `messages` table (migration 013), written once and never changed. Whom it waits for is in
-//! `pickup.rs`; what belongs to one person (read, folders, archive) in `mailbox.rs`.
+//! of the synced `messages` table (migration 013). A person may change their own until an agent has picked it up
+//! (`edit_message`). Whom it waits for is in `pickup.rs`; what belongs to one person (read, folders, archive) in `mailbox.rs`.
 use super::*;
 use mailbox::Mailbox;
 use message_text::{excerpt, plain_text, preview};
@@ -141,10 +141,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         let message = format!("The title has {length} characters; at most {TITLE_MAX}. Move the rest into the body.");
         return Err(refuse("message_title_too_long", message, json!({ "length": length, "max": TITLE_MAX })));
     }
-    if body.len() > BODY_MAX {
-        let message = format!("The body has {} KiB; at most {} KiB. Shorten it, or make embedded pictures smaller.", body.len().div_ceil(1024), BODY_MAX / 1024);
-        return Err(refuse("message_too_large", message, json!({ "bytes": body.len(), "maxBytes": BODY_MAX })));
-    }
+    fits(&body)?;
     let key = opt_str(&o, "dedupeKey")?.map(|k| trim(&k).to_owned()).filter(|k| !k.is_empty());
     if key.as_ref().is_some_and(|k| k.chars().count() > KEY_MAX) {
         return Err(params_invalid());
@@ -200,6 +197,53 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         sent["next"] = json!(pickup::next_step(ctx, &rid, &sender));
     }
     Ok(sent)
+}
+
+fn fits(body: &str) -> Result<(), MethodError> {
+    if body.len() <= BODY_MAX {
+        return Ok(());
+    }
+    let message = format!("The body has {} KiB; at most {} KiB. Shorten it, or make embedded pictures smaller.", body.len().div_ceil(1024), BODY_MAX / 1024);
+    Err(refuse("message_too_large", message, json!({ "bytes": body.len(), "maxBytes": BODY_MAX })))
+}
+
+/// `editMessage {id, body}` → the message: a person changes what they wrote while no agent has picked it up (owner,
+/// 2026-12-23). What an agent picks up is the text as it is then; what it was told is taken back and told again.
+pub fn edit_message(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let body = req_str(&o, "body")?;
+    if trim(&body).is_empty() {
+        return Err(refuse("message_empty", "A message needs a body.".into(), json!({ "field": "body" })));
+    }
+    fits(&body)?;
+    let who = decisions::who(&o)?;
+    if !decisions::is_person(&who) {
+        return Err(refuse("message_person_only", "Only a person changes a message they sent. Send another one.".into(), Value::Null));
+    }
+    let author = Mailbox::of(&who).author;
+    let rid = bound_resource(ctx, &o)?;
+    let (rec, waiting) = db::locked(ctx, &rid, |entry| {
+        let rows = query(ctx, "SELECT record, body, (SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id) AS subject FROM messages m WHERE id=? AND author=?", json!([id, author]))?;
+        let Some(row) = rows.first() else { return fail_with("message_not_found", json!({ "id": id })) };
+        let mut rec = parsed(row, "record");
+        let deliveries = pickup::deliveries(ctx, &[&rec["id"]])?.remove(&id).unwrap_or_default();
+        if deliveries.is_empty() || deliveries.iter().any(|d| !d["pickedUpAt"].is_null()) {
+            return Err(E::Method(refuse("message_picked_up", "It was picked up already, so it stays as it is. Send another message.".into(), json!({ "id": id }))));
+        }
+        if row["body"] == body.as_str() {
+            return Ok((rec, None));
+        }
+        rec["preview"] = json!(preview(rec["format"].as_str().unwrap_or(FORMATS[0]), &body));
+        rec["editedAt"] = json!(now());
+        db::commit_with(ctx, entry, vec![stmt("UPDATE messages SET record=?, body=? WHERE id=?", json!([rec.to_string(), body, id]))], None)?;
+        Ok((rec, Some((deliveries, to_js_string(&row["subject"])))))
+    })?;
+    if let Some((deliveries, subject)) = waiting {
+        pickup::tell_again(ctx, &rec, &subject, &body, &deliveries);
+    }
+    Ok(answer(rec, false))
 }
 
 /// What `sendMessage` answers with.
@@ -466,6 +510,8 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         others: i64,
         /// The person wrote last.
         answered: bool,
+        /// When a message in it was changed last: it has the same messages, and what shows them reads them again.
+        edited: Option<i64>,
     }
     let ids = json!([json!(rows.iter().map(|r| &r["thread_id"]).collect::<Vec<_>>()).to_string()]);
     let mut threads: HashMap<String, Thread> = HashMap::new();
@@ -477,6 +523,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         }
         thread.answered = row["author"] == box_.author.as_str();
         thread.others += i64::from(!thread.answered);
+        thread.edited = thread.edited.max(rec["editedAt"].as_i64());
         *(if thread.answered { &mut thread.mine } else { &mut thread.theirs }) = rec;
     }
     let mut labels: HashMap<String, Vec<Value>> = HashMap::new();
@@ -493,7 +540,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
             let got = deliveries.get(thread.mine["id"].as_str().unwrap_or_default());
             let last = if thread.theirs.is_null() || (own && !thread.mine.is_null()) { &thread.mine } else { &thread.theirs };
             json!({
-                "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(),
+                "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(), "edited": thread.edited,
                 "delivery": got.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
                 "last": {"id": last["id"], "preview": last["preview"], "format": last["format"], "sender": last["sender"], "writer": last["writer"], "to": last["to"], "sentAt": last["sentAt"]},
             })

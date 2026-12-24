@@ -2,6 +2,7 @@
 // Applet's own frame may open; it asks for its document once. A page in an opaque frame cannot learn
 // the height of another: the document says it, by the few lines of ours in it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { growTo } from "../lib/smoothMoves";
 import { FRAME, isWebAddress, MOST_PX, reportDocument, themeOf, themeVariables } from "./messageHtml";
 
 const PREVIEW = "/_rp-html-preview.html";
@@ -14,9 +15,11 @@ export interface MessageHtmlFrameProps {
   /** The thread around it, which scrolls to a place inside the document. */
   scroller: RefObject<HTMLElement | null>;
   onOpenLink(url: string): void;
+  /** It arrived in front of the person: it grows to its height instead of jumping there. */
+  smooth: boolean;
 }
 
-export function MessageHtmlFrame({ html, title, scroller, onOpenLink }: MessageHtmlFrameProps) {
+export function MessageHtmlFrame({ html, title, scroller, onOpenLink, smooth }: MessageHtmlFrameProps) {
   const [height, setHeight] = useState(FIRST_PX);
   const frame = useRef<HTMLIFrameElement>(null);
   const openLink = useRef(onOpenLink);
@@ -28,7 +31,8 @@ export function MessageHtmlFrame({ html, title, scroller, onOpenLink }: MessageH
     before.current = height;
     if (more === 0 || !frame.current || !scroller.current) return;
     if (frame.current.getBoundingClientRect().bottom - more < scroller.current.getBoundingClientRect().top) scroller.current.scrollTop += more;
-  }, [height, scroller]);
+    else if (smooth) growTo(frame.current, height - more, height);
+  }, [height, scroller, smooth]);
   useEffect(() => {
     let paper = true;
     const post = (message: unknown) => frame.current?.contentWindow?.postMessage(message, "*");

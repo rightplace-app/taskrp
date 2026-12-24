@@ -1,17 +1,19 @@
 // An opened thread: its title, the place to answer, and the messages with the newest on top, as an inbox has them (owner,
 // 2026-12-23: a new message must not be somewhere to scroll to). No bar over it.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import TextareaAutosize from "react-textarea-autosize";
 import { ArrowLeft, ArrowUp, Copy, MoreHorizontal } from "lucide-react";
 import { Button } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import { useSmoothMoves } from "../lib/smoothMoves";
 import { ActorIcon } from "./ActorIcon";
 import { MessageComposer } from "./MessageComposer";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { isWebAddress } from "./messageHtml";
-import { partyKey, useThread, type Delivery, type Message, type Party, type ThreadItem } from "./messagesApi";
+import { isOpen, partyKey, refusal, useThread, type Delivery, type Message, type Party, type ThreadItem } from "./messagesApi";
 import { deliveryText, fullTime, nameOf, pasteText, shortTime, toWhom } from "./messageText";
 
 /** More messages than this and the read ones in the middle are one line. */
@@ -38,8 +40,8 @@ export interface ThreadViewProps {
 }
 
 export function ThreadView({ ctx, resourceId, id, item, labels, folder, readOnly, hint, onShown, onMenu, onSent, onBack }: ThreadViewProps) {
-  const version = item ? JSON.stringify([item.count, item.delivery, item.last.id]) : null;
-  const { page, error, loadEarlier, refresh } = useThread(ctx, resourceId, id, version);
+  const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited]) : null;
+  const { page, error, loadEarlier, send, change } = useThread(ctx, resourceId, id, version);
   const thread = item ?? page?.thread ?? null;
   const messages = page?.messages;
   const scroller = useRef<HTMLDivElement>(null);
@@ -70,10 +72,10 @@ export function ThreadView({ ctx, resourceId, id, item, labels, folder, readOnly
               {messages && !readOnly && (
                 <div className="comp-task-messages__message comp-task-messages__message--write">
                   <ActorIcon actor={{ kind: "user", name: ownName(messages), accountId: page.account }} />
-                  <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages }} onSent={(threadId) => { refresh(); onSent(threadId); }} />
+                  <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages, send }} onSent={onSent} />
                 </div>
               )}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} account={page.account} scroller={scroller} onOpenLink={openLink} onEarlier={page.next ? loadEarlier : undefined} />
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
             </article>
@@ -145,6 +147,8 @@ interface MessagesProps {
   account: string | undefined;
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
+  /** Changes one of the person's messages. */
+  onChange?: (id: string, body: string) => Promise<void>;
   onEarlier?: () => Promise<void>;
 }
 
@@ -156,7 +160,7 @@ export function folded(messages: readonly Pick<Message, "own" | "readAt">[]): nu
   return Math.max(0, end - 1) >= 2 ? end - 1 : 0;
 }
 
-function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenLink, onEarlier }: MessagesProps) {
+function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenLink, onChange, onEarlier }: MessagesProps) {
   // Decided when the thread opens: what is read while it is open does not fold under the person's eyes.
   const [fold, setFold] = useState(() => {
     const count = folded(messages);
@@ -169,19 +173,25 @@ function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenL
     }
     return known;
   }, [messages]);
-  // Who reads further down keeps their place when a message arrives above it, and is told; else it just shows.
+  const shown = useMemo(() => [...messages].reverse(), [messages]);
+  // Who reads further down keeps their place when a message arrives above it, and is told; else it slides in.
   const newest = messages.at(-1)?.id;
   const before = useRef(newest);
   const [above, setAbove] = useState(false);
+  const slide = useSmoothMoves(scroller, "[data-message]");
   useLayoutEffect(() => {
     const was = before.current, el = scroller.current;
     before.current = newest;
-    if (!el || !newest || !was || was === newest) return;
-    const at = messageIn(el, newest)?.getBoundingClientRect().top, old = messageIn(el, was)?.getBoundingClientRect().top;
-    if (at === undefined || old === undefined || at >= el.getBoundingClientRect().top) return;
-    el.scrollTop += old - at;
-    setAbove(true);
-  }, [newest, scroller]);
+    const at = newest && was !== newest ? messageIn(el, newest) : undefined, old = was ? messageIn(el, was) : undefined;
+    const over = !!el && !!at && !!old && at.getBoundingClientRect().top < el.getBoundingClientRect().top;
+    if (over) {
+      el.scrollTop += old.offsetTop - at.offsetTop;
+      setAbove(true);
+    }
+    slide(!over);
+  }, [shown, fold, newest, scroller, slide]);
+  // What came while the thread was open finds its height smoothly too.
+  const [first] = useState(() => new Set(messages.map((m) => m.id)));
   useEffect(() => {
     const el = scroller.current;
     if (!above || !el || !newest) return;
@@ -195,7 +205,6 @@ function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenL
     setLoading(true);
     void onEarlier().catch(() => {}).finally(() => setLoading(false));
   };
-  const shown = useMemo(() => [...messages].reverse(), [messages]);
   return (
     <>
       {above && (
@@ -206,7 +215,7 @@ function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenL
       {shown.map((message, i) => (
         fold?.has(message.id)
           ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} to={toWhom(message, account, names)} scroller={scroller} onOpenLink={onOpenLink} />
+          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} to={toWhom(message, account, names)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} smooth={!first.has(message.id)} />
       ))}
       {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
@@ -221,9 +230,21 @@ interface MessageItemProps {
   to: string;
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
+  /** While it can still be changed. */
+  onChange?: (id: string, body: string) => Promise<void>;
+  smooth: boolean;
 }
 
-function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink, onChange, smooth }: MessageItemProps) {
+  /** The text that is changed, and why it was not stored. */
+  const [editing, setEditing] = useState<{ body: string; error?: string } | null>(null);
+  const save = async () => {
+    const body = editing?.body.trim();
+    if (!body || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
+    setEditing(null);
+    if (body === message.body) return;
+    await onChange(message.id, body).catch((cause) => setEditing({ body, error: refusal(cause, "The change could not be saved. Your text is kept.") }));
+  };
   return (
     <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80)}>
       <ActorIcon actor={message.sender} />
@@ -232,35 +253,64 @@ function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink
           <span className="comp-task-messages__sender">{message.own ? "You" : nameOf(message.sender)}</span>
           {message.writer && <span>written by {message.writer.name}</span>}
           <span className="comp-task-messages__whom" title={to}>{to}</span>
+          {message.editedAt && <span>edited</span>}
           <time className="comp-task-messages__sent" dateTime={new Date(message.sentAt).toISOString()} title={fullTime(message.sentAt)}>{shortTime(message.sentAt)}</time>
         </div>
-        <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} />
-        {message.deliveries.map((delivery) => (
-          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")} />
+        {editing ? <Editor {...editing} onChange={(body) => setEditing({ body })} onSave={() => void save()} onCancel={() => setEditing(null)} />
+          : <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
+        {message.deliveries.map((delivery, i) => (
+          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
+            onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body }) : undefined} />
         ))}
       </div>
     </div>
   );
 }
 
-function DeliveryLine({ ctx, delivery, named, paste }: { ctx: unknown; delivery: Delivery; named: boolean; paste(): string }) {
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const waiting = delivery.pickedUpAt === null;
-  const copy = () => { void copyText(ctx, paste()).then(() => setCopied("yes"), () => setCopied("no")); };
+interface EditorProps { body: string; error?: string; onChange(body: string): void; onSave(): void; onCancel(): void }
+
+/** A message of the person's that nobody has picked up, being changed. */
+function Editor({ body, error, onChange, onSave, onCancel }: EditorProps) {
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") { event.preventDefault(); onCancel(); }
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSave(); }
+  };
   return (
-    <div className={`comp-task-messages__delivery${waiting ? " comp-task-messages__delivery--waiting" : ""}`} title={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>
-      <span>{deliveryText(delivery, named)}</span>
-      {/* The person takes it to an agent RightPlace cannot reach. It still waits until it is picked up. */}
-      {waiting && delivery.reach === "none" && (
-        <button type="button" className="comp-task-messages__copy" onClick={copy}><Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy message"}</button>
-      )}
+    <div className="comp-task-messages__composer comp-task-messages__composer--edit" onKeyDown={onKey}>
+      <TextareaAutosize className="comp-task-messages__write" minRows={2} maxRows={24} autoFocus value={body} aria-label="Message text"
+        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => onChange(event.target.value)}
+        onFocus={(event) => event.target.setSelectionRange(event.target.value.length, event.target.value.length)} />
+      {error && <div className="comp-task-messages__error" role="alert">{error}</div>}
+      <div className="comp-task-messages__send">
+        <span className="comp-task-messages__note" />
+        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" onClick={onSave} disabled={body.trim() === ""} title="⌘ Enter">Save</Button>
+      </div>
     </div>
   );
 }
 
-function Body({ message, title, scroller, onOpenLink }: Pick<MessageItemProps, "message" | "title" | "scroller" | "onOpenLink">) {
+interface DeliveryLineProps { ctx: unknown; delivery: Delivery; sending?: boolean; named: boolean; paste(): string; onEdit?: () => void }
+
+function DeliveryLine({ ctx, delivery, sending, named, paste, onEdit }: DeliveryLineProps) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const waiting = delivery.pickedUpAt === null && !sending;
+  const copy = () => { void copyText(ctx, paste()).then(() => setCopied("yes"), () => setCopied("no")); };
+  return (
+    <div className={`comp-task-messages__delivery${waiting ? " comp-task-messages__delivery--waiting" : ""}`} title={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>
+      <span>{sending ? "Sending…" : deliveryText(delivery, named)}</span>
+      {/* The person takes it to an agent RightPlace cannot reach. It still waits until it is picked up. */}
+      {waiting && delivery.reach === "none" && (
+        <button type="button" className="comp-task-messages__copy" onClick={copy}><Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy message"}</button>
+      )}
+      {onEdit && <button type="button" className="comp-task-messages__edit" onClick={onEdit}>Edit</button>}
+    </div>
+  );
+}
+
+function Body({ message, title, scroller, onOpenLink, smooth }: Pick<MessageItemProps, "message" | "title" | "scroller" | "onOpenLink" | "smooth">) {
   const html = useMemo(() => (message.format === "markdown" ? renderCommentMarkdown(message.body) : ""), [message]);
-  if (message.format === "html") return <MessageHtmlFrame html={message.body} title={title} scroller={scroller} onOpenLink={onOpenLink} />;
+  if (message.format === "html") return <MessageHtmlFrame html={message.body} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />;
   // A format this version does not know is shown as the text it is.
   if (message.format !== "markdown") return <pre className="comp-task-messages__plain">{message.body}</pre>;
   return (

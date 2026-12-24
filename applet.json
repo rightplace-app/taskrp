@@ -4138,6 +4138,43 @@
       ]
     },
     {
+      "name": "@rightplace/task.editMessage",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "A person changes the text of a message they sent, while no agent has picked it up. Agents cannot: send another message.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The whole new text. At most 256 KiB."
+          }
+        },
+        "required": [
+          "id",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "description": "The message without its body, with editedAt (ms)."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.pickUpMessages",
       "category": "messages",
       "permission": "stage:write",

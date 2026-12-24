@@ -85,7 +85,15 @@ a page's drag ends at its own edge.
   scroll to). First comes the place to answer, then the newest message. Older pages are read at the end.
 - It reads as one conversation: a line runs from the person's own avatar beside the place to answer down from avatar to avatar.
 - With more than three, the read ones between the newest and the first are one line, "5 earlier messages".
-- A message that arrives shows at once. Who reads further down keeps their place and gets a **New message** button.
+- A message that arrives shows at once and slides in: it fades in, and what stood there slides down (0.28 s; not with reduced
+  motion). The rows of the list move the same way. Who reads further down keeps their place, nothing moves, and they get a
+  **New message** button.
+- **An answer shows the moment it is sent** ("Sending…"), and the field is free again. Storing it can take seconds while agents
+  work on the board. A refused one goes back into the field.
+- **A message no agent has picked up can be changed** (owner, 2026-12-23): **Edit** beside `Waiting`, in its place in the thread.
+  `editMessage {id, body}`: only the person who wrote it, and refused (`message_picked_up`) once one agent has it, or when it went to
+  people only, who may have read it. What the agent was told is taken back and told again; what it picks up is the text as it is then.
+  An agent of another computer was told by that one: it may have seen the old text, and picks up the new one.
 - Each message: icon, writer, "to …", time, text. HTML is shown as today, in its frame. The frame's own script now also reports its
   height, so that the thread scrolls as one (section 7).
 - Under a message to an agent, one line: `Waiting · Invoice import gets it at its next step`, `Waiting · not connected` with

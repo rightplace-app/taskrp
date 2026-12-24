@@ -8,7 +8,7 @@ mod reactions;
 use reactions::react_comment;
 mod messages;
 mod message_text;
-use messages::{get_message_thread, list_message_contacts, list_message_threads, send_message};
+use messages::{edit_message, get_message_thread, list_message_contacts, list_message_threads, send_message};
 mod mailbox;
 use mailbox::{delete_message_folder, delete_messages, label_messages, mark_messages, move_messages, save_message_folder};
 mod pickup;
@@ -83,6 +83,7 @@ checked! {
     checked_edit_decision = edit_decision,
     checked_mark_read = mark_read,
     checked_send_message = send_message,
+    checked_edit_message = edit_message,
     checked_mark_messages = mark_messages,
     checked_move_messages = move_messages,
     checked_label_messages = label_messages,
@@ -162,6 +163,7 @@ rp_applet_guest::methods! {
     listFeed => list_feed,
     markRead => checked_mark_read,
     sendMessage => checked_send_message,
+    editMessage => checked_edit_message,
     pickUpMessages => pick_up_messages,
     listMessageThreads => list_message_threads,
     getMessageThread => get_message_thread,

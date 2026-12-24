@@ -4,7 +4,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { Button } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { ContactPicker } from "./ContactPicker";
-import { refusal, sameAgent, sendMessage, useContacts, type Message, type Party } from "./messagesApi";
+import { refusal, sameAgent, sendMessage, useContacts, type Message, type NewMessage, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
 
 interface Draft { title: string; body: string; to: Party[] | null }
@@ -12,10 +12,12 @@ const EMPTY: Draft = { title: "", body: "", to: null };
 /** Typing rests this long before it is kept. */
 const KEEP_MS = 400;
 
-/** The draft of one thread, or of a new message: kept while it is typed, gone once it is sent. */
+/** The draft of one thread, or of a new message: kept while it is typed, gone once it is stored on the board. */
 function useDraft(ctx: unknown, resourceId: string | null | undefined, of: string) {
   const [kept, keep] = useAppletUiState<Draft>(ctx as never, `rp:messageDraft:${resourceId ?? ""}:${of}`, EMPTY);
   const [typed, setTyped] = useState<Draft | null>(null);
+  const now = useRef<Draft | null>(null);
+  now.current = typed;
   const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; store(): void } | null>(null);
   const set = useCallback((next: Draft) => {
     setTyped(next);
@@ -25,13 +27,25 @@ function useDraft(ctx: unknown, resourceId: string | null | undefined, of: strin
   }, [keep]);
   // Left before the typing rested.
   useEffect(() => () => { if (waiting.current) { clearTimeout(waiting.current.timer); waiting.current.store(); } }, []);
-  const clear = useCallback(() => {
+  /** The field is empty for the next text, while this one is stored. */
+  const leave = useCallback(() => {
+    if (waiting.current) { clearTimeout(waiting.current.timer); waiting.current.store(); }
+    setTyped(EMPTY);
+  }, []);
+  /** It was stored: only what was typed since is kept. */
+  const done = useCallback((sent: Draft) => {
+    if (now.current !== null && now.current !== EMPTY && now.current !== sent) return;
     if (waiting.current) clearTimeout(waiting.current.timer);
     waiting.current = null;
     setTyped(EMPTY);
     keep(EMPTY);
   }, [keep]);
-  return { draft: typed ?? kept ?? EMPTY, set, clear };
+  /** It was refused: back into the field, before what was typed since. */
+  const back = useCallback((draft: Draft) => {
+    const since = now.current?.body;
+    set(since && since !== draft.body ? { ...draft, body: `${draft.body}\n\n${since}` } : draft);
+  }, [set]);
+  return { draft: typed ?? kept ?? EMPTY, set, leave, done, back };
 }
 
 /** The agents an answer goes to when the person names none: who wrote last, or whom one's own last message went to. */
@@ -47,15 +61,15 @@ export function answeredAgents(messages: readonly Message[]): Party[] {
 export interface MessageComposerProps {
   ctx: unknown;
   resourceId: string | null | undefined;
-  /** The thread that is answered; absent: a new message. */
-  thread?: { id: string; messages: readonly Message[] };
+  /** The thread that is answered, which shows the answer at once; absent: a new message. */
+  thread?: { id: string; messages: readonly Message[]; send(message: NewMessage): Promise<string> };
   onSent(threadId: string): void;
   /** Closes a new message; its text stays as a draft. */
   onClose?(): void;
 }
 
 export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: MessageComposerProps) {
-  const { draft, set, clear } = useDraft(ctx, resourceId, thread?.id ?? "new");
+  const { draft, set, leave, done, back } = useDraft(ctx, resourceId, thread?.id ?? "new");
   const contacts = useContacts(ctx, resourceId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,22 +81,26 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   const to = draft.to ?? usual;
   const ready = draft.body.trim() !== "" && (thread !== undefined || (draft.title.trim() !== "" && to.length > 0));
   // One key for one text: a second try after an error sends nothing twice.
-  const key = useRef<{ text: string; id: string } | null>(null);
+  const keys = useRef(new Map<string, string>());
   const send = async () => {
     if (!ready || sending) return;
     const text = JSON.stringify([draft, to]);
-    if (key.current?.text !== text) key.current = { text, id: crypto.randomUUID() };
-    setSending(true);
+    const dedupeKey = keys.current.get(text) ?? crypto.randomUUID();
+    keys.current.set(text, dedupeKey);
+    const message = { body: draft.body.trim(), to, dedupeKey };
+    const last = thread && [...thread.messages].reverse().find((m) => !m.sending);
     setError(null);
+    const sent = thread ? thread.send({ ...message, replyTo: last?.id ?? thread.id }) : sendMessage(ctx, { ...message, title: draft.title.trim() }).then(({ threadId }) => threadId);
+    if (thread) { leave(); setOpen(false); } else setSending(true);
     try {
-      const last = thread?.messages.at(-1);
-      const sent = await sendMessage(ctx, { ...(thread ? { replyTo: last?.id ?? thread.id } : { title: draft.title.trim() }), body: draft.body.trim(), to, dedupeKey: key.current.id });
+      const threadId = await sent;
       // The same words again are a new message.
-      key.current = null;
-      clear();
-      setOpen(!thread);
-      onSent(sent.threadId);
+      keys.current.delete(text);
+      done(draft);
+      onSent(threadId);
     } catch (cause) {
+      back(draft);
+      setOpen(true);
       setError(refusal(cause, "The message could not be sent. Your text is kept."));
     } finally {
       setSending(false);

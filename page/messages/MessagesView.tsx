@@ -12,6 +12,7 @@ import { confirmMessagesDelete } from "../table/confirmDelete";
 import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
 import { agoLabel } from "../feed/feedText";
 import { useNow } from "../feed/FeedRow";
+import { useSmoothMoves } from "../lib/smoothMoves";
 import { ActorIcon } from "./ActorIcon";
 import { FolderNameModal } from "./FolderNameModal";
 import { MessageComposer } from "./MessageComposer";
@@ -265,6 +266,8 @@ function Inbox({ threads, place, query, filtered, labels, openId, source, listRe
     const el = scroller.current;
     if (el && hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_AHEAD_PX) loadMore();
   }, [scroller, hasMore, loadMore]);
+  const slide = useSmoothMoves(scroller, "button.comp-task-messages__row");
+  useLayoutEffect(() => slide(), [items, slide]);
   // A short page may not fill the column.
   useLayoutEffect(loadAhead, [loadAhead, items.length]);
   const step = (event: KeyboardEvent) => {

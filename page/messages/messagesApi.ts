@@ -38,6 +38,8 @@ export interface ThreadItem {
   /** "inbox", "archive", a folder's id, or "sent" while nobody else has written in it; null for a thread of others. */
   place: string | null;
   labels: string[];
+  /** When a message in it was changed last. */
+  edited?: number | null;
   /** How far the person's own last message got with its agent. */
   delivery: "waiting" | "picked-up" | null;
   /** The message the row is about: the last one of somebody else, in Sent the person's own. */
@@ -61,7 +63,12 @@ export interface Message {
   own: boolean;
   readAt: number | null;
   deliveries: Delivery[];
+  editedAt?: number | null;
+  /** Shown already and not stored yet. */
+  sending?: boolean;
 }
+/** The person's own message that no agent has picked up: it can still be changed. */
+export const isOpen = (message: Message) => message.own && !message.sending && message.deliveries.length > 0 && message.deliveries.every((d) => d.pickedUpAt === null);
 
 export interface Folder { id: string; name: string }
 /** `waiting` (Sent): the person's messages that no agent has picked up yet. */
@@ -210,45 +217,94 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
 }
 
 interface ThreadPage { thread: ThreadItem | null; messages: Message[]; next: Cursor | null; account?: string }
-export interface ThreadState { page: ThreadPage | null; error: unknown; loadEarlier(): Promise<void>; refresh(): void }
+export interface ThreadState {
+  page: ThreadPage | null;
+  error: unknown;
+  loadEarlier(): Promise<void>;
+  /** Sends the person's answer and changes one of theirs. Both show at once; one that is refused goes back and rejects. */
+  send(message: NewMessage): Promise<string>;
+  change(id: string, body: string): Promise<void>;
+}
 
-/** The opened thread. A message is never changed, so what was read stays; `version` says when there is something new
- *  (from its row in the list), and without one every change of the board reads it again. So does every change after a read
- *  that failed: the row's version came once, and what it told of would never show. */
+/** A computer's clock and the moment of storing are apart by less than this. */
+const CLOCK_MS = 5000;
+
+/** `message` as the thread shows it until it is stored. */
+function shownNow({ body, to = [], dedupeKey, replyTo }: NewMessage, page: ThreadPage, thread: string): Message {
+  const name = page.messages.find((m) => m.own)?.sender.name ?? null;
+  return {
+    id: `sending:${dedupeKey}`, threadId: thread, replyTo: replyTo ?? null, format: "markdown", body, sender: { kind: "user", name: name ?? undefined, accountId: page.account } as TaskActor, writer: null,
+    to, sentAt: Date.now(), own: true, readAt: null, sending: true, deliveries: to.filter((party) => party.kind === "agent").map((party) => ({ to: party, pickedUpAt: null, receipt: null })),
+  };
+}
+
+/** The opened thread. What was read stays; `version` says when there is something new or changed (from its row in the list),
+ *  and without one every change of the board reads it again. So does every change after a read that failed: the row's
+ *  version came once, and what it told of would never show. Use one per thread (a `key`). */
 export function useThread(ctx: unknown, resourceId: string | null | undefined, id: string | null, version: string | null): ThreadState {
-  const [state, setState] = useState<{ of: string; page: ThreadPage | null; error: unknown } | null>(null);
+  const [state, setState] = useState<{ page: ThreadPage | null; error: unknown }>({ page: null, error: null });
+  const [changes] = useState(() => new PendingChanges<ThreadPage>());
+  const stored = useRef<ThreadPage | null>(null);
   const live = useRef<string | null>(null);
   live.current = id;
   const failed = useRef(false);
+  const show = useCallback((page: ThreadPage) => {
+    stored.current = page;
+    setState({ page: changes.over(page), error: null });
+  }, [changes]);
   const refresh = useMemo(() => oneAtATime(async () => {
     if (!id) return;
+    const landed = changes.readBegins();
     try {
       const read = await call<ThreadPage>(ctx, "getMessageThread", { id });
       if (live.current !== id) return;
       failed.current = false;
-      setState((before) => {
-        // Earlier messages the person asked for stay above the newest ones.
-        const known = new Set(read.messages.map((m) => m.id));
-        const earlier = before?.of === id && before.page ? before.page.messages.filter((m) => !known.has(m.id) && m.sentAt <= (read.messages[0]?.sentAt ?? 0)) : [];
-        const page = earlier.length > 0 ? { ...read, messages: [...earlier, ...read.messages], next: before!.page!.next } : read;
-        return { of: id, page, error: null };
-      });
+      landed();
+      // Earlier messages the person asked for stay above the newest ones.
+      const known = new Set(read.messages.map((m) => m.id));
+      const before = stored.current;
+      const earlier = before?.messages.filter((m) => !known.has(m.id) && m.sentAt <= (read.messages[0]?.sentAt ?? 0)) ?? [];
+      show(earlier.length > 0 ? { ...read, messages: [...earlier, ...read.messages], next: before!.next } : read);
     } catch (error) {
       if (live.current !== id) return;
       failed.current = true;
-      setState((before) => ({ of: id, page: before?.of === id ? before.page : null, error }));
+      setState((now) => ({ ...now, error }));
     }
-  }), [ctx, resourceId, id]);
+  }), [ctx, resourceId, id, changes, show]);
   useEffect(() => { void refresh(); }, [refresh, version]);
   useBoardChanges(ctx, () => { if (version === null || failed.current) void refresh(); });
-  const shown = state?.of === id ? state : null;
-  const next = shown?.page?.next ?? null;
+  const next = state.page?.next ?? null;
   const loadEarlier = useCallback(async () => {
     if (!id || !next) return;
     const read = await call<ThreadPage>(ctx, "getMessageThread", { id, before: next });
-    if (live.current === id) setState((now) => (now?.page ? { ...now, page: { ...now.page, messages: [...read.messages, ...now.page.messages], next: read.next } } : now));
-  }, [ctx, id, next]);
-  return { page: shown?.page ?? null, error: shown?.error ?? null, loadEarlier, refresh: () => void refresh() };
+    if (live.current === id && stored.current) show({ ...stored.current, messages: [...read.messages, ...stored.current.messages], next: read.next });
+  }, [ctx, id, next, show]);
+  const store = useCallback(async <T,>(apply: (page: ThreadPage) => ThreadPage, run: () => Promise<T>): Promise<T> => {
+    const again = () => { if (live.current === id && stored.current) show(stored.current); };
+    const change = changes.add(apply);
+    again();
+    try {
+      const done = await run();
+      change.stored = true;
+      void refresh();
+      return done;
+    } catch (cause) {
+      changes.drop(change);
+      again();
+      throw cause;
+    }
+  }, [id, changes, show, refresh]);
+  const send = useCallback((message: NewMessage) => {
+    const mine = shownNow(message, stored.current ?? { thread: null, messages: [], next: null }, id ?? "");
+    // A read can bring it before the answer to the call does.
+    const there = (page: ThreadPage) => page.messages.some((m) => m.own && !m.sending && m.body === mine.body && m.sentAt >= mine.sentAt - CLOCK_MS);
+    return store((page) => (there(page) ? page : { ...page, messages: [...page.messages, mine] }), async () => (await sendMessage(ctx, message)).threadId);
+  }, [ctx, id, store]);
+  const change = useCallback((message: string, body: string) => store(
+    (page) => ({ ...page, messages: page.messages.map((m) => (m.id === message ? { ...m, body } : m)) }),
+    async () => { await call(ctx, "editMessage", { id: message, body }); },
+  ), [ctx, store]);
+  return { ...state, loadEarlier, send, change };
 }
 
 export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; dedupeKey: string }

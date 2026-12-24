@@ -166,13 +166,30 @@ pub fn tell(ctx: &Ctx, message: &Value, subject: &str, body: &str, to: &Value) -
         "\nPick it up now, your receipt: {}. Then answer in the thread: @rightplace/task.sendMessage {{\"resourceId\":\"{rid}\",\"replyTo\":\"{id}\",\"body\":\"…\"}}. Already picked up: nothing to do.",
         call_line(rid)
     );
-    let head = format!("{} wrote to you in the thread \"{subject}\" (message {id}): ", writer_of(message, to));
+    let head = if message["editedAt"].is_null() {
+        format!("{} wrote to you in the thread \"{subject}\" (message {id}): ", writer_of(message, to))
+    } else {
+        format!("{} changed the message to you in the thread \"{subject}\" that you have not picked up (message {id}). It says now: ", writer_of(message, to))
+    };
     let room = TEXT_MAX.saturating_sub(head.chars().count() + end.chars().count() + 1);
     let seq = post(ctx, to, format!("{head}{}{end}", cut(body.trim(), room)));
     if let Some(seq) = seq {
         let _ = note_sent(ctx, &mark(id, to), seq);
     }
     seq.is_some()
+}
+
+/// Tells the agents of `deliveries` the new text of a message in place of the old one. What Core does not take now, the
+/// relay tells, so this device's marks of the old text go first.
+pub fn tell_again(ctx: &Ctx, message: &Value, subject: &str, body: &str, deliveries: &[Value]) {
+    let id = message["id"].as_str().unwrap_or_default();
+    for to in deliveries.iter().map(|d| &d["to"]).filter(|to| to["deviceId"].as_str() == decisions::this_device().as_deref()) {
+        let mark = mark(id, to);
+        withdraw(ctx, &[(mark.clone(), to)]);
+        let marks: Vec<String> = ["told", "msg", "tried"].map(|kind| format!("{kind}:{mark}")).into();
+        let _ = db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))", json!([json!(marks).to_string()]))]);
+        tell(ctx, message, subject, body, to);
+    }
 }
 
 /// What an agent that sent something does next.

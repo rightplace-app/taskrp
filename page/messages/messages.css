@@ -21,7 +21,7 @@
 .comp-task-messages__tool--on { color: var(--primary); }
 .comp-task-messages__inbox .comp-task-messages__toolbar { gap: 2px; }
 
-.comp-task-messages__list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.comp-task-messages__list { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 6px; }
 /* Icon column, then name and time, the title, two lines of its text. The unread dot stands before the icon. */
 .comp-task-messages__row { position: relative; display: grid; user-select: none; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; align-items: center; width: 100%; padding: 9px 10px 10px 16px; border-radius: 8px; text-align: left; line-height: 1.45; }
 .comp-task-messages__row + .comp-task-messages__row { margin-top: 2px; }
@@ -62,7 +62,7 @@
 
 /* The opened thread: one column of messages that scrolls with its head and the place to answer. */
 /* The place of who reads further down is kept by ThreadView: WebKit does not do it, and Chromium would do it once more. */
-.comp-task-messages__scroll { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; }
+.comp-task-messages__scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; }
 .comp-task-messages__thread, .comp-task-messages__new { width: 100%; max-width: 808px; padding: 20px 24px 40px; }
 .comp-task-messages__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
 .comp-task-messages__heading { font-size: 1.5em; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
@@ -93,6 +93,8 @@
 .comp-task-messages__delivery { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted-foreground); }
 .comp-task-messages__delivery--waiting > span:first-child, .comp-task-messages__state--waiting { color: #b45309; }
 .dark :is(.comp-task-messages__delivery--waiting > span:first-child, .comp-task-messages__state--waiting) { color: #f59e0b; }
+.comp-task-messages__edit { color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
+.comp-task-messages__composer--edit { margin-top: 2px; }
 .comp-task-messages__copy { display: inline-flex; align-items: center; gap: 5px; color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
 
 /* Writing: whom it goes to, the text, and what happens with it. */

@@ -73,13 +73,14 @@ const sendMessage = vi.fn(async ({ title, replyTo, body, to }: { title?: string;
   else board = [{ ...make(id), title: title!, place: "sent", messages: [mine] }, ...board];
   return { id, threadId: thread?.id ?? id };
 });
+const editMessage = vi.fn(async ({ id, body }: { id: string; body: string }) => { board = board.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, body, editedAt: 1 } : m)) })); return {}; });
 const copied: string[] = [];
 const createContext = vi.fn(async (_input: { title: string; refs: { id: string }[] }) => ({ rpid: "rpid:k3f9x2a7" }));
 const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
   sdk: { openExternal, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
@@ -124,7 +125,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -177,7 +178,7 @@ it("answers in the thread, to the agent that wrote, and shows how far the answer
   expect(field("Reply").value).toBe("");
   await again();
   expect(host.querySelectorAll("[data-message]").length).toBe(2);
-  expect(host.querySelector(".comp-task-messages__delivery")!.textContent).toBe("Waiting · gets it at its next step");
+  expect(host.querySelector(".comp-task-messages__delivery > span")!.textContent).toBe("Waiting · gets it at its next step");
   // The row stays what the other one wrote, with the number of answers under the icon.
   expect(rows()[0].querySelector(".comp-task-messages__from")!.textContent).toBe("Release work · by Codex");
   expect([rows()[0].textContent!.includes("First line of C"), rows()[0].querySelector(".comp-task-messages__answers")!.textContent, rows()[1].querySelector(".comp-task-messages__answers")]).toEqual([true, "1", null]);
@@ -205,6 +206,51 @@ it("a refused answer keeps the text and is tried again under the same key", asyn
   await type("Reply", "Go");
   await click(button("Send")!);
   expect(sendMessage.mock.lastCall![0].dedupeKey).not.toBe(keys[0]);
+});
+
+it("an answer shows in the thread before it is stored, and one that is refused goes back into the field", async () => {
+  await click(rows()[0]);
+  const parts = () => [...host.querySelectorAll<HTMLElement>("[data-message]")].map((el) => [el.dataset.message!.split(":")[0], el.querySelector(".comp-task-messages__body")!.textContent, el.querySelector(".comp-task-messages__delivery > span")?.textContent]);
+  let end = () => {};
+  const store = sendMessage.getMockImplementation()!;
+  sendMessage.mockImplementationOnce(async (p) => { await new Promise<void>((done) => { end = done; }); return store(p); });
+  await type("Reply", "Do it");
+  await click(button("Send")!);
+  expect(parts()[0]).toEqual(["sending", "Do it", "Sending…"]);
+  expect(field("Reply").value).toBe("");
+  // The next one can be written meanwhile.
+  await type("Reply", "And");
+  await act(async () => { end(); });
+  await settle();
+  expect(parts().map(([id]) => id)).toEqual(["S1", "C"]);
+  expect(field("Reply").value).toBe("And");
+  await type("Reply", "And that");
+  sendMessage.mockRejectedValueOnce(new Error("no"));
+  await click(button("Send")!);
+  expect([parts().length, field("Reply").value]).toEqual([2, "And that"]);
+  await type("Reply", "");
+  await act(async () => { await new Promise((done) => setTimeout(done, 420)); });
+});
+
+it("a message can be changed until it is picked up", async () => {
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 }), own("M1", { deliveries: [{ to: AGENT, pickedUpAt: 5, receipt: "R", reach: null }] }), own("M2", { deliveries: [{ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" }] })] }];
+  await again();
+  await click(rows()[0]);
+  const part = (id: string) => host.querySelector(`[data-message="${id}"]`)!;
+  expect([button("Edit", part("M1")), button("Edit", part("T1"))]).toEqual([undefined, undefined]);
+  await click(button("Edit", part("M2"))!);
+  expect(field("Message text").value).toBe("Mine M2");
+  await type("Message text", " Mine, better ");
+  await click(button("Save")!);
+  expect([editMessage.mock.calls, part("M2").querySelector(".comp-task-messages__body")!.textContent, button("Save")]).toEqual([[[{ id: "M2", body: "Mine, better" }]], "Mine, better", undefined]);
+  // Picked up meanwhile: the text is kept, and the reason said.
+  await click(button("Edit", part("M2"))!);
+  await type("Message text", "Too late");
+  editMessage.mockRejectedValueOnce(Object.assign(new Error("It was picked up already."), { code: "message_picked_up" }));
+  await click(button("Save")!);
+  expect([field("Message text").value, part("M2").querySelector('[role="alert"]')!.textContent]).toEqual(["Too late", "It was picked up already."]);
+  await act(async () => { field("Message text").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(part("M2").querySelector(".comp-task-messages__body")!.textContent).toBe("Mine, better");
 });
 
 it("a draft stays with its thread", async () => {
@@ -304,6 +350,9 @@ it("a message that arrives above what the person reads keeps their place, says s
     const top = at < 0 ? 0 : 100 + at * 600 - scroller.scrollTop;
     return { top, bottom: top + (at < 0 ? 500 : 600) } as DOMRect;
   });
+  const offset = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return 100 + [...scroller.querySelectorAll("[data-message]")].indexOf(this) * 600; });
+  const animate = vi.fn();
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) { if (this.dataset.message) animate(frames); } as never;
   scroller.scrollTo = (({ top }: { top: number }) => { scroller.scrollTop = top; }) as never;
   const move = async () => { await act(async () => { scroller.dispatchEvent(new Event("pointermove")); }); await settle(); };
   try {
@@ -312,6 +361,8 @@ it("a message that arrives above what the person reads keeps their place, says s
     edit(["T1"], (t) => ({ ...t, messages: [...t.messages, message("T3", { sentAt: START + 1000 })] }));
     await again();
     expect(scroller.scrollTop).toBe(1500);
+    // Nothing moves under who reads.
+    expect(animate).not.toHaveBeenCalled();
     await move();
     expect(markMessages).not.toHaveBeenCalled();
     await click(button("New message")!);
@@ -322,7 +373,9 @@ it("a message that arrives above what the person reads keeps their place, says s
     edit(["T1"], (t) => ({ ...t, messages: [...t.messages, message("T4", { sentAt: START + 2000 })] }));
     await again();
     expect([scroller.scrollTop, button("New message")]).toEqual([0, undefined]);
-  } finally { rect.mockRestore(); }
+    // It fades in, and the ones under it slide down.
+    expect(animate.mock.calls.map(([frames]) => frames[0])).toEqual([{ opacity: 0, transform: "translateY(-10px)" }, ...Array(3).fill({ transform: "translateY(-600px)" })]);
+  } finally { rect.mockRestore(); offset.mockRestore(); delete (HTMLElement.prototype as { animate?: unknown }).animate; }
 });
 
 it("the opened thread is read again when a read of it failed", async () => {

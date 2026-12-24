@@ -257,6 +257,51 @@ fn only_the_agent_it_was_written_to_picks_it_up() {
 }
 
 #[test]
+fn a_person_changes_a_message_until_it_is_picked_up() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    at(1);
+    reply("B", "A");
+    assert_eq!(posted().len(), 1);
+    // An agent cannot, nor anybody else on the board.
+    agent(2);
+    assert!(code(call("editMessage", json!({"id": "B", "body": "No"}))).contains("message_person_only"));
+    jay();
+    assert!(code(call("editMessage", json!({"id": "B", "body": "No"}))).contains("message_not_found"));
+    ryan();
+    assert!(code(call("editMessage", json!({"id": "B", "body": "  "}))).contains("message_empty"));
+    at(2);
+    let edited = call("editMessage", json!({"id": "B", "body": "Do the **sixth** too."})).unwrap();
+    assert_eq!((&edited["preview"], &edited["editedAt"]), (&json!("Do the sixth too."), &json!(T0 + 2 * MINUTE)));
+    // The old text is taken back, the new one told once.
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
+    let told = posted();
+    assert!(told.len() == 2 && told[1].contains("changed the message") && told[1].contains("Do the **sixth** too.") && !told[1].contains("Body of B"), "{told:?}");
+    call("relayToAgents", json!({})).unwrap();
+    // The same text again changes nothing.
+    call("editMessage", json!({"id": "B", "body": "Do the **sixth** too."})).unwrap();
+    assert_eq!(posted().len(), 2);
+    let open = thread("A");
+    assert_eq!((&open["messages"][1]["body"], &open["messages"][1]["sentAt"], &open["thread"]["edited"]), (&json!("Do the **sixth** too."), &json!(T0 + MINUTE), &json!(T0 + 2 * MINUTE)));
+    // Not connected now: told as soon as it is, with the new text.
+    CONNECTED.with(|c| c.set(false));
+    call("editMessage", json!({"id": "B", "body": "Do the seventh."})).unwrap();
+    CONNECTED.with(|c| c.set(true));
+    at(5);
+    call("relayToAgents", json!({})).unwrap();
+    assert!(posted().len() == 3 && posted()[2].contains("Do the seventh."), "{:?}", posted());
+    agent(1);
+    assert_eq!(pickup()["items"][0]["body"], "Do the seventh.");
+    ryan();
+    assert!(code(call("editMessage", json!({"id": "B", "body": "Too late"}))).contains("message_picked_up"));
+    // One that waits for no agent is not changed: somebody may have read it.
+    send("C", json!({"to": "everyone"})).unwrap();
+    assert!(code(call("editMessage", json!({"id": "C", "body": "x"}))).contains("message_picked_up"));
+}
+
+#[test]
 fn an_agent_does_not_write_to_an_agent() {
     board();
     agent(1);
