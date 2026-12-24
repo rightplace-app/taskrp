@@ -38,6 +38,20 @@ A message whose earlier part you do not know: `getMessageThread {id}` first.
 When the work came by message, everything about it goes into the thread, not into your chat; one line in the chat ("answered by
 message") is enough.
 
+**Tickets and Resources named in a message** come with it, under "Named in it": number, status, id and the ticket's text. Work with those;
+do not search the board for them. `source` in an item means that somebody named you **on a ticket** (in its text or a comment): answer there with
+`@rightplace/task.addComment`, not with `sendMessage` (refused with `message_answer_in_ticket`).
+
+You can name them too, in messages, comments and a ticket's text. Each is a link:
+
+| | Write |
+|---|---|
+| A ticket | `[TASK-12 Title](https://rightplace.app/open#/resource/<resourceId of the board>?item=task:<task id>)` |
+| A Resource | `[Name](https://rightplace.app/open#/resource/<resource id>)` |
+| A person | `[@Name](mention:user/<accountId>)`: they get the message, or a notification that opens the ticket |
+
+Name a ticket whenever you write about one: the person sees its status and opens it with a click. You cannot call another agent.
+
 ## 2. When to write first
 
 Send a message when

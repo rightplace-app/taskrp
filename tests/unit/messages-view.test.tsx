@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Messages view: an inbox of threads that shows what arrives, marks what is seen, files and labels, and the place to
 // answer or to write a new message.
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@rightplace/ui";
@@ -9,6 +9,7 @@ import { AppletCtxProvider } from "../../page/compat/appletCtx";
 import { KeptViews } from "../../page/lib/KeptViews";
 import { PeopleProvider } from "../../page/lib/people";
 import { answered } from "../../page/messages/MessageComposer";
+import { MentionBoardProvider } from "../../page/mentions/mentionBoard";
 import { MessagesView } from "../../page/messages/MessagesView";
 import { folded } from "../../page/messages/ThreadView";
 import { reacted, type Given, type Message, type Party } from "../../page/messages/messagesApi";
@@ -98,7 +99,7 @@ const makeCtx = () => ({
     listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, reactMessage, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
-  sdk: { openExternal, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
+  sdk: { openExternal, resources: { list: (project: string) => resourceList(project) }, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
 });
 const LABELS = [{ id: "L1", name: "Billing", color: "#8b5cf6" }];
 let props: { place: string; focus: { id: string } | null; compose: number };
@@ -108,7 +109,9 @@ const view = () => (
   </AppletCtxProvider></ConfirmProvider>
 );
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 10)); });
-const render = async (more: Partial<typeof props> = {}) => { props = { ...props, ...more }; await act(async () => { root.render(view()); }); await settle(); };
+let wrap = (page: ReactNode): ReactNode => page;
+const resourceList = vi.fn(async (_project: string): Promise<{ id: string; name: string; type: string }[]> => []);
+const render = async (more: Partial<typeof props> = {}) => { props = { ...props, ...more }; await act(async () => { root.render(wrap(view())); }); await settle(); };
 const remount = async () => { await act(async () => { root.unmount(); }); root = createRoot(host); await render(); };
 const again = async () => { await act(async () => { await new Promise((done) => setTimeout(done, 130)); changed(); await new Promise((done) => setTimeout(done, 270)); }); await settle(); };
 
@@ -459,6 +462,57 @@ it("the person reacts with an emoji or a few words, and sees who gave what", asy
   reactMessage.mockRejectedValueOnce(Object.assign(new Error("At most 20 different emoji on one message."), { code: "message_reactions_many" }));
   await click(part().querySelector(".comp-task-messages__reaction")!);
   expect([chips()[0], host.querySelector('.comp-task-messages__thread > [role="alert"]')!.textContent]).toEqual([expect.stringContaining("👍1|"), "At most 20 different emoji on one message."]);
+});
+
+it("@ names an agent, / a ticket: the field shows the words, the board gets links, and the agent gets the message", async () => {
+  const opened: string[] = [];
+  const task = (id: string, number: number, title: string, status = "todo") => ({ id, number, title, status, children: [], updatedAt: number });
+  const mentions = { ctx, resourceId: "r1", projectId: "p1", tasks: [task("t7", 7, "Import of banks", "in-progress"), task("t8", 8, "Export")], groups: { groups: [], assignment: {} }, prefix: "TASK", recent: ["t8"], openTicket: (id: string) => { opened.push(id); } };
+  wrap = (page) => <MentionBoardProvider board={mentions as never}>{page}</MentionBoardProvider>;
+  resourceList.mockResolvedValue([{ id: "n1", name: "Bank notes", type: "rightplace.docs.note" }, { id: "r1", name: "This board", type: "x" }]);
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 })] }];
+  await render();
+  await again();
+  await click(rows()[0]);
+  const box = () => host.querySelector<HTMLTextAreaElement>(".comp-task-messages__composer textarea")!;
+  const write = (value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box(), value); box().setSelectionRange(value.length, value.length); box().dispatchEvent(new Event("input", { bubbles: true })); await new Promise((done) => setTimeout(done, 20)); });
+  const key = (name: string) => act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); await new Promise((done) => setTimeout(done, 5)); });
+  const options = () => [...document.querySelectorAll(".comp-mention-menu [role=option]")].map((el) => el.querySelector(".comp-mention-menu__label")!.textContent);
+  await write("/");
+  // The ticket that was looked at last comes first; the board itself is not offered.
+  expect(options()).toEqual(["Export", "Import of banks", "Bank notes"]);
+  await write("Do /bank");
+  expect(options()).toEqual(["Import of banks", "Bank notes"]);
+  await key("ArrowDown");
+  await key("ArrowUp");
+  await key("Enter");
+  expect([box().value, options()]).toEqual(["Do TASK-7 Import of banks ", []]);
+  await write("Do TASK-7 Import of banks with @syn");
+  expect(options()).toEqual(["Sync tests"]);
+  await key("Enter");
+  expect(box().value).toBe("Do TASK-7 Import of banks with @Sync tests ");
+  // Whom it names is added to the recipients, beside the one who is answered.
+  expect(chips()).toEqual(["Release work", "Sync tests"]);
+  expect([...host.querySelectorAll(".comp-mention-field__paint mark")].map((el) => el.textContent)).toEqual(["TASK-7 Import of banks", "@Sync tests"]);
+  // Escape leaves the sign as text.
+  await write("Do TASK-7 Import of banks with @Sync tests /ex");
+  expect(options()).toEqual(["Export"]);
+  await key("Escape");
+  await write("Do TASK-7 Import of banks with @Sync tests /exp");
+  expect(options()).toEqual([]);
+  await write("Do TASK-7 Import of banks with @Sync tests");
+  // One is deleted as a whole.
+  await key("Backspace");
+  expect(box().value).toBe("Do TASK-7 Import of banks with ");
+  await write("Do TASK-7 Import of banks with @Sync tests");
+  await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); });
+  await settle();
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ body: "Do [TASK-7 Import of banks](https://rightplace.app/open#/resource/r1?item=task:t7) with [@Sync tests](mention:agent/conn-2)" });
+  const chip = host.querySelector<HTMLElement>('.comp-task-messages__body a[data-ticket="t7"]')!;
+  expect([chip.textContent, chip.querySelector("i")!.dataset.status, host.querySelector('[data-mention="agent/conn-2"]')!.textContent]).toEqual(["TASK-7 Import of banks", "in-progress", "@Sync tests"]);
+  await click(chip);
+  expect([opened, openAppletTool.mock.calls.length]).toEqual([["t7"], 0]);
+  wrap = (page) => page;
 });
 
 it("a draft stays with its thread", async () => {

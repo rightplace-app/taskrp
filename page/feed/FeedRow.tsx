@@ -3,6 +3,7 @@
 // with no panel and no actions.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import { useTicketLook } from "../mentions/mentionBoard";
 import type { FeedItem } from "./feedApi";
 import { agoLabel, pipelineText, ticketKey } from "./feedText";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
@@ -54,6 +55,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
   const ticket = ticketText(item, ticketPrefix);
   const body = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
+  const tickets = useTicketLook();
   const [clamped, setClamped] = useState(false);
   useLayoutEffect(() => {
     const el = body.current;
@@ -81,7 +83,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
       <div
         ref={body}
         className={`comp-task-feed__body${expanded ? "" : " comp-task-feed__body--clamp"}`}
-        dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(item.comment?.body ?? "") }}
+        dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(item.comment?.body ?? "", tickets) }}
       />
       {(clamped || expanded) && (
         <button type="button" className="comp-task-feed__more" onClick={() => setExpanded((open) => !open)}>

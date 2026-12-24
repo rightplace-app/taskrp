@@ -8,6 +8,8 @@ import Image from "@tiptap/extension-image";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import { FileBlock } from "./FileBlock";
+import { EditorMentions, MentionNode } from "../mentions/MentionNode";
+import type { MenuKeys } from "../mentions/MentionMenu";
 import { taskCtx } from "../host.js";
 import {
   Bold,
@@ -156,6 +158,7 @@ export default function TipTapEditor({
   const onFileDropRef = useRef(onFileDrop);
   onFileDropRef.current = onFileDrop;
   const editorContentRef = useRef<HTMLDivElement>(null);
+  const mentionKeys = useRef<MenuKeys>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepthRef = useRef(0);
 
@@ -179,6 +182,7 @@ export default function TipTapEditor({
         autolink: true,
         HTMLAttributes: { class: "comp-tiptap-editor__link" },
       }),
+      MentionNode,
       Underline,
       Placeholder.configure({
         placeholder,
@@ -215,6 +219,13 @@ export default function TipTapEditor({
         autocorrect: "off",
         autocapitalize: "off",
         spellcheck: "false",
+      },
+      handleKeyDown: (_view, event) => {
+        if (event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey || !mentionKeys.current?.key(event.key)) return false;
+        event.preventDefault();
+        // Escape closes the menu, not the ticket.
+        event.stopPropagation();
+        return true;
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved) return false;
@@ -726,6 +737,7 @@ export default function TipTapEditor({
         }}
       >
         <EditorContent editor={editor} className="comp-tiptap-editor__prosemirror h-full" />
+        {editor && <EditorMentions editor={editor} keys={mentionKeys} />}
       </div>
 
       {/* Image lightbox */}

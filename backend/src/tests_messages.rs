@@ -497,6 +497,136 @@ fn a_reaction_is_one_emoji_or_a_short_text_and_goes_with_its_message() {
     assert_eq!(rows("message_reactions"), 0);
 }
 
+/// `conn-1` and `conn-2` are known on the board.
+fn two_agents() {
+    for n in [1, 2] {
+        agent(n);
+        send(&format!("from-{n}"), json!({})).unwrap();
+    }
+    ryan();
+}
+fn new_ticket(title: &str) -> String {
+    TEST_UUID.with(|x| *x.borrow_mut() = "ticket-1".into());
+    call("addTask", json!({"input": {"title": title}})).unwrap()["id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn whom_a_message_names_gets_it_and_an_agent_reads_the_named_tickets_with_it() {
+    board();
+    two_agents();
+    let ticket = new_ticket("Import");
+    call("updateTask", json!({"taskId": ticket, "input": {"content": "<p>Five banks.</p><p>No archive.</p>"}})).unwrap();
+    let body = format!("[@Work 2](mention:agent/conn-2) and [@Jay](mention:user/jay): do [TASK-1 Import](https://rightplace.app/open#/resource/R1?item=task:{ticket}) \
+                        with [Notes](https://rightplace.app/open#/resource/R1), not [this](https://rightplace.app/open#/resource/R1?item=task:gone).");
+    let sent = send("M", json!({"to": [{"kind": "agent", "connectionId": "conn-1"}], "body": body})).unwrap();
+    assert_eq!(sent["to"].as_array().unwrap().iter().map(|p| p["agent"]["connectionId"].as_str().or(p["accountId"].as_str()).unwrap().to_owned()).collect::<Vec<_>>(), ["conn-1", "conn-2", "jay"]);
+    assert_eq!(sent["preview"], "@Work 2 and @Jay: do TASK-1 Import with Notes, not this.");
+    assert_eq!(message_text::preview("markdown", "[@\\[dev\\] Work](mention:agent/x) [a] [b](https://c.d)"), "@[dev] Work [a] b");
+    agent(2);
+    let text = pickup()["text"].as_str().unwrap().to_owned();
+    for said in ["\"Import\", ", &format!("taskId {ticket}. Its text: Five banks. No archive."), "- Resource \"Board\"", "- A ticket that was deleted, taskId gone"] {
+        assert!(text.contains(said), "{said}: {text}");
+    }
+    // An agent names a person, never an agent.
+    let sent = send("N", json!({"body": "[@Work 1](mention:agent/conn-1) [@Jay](mention:user/jay) done"})).unwrap();
+    assert_eq!(sent["to"].as_array().unwrap().iter().map(|p| p["kind"].clone()).collect::<Vec<_>>(), ["user", "user"]);
+    // One that is changed names somebody else too.
+    ryan();
+    send("O", json!({"to": [{"kind": "agent", "connectionId": "conn-1"}]})).unwrap();
+    let changed = call("editMessage", json!({"id": "O", "body": "[@Work 2](mention:agent/conn-2) too"})).unwrap();
+    assert_eq!(changed["to"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_comment_that_names_an_agent_wakes_it_and_it_answers_on_the_ticket() {
+    board();
+    two_agents();
+    let ticket = new_ticket("Import");
+    let told = posted().len();
+    TEST_UUID.with(|x| *x.borrow_mut() = "comment-1".into());
+    let comment = call("addComment", json!({"taskId": ticket, "body": "[@Work 1](mention:agent/conn-1) please look, [@Jay](mention:user/jay) knows more"})).unwrap();
+    let text = posted()[told].clone();
+    assert!(text.contains("Ryan named you in a comment on the ticket") && text.contains("@Work 1 please look") && text.contains("@rightplace/task.addComment") && !text.contains("sendMessage"), "{text}");
+    // It is no message of the person's, and holds the agent's changes up until it was picked up.
+    assert_eq!((ids(&list(json!({"view": "sent"}))).len(), list(json!({}))["counts"]["sent"]["waiting"].clone()), (0, json!(0)));
+    agent(1);
+    assert!(code(call("addComment", json!({"taskId": ticket, "body": "x"}))).contains("messages_waiting"));
+    let got = pickup();
+    assert_eq!((got["items"][0]["source"]["taskId"].as_str(), got["items"].as_array().unwrap().len()), (Some(ticket.as_str()), 1));
+    let text = got["text"].as_str().unwrap();
+    assert!(text.contains("Answer on the ticket, not with sendMessage") && text.contains("- Ticket ") && text.contains(&format!("taskId {ticket}")), "{text}");
+    let id = got["items"][0]["id"].clone();
+    assert!(code(call("sendMessage", json!({"replyTo": id, "body": "Done"}))).contains("message_answer_in_ticket"));
+    TEST_UUID.with(|x| *x.borrow_mut() = "comment-2".into());
+    call("addComment", json!({"taskId": ticket, "body": "[@Ryan](mention:user/ryan) [@Work 2](mention:agent/conn-2) done"})).unwrap();
+    // Changed: only who is new hears of it.
+    ryan();
+    let told = posted().len();
+    let edit = |body: &str| call("editComment", json!({"taskId": ticket, "commentId": comment["id"], "body": body})).unwrap();
+    edit("[@Work 1](mention:agent/conn-1) please look again");
+    assert_eq!(posted().len(), told);
+    edit("[@Work 1](mention:agent/conn-1) and [@Work 2](mention:agent/conn-2) please look");
+    assert_eq!(posted().len(), told + 1);
+    // Taken out before it was picked up, and deleted.
+    let taken = WITHDRAWN.with(|w| w.borrow().len());
+    edit("[@Work 1](mention:agent/conn-1) please look");
+    agent(2);
+    assert!(pickup()["items"].as_array().unwrap().is_empty() && WITHDRAWN.with(|w| w.borrow().len()) == taken + 1);
+    ryan();
+    call("deleteComment", json!({"taskId": ticket, "commentId": comment["id"]})).unwrap();
+    assert_eq!(rows("message_deliveries"), 0);
+}
+
+#[test]
+fn a_person_who_is_named_on_a_ticket_has_a_notification_until_they_look() {
+    board();
+    two_agents();
+    let ticket = new_ticket("Import");
+    agent(1);
+    call("addComment", json!({"taskId": ticket, "body": "[@Ryan](mention:user/ryan) which bank first?"})).unwrap();
+    let waiting = || NOTICES.with(|n| n.borrow().iter().filter(|e| e["waiting"] == true && e["title"].as_str().unwrap().contains("named you on")).cloned().collect::<Vec<_>>());
+    let note = waiting();
+    assert_eq!((note.len(), note[0]["openUrl"].as_str().unwrap().ends_with(&format!("/R1?item=task:{ticket}")), note[0]["body"].as_str()), (1, true, Some("@Ryan which bank first?")));
+    jay();
+    call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+    ryan();
+    call("markMessages", json!({"threadIds": [format!("ticket:{ticket}")], "read": true})).unwrap();
+    assert!(waiting().is_empty());
+    call("deleteTask", json!({"resourceId": "R1", "taskId": ticket})).unwrap();
+    assert_eq!(rows("messages WHERE thread_id LIKE 'ticket:%'"), 0);
+}
+
+#[test]
+fn the_text_of_a_ticket_tells_whom_it_names_once_it_rests() {
+    board();
+    two_agents();
+    let ticket = new_ticket("Import");
+    let told = posted().len();
+    let write = |text: &str| call("updateTask", json!({"taskId": ticket, "input": {"content": format!("<p><a href=\"mention:agent/conn-1\">@Work 1</a> {text}</p>")}})).unwrap();
+    write("ple");
+    agent(1);
+    assert!(pickup()["items"].as_array().unwrap().is_empty());
+    call("addComment", json!({"taskId": ticket, "body": "not held up"})).unwrap();
+    TEST_NOW.with(|n| n.set(T0 + 40_000));
+    ryan();
+    write("please import &amp; test");
+    TEST_NOW.with(|n| n.set(T0 + 60_000));
+    regular_run("mac");
+    assert_eq!(posted().len(), told);
+    TEST_NOW.with(|n| n.set(T0 + 90_000));
+    regular_run("mac");
+    let text = posted()[told].clone();
+    assert!(text.contains("Ryan named you in the ticket") && text.contains("@Work 1 please import & test"), "{text}");
+    agent(1);
+    assert_eq!(pickup()["items"].as_array().unwrap().len(), 1);
+    // More text afterwards tells nobody again.
+    ryan();
+    write("please import and test everything");
+    TEST_NOW.with(|n| n.set(T0 + 300_000));
+    regular_run("mac");
+    assert_eq!(posted().len(), told + 1);
+}
+
 #[test]
 fn an_agent_does_not_write_to_an_agent() {
     board();

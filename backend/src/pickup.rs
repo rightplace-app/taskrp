@@ -162,6 +162,15 @@ pub fn cut(text: &str, most: usize) -> String {
 pub fn tell(ctx: &Ctx, message: &Value, subject: &str, body: &str, to: &Value) -> bool {
     let rid = ctx.resource_id.as_deref().unwrap_or_default();
     let id = message["id"].as_str().unwrap_or_default();
+    if message["source"].is_object() {
+        let task = message["source"]["taskId"].as_str().unwrap_or_default();
+        let head = format!("{} named you {} the ticket {subject}: ", writer_of(message, to), if message["source"]["commentId"].is_null() { "in" } else { "in a comment on" });
+        let end = format!(
+            "\nPick it up now, your receipt: {}. Then answer on the ticket: @rightplace/task.addComment {{\"resourceId\":\"{rid}\",\"taskId\":\"{task}\",\"body\":\"…\"}}. Already picked up: nothing to do.",
+            call_line(rid)
+        );
+        return told(ctx, id, to, &head, body, &end);
+    }
     let end = format!(
         "\nPick it up now, your receipt: {}. Then answer in the thread: @rightplace/task.sendMessage {{\"resourceId\":\"{rid}\",\"replyTo\":\"{id}\",\"body\":\"…\"}}. Already picked up: nothing to do.",
         call_line(rid)
@@ -171,6 +180,10 @@ pub fn tell(ctx: &Ctx, message: &Value, subject: &str, body: &str, to: &Value) -
     } else {
         format!("{} changed the message to you in the thread \"{subject}\" that you have not picked up (message {id}). It says now: ", writer_of(message, to))
     };
+    told(ctx, id, to, &head, body, &end)
+}
+
+fn told(ctx: &Ctx, id: &str, to: &Value, head: &str, body: &str, end: &str) -> bool {
     let room = TEXT_MAX.saturating_sub(head.chars().count() + end.chars().count() + 1);
     let seq = post(ctx, to, format!("{head}{}{end}", cut(body.trim(), room)));
     if let Some(seq) = seq {
@@ -223,10 +236,12 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         let [connection, conversation, product] = agent_params(&me);
+        // A mention in a ticket that is still being written is not due yet.
+        let now = now();
         let rows = query(
             ctx,
             &format!("SELECT d.reader, d.message_id, d.record, length(CAST(m.body AS BLOB)) AS size FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
-                      WHERE ({WAITING}) OR (json_extract(d.record,'$.pickedUpAt') IS NULL AND d.message_id IN (SELECT value FROM json_each(?4))) ORDER BY m.sent_at, m.id"),
+                      WHERE ({WAITING} AND m.sent_at<={now}) OR (json_extract(d.record,'$.pickedUpAt') IS NULL AND d.message_id IN (SELECT value FROM json_each(?4))) ORDER BY m.sent_at, m.id"),
             json!([connection, conversation, product, json!(ids).to_string()]),
         )?;
         let mut bytes = 0;
@@ -255,7 +270,7 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
         let mut told = Vec::new();
         for row in &taken {
             let mut record = parsed(row, "record");
-            record["pickedUpAt"] = json!(now());
+            record["pickedUpAt"] = json!(now);
             record["pickedUpBy"] = me.clone();
             record["receipt"] = json!(receipt);
             writes.push(stmt("UPDATE message_deliveries SET record=? WHERE reader=? AND message_id=?", json!([record.to_string(), row["reader"], row["message_id"]])));
@@ -274,10 +289,20 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             let from = writer_of(&m, &me);
             let part = |v: &Value| v.as_str().unwrap_or_default().to_owned();
             let (attachments, places) = message_files::handed_over(ctx, entry, files.remove(&part(&m["id"])).unwrap_or_default())?;
-            text.push(format!("Message {} in \"{}\" from {from}:\n{}{places}", part(&m["id"]), part(&row["title"]), part(&row["body"])));
+            let body = part(&row["body"]);
+            let ticket = m["source"]["taskId"].as_str();
+            let named = mentions::explained(ctx, &rid, &body, ticket)?;
+            text.push(match ticket {
+                None => format!("Message {} in \"{}\" from {from}:\n{body}{places}{named}", part(&m["id"]), part(&row["title"])),
+                Some(task) => format!(
+                    "{from} named you {} the ticket {}:\n{body}{named}\n\nAnswer on the ticket, not with sendMessage: @rightplace/task.addComment {{\"resourceId\":\"{rid}\",\"taskId\":\"{task}\",\"body\":\"…\"}}; its comments: @rightplace/task.listComments {{\"resourceId\":\"{rid}\",\"taskId\":\"{task}\"}}",
+                    if m["source"]["commentId"].is_null() { "in" } else { "in a comment on" },
+                    part(&row["title"])
+                ),
+            });
             items.push(json!({
                 "id": m["id"], "threadId": m["threadId"], "title": row["title"], "from": from, "sender": m["sender"],
-                "sentAt": m["sentAt"], "format": m["format"], "body": row["body"], "attachments": attachments,
+                "sentAt": m["sentAt"], "format": m["format"], "body": row["body"], "attachments": attachments, "source": m["source"],
             }));
         }
         with_reactions(json!({"receipt": receipt, "text": text.join("\n\n"), "items": items, "more": rows.len() - taken.len()}))
@@ -286,7 +311,8 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
 
 /// The messages that wait for `me`, in words, and as data.
 fn waiting_messages(ctx: &Ctx, me: &Value, rid: &str) -> Option<(String, Value)> {
-    let rows = query(ctx, &format!("SELECT d.record, m.id, m.record AS message, substr(m.body,1,2000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id WHERE {WAITING} ORDER BY m.sent_at, m.id"), json!(agent_params(me)))
+    let now = now();
+    let rows = query(ctx, &format!("SELECT d.record, m.id, m.record AS message, substr(m.body,1,2000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id WHERE {WAITING} AND m.sent_at<={now} ORDER BY m.sent_at, m.id"), json!(agent_params(me)))
         // A board not opened on this device yet has no table: nothing can wait, and the method opens it.
         .unwrap_or_default();
     if rows.is_empty() {
@@ -332,8 +358,8 @@ fn mail_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<(String, Value)>> {
     let rows = query(
         ctx,
         &format!("SELECT d.record, m.record AS message, substr(m.body,1,4000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
-                  WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND json_extract(d.record,'$.to.deviceId')=?1 AND m.sent_at>?2 ORDER BY m.sent_at, m.id"),
-        json!([here, now() - RELAY_WINDOW_MS]),
+                  WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND json_extract(d.record,'$.to.deviceId')=?1 AND m.sent_at>?2 AND m.sent_at<=?3 ORDER BY m.sent_at, m.id"),
+        json!([here, now() - RELAY_WINDOW_MS, now()]),
     )?;
     let named: Vec<(String, Value)> = rows.into_iter().map(|row| (mark(parsed(&row, "message")["id"].as_str().unwrap_or_default(), &parsed(&row, "record")["to"]), row)).collect();
     let open = untold(ctx, &named.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?;

@@ -78,7 +78,7 @@ pub fn party_key(party: &Value) -> String {
 }
 
 /// The caller as a message keeps it.
-fn sender(ctx: &Ctx, who: &Value, account: &str) -> Value {
+pub fn sender(ctx: &Ctx, who: &Value, account: &str) -> Value {
     if decisions::is_person(who) {
         return json!({"kind": "user", "accountId": account, "name": who["name"]});
     }
@@ -184,11 +184,15 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
             Some(parent) => Some(thread_of(ctx, parent)?),
             None => None,
         };
+        if let Some(task) = thread.as_deref().and_then(mentions::ticket_of) {
+            let message = "This came from a ticket: answer there, with @rightplace/task.addComment.";
+            return Err(E::Method(refuse("message_answer_in_ticket", message.into(), json!({ "taskId": task }))));
+        }
         let messages = match &thread {
             Some(thread) => query(ctx, "SELECT id, author, record FROM messages WHERE thread_id=? ORDER BY sent_at, id", json!([thread]))?.iter().map(|row| parsed(row, "record")).collect(),
             None => Vec::new(),
         };
-        let to = recipients(ctx, &sender, person, asked, &messages, reply_to.as_deref())?;
+        let to = with_named(ctx, recipients(ctx, &sender, person, asked, &messages, reply_to.as_deref())?, &format, &body, &sender)?;
         let rec = json!({
             "id": id, "threadId": thread.as_deref().unwrap_or(&id), "replyTo": reply_to, "title": title, "format": format, "preview": if trim(&body).is_empty() { message_files::names(&files) } else { preview(&format, &body) },
             "sender": sender, "writer": writer, "to": to, "sentAt": now(), "dedupeKey": key,
@@ -286,6 +290,7 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
                 recipients(ctx, &rec["sender"], true, Some(asked), &earlier, rec["replyTo"].as_str())?
             }
         };
+        let to = with_named(ctx, to, rec["format"].as_str().unwrap_or_default(), &body, &rec["sender"])?;
         let keys = |list: &[Value]| list.iter().map(party_key).collect::<std::collections::BTreeSet<_>>();
         let same_text = row["body"] == body.as_str();
         if same_text && keys(&to) == keys(rec["to"].as_array().map_or(&[], Vec::as_slice)) {
@@ -356,6 +361,18 @@ fn thread_of(ctx: &Ctx, id: &str) -> Res<String> {
         Some(row) => Ok(to_js_string(&row["thread_id"])),
         None => fail_with("message_not_found", json!({ "id": id })),
     }
+}
+
+/// `to` with everybody the text names (`mentions`).
+fn with_named(ctx: &Ctx, mut to: Vec<Value>, format: &str, body: &str, sender: &Value) -> Res<Vec<Value>> {
+    if format == FORMATS[0] {
+        for party in mentions::parties(ctx, body, sender)? {
+            if to.len() < TO_MAX && !to.iter().any(|known| party_key(known) == party_key(&party)) {
+                to.push(party);
+            }
+        }
+    }
+    Ok(to)
 }
 
 /// Whom the message goes to, each once. People in the thread always get an answer; an agent only when it is
@@ -445,7 +462,7 @@ pub fn agents(ctx: &Ctx) -> Res<Vec<Value>> {
 }
 
 /// The people that did something on this board. RightPlace knows who else can use it, but tells only a page.
-fn people(ctx: &Ctx) -> Res<Vec<Value>> {
+pub fn people(ctx: &Ctx) -> Res<Vec<Value>> {
     let rows = query(
         ctx,
         "SELECT account, name, max(at) AS at FROM ( \
@@ -480,10 +497,11 @@ pub fn list_message_contacts(ctx: &Ctx, params: Value) -> R {
 
 /// The threads the person ?1 (written ?2) takes part in. `heard` and `said`: the time of the last message of others and
 /// of the person; `fresh` how many of others they have not read; `place` one of their folders, `archive`, `sent` while
-/// nobody else has written in it (owner, 2026-12-23), or `inbox`. ?3: ids read on this device only.
+/// nobody else has written in it (owner, 2026-12-23), or `inbox`. ?3: ids read on this device only. Mentions in tickets
+/// (`mentions`) are in no list.
 pub const THREADS: &str = "WITH t AS (SELECT thread_id, count(*) AS n, max(CASE WHEN author<>?2 THEN sent_at END) AS heard, max(CASE WHEN author=?2 THEN sent_at END) AS said, \
    sum(author<>?2 AND id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND id NOT IN (SELECT value FROM json_each(?3))) AS fresh \
-   FROM messages GROUP BY thread_id), \
+   FROM messages WHERE thread_id NOT LIKE 'ticket:%' GROUP BY thread_id), \
  mine AS (SELECT t.*, CASE WHEN json_extract(p.record,'$.folderId') IN (SELECT id FROM message_mine WHERE account=?1 AND kind='folder') THEN json_extract(p.record,'$.folderId') \
    WHEN json_extract(p.record,'$.archived')>=t.n THEN 'archive' WHEN t.heard IS NULL THEN 'sent' ELSE 'inbox' END AS place \
    FROM t LEFT JOIN message_mine p ON p.account=?1 AND p.kind='place' AND p.id=t.thread_id \

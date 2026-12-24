@@ -8,6 +8,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { Check, Copy, Loader2 } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import { useTicketLook } from "../mentions/mentionBoard";
 import { ActorAvatar } from "../lib/people";
 import { ticketKey } from "../feed/feedText";
 import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, closedOn, errorCode, errorField, SKIPPED, type Decision, type DecisionAnswer } from "./decisionsApi";
@@ -84,6 +85,7 @@ function fullTime(at: number): string {
 
 export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, highlighted, keyboard, onOpenTicket, onOpenPipeline, onDone, hideTicket, batch }: DecisionCardProps) {
   const readOnly = useReadOnly();
+  const tickets = useTicketLook();
   const open = d.state === "open";
   const [draft, setDraft] = useState<Draft>(() => keptFor(d)?.draft ?? emptyDraft(d));
   // The person answered: a form's defaults alone are not an answer.
@@ -233,7 +235,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       <div className="comp-task-decision__question">{d.question}</div>
       {open ? (
         <>
-          {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail) }} />}
+          {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail, tickets) }} />}
           {changed && <div className="comp-task-decision__notice">The question changed.</div>}
           <DecisionForm
             decision={d}

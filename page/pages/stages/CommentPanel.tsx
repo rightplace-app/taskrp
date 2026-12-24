@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Button, Textarea } from "@rightplace/ui";
+import { Button } from "@rightplace/ui";
 import { Send, Pencil, Trash2, Check, X, MessageSquare, Loader2 } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { useBoardChanges } from "../../lib/boardChanges";
@@ -15,6 +15,9 @@ import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdo
 import { useFocusEntry } from "../../lib/focusEntry";
 import { ActorAvatar, usePeople, useWho } from "../../lib/people";
 import { useReadOnly } from "../../lib/readOnly";
+import { MentionField } from "../../mentions/MentionField";
+import { useTicketLook } from "../../mentions/mentionBoard";
+import { withLinks, withoutLinks, type Mention } from "../../mentions/mentionText";
 import { FeedReactions, toggled } from "../../feed/FeedReactions";
 import { reactComment } from "../../feed/feedApi";
 
@@ -39,8 +42,6 @@ interface CommentPanelProps {
   focusId?: string | null;
 }
 
-const MAX_ROWS = 7;
-
 export default function CommentPanel({ taskId, projectId, stageId, onChange, focusId }: CommentPanelProps) {
   const who = useWho();
   const { me } = usePeople();
@@ -48,32 +49,16 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
   const ctx = useAppletCtx();
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [loading, setLoading] = useState(true);
+  const tickets = useTicketLook();
   const [draft, setDraft] = useState("");
+  /** What words of the draft, and of the comment that is edited, stand for. */
+  const [mentions, setMentions] = useState<Mention[]>([]);
+  const [editMentions, setEditMentions] = useState<Mention[]>([]);
   const [posting, setPosting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
-  const composerRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useFocusEntry(listRef, focusId, !loading);
-
-  // Auto-grow the composer up to MAX_ROWS, then scroll.
-  const autoGrow = useCallback((el: HTMLTextAreaElement | null) => {
-    if (!el) return;
-    el.style.height = "auto";
-    const cs = window.getComputedStyle(el);
-    const line = parseFloat(cs.lineHeight) || 20;
-    const padding = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-    const max = line * MAX_ROWS + padding;
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
-  }, []);
-
-  const resetComposerHeight = useCallback(() => {
-    if (composerRef.current) {
-      composerRef.current.style.height = "auto";
-      composerRef.current.style.overflowY = "hidden";
-    }
-  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -96,22 +81,22 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
   useBoardChanges(ctx, () => void reload());
 
   const submit = useCallback(async () => {
-    const body = draft.trim();
+    const body = withLinks(draft.trim(), mentions);
     if (!body || posting) return;
     setPosting(true);
     try {
       await addCommentApi(ctx, { taskId, body, projectId, stageId });
       setDraft("");
-      resetComposerHeight();
+      setMentions([]);
       await reload();
       onChange?.();
     } catch { /* ignore */ } finally {
       setPosting(false);
     }
-  }, [ctx, draft, posting, taskId, projectId, stageId, reload, resetComposerHeight, onChange]);
+  }, [ctx, draft, mentions, posting, taskId, projectId, stageId, reload, onChange]);
 
   const saveEdit = useCallback(async (id: string) => {
-    const body = editDraft.trim();
+    const body = withLinks(editDraft.trim(), editMentions);
     if (!body) return;
     try {
       await editCommentApi(ctx, taskId, id, body);
@@ -119,7 +104,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
       await reload();
       onChange?.();
     } catch { /* ignore */ }
-  }, [ctx, taskId, editDraft, reload, onChange]);
+  }, [ctx, taskId, editDraft, editMentions, reload, onChange]);
 
   const remove = useCallback(async (id: string) => {
     try {
@@ -166,7 +151,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                       type="button"
                       className="flex items-center justify-center w-5 h-5 rounded opacity-60 hover:opacity-100 hover:bg-foreground/[0.08]"
                       title="Edit"
-                      onClick={() => { setEditingId(c.id); setEditDraft(c.body); }}
+                      onClick={() => { const { text, mentions: named } = withoutLinks(c.body); setEditingId(c.id); setEditDraft(text); setEditMentions(named); }}
                     >
                       <Pencil size={11} />
                     </button>
@@ -182,12 +167,9 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                 </div>
                 {editingId === c.id ? (
                   <div className="comp-task-comments__edit mt-1 flex flex-col gap-1.5">
-                    <Textarea
-                      value={editDraft}
-                      onChange={(e) => setEditDraft(e.target.value)}
-                      rows={3}
-                      autoFocus
-                    />
+                    <div className="comp-task-comments__field">
+                      <MentionField value={editDraft} mentions={editMentions} onChange={(text, all) => { setEditDraft(text); setEditMentions(all); }} minRows={3} autoFocus aria-label="Comment text" />
+                    </div>
                     <div className="flex items-center gap-1.5">
                       <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
                         <X size={12} /> Cancel
@@ -200,7 +182,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                 ) : (
                   <div
                     className="comp-task-comments__text mt-0.5 leading-relaxed break-words"
-                    dangerouslySetInnerHTML={{ __html: renderMarkdown(c.body) }}
+                    dangerouslySetInnerHTML={{ __html: renderMarkdown(c.body, tickets) }}
                   />
                 )}
                 <div className="comp-task-comments__reactions comp-task-feed__actions">
@@ -218,16 +200,17 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
         )}
       </div>
       {!readOnly && <div className="comp-task-comments__composer shrink-0 border-t border-border/50 p-2.5">
-        <Textarea
-          ref={composerRef}
+        <div className="comp-task-comments__field"><MentionField
           value={draft}
-          onChange={(e) => { setDraft(e.target.value); autoGrow(e.target); }}
+          mentions={mentions}
+          onChange={(text, all) => { setDraft(text); setMentions(all); }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); }
           }}
-          placeholder="Leave a comment… (markdown, Enter to send, Shift+Enter for newline)"
-          rows={2}
-        />
+          placeholder="Leave a comment… (@ names a person or agent, / a ticket or Resource)"
+          aria-label="Comment"
+          minRows={2}
+        /></div>
         <div className="flex justify-end mt-1.5">
           <Button size="sm" onClick={submit} disabled={!draft.trim() || posting}>
             {posting ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}

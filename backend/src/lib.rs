@@ -9,6 +9,7 @@ use reactions::react_comment;
 mod messages;
 mod message_files;
 mod message_text;
+mod mentions;
 mod message_reactions;
 use message_reactions::react_message;
 use message_files::{add_message_file, discard_message_file, get_message_file};
@@ -726,6 +727,8 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
     let assignee = actor::assignee_param(&input)?;
     let who = actor::of(&o)?;
     let rid = bound_resource(ctx, &o)?;
+    let content = patch.get("content").and_then(Value::as_str).map(str::to_owned);
+    let mut had = String::new();
     with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
         let mut tasks = take_tasks(&mut stage);
@@ -733,6 +736,7 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
             return fail_with("task_not_found", json!({ "taskId": task_id }));
         };
         let before = task.clone();
+        had = to_js_string(&before["content"]);
         match &assignee {
             Some(Value::Null) => {
                 task.as_object_mut().map(|t| t.remove("assignee"));
@@ -777,6 +781,9 @@ fn update_task(ctx: &Ctx, params: Value) -> R {
         db::save_logged(ctx, entry, &original, &stage, &log)?;
         Ok(())
     })?;
+    if let Some(content) = content {
+        mentions::in_ticket(ctx, &o, &rid, &task_id, None, &content, &had);
+    }
     Ok(Value::Null)
 }
 
@@ -833,6 +840,7 @@ fn delete_task(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let rid = req_str(&o, "resourceId")?;
     let task_id = req_str(&o, "taskId")?;
+    let mut gone = Vec::new();
     with_bound_stage(ctx, &rid, |entry, mut stage| {
         let original = stage.clone();
         let mut tasks = take_tasks(&mut stage);
@@ -844,8 +852,14 @@ fn delete_task(ctx: &Ctx, params: Value) -> R {
         let title = removed["title"].as_str().unwrap_or_default();
         let what = format!("task \"{}\" deleted", title);
         db::save(ctx, entry, &original, &stage, &what)?;
+        let mut left = vec![&removed];
+        while let Some(task) = left.pop() {
+            gone.push(to_js_string(&task["id"]));
+            left.extend(task["children"].as_array().into_iter().flatten());
+        }
         Ok(())
     })?;
+    mentions::forget(ctx, &rid, None, &gone);
     Ok(Value::Null)
 }
 
@@ -1148,6 +1162,7 @@ fn add_comment(ctx: &Ctx, params: Value) -> R {
         task["comments"].as_array_mut().expect("comments").push(rec.clone());
         Ok(rec)
     })?;
+    mentions::in_ticket(ctx, &o, &rid, &task_id, rec["id"].as_str(), &body, "");
     shape_comment(&rec)
 }
 
@@ -1161,12 +1176,14 @@ fn edit_comment(ctx: &Ctx, params: Value) -> R {
         return Err(params_invalid());
     }
     let rid = bound_resource(ctx, &o)?;
+    let mut had = String::new();
     let rec = mutate_task_aux(ctx, &rid, &task_id, |task| {
         match task["comments"]
             .as_array_mut()
             .and_then(|c| c.iter_mut().find(|x| x["id"] == comment_id.as_str()))
         {
             Some(rec) => {
+                had = to_js_string(&rec["body"]);
                 rec["body"] = json!(body);
                 rec["updatedAt"] = json!(now());
                 Ok(rec.clone())
@@ -1175,6 +1192,7 @@ fn edit_comment(ctx: &Ctx, params: Value) -> R {
             None => fail_with("NOT_FOUND", json!({ "commentId": comment_id })),
         }
     })?;
+    mentions::in_ticket(ctx, &o, &rid, &task_id, Some(&comment_id), &body, &had);
     shape_comment(&rec)
 }
 
@@ -1184,13 +1202,15 @@ fn delete_comment(ctx: &Ctx, params: Value) -> R {
     let task_id = req_str(&o, "taskId")?;
     let comment_id = req_str(&o, "commentId")?;
     let rid = bound_resource(ctx, &o)?;
-    Ok(mutate_task_aux(ctx, &rid, &task_id, |task| {
+    let done = mutate_task_aux(ctx, &rid, &task_id, |task| {
         let comments = task["comments"].as_array().cloned().unwrap_or_default();
         let kept: Vec<Value> = comments.iter().filter(|x| x["id"] != comment_id.as_str()).cloned().collect();
         let changed = kept.len() != comments.len();
         task["comments"] = Value::Array(kept);
         Ok(json!({ "ok": changed }))
-    })?)
+    })?;
+    mentions::forget(ctx, &rid, Some(&comment_id), &[]);
+    Ok(done)
 }
 
 fn list_comments(ctx: &Ctx, params: Value) -> R {

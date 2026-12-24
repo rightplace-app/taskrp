@@ -10,7 +10,8 @@ report progress back onto a specific stage task.
 Comments and the activity log are separate, both keyed by `taskId` (the stable
 id from `@rightplace/task.getStage`).
 
-- **Comments** — user-and-agent discussion attached to the task (Linear-style).
+- **Comments** — user-and-agent discussion attached to the task (Linear-style). `[@Name](mention:user/<accountId>)` in one notifies that person; links to
+  tickets and Resources are in the skill `work-by-message`.
 - **Activity log** — a feed of what happened to the task. Title, status, label,
   priority, outcome, archive and assignee changes are recorded by `addTask` and
   `updateTask` themselves, whoever calls them; use `appendLog` to add your own

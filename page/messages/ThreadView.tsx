@@ -7,6 +7,9 @@ import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { openWebLink } from "../lib/openWebLink";
+import { MentionField } from "../mentions/MentionField";
+import { useMentionBoard, useTicketLook } from "../mentions/mentionBoard";
+import { placeOf, withLinks, withoutLinks, type Mention } from "../mentions/mentionText";
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { confirmMessageCancel } from "../table/confirmDelete";
 import { Tip } from "../lib/Tip";
@@ -14,9 +17,8 @@ import { usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
 import { Attachments } from "./Attachments";
-import { GrowingText } from "./GrowingText";
 import { ContactPicker } from "./ContactPicker";
-import { MessageComposer, useAddressees } from "./MessageComposer";
+import { MessageComposer, useAddressees, withParty } from "./MessageComposer";
 import { Waiting } from "./Waiting";
 import { ReactButton, Reactions } from "./MessageReactions";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
@@ -69,7 +71,12 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   const thread = item ?? page?.thread ?? null;
   const messages = page?.messages;
   const scroller = useRef<HTMLDivElement>(null);
-  const openLink = useCallback((url: string) => void openWebLink(ctx, url), [ctx]);
+  const board = useMentionBoard();
+  const openLink = useCallback((url: string) => {
+    const place = placeOf(url);
+    if (board && place?.taskId && place.resourceId === board.resourceId) board.openTicket(place.taskId);
+    else void openWebLink(ctx, url);
+  }, [ctx, board]);
   useMarkShown(thread, messages, scroller, onShown);
   const gone = error != null && !thread;
   return (
@@ -278,17 +285,18 @@ interface MessageItemProps {
 function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, onCancel, onReact, smooth }: MessageItemProps) {
   const who = useWho();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
-  const [editing, setEditing] = useState<{ body: string; to: Party[]; error?: string } | null>(null);
+  const [editing, setEditing] = useState<{ body: string; mentions: Mention[]; to: Party[]; error?: string } | null>(null);
   const [reacting, setReacting] = useState(false);
   const reactions = message.reactions ?? [];
   const save = async () => {
-    const body = editing?.body.trim() ?? "";
+    const body = editing ? withLinks(editing.body.trim(), editing.mentions) : "";
     if ((!body && !message.attachments?.length) || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
-    const { to } = editing!;
+    const { to, mentions } = editing!;
+    const typed = editing!.body;
     const moved = [...to.map(partyKey)].sort().join() !== chosen.map(partyKey).sort().join();
     setEditing(null);
     if (body === message.body && !moved) return;
-    await onChange(message.id, body, moved ? to : undefined).catch((cause) => setEditing({ body, to, error: refusal(cause, "The change could not be saved. Your text is kept.") }));
+    await onChange(message.id, body, moved ? to : undefined).catch((cause) => setEditing({ body: typed, mentions, to, error: refusal(cause, "The change could not be saved. Your text is kept.") }));
   };
   return (
     <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
@@ -302,13 +310,13 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
           <Ago className="comp-task-messages__sent" at={message.sentAt} now={now} />
           {onReact && <ReactButton reactions={reactions} open={reacting} onOpen={setReacting} onReact={(given, on) => onReact(message, given, on)} />}
         </div>
-        {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={(message.attachments?.length ?? 0) > 0} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
+        {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={(message.attachments?.length ?? 0) > 0} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, mentions: editing.mentions, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
           : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
         <Attachments ctx={ctx} files={message.attachments ?? []} />
         <Reactions reactions={reactions} now={now} onReact={onReact && ((given, on) => onReact(message, given, on))} onEditText={onReact && (() => setReacting(true))} />
         {message.deliveries.map((delivery, i) => (
           <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} since={message.editedAt ?? message.sentAt} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
-            onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body, to: chosen }) : undefined}
+            onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => { const { text, mentions } = message.format === "markdown" ? withoutLinks(message.body) : { text: message.body, mentions: [] }; setEditing({ body: text, mentions, to: chosen }); } : undefined}
             onCancel={onCancel && !editing && i === message.deliveries.length - 1 ? () => void onCancel(message) : undefined} />
         ))}
       </div>
@@ -318,16 +326,16 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
 
 interface EditorProps {
   ctx: unknown; resourceId: string | null | undefined;
-  body: string; to: Party[]; error?: string;
+  body: string; mentions: Mention[]; to: Party[]; error?: string;
   /** Files stand for the text. */
   mayBeEmpty: boolean;
   /** An answer has the people of its thread. */
   toNobody: boolean;
-  onChange(next: { body?: string; to?: Party[] }): void; onSave(): void; onCancel(): void;
+  onChange(next: { body?: string; mentions?: Mention[]; to?: Party[] }): void; onSave(): void; onCancel(): void;
 }
 
 /** A message of the person's that nobody has picked up, being changed. */
-function Editor({ ctx, resourceId, body, to, error, mayBeEmpty, toNobody, onChange, onSave, onCancel }: EditorProps) {
+function Editor({ ctx, resourceId, body, mentions, to, error, mayBeEmpty, toNobody, onChange, onSave, onCancel }: EditorProps) {
   const contacts = useAddressees(ctx, resourceId);
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); onCancel(); }
@@ -336,7 +344,7 @@ function Editor({ ctx, resourceId, body, to, error, mayBeEmpty, toNobody, onChan
   return (
     <div className="comp-task-messages__composer comp-task-messages__composer--edit" onKeyDown={onKey}>
       <ContactPicker to={to} contacts={contacts} onChange={(next) => onChange({ to: next })} onOpen={contacts.reload} />
-      <GrowingText minRows={2} autoFocus value={body} aria-label="Message text" onChange={(event) => onChange({ body: event.target.value })}
+      <MentionField minRows={2} autoFocus value={body} mentions={mentions} aria-label="Message text" onChange={(text, all, added) => onChange({ body: text, mentions: all, ...(added ? { to: withParty(to, added, contacts) } : {}) })}
         onFocus={(event) => event.target.setSelectionRange(event.target.value.length, event.target.value.length)} />
       {error && <div className="comp-task-messages__error" role="alert">{error}</div>}
       <div className="comp-task-messages__send">
@@ -371,7 +379,8 @@ function DeliveryLine({ ctx, delivery, since, now, sending, named, paste, onEdit
 }
 
 function Body({ message, title, scroller, onOpenLink, smooth }: Pick<MessageItemProps, "message" | "title" | "scroller" | "onOpenLink" | "smooth">) {
-  const html = useMemo(() => (message.format === "markdown" ? renderCommentMarkdown(message.body) : ""), [message]);
+  const tickets = useTicketLook();
+  const html = useMemo(() => (message.format === "markdown" ? renderCommentMarkdown(message.body, tickets) : ""), [message, tickets]);
   if (message.format === "html") return <MessageHtmlFrame html={message.body} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />;
   // A format this version does not know is shown as the text it is.
   if (message.format !== "markdown") return <pre className="comp-task-messages__plain">{message.body}</pre>;
@@ -381,6 +390,8 @@ function Body({ message, title, scroller, onOpenLink, smooth }: Pick<MessageItem
       onClick={(event) => {
         const href = (event.target as Element).closest("a")?.getAttribute("href");
         if (!href) return;
+        // RightPlace opens its own places itself.
+        if (placeOf(href)) return;
         // The page's frame opens no window: links go through the app.
         event.preventDefault();
         if (isWebAddress(href)) onOpenLink(href);

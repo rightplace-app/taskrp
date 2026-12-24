@@ -40,6 +40,7 @@ fn try_sync(ctx: &Ctx, rid: &str) -> Res<i64> {
     .filter_map(|row| entry(rid, row))
     .collect();
     open.extend(unread(ctx, rid)?);
+    open.extend(mentions::notices(ctx, rid)?);
     let keys: std::collections::HashSet<&str> = open.iter().filter_map(|e| e["key"].as_str()).collect();
     // Ended ones first: they make room under the limit.
     for (key, seen) in &known {

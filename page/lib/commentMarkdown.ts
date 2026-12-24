@@ -7,6 +7,9 @@
 // ran script in the page (security audit A-05). Links are http(s) only.
 // Every tag below is written here; nothing from the text becomes a tag.
 import "./commentMarkdown.css";
+import "../mentions/mentions.css";
+import type { TicketLook } from "../mentions/mentionBoard";
+import { headOf, isMention, placeOf, unescaped } from "../mentions/mentionText";
 
 const escapeHtml = (md: string) =>
   md
@@ -15,6 +18,21 @@ const escapeHtml = (md: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+
+/** How the tickets of the board are now, while one text is rendered. */
+let look: TicketLook | undefined;
+
+/** A link, or the chip of a mention. `label` and `address` are escaped. */
+function mention(label: string, address: string, link: string): string {
+  if (address.startsWith("mention:")) return isMention(address) ? `<span class="rp-mention" data-mention="${address.slice("mention:".length)}">${label}</span>` : link;
+  const place = placeOf(address);
+  if (!place) return `<a href="${address}" target="_blank" rel="noreferrer" class="underline opacity-80 hover:opacity-100">${label}</a>`;
+  const now = place.taskId === undefined ? undefined : look?.(place.resourceId, place.taskId);
+  if (now === null) return `<span class="rp-mention rp-mention--gone">${label}</span>`;
+  if (!now) return `<a class="rp-mention" href="${address}">${label}</a>`;
+  const [head, rest] = headOf(now);
+  return `<a class="rp-mention" href="${address}" data-ticket="${place.taskId}"><span class="rp-mention__head"><i class="rp-mention__status" data-status="${now.status}"></i>${escapeHtml(head)}</span>${escapeHtml(rest)}</a>`;
+}
 
 /** Inline marks on already escaped text. Code spans are kept apart so their text is not marked. */
 function inline(text: string): string {
@@ -25,7 +43,7 @@ function inline(text: string): string {
       return part
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-        .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer" class="underline opacity-80 hover:opacity-100">$1</a>');
+        .replace(/\[((?:\\[\\[\]]|[^\]\\]|\\(?![\\[\]]))+)\]\((https?:\/\/[^)\s]+|mention:[^)\s]+)\)/g, (link, label: string, address: string) => mention(unescaped(label), address, link));
     })
     .join("");
 }
@@ -74,7 +92,12 @@ function list(lines: readonly string[], at: number): [string, number] {
   return [`${open}${items.map((item) => `<li${/^[☐☑] /.test(item) ? ' class="rp-md-check"' : ""}>${item}</li>`).join("")}</${start ? "ol" : "ul"}>`, i];
 }
 
-export function renderCommentMarkdown(md: string): string {
+export function renderCommentMarkdown(md: string, tickets?: TicketLook): string {
+  look = tickets;
+  try { return render(md); } finally { look = undefined; }
+}
+
+function render(md: string): string {
   const lines = escapeHtml(md.replace(/\r\n?/g, "\n")).split("\n");
   const out: string[] = [];
   let i = 0;

@@ -76,7 +76,7 @@ fn plain(line: &str) -> String {
             '|' => out.push(' '),
             '[' => match link(after) {
                 Some((text, end)) => {
-                    out.push_str(text);
+                    out.push_str(&text.replace("\\[", "[").replace("\\]", "]"));
                     rest = &after[end..];
                 }
                 None => out.push(c),
@@ -91,7 +91,8 @@ fn plain(line: &str) -> String {
 fn link(after: &str) -> Option<(&str, usize)> {
     let middle = after.find("](")?;
     let end = after[middle..].find(')')? + middle + 1;
-    Some((&after[..middle], end)).filter(|(text, _)| !text.contains('['))
+    // A bracket of the text itself is written `\\[`.
+    Some((&after[..middle], end)).filter(|(text, _)| !text.replace("\\[", "").contains('['))
 }
 
 /// The text of an HTML document; with `first` its first paragraph, without headings and drawings.

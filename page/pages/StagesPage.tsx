@@ -84,6 +84,8 @@ import { InsightsView } from "../insights/InsightsView";
 import { MessagesView } from "../messages/MessagesView";
 import { MESSAGES } from "../messages/messagesApi";
 import { PeopleProvider } from "../lib/people";
+import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
+import { markMentionsRead } from "../messages/messagesApi";
 import { DECISIONS, useAnswerRelay, useLinkedItem } from "../decisions/decisionsApi";
 import { TaskDecisionsSection } from "../decisions/TaskDecisionsSection";
 import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePipelineDialog";
@@ -2494,12 +2496,21 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setSelectedTaskId(id);
   }, [selectionClick, clearSelection]);
 
+  // The tickets looked at last: the "/" menu offers them first.
+  const [recentTickets, setRecentTickets] = useAppletUiState<string[]>(ctx, `rp:recentTickets:${ctx.resourceId}`, []);
+  const recentRef = useRef(recentTickets);
+  recentRef.current = recentTickets;
   const openTask = useCallback((id: string) => {
     selectTask(id);
     setFocusedTaskId(id);
     setPopupOpen(true);
-  }, [selectTask, setFocusedTaskId]);
+    if (recentRef.current?.[0] !== id) setRecentTickets([id, ...(recentRef.current ?? []).filter((one) => one !== id)].slice(0, 12));
+    markMentionsRead(ctx, id);
+  }, [ctx, selectTask, setFocusedTaskId, setRecentTickets]);
   openTaskRef.current = openTask;
+  const mentionBoard = useMemo<MentionBoard>(() => ({
+    ctx, resourceId: ctx.resourceId ?? "", projectId: activeRef?.projectId ?? null, tasks: stage?.tasks ?? EMPTY_TASKS, groups: taskGroups.groupsState, prefix: stage?.ticketPrefix, recent: recentTickets ?? [], openTicket: openTask,
+  }), [ctx, activeRef?.projectId, stage?.tasks, stage?.ticketPrefix, taskGroups.groupsState, recentTickets, openTask]);
   // A link to one item of the board (`item=<kind>:<id>`). A ticket opens over whatever is shown, as from the search.
   const linksReady = !!stage && pipelines.loaded;
   useLinkedItem(ctx, "task", ctx.resourceId, linksReady, openTask);
@@ -3125,6 +3136,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   return (
     <PeopleProvider ctx={ctx} account={taskGroups.account}>
+    <MentionBoardProvider board={mentionBoard}>
     <>
     <CommentSummaryContext.Provider value={commentSummaryMap}>
     <OpenCommentsContext.Provider value={openComments}>
@@ -3427,6 +3439,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     </OpenCommentsContext.Provider>
     </CommentSummaryContext.Provider>
     </>
+    </MentionBoardProvider>
     </PeopleProvider>
   );
 }

@@ -6,12 +6,14 @@ import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { personName, usePeople } from "../lib/people";
 import { FileIcon } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
-import { GrowingText } from "./GrowingText";
+import { MentionField } from "../mentions/MentionField";
+import { agentAddress, personAddress, withLinks, type Mention } from "../mentions/mentionText";
 import { sdkOf, sizeLabel, stageBytes, stagePaths, useStagedFiles } from "./messageFiles";
-import { refusal, sameAgent, sendMessage, useContacts, type Message, type NewMessage, type Party } from "./messagesApi";
+import { partyKey, refusal, sameAgent, sendMessage, useContacts, type Contact, type Message, type NewMessage, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
 
-interface Draft { title: string; body: string; to: Party[] | null }
+/** `mentions`: what words of the body stand for. */
+interface Draft { title: string; body: string; mentions?: Mention[]; to: Party[] | null }
 const EMPTY: Draft = { title: "", body: "", to: null };
 /** Typing rests this long before it is kept. */
 const KEEP_MS = 400;
@@ -47,7 +49,7 @@ function useDraft(ctx: unknown, resourceId: string | null | undefined, of: strin
   /** It was refused: back into the field, before what was typed since. */
   const back = useCallback((draft: Draft) => {
     const since = now.current?.body;
-    set(since && since !== draft.body ? { ...draft, body: `${draft.body}\n\n${since}` } : draft);
+    set(since && since !== draft.body ? { ...draft, body: `${draft.body}\n\n${since}`, mentions: [...draft.mentions ?? [], ...now.current?.mentions ?? []] } : draft);
   }, [set]);
   return { draft: typed ?? kept ?? EMPTY, set, leave, done, back };
 }
@@ -60,6 +62,16 @@ export function answered(messages: readonly Message[]): Party[] {
     if (message.to.length > 0) return message.to;
   }
   return [];
+}
+
+const NONE: Mention[] = [];
+
+/** `to` with whom `mention` names: one who is named gets the message. The same list when it names nobody new. */
+export function withParty(to: Party[], mention: Mention, { agents, people }: Pick<ReturnType<typeof useContacts>, "agents" | "people">): Party[] {
+  const agent = agents.find((one) => one.agent?.connectionId && agentAddress(one.agent.connectionId) === mention.address);
+  const person = people.find((one) => one.accountId && personAddress(one.accountId) === mention.address);
+  const { reach: _reach, ...party } = agent ?? person ?? {} as Contact;
+  return !party.kind || to.some((one) => partyKey(one) === partyKey(party)) ? to : [...to, party];
 }
 
 /** Whom one can write to: the agents of the board, and everybody who can use it, also before they wrote anything; the
@@ -96,6 +108,7 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   // An agent of an old message is written to under the connection it has now.
   const usual = useMemo(() => (thread ? answered(thread.messages).flatMap((party) => party.kind !== "agent" ? party : known(party) ?? (party.agent?.connectionId ? party : [])) : []), [thread, known]);
   const to = draft.to ?? usual;
+  const mentions = draft.mentions ?? NONE;
   const ready = !attached.adding && (draft.body.trim() !== "" || files.length > 0) && (thread !== undefined || (draft.title.trim() !== "" && to.length > 0));
   // One key for one text: a second try after an error sends nothing twice.
   const keys = useRef(new Map<string, string>());
@@ -104,7 +117,7 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
     const text = JSON.stringify([draft, to, files.map(({ file }) => file)]);
     const dedupeKey = keys.current.get(text) ?? crypto.randomUUID();
     keys.current.set(text, dedupeKey);
-    const message = { body: draft.body.trim(), to, attachments: files, dedupeKey };
+    const message = { body: withLinks(draft.body.trim(), mentions), to, attachments: files, dedupeKey };
     const last = thread && [...thread.messages].reverse().find((m) => !m.sending);
     setError(null);
     const sent = thread ? thread.send({ ...message, replyTo: last?.id ?? thread.id }) : sendMessage(ctx, { ...message, title: draft.title.trim() }).then(({ threadId }) => threadId);
@@ -170,8 +183,8 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
         <input className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, title: event.target.value })} />
       )}
-      <GrowingText closed={!whole} minRows={thread ? 2 : 8} value={draft.body} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].kind === "user" ? personName(all, to[0]) : to[0].name ?? "everyone"}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
-        onChange={(event) => set({ ...draft, body: event.target.value })} />
+      <MentionField closed={!whole} minRows={thread ? 2 : 8} value={draft.body} mentions={mentions} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].kind === "user" ? personName(all, to[0]) : to[0].name ?? "everyone"}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
+        onChange={(body, all, added) => set({ ...draft, body, mentions: all, ...(added ? { to: withParty(to, added, contacts) } : {}) })} />
       {(files.length > 0 || attached.adding) && (
         <div className="comp-task-messages__staged">
           {files.map((file) => (

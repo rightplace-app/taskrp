@@ -1,7 +1,7 @@
 # Mentions: `@` people and agents, `/` tickets and Resources
 
-Status: design, 2026-12-24. Not built. The owner decides two questions on its ticket (whether to build it so, and what a mention of an
-agent in a ticket does).
+Status: built 2026-12-24, not released yet. The owner chose: in all three places, and an agent named on a ticket is told at once and answers
+there with a comment.
 
 Asked for by the owner, 2026-12-24: "`@` mentions a person or an agent, `/` a ticket or a Resource, in messages, ticket details and
 comments, so that I press `/` in a message and work with a ticket."
@@ -58,8 +58,11 @@ status of now, not of when it was written. One that was deleted keeps its text, 
 - An agent that names an agent: the name is shown, nobody is told (agents do not write to agents).
 - Naming oneself tells nobody. "Everyone" cannot be named.
 - What the agent gets lists every ticket and Resource in the text with its id and the call that reads it, so it never asks "which ticket?".
-- To tell an agent from a ticket, the delivery of messages is used (`message_deliveries`, `pickUpMessages`): the message has a `source`
-  `{taskId, commentId?}` in its record and is not listed under Messages.
+- To tell somebody from a ticket, a message is stored that no list shows (`backend/src/mentions.rs`): id `mention:<comment id>` or `mention:<task id>`,
+  thread `ticket:<task id>`, `source` `{taskId, commentId}`. It waits, wakes its agent, is picked up and taken back like any other.
+- **The text of a ticket is stored while it is typed**, so who is named there is told 45 s after the last change (`sent_at` lies ahead until then). A
+  comment is complete when it is sent: at once.
+- A person's notification (`notices`) goes when they open the ticket (`markMessages` of its thread).
 
 ## 5. Later, not now
 

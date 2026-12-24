@@ -423,3 +423,6 @@ export function useMailbox(ctx: unknown, resourceId: string | null | undefined):
   const [{ folders, counts, account }, reload] = useBoardValue<Omit<Page, "items" | "next">>(ctx, resourceId, EMPTY, () => call<Page>(ctx, "listMessageThreads", { limit: 1 }));
   return { folders, counts, account, reload: () => void reload() };
 }
+
+/** The person looks at a ticket: what named them on it calls for them no more. */
+export const markMentionsRead = (ctx: unknown, taskId: string) => void call(ctx, "markMessages", { threadIds: [`ticket:${taskId}`], read: true }).catch(() => {});

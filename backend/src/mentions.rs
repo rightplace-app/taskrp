@@ -1,0 +1,199 @@
+//! Mentions (docs/mentions-design.md; owner, 2026-12-24): `@` people and agents, `/` tickets and Resources, in messages, in
+//! the text of a ticket and in comments. Each is an ordinary link, so markdown and the ticket's HTML hold the same:
+//! `mention:agent/<connection>`, `mention:user/<account>`, or RightPlace's address of a Resource or of a ticket in it.
+//!
+//! Naming somebody in a ticket is a message to them that no list shows: a row of `messages` in the thread
+//! `ticket:<task id>` (`source` in its record), so that it waits, wakes its agent and is picked up like any other.
+use super::*;
+use mailbox::Mailbox;
+use messages::{parsed, party_key};
+use message_text::plain_text;
+
+/// Threads of messages begin otherwise.
+const TICKET: &str = "ticket:";
+const OPEN: &str = "https://rightplace.app/open#/resource/";
+const AGENT: &str = "mention:agent/";
+const USER: &str = "mention:user/";
+/// The text of a ticket is stored while it is typed: who is named in it is told once it rested so long.
+const REST_MS: i64 = 45_000;
+/// Characters of a named ticket's own text that its reader gets, and how many tickets and Resources.
+const TEXT_MOST: usize = 1500;
+const NAMED_MOST: usize = 12;
+/// How long somebody who is named in a ticket sees it among the notifications.
+const NOTICE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The thread of the mentions in a ticket.
+pub fn thread_of(task: &str) -> String {
+    format!("{TICKET}{task}")
+}
+/// The ticket of such a thread.
+pub fn ticket_of(thread: &str) -> Option<&str> {
+    thread.strip_prefix(TICKET)
+}
+
+/// What stands after each `start` in `text`, up to the end of an address, each once.
+fn after(text: &str, start: &str) -> Vec<String> {
+    let ids = text.match_indices(start).map(|(at, _)| text[at + start.len()..].chars().take_while(|c| !c.is_whitespace() && !")\"'<>&\\".contains(*c)).collect::<String>());
+    messages::unique(ids.filter(|id| !id.is_empty()))
+}
+
+/// Whom `text` names, as this board knows them, without `own`. An agent names no agent: two that wake each other would
+/// never stop.
+pub fn parties(ctx: &Ctx, text: &str, own: &Value) -> Res<Vec<Value>> {
+    let (agents, people) = (after(text, AGENT), after(text, USER));
+    let mut out: Vec<Value> = Vec::new();
+    if !agents.is_empty() && decisions::is_person(own) {
+        for mut known in messages::agents(ctx)? {
+            if known["agent"]["connectionId"].as_str().is_some_and(|id| agents.iter().any(|a| a == id)) {
+                known.as_object_mut().map(|fields| fields.remove("lastAt"));
+                out.push(known);
+            }
+        }
+    }
+    if !people.is_empty() {
+        let known = messages::people(ctx)?;
+        out.extend(people.iter().map(|id| known.iter().find(|p| p["accountId"] == id.as_str()).cloned().unwrap_or_else(|| json!({"kind": "user", "accountId": id, "name": null}))));
+    }
+    let own = party_key(own);
+    out.retain(|p| party_key(p) != own);
+    Ok(out)
+}
+
+/// `TASK-12 "Title"`.
+fn ticket_name(row: &Value) -> String {
+    let title = row["title"].as_str().filter(|t| !t.trim().is_empty()).unwrap_or("Untitled");
+    match (row["number"].as_i64(), row["prefix"].as_str().filter(|p| !p.is_empty())) {
+        (Some(n), Some(prefix)) => format!("{prefix}-{n} \"{title}\""),
+        (Some(n), None) => format!("#{n} \"{title}\""),
+        _ => format!("\"{title}\""),
+    }
+}
+
+fn ticket(ctx: &Ctx, id: &str) -> Res<Option<Value>> {
+    Ok(query(ctx, "SELECT number, title, status, content, (SELECT ticket_prefix FROM board LIMIT 1) AS prefix FROM tasks WHERE id=?", json!([id]))?.pop())
+}
+
+/// What an agent needs of the tickets and Resources that `text` names, so that it never asks which one. `first`: the ticket the text
+/// itself stands on. Empty when there is none.
+pub fn explained(ctx: &Ctx, rid: &str, text: &str, first: Option<&str>) -> Res<String> {
+    let mut lines = Vec::new();
+    let named = first.map(|task| format!("{rid}?item=task:{task}")).into_iter().chain(after(text, OPEN));
+    for address in messages::unique(named).into_iter().take(NAMED_MOST) {
+        let (resource, task) = match address.split_once("?item=task:") {
+            Some((resource, task)) => (resource, Some(task)),
+            None => (address.split(['?', '#']).next().unwrap_or_default(), None),
+        };
+        lines.push(match task {
+            Some(task) if resource == rid => match ticket(ctx, task)? {
+                Some(row) => {
+                    let mut said = plain_text("html", row["content"].as_str().unwrap_or_default());
+                    if said.chars().count() > TEXT_MOST {
+                        said = said.chars().take(TEXT_MOST).chain(['…']).collect();
+                    }
+                    format!("- Ticket {}, {}, taskId {task}{}{said}", ticket_name(&row), row["status"].as_str().unwrap_or_default(), if said.is_empty() { "" } else { ". Its text: " })
+                }
+                None => format!("- A ticket that was deleted, taskId {task}"),
+            },
+            Some(task) => format!("- A ticket of another board: resourceId {resource}, taskId {task}"),
+            None => match ctx.op("resources.get", json!({ "id": resource })) {
+                Ok(found) if found["name"].is_string() => format!("- Resource \"{}\" ({}), resourceId {resource}", found["name"].as_str().unwrap_or_default(), found["resourceType"].as_str().unwrap_or("unknown type")),
+                _ => format!("- Resource, resourceId {resource}"),
+            },
+        });
+    }
+    Ok(if lines.is_empty() { String::new() } else { format!("\n\nNamed in it:\n{}", lines.join("\n")) })
+}
+
+/// Tells whom a ticket names in its text (`comment` left out) or in a comment, after that was stored. `had`: the text before
+/// it, whoever it named hears nothing again. Best effort: the ticket itself is safe.
+pub fn in_ticket(ctx: &Ctx, o: &Obj, rid: &str, task: &str, comment: Option<&str>, text: &str, had: &str) {
+    if !(text.contains("mention:") || had.contains("mention:")) {
+        return;
+    }
+    let Ok(who) = decisions::who(o) else { return };
+    let told = db::locked(ctx, rid, |entry| {
+        let id = format!("mention:{}", comment.unwrap_or(task));
+        let old = query(ctx, "SELECT record FROM messages WHERE id=?", json!([id]))?.first().map(|row| parsed(row, "record"));
+        let sender = old.as_ref().map_or_else(|| messages::sender(ctx, &who, &Mailbox::of(&who).account), |rec| rec["sender"].clone());
+        let to = parties(ctx, text, &sender)?;
+        if to.is_empty() {
+            if old.is_some() {
+                mailbox::erase(ctx, entry, &[&json!(id)], &[], Vec::new(), None)?;
+            }
+            return Ok(None);
+        }
+        let Some(row) = ticket(ctx, task)? else { return Ok(None) };
+        let plain = plain_text(if comment.is_some() { "markdown" } else { "html" }, text);
+        let deliveries = pickup::deliveries(ctx, &[&json!(id)])?.remove(&id).unwrap_or_default();
+        let is_in = |list: &[Value], p: &Value| list.iter().any(|x| party_key(x) == party_key(p));
+        let waiting: Vec<Value> = deliveries.iter().filter(|d| d["pickedUpAt"].is_null()).map(|d| d["to"].clone()).collect();
+        let all: Vec<Value> = deliveries.iter().map(|d| d["to"].clone()).collect();
+        let new: Vec<Value> = to.iter().filter(|p| p["kind"] == "agent" && !is_in(&all, p)).cloned().collect();
+        let (kept, gone): (Vec<Value>, Vec<Value>) = waiting.into_iter().partition(|p| is_in(&to, p));
+        // The text of a ticket is still being written: each change begins the rest again, until somebody has it.
+        let due = if comment.is_some() || (new.is_empty() && kept.is_empty()) { now() } else { now() + REST_MS };
+        let sent_at = old.as_ref().filter(|_| new.is_empty() && kept.is_empty()).map_or(json!(due), |rec| rec["sentAt"].clone());
+        let rec = json!({
+            "id": id, "threadId": thread_of(task), "replyTo": null, "title": ticket_name(&row), "format": "markdown", "preview": message_text::preview("markdown", &plain),
+            "sender": sender, "writer": null, "to": to, "sentAt": sent_at, "source": {"taskId": task, "commentId": comment},
+        });
+        let mut writes = vec![stmt(
+            "INSERT INTO messages(id,thread_id,sent_at,author,record,body) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET sent_at=excluded.sent_at, record=excluded.record, body=excluded.body",
+            json!([id, rec["threadId"], rec["sentAt"], party_key(&sender), rec.to_string(), if comment.is_some() { text } else { &plain }]),
+        )];
+        writes.extend(gone.iter().map(|p| stmt("DELETE FROM message_deliveries WHERE message_id=? AND reader=?", json!([id, messages::agent_key(p)]))));
+        writes.extend(new.iter().map(|p| pickup::delivery(&id, p)));
+        db::commit_with(ctx, entry, writes, None)?;
+        Ok(Some((rec, plain, kept, gone, new)))
+    });
+    let Ok(Some((rec, plain, kept, gone, new))) = told else { return };
+    let id = to_js_string(&rec["id"]);
+    for to in gone.iter().chain(&kept) {
+        pickup::take_back(ctx, &id, to);
+    }
+    // What is not due yet the relay tells.
+    if comment.is_some() {
+        for to in kept.iter().chain(&new) {
+            pickup::tell(ctx, &rec, rec["title"].as_str().unwrap_or_default(), &plain, to);
+        }
+    }
+    notices::sync(ctx, rid);
+}
+
+/// Takes back what a comment, or everything a ticket, named: it was deleted.
+pub fn forget(ctx: &Ctx, rid: &str, comment: Option<&str>, tasks: &[String]) {
+    let _ = db::locked(ctx, rid, |entry| {
+        let ids = match comment {
+            Some(comment) => query(ctx, "SELECT id FROM messages WHERE id=?", json!([format!("mention:{comment}")]))?,
+            None => query(ctx, "SELECT id FROM messages WHERE thread_id IN (SELECT value FROM json_each(?))", json!([json!(tasks.iter().map(|t| thread_of(t)).collect::<Vec<_>>()).to_string()]))?,
+        };
+        if !ids.is_empty() {
+            mailbox::erase(ctx, entry, &ids.iter().map(|r| &r["id"]).collect::<Vec<_>>(), &[], Vec::new(), None)?;
+        }
+        Ok(())
+    });
+}
+
+/// The notifications of the tickets that name the person of this device, until they look at the ticket.
+pub fn notices(ctx: &Ctx, rid: &str) -> Res<Vec<Value>> {
+    let Some(caller) = decisions::core_caller() else { return Ok(Vec::new()) };
+    let box_ = Mailbox::of(&caller);
+    let rows = query(
+        ctx,
+        "SELECT m.record FROM messages m WHERE m.thread_id>='ticket:' AND m.thread_id<'ticket;' AND m.author<>?2 AND m.sent_at>?3 AND m.sent_at<=?4 \
+         AND EXISTS(SELECT 1 FROM json_each(m.record,'$.to') x WHERE json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?1) \
+         AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND m.id NOT IN (SELECT value FROM json_each(?5)) ORDER BY m.sent_at DESC, m.id DESC",
+        json!([box_.account, box_.author, now() - NOTICE_MS, now(), mailbox::read_here(ctx)?]),
+    )?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let m = parsed(row, "record");
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+            json!({
+                "key": format!("message:{}", text(&m["id"])), "at": m["sentAt"], "kind": "read", "title": format!("{} named you on {}", text(&m["sender"]["name"]), text(&m["title"])),
+                "body": text(&m["preview"]), "openUrl": format!("rightplace://app/resource/{rid}?item=task:{}", text(&m["source"]["taskId"])),
+            })
+        })
+        .collect())
+}
