@@ -203,8 +203,8 @@ it("answers in the thread, to the agent that wrote, and shows how far the answer
   await again();
   expect(host.querySelectorAll("[data-message]").length).toBe(2);
   // A mark without a word while it is on its way; how it gets there is in its tip.
-  const mark = () => host.querySelector(".comp-task-messages__delivery > .comp-task-messages__state")!;
-  expect([mark().textContent, mark().getAttribute("aria-label"), mark().querySelector("svg") !== null]).toEqual(["", "Waiting · gets it at its next step", true]);
+  const mark = () => host.querySelector(".comp-task-messages__sent > .comp-task-messages__state")!;
+  expect([mark().textContent, mark().getAttribute("aria-label"), mark().querySelector("svg") !== null, mark().nextElementSibling!.querySelector("time") !== null, host.querySelector(".comp-task-messages__delivery")]).toEqual(["", "Waiting · gets it at its next step", true, true, null]);
   // The row stays what the other one wrote, with the number of answers under the icon.
   expect(rows()[0].querySelector(".comp-task-messages__from")!.textContent).toBe("Release work · by Codex");
   expect([rows()[0].textContent!.includes("First line of C"), rows()[0].querySelector(".comp-task-messages__answers")!.textContent, rows()[1].querySelector(".comp-task-messages__answers")]).toEqual([true, "1", null]);
@@ -237,7 +237,7 @@ it("a refused answer keeps the text and is tried again under the same key", asyn
 
 it("an answer shows in the thread before it is stored, and one that is refused goes back into the field", async () => {
   await click(rows()[0]);
-  const parts = () => [...host.querySelectorAll<HTMLElement>("[data-message]")].map((el) => [el.dataset.message!.split(":")[0], el.querySelector(".comp-task-messages__body")!.textContent, el.querySelector(".comp-task-messages__delivery > span")?.textContent]);
+  const parts = () => [...host.querySelectorAll<HTMLElement>("[data-message]")].map((el) => [el.dataset.message!.split(":")[0], el.querySelector(".comp-task-messages__body")!.textContent, el.querySelector(".comp-task-messages__sent > .comp-task-messages__state")?.textContent]);
   let end = () => {};
   const store = sendMessage.getMockImplementation()!;
   sendMessage.mockImplementationOnce(async (p) => { await new Promise<void>((done) => { end = done; }); return store(p); });

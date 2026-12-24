@@ -82,7 +82,7 @@
 .comp-task-messages__meta { display: flex; align-items: center; gap: 0 8px; min-height: 28px; color: var(--muted-foreground); white-space: nowrap; }
 .comp-task-messages__sender { color: var(--foreground); font-weight: 600; }
 .comp-task-messages__sender, .comp-task-messages__whom { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.comp-task-messages__sent { flex: none; margin-left: auto; }
+.comp-task-messages__sent { display: inline-flex; flex: none; align-items: center; margin-left: auto; }
 .comp-task-messages__body { padding-top: 2px; line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
 .comp-task-messages__plain { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .comp-task-messages__frame { display: block; width: 100%; border: 0; border-radius: 6px; }
@@ -92,6 +92,8 @@
 .comp-task-messages__earlier:hover { color: var(--foreground); }
 .comp-task-messages__delivery { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted-foreground); }
 .comp-task-messages__state--waiting { display: inline-flex; animation: comp-task-messages-blink 1.4s ease-in-out infinite; }
+/* In a row of the list it stands on the line of the words. */
+.comp-task-messages__row .comp-task-messages__state--waiting { position: relative; top: 1px; }
 @keyframes comp-task-messages-blink { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .comp-task-messages__state--waiting { animation: none; } }
 /* Amber only for what is wrong: nobody has picked it up for minutes. */

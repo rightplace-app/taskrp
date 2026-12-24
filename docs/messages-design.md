@@ -107,6 +107,8 @@ a page's drag ends at its own edge.
   A reaction wakes no agent and holds none up: the author of the message gets it with its next `pickUpMessages`, once (`toldAt` in the
   record). It changes neither the order of the threads nor the unread number. A thread's row carries `reacted`, another value after
   every change, so that an open thread reads itself again.
+- The mark of a message that waits stands left of its time, in the list and in the thread (owner, 2026-12-24). That it was picked up stands
+  under the text; under one that waits is only "Copy for the agent", for an agent RightPlace cannot reach.
 - **The row under a message** (owner, 2026-12-24: reactions belong under the text, together with copy, archive, forward and reply;
   `MessageActions.tsx`): the reactions given, then React, Reply, Forward, Copy, Edit and Cancel (while nobody has picked it up), Archive and More, with no line
   between them. The newest message always shows it; an earlier one under the pointer or the focus, in a place that is kept.

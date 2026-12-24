@@ -318,6 +318,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
   const who = useWho();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
   const [editing, setEditing] = useState<{ body: string; mentions: Mention[]; to: Party[]; error?: string } | null>(null);
+  const waiting = message.deliveries.filter((delivery) => delivery.pickedUpAt === null);
   const startEdit = () => { const { text, mentions } = message.format === "markdown" ? withoutLinks(message.body) : { text: message.body, mentions: [] }; setEditing({ body: text, mentions, to: chosen }); };
   const save = async () => {
     const body = editing ? withLinks(editing.body.trim(), editing.mentions) : "";
@@ -338,14 +339,18 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
           {message.writer && <span>written by {message.writer.name}</span>}
           <span className="comp-task-messages__whom" title={to}>{to}</span>
           {message.editedAt && <span>edited</span>}
-          <Ago className="comp-task-messages__sent" at={message.sentAt} now={now} />
+          <span className="comp-task-messages__sent">
+            {/* Beside the time, as in the list (owner, 2026-12-24). */}
+            {message.sending ? <span className="comp-task-messages__state">Sending…</span> : waiting.length > 0 && <Waiting since={message.editedAt ?? message.sentAt} now={now} title={waiting.map((delivery) => deliveryText(delivery, message.deliveries.length > 1, now)).join(", ")} />}
+            <Ago at={message.sentAt} now={now} />
+          </span>
         </div>
         {answered && <button type="button" className="comp-task-messages__quote" onClick={() => onJump(answered.id)}><Reply size={13} aria-hidden /><span>{answered.own ? "You" : who({ author: answered.sender.name, actor: answered.sender })}: {wordsOf(answered).slice(0, 160)}</span></button>}
         {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={(message.attachments?.length ?? 0) > 0} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, mentions: editing.mentions, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
           : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
         <Attachments ctx={ctx} files={message.attachments ?? []} />
-        {message.deliveries.map((delivery) => (
-          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} since={message.editedAt ?? message.sentAt} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")} />
+        {!message.sending && message.deliveries.map((delivery) => (
+          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")} />
         ))}
         {!editing && <MessageActions ctx={ctx} message={message} newest={newest} now={now} deeds={deeds} onEdit={onChange && startEdit} onCancel={onCancel && (() => void onCancel(message))} />}
       </div>
@@ -385,21 +390,19 @@ function Editor({ ctx, resourceId, body, mentions, to, error, mayBeEmpty, toNobo
   );
 }
 
-interface DeliveryLineProps { ctx: unknown; delivery: Delivery; /** When it was sent or changed last. */ since: number; now: number; sending?: boolean; named: boolean; paste(): string; }
+interface DeliveryLineProps { ctx: unknown; delivery: Delivery; now: number; named: boolean; paste(): string; }
 
-function DeliveryLine({ ctx, delivery, since, now, sending, named, paste }: DeliveryLineProps) {
+/** That an agent has it, or how the person takes it to one that RightPlace cannot reach. That it waits stands beside the time. */
+function DeliveryLine({ ctx, delivery, now, named, paste }: DeliveryLineProps) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const waiting = delivery.pickedUpAt === null && !sending;
+  if (delivery.pickedUpAt === null && delivery.reach !== "none") return null;
   const copy = () => { void copyText(ctx, paste()).then(() => setCopied("yes"), () => setCopied("no")); };
   return (
     <div className="comp-task-messages__delivery">
       {delivery.pickedUpAt !== null
         ? <Tip label={fullTime(delivery.pickedUpAt)} description={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>{deliveryText(delivery, named, now)}</Tip>
-        : sending ? <span>Sending…</span>
-        : <>{named && <span>{delivery.to.name}</span>}<Waiting since={since} now={now} title={deliveryText(delivery, false, now)} /></>}
-      {/* The person takes it to an agent RightPlace cannot reach. It still waits until it is picked up. */}
-      {waiting && delivery.reach === "none" && (
-        <button type="button" className="comp-task-messages__copy" onClick={copy}><Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy for the agent"}</button>
+        : (
+        <button type="button" className="comp-task-messages__copy" onClick={copy}>{named && `${delivery.to.name}: `}<Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy for the agent"}</button>
       )}
     </div>
   );
