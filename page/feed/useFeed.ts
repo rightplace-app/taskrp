@@ -1,7 +1,8 @@
 // Loads the Feed page by page and keeps it current: a change to the board (`lib/boardChanges`)
 // re-reads the first page and merges it by id; older pages already loaded stay.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoardChanges } from "../lib/boardChanges";
+import { oneAtATime } from "../lib/pendingChanges";
 import { listFeed, type FeedCursor, type FeedFilters, type FeedItem } from "./feedApi";
 
 /** Newest first, by `at` then `id` (the backend's order). */
@@ -58,7 +59,8 @@ export function useFeed(ctx: unknown, resourceId: string | null | undefined, fil
   filtersRef.current = filters;
 
   const readHead = useCallback(async (reset: boolean) => {
-    const mine = ++seq.current;
+    // Only another list takes over. The changes of a busy board come faster than it is read.
+    const mine = reset ? ++seq.current : seq.current;
     try {
       let page = await listFeed(ctx, filtersRef.current, null, reset ? Math.min(MAX_PAGE, Math.max(PAGE, initialRef.current)) : PAGE);
       // Back to where the Feed was left: read on until that many items are here.
@@ -100,7 +102,8 @@ export function useFeed(ctx: unknown, resourceId: string | null | undefined, fil
     void readHead(true);
   }, [readHead, resourceId, filterKey, enabled]);
 
-  useBoardChanges(ctx, () => void readHead(false));
+  const changed = useMemo(() => oneAtATime(() => readHead(false)), [readHead]);
+  useBoardChanges(ctx, changed);
 
   const loadMore = useCallback(() => {
     if (!next || loadingMore) return;

@@ -1,7 +1,7 @@
 // The board's messages (docs/messages-design.md): the person's threads with their folders and counts, one thread with
 // its messages, and what the person does with them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useBoardChanges } from "../lib/boardChanges";
+import { useBoardChanges, useBoardValue } from "../lib/boardChanges";
 import { oneAtATime, PendingChanges } from "../lib/pendingChanges";
 import type { TaskActor } from "../lib/taskActivity";
 
@@ -297,13 +297,6 @@ export function useContacts(ctx: unknown, resourceId: string | null | undefined)
 
 /** The folders and the unread numbers for the sidebar. */
 export function useMailbox(ctx: unknown, resourceId: string | null | undefined): { folders: Folder[]; counts: Counts; account?: string; reload(): void } {
-  const [box, setBox] = useState<{ folders: Folder[]; counts: Counts; account?: string }>(EMPTY);
-  const seq = useRef(0);
-  const reload = useCallback(() => {
-    const mine = ++seq.current;
-    call<Page>(ctx, "listMessageThreads", { limit: 1 }).then(({ folders, counts, account }) => { if (mine === seq.current) setBox({ folders, counts, account }); }).catch(() => {});
-  }, [ctx]);
-  useEffect(() => { reload(); }, [reload, resourceId]);
-  useBoardChanges(ctx, reload);
-  return { ...box, reload };
+  const [{ folders, counts, account }, reload] = useBoardValue<Omit<Page, "items" | "next">>(ctx, resourceId, EMPTY, () => call<Page>(ctx, "listMessageThreads", { limit: 1 }));
+  return { folders, counts, account, reload: () => void reload() };
 }

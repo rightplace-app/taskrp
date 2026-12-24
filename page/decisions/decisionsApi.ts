@@ -1,8 +1,9 @@
 // Decisions (docs/decisions-design.md): an agent asks the person on a ticket and waits; the person
 // answers here. Read and written with `@rightplace/task.*Decision*`.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAppletUiState, setAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
-import { useBoardChanges } from "../lib/boardChanges";
+import { useBoardChanges, useBoardValue } from "../lib/boardChanges";
+import { oneAtATime } from "../lib/pendingChanges";
 import type { TaskActor } from "../lib/taskActivity";
 
 /** The sidebar's Decisions row: shown above the Feed, with the open count. */
@@ -142,7 +143,7 @@ export interface DecisionsState {
   loadingMore: boolean;
   hasMore: boolean;
   error: unknown;
-  /** Resolves once the list has been read, by this read or a newer one that took over. */
+  /** Resolves once the list has been read after this call. */
   reload(): Promise<void>;
   loadMore(): void;
 }
@@ -156,18 +157,18 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
   const [error, setError] = useState<unknown>(null);
   // The list `items` came from: right after a change of list they are still the other one's.
   const [readList, setReadList] = useState<DecisionList | null>(null);
-  const seq = useRef(0);
+  /** Counts the lists shown one after another: a read of an earlier one is not shown. */
+  const list = useRef(0);
   // How many the person has scrolled to: a reload reads that many again.
   const wanted = useRef(PAGE);
-  const reading = useRef<Promise<void>>(Promise.resolve());
-  const read = useCallback(async (): Promise<void> => {
-    const mine = ++seq.current;
+  const reload = useMemo(() => oneAtATime(async () => {
+    const mine = list.current;
     try {
       const all: Decision[] = [];
       let offset: number | null = 0;
       while (offset !== null && all.length < wanted.current) {
         const page: Awaited<ReturnType<typeof listDecisions>> = await listDecisions(ctx, SHOWN[state], { limit: PAGE, offset, ...(taskId ? { taskId } : {}) });
-        if (mine !== seq.current) return reading.current;
+        if (mine !== list.current) return;
         const have = new Set(all.map((d) => d.id));
         all.push(...page.items.filter((d) => !have.has(d.id)));
         offset = page.items.length > 0 ? page.next : null;
@@ -176,13 +177,13 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
       setNext(offset);
       setError(null);
     } catch (cause) {
-      if (mine === seq.current) setError(cause);
+      if (mine === list.current) setError(cause);
     } finally {
-      if (mine === seq.current) { setReadList(state); setLoading(false); setLoadingMore(false); }
+      if (mine === list.current) { setReadList(state); setLoading(false); setLoadingMore(false); }
     }
-  }, [ctx, state, taskId]);
-  const reload = useCallback(() => (reading.current = read()), [read]);
+  }), [ctx, state, taskId]);
   useEffect(() => {
+    list.current++;
     wanted.current = PAGE;
     setItems([]);
     setNext(null);
@@ -219,20 +220,15 @@ export function useOpenDecisionCount(ctx: unknown, resourceId: string | null | u
 }
 
 export interface DecisionCounts { open: number; waiting: number; closed: number }
+const NO_COUNTS: DecisionCounts = { open: 0, waiting: 0, closed: 0 };
 
 /** The board's decisions by list, read again on every board change. */
 export function useDecisionCounts(ctx: unknown, resourceId: string | null | undefined): DecisionCounts {
-  const [counts, setCounts] = useState<DecisionCounts>({ open: 0, waiting: 0, closed: 0 });
-  const seq = useRef(0);
-  const reload = useCallback(() => {
-    const mine = ++seq.current;
+  const [counts, reload] = useBoardValue<DecisionCounts>(ctx, resourceId, NO_COUNTS, async () => {
     // One call: every read of the board waits its turn there.
-    (listDecisions(ctx, "open", { limit: 1 }) as Promise<{ total?: number; counts?: { open: number; waiting: number; settled: number } }>)
-      .then(({ total, counts: all }) => { if (mine === seq.current) setCounts({ open: all?.open ?? total ?? 0, waiting: all?.waiting ?? 0, closed: all?.settled ?? 0 }); })
-      .catch(() => {});
-  }, [ctx]);
-  useEffect(() => { reload(); }, [reload, resourceId]);
-  useBoardChanges(ctx, reload);
+    const { total, counts: all } = await listDecisions(ctx, "open", { limit: 1 }) as { total?: number; counts?: { open: number; waiting: number; settled: number } };
+    return { open: all?.open ?? total ?? 0, waiting: all?.waiting ?? 0, closed: all?.settled ?? 0 };
+  });
   const watching = counts.open > 0;
   useEffect(() => {
     if (!watching) return;

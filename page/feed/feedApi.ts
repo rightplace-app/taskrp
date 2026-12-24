@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useBoardChanges } from "../lib/boardChanges";
+import { useBoardValue } from "../lib/boardChanges";
 // The board's Feed (docs/feed-design.md): one stream of comments, Log entries, pipeline events and
 // progress reports, read with `@rightplace/task.listFeed`.
 import type { TaskActor } from "../lib/taskActivity";
@@ -77,13 +76,5 @@ export function listFeed(ctx: unknown, filters: FeedFilters, before?: FeedCursor
 
 /** The time of the board's newest Feed item (0 when none), read again on every board change. */
 export function useFeedNewest(ctx: unknown, resourceId: string | null | undefined): number {
-  const [newest, setNewest] = useState(0);
-  const seq = useRef(0);
-  const reload = useCallback(() => {
-    const mine = ++seq.current;
-    listFeed(ctx, {}, null, 1).then((page) => { if (mine === seq.current) setNewest(page.items[0]?.at ?? 0); }).catch(() => {});
-  }, [ctx]);
-  useEffect(() => { reload(); }, [reload, resourceId]);
-  useBoardChanges(ctx, reload);
-  return newest;
+  return useBoardValue(ctx, resourceId, 0, async () => (await listFeed(ctx, {}, null, 1)).items[0]?.at ?? 0)[0];
 }

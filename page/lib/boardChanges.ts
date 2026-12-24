@@ -5,7 +5,8 @@
 //   - writes of other callers (`ctx.sdk.dataChanges`: `rprp execute`, MCP, another window);
 //   - another device's changes, once sync has written them here (`ctx.sdk.resourceSync.onChanged`).
 // They share one subscription per page, and a burst of them is one re-read at once and one after it.
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { oneAtATime } from "./pendingChanges";
 
 type Off = () => void;
 interface HostCtx {
@@ -74,4 +75,30 @@ export function useBoardChanges(ctx: unknown, refresh: () => void): void {
   const latest = useRef(refresh);
   latest.current = refresh;
   useEffect(() => ctx && typeof ctx === "object" ? onBoardChange(ctx, () => latest.current()) : undefined, [ctx]);
+}
+
+/** What `read` says about the mounted board: `first` until it was read, then read again after every change. One read at a
+ *  time, and each one that ends is shown. A busy board changes faster than it is read, so a read that gave way to the next
+ *  change would never show anything. A failed read leaves what is shown; the next change tries again. */
+export function useBoardValue<T>(ctx: unknown, resourceId: string | null | undefined, first: T, read: () => Promise<T>): [T, () => Promise<void>] {
+  const [value, setValue] = useState(first);
+  const latest = useRef(read);
+  latest.current = read;
+  const live = useRef<unknown>(null);
+  const reload = useMemo(() => {
+    const run: () => Promise<void> = oneAtATime(async () => {
+      try {
+        const now = await latest.current();
+        if (live.current === run) setValue(now);
+      } catch { /* above */ }
+    });
+    return run;
+  }, [ctx, resourceId]);
+  useEffect(() => {
+    live.current = reload;
+    void reload();
+    return () => { live.current = null; };
+  }, [reload]);
+  useBoardChanges(ctx, reload);
+  return [value, reload];
 }
