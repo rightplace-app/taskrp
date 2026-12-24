@@ -49,12 +49,32 @@ pub fn read_marks(ctx: &Ctx, box_: &Mailbox, ids: &[&Value]) -> Res<HashMap<Stri
     Ok(marks)
 }
 
+/// The person's folders by name: `{id, name, filter?}`.
 pub fn folders(ctx: &Ctx, box_: &Mailbox) -> Res<Vec<Value>> {
-    let rows = query(ctx, "SELECT id, json_extract(record,'$.name') AS name FROM message_mine WHERE account=? AND kind='folder' ORDER BY lower(json_extract(record,'$.name')), id", json!([box_.account]))?;
-    Ok(rows.iter().map(|r| json!({"id": r["id"], "name": r["name"]})).collect())
+    let rows = query(
+        ctx,
+        "SELECT d.id, json_extract(d.record,'$.name') AS name, f.record AS filter FROM message_mine d LEFT JOIN message_mine f ON f.account=d.account AND f.kind='filter' AND f.id=d.id \
+         WHERE d.account=? AND d.kind='folder' ORDER BY lower(json_extract(d.record,'$.name')), d.id",
+        json!([box_.account]),
+    )?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let (mut folder, filter) = (json!({"id": r["id"], "name": r["name"]}), parsed(r, "filter"));
+            if filter.is_object() {
+                folder["filter"] = filter;
+            }
+            folder
+        })
+        .collect())
 }
 
-fn put(box_: &Mailbox, kind: &str, id: &str, record: Value) -> Value {
+/// Text as names and filters compare it.
+pub fn fold(text: &str) -> String {
+    one_line(text).to_lowercase()
+}
+
+pub fn put(box_: &Mailbox, kind: &str, id: &str, record: Value) -> Value {
     stmt("INSERT INTO message_mine(account,kind,id,record) VALUES(?,?,?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record", json!([box_.account, kind, id, record.to_string()]))
 }
 
@@ -111,32 +131,93 @@ pub fn mark_messages(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// `moveMessages {threadIds, to}`: to `inbox`, `archive` or one of the person's folders → `{moved}`. An archived thread comes
-/// back with its next message: it is archived up to the number of messages it has now, not up to a time, which two
-/// computers may see differently.
+/// `moveMessages {threadIds, to?, add?, remove?}` → `{moved}`. `to`: `archive` takes threads out of the inbox until their
+/// next message (they are archived up to the number of messages they have now, not up to a time, which two computers may
+/// see differently) and leaves them in their folders; `inbox` brings an archived one back, and any other out of all its
+/// folders; a folder's id puts them into that one only. `add` and `remove` are for single folders and leave the others.
 pub fn move_messages(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let ids = chosen(&o, "threadIds")?;
-    let to = req_str(&o, "to")?;
+    let to = opt_str(&o, "to")?;
+    let some = |key: &str| if o.contains_key(key) { str_list(&o, key) } else { Ok(Vec::new()) };
+    let (add, remove) = (some("add")?, some("remove")?);
+    if to.is_some() != (add.is_empty() && remove.is_empty()) {
+        return Err(params_invalid());
+    }
     let box_ = Mailbox::of(&decisions::who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
-        if to != "inbox" && to != "archive" && !folders(ctx, &box_)?.iter().any(|f| f["id"] == to.as_str()) {
-            return fail_with("message_folder_not_found", json!({ "id": to }));
+        let known: Vec<String> = folders(ctx, &box_)?.iter().map(|f| to_js_string(&f["id"])).collect();
+        let named = to.iter().filter(|to| *to != "inbox" && *to != "archive").chain(&add);
+        if let Some(id) = named.clone().find(|id| !known.contains(id)) {
+            return fail_with("message_folder_not_found", json!({ "id": id }));
         }
-        let threads = query(ctx, "SELECT thread_id, count(*) AS n FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) GROUP BY thread_id", json!([json!(ids).to_string()]))?;
-        let writes = threads
-            .iter()
-            .map(|t| {
-                let id = to_js_string(&t["thread_id"]);
-                match to.as_str() {
-                    "inbox" => stmt("DELETE FROM message_mine WHERE account=? AND kind='place' AND id=?", json!([box_.account, id])),
-                    "archive" => put(&box_, "place", &id, json!({"archived": t["n"]})),
-                    folder => put(&box_, "place", &id, json!({"folderId": folder})),
+        let ids = json!(ids).to_string();
+        let threads = query(
+            ctx,
+            "SELECT t.thread_id, t.n, p.record AS place FROM (SELECT thread_id, count(*) AS n FROM messages WHERE thread_id IN (SELECT value FROM json_each(?1)) GROUP BY thread_id) t \
+             LEFT JOIN message_mine p ON p.account=?2 AND p.kind='place' AND p.id=t.thread_id",
+            json!([ids, box_.account]),
+        )?;
+        let mut within: HashMap<String, Vec<String>> = HashMap::new();
+        for row in query(ctx, "SELECT record FROM message_mine WHERE account=?1 AND kind='in' AND json_extract(record,'$.out') IS NULL AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?2))", json!([box_.account, ids]))? {
+            let rec = parsed(&row, "record");
+            within.entry(to_js_string(&rec["threadId"])).or_default().push(to_js_string(&rec["folderId"]));
+        }
+        let mut writes = Vec::new();
+        for t in &threads {
+            let id = to_js_string(&t["thread_id"]);
+            let place = parsed(t, "place");
+            // The one folder it was put into by hand, which a Task before 0.58 reads too.
+            let first = place["folderId"].as_str().filter(|f| known.iter().any(|k| k == f));
+            let within = within.remove(&id).unwrap_or_default();
+            let archived = place["archived"].as_i64() >= t["n"].as_i64();
+            let nowhere = || stmt("DELETE FROM message_mine WHERE account=? AND kind='place' AND id=?", json!([box_.account, id]));
+            let by_hand = |folder: &str, inside: bool| {
+                let mut record = json!({"threadId": id, "folderId": folder});
+                record[if inside { "hand" } else { "out" }] = json!(true);
+                put(&box_, "in", &filters::in_id(&id, folder), record)
+            };
+            let out_of = |folder: &str| -> Vec<Value> {
+                let there = first == Some(folder);
+                let mut writes = if there { vec![nowhere()] } else { Vec::new() };
+                if there || within.iter().any(|f| f == folder) {
+                    writes.push(by_hand(folder, false));
                 }
-            })
-            .collect();
+                writes
+            };
+            let everywhere = || first.into_iter().chain(within.iter().map(String::as_str)).collect::<std::collections::BTreeSet<_>>();
+            match to.as_deref() {
+                Some("inbox") if archived => writes.push(nowhere()),
+                Some("inbox") => {
+                    writes.push(nowhere());
+                    everywhere().into_iter().for_each(|f| writes.extend(out_of(f)));
+                }
+                Some("archive") => {
+                    writes.extend(first.map(|f| by_hand(f, true)));
+                    writes.push(put(&box_, "place", &id, json!({"archived": t["n"]})));
+                }
+                Some(folder) => {
+                    everywhere().into_iter().filter(|f| *f != folder).for_each(|f| writes.extend(out_of(f)));
+                    writes.push(put(&box_, "place", &id, json!({"folderId": folder})));
+                    writes.push(stmt("DELETE FROM message_mine WHERE account=? AND kind='in' AND id=?", json!([box_.account, filters::in_id(&id, folder)])));
+                }
+                None => {
+                    let mut first = first.filter(|f| !remove.iter().any(|r| r == f));
+                    remove.iter().for_each(|f| writes.extend(out_of(f)));
+                    for folder in &add {
+                        if first.is_none() {
+                            first = Some(folder);
+                            writes.push(put(&box_, "place", &id, json!({"folderId": folder})));
+                            writes.push(stmt("DELETE FROM message_mine WHERE account=? AND kind='in' AND id=?", json!([box_.account, filters::in_id(&id, folder)])));
+                        } else if first != Some(folder) {
+                            writes.push(by_hand(folder, true));
+                        }
+                    }
+                }
+            }
+        }
         db::commit_with(ctx, entry, writes, None)?;
         Ok(json!({"moved": threads.len()}))
     })?)
@@ -149,6 +230,7 @@ pub fn label_messages(ctx: &Ctx, params: Value) -> R {
     let ids = chosen(&o, "threadIds")?;
     let labels = |key: &str| if o.contains_key(key) { str_list(&o, key) } else { Ok(Vec::new()) };
     let (add, remove) = (labels("add")?, labels("remove")?);
+    let box_ = Mailbox::of(&decisions::who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         let known: Vec<String> = query(ctx, "SELECT id FROM labels", json!([]))?.iter().map(|r| to_js_string(&r["id"])).collect();
@@ -156,13 +238,15 @@ pub fn label_messages(ctx: &Ctx, params: Value) -> R {
             return fail_with("label_not_found", json!({ "id": id }));
         }
         let threads = json!(ids).to_string();
-        let writes = vec![
+        let filed = filters::labelled(ctx, &ids, &add, &box_.account)?;
+        let mut writes = vec![
             stmt(
                 "INSERT INTO message_links(thread_id,kind,ref) SELECT DISTINCT m.thread_id,'label',l.value FROM messages m, json_each(?2) l WHERE m.thread_id IN (SELECT value FROM json_each(?1)) ON CONFLICT(thread_id,kind,ref) DO NOTHING",
                 json!([threads, json!(add).to_string()]),
             ),
             stmt("DELETE FROM message_links WHERE kind='label' AND thread_id IN (SELECT value FROM json_each(?1)) AND ref IN (SELECT value FROM json_each(?2))", json!([threads, json!(remove).to_string()])),
         ];
+        writes.extend(filed);
         db::commit_with(ctx, entry, writes, None)?;
         Ok(json!({"changed": ids.len()}))
     })?)
@@ -183,7 +267,7 @@ pub fn erase(ctx: &Ctx, entry: &Bound, ids: &[&Value], threads: &[&str], more: V
         stmt("DELETE FROM message_attachments WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
         stmt("DELETE FROM message_reactions WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
         stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
-        stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
+        stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2))) OR (kind='in' AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
         stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
         // Where an older Task sent it, or it would be copied again.
         stmt("DELETE FROM reports WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
@@ -236,7 +320,7 @@ pub fn save_message_folder(ctx: &Ctx, params: Value) -> R {
             return fail_with("message_folder_not_found", json!({ "id": id }));
         }
         let id = id.unwrap_or_else(new_uuid);
-        if known.iter().any(|f| f["id"] != id.as_str() && f["name"].as_str().is_some_and(|n| n.to_lowercase() == name.to_lowercase())) {
+        if known.iter().any(|f| f["id"] != id.as_str() && f["name"].as_str().is_some_and(|n| fold(n) == fold(&name))) {
             return Err(E::Method(refuse("message_folder_exists", format!("There is a folder \"{name}\" already."), json!({ "name": name }))));
         }
         db::commit_with(ctx, entry, vec![put(&box_, "folder", &id, json!({"name": name}))], None)?;
@@ -244,7 +328,7 @@ pub fn save_message_folder(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// `deleteMessageFolder {id}`: only the folder; its threads go back to the inbox.
+/// `deleteMessageFolder {id}`: the folder and its filter; its threads stay in their other folders, else they go back to the inbox.
 pub fn delete_message_folder(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -253,8 +337,8 @@ pub fn delete_message_folder(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         let writes = vec![
-            stmt("DELETE FROM message_mine WHERE account=?1 AND kind='place' AND json_extract(record,'$.folderId')=?2", json!([box_.account, id])),
-            stmt("DELETE FROM message_mine WHERE account=? AND kind='folder' AND id=?", json!([box_.account, id])),
+            stmt("DELETE FROM message_mine WHERE account=?1 AND kind IN ('place','in') AND json_extract(record,'$.folderId')=?2", json!([box_.account, id])),
+            stmt("DELETE FROM message_mine WHERE account=? AND kind IN ('folder','filter') AND id=?", json!([box_.account, id])),
         ];
         db::commit_with(ctx, entry, writes, None)?;
         Ok(Value::Null)

@@ -889,7 +889,7 @@ fn folders_archive_and_read_marks_are_each_persons_own() {
     assert!(code(call("moveMessages", json!({"threadIds": ["B"], "to": "F9"}))).contains("message_folder_not_found"));
     let inbox = list(json!({}));
     assert_eq!((ids(&inbox), ids(&list(json!({"folderId": "F1"}))), ids(&list(json!({"view": "archive"})))), (vec!["C"], vec!["A"], vec!["B"]));
-    assert_eq!(inbox["counts"], json!({"F1": {"threads": 1, "unread": 1}, "archive": {"threads": 1, "unread": 1}, "inbox": {"threads": 1, "unread": 1}, "sent": {"waiting": 0}}));
+    assert_eq!(inbox["counts"], json!({"F1": {"threads": 1, "unread": 1}, "archive": {"threads": 1, "unread": 1}, "inbox": {"threads": 1, "unread": 1}, "folders": {"threads": 1, "unread": 1}, "sent": {"waiting": 0}}));
     assert_eq!(inbox["folders"], json!([{"id": "F1", "name": "Releases"}]));
     assert_eq!(ids(&list(json!({"view": "all"}))).len(), 3);
     jay();
@@ -1322,4 +1322,302 @@ fn a_file_that_cannot_go_with_a_message_is_refused_in_words() {
     agent(1);
     send("Z", json!({"attachments": [{"file": "files/messages/result.png"}]})).unwrap();
     assert!(on_disk("mac").len() == 1 && !on_disk("mac")[0].ends_with("result.png"), "{:?}", on_disk("mac"));
+}
+
+/// The folder `id` of the person who calls, with a filter.
+fn folder(id: &str, filter: Value) {
+    TEST_UUID.with(|x| *x.borrow_mut() = id.into());
+    call("saveMessageFolder", json!({"name": format!("Folder {id}")})).unwrap();
+    if !filter.is_null() {
+        call("saveMessageFilter", json!({"folderId": id, "filter": filter})).unwrap();
+    }
+}
+fn within(folder: &str) -> Vec<String> {
+    ids(&list(json!({"folderId": folder}))).into_iter().map(str::to_owned).collect()
+}
+fn inbox() -> Vec<String> {
+    ids(&list(json!({}))).into_iter().map(str::to_owned).collect()
+}
+fn board_rows(sql: &str) -> Vec<String> {
+    let db = Connection::open(FILE.with(|f| f.borrow().clone())).unwrap();
+    let mut found = db.prepare(sql).unwrap();
+    let rows = found.query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect();
+    rows
+}
+
+#[test]
+fn a_filter_files_what_arrives_into_every_folder_it_fits() {
+    board();
+    ryan();
+    folder("F1", json!({"subject": ["RELEASE"], "body": ["네 번째 은행"]}));
+    folder("F2", json!({"from": [{"text": "work"}], "skipInbox": false}));
+    folder("F3", json!({"from": [{"text": "nobody"}]}));
+    agent(1);
+    send("A", json!({"title": "Release 1", "body": "nothing yet"})).unwrap();
+    send("B", json!({"title": "Other", "body": "네 번째 은행"})).unwrap();
+    ryan();
+    assert_eq!((within("F1"), within("F2"), within("F3"), inbox()), (vec![], vec!["B".into(), "A".into()], vec![], vec!["B".into(), "A".into()]));
+    // One message of it that fits all fields: the whole thread, out of the inbox, and what follows stays there.
+    at(1);
+    agent(1);
+    send("A2", json!({"replyTo": "A", "format": "html", "body": "<p>네 <b>번째</b>\n은행</p>"})).unwrap();
+    at(2);
+    reply("A3", "A");
+    ryan();
+    assert_eq!((within("F1"), within("F2"), inbox()), (vec!["A".to_owned()], vec!["A".into(), "B".into()], vec!["B".into()]));
+    let page = list(json!({"folderId": "F1"}));
+    assert_eq!((page["items"][0]["place"].as_str(), page["items"][0]["folders"].clone()), (Some("F1"), json!(["F1", "F2"])));
+    assert_eq!(
+        (page["counts"]["F1"].clone(), page["counts"]["F2"].clone(), page["counts"]["folders"].clone(), page["counts"]["inbox"].clone()),
+        (json!({"threads": 1, "unread": 1}), json!({"threads": 2, "unread": 2}), json!({"threads": 1, "unread": 1}), json!({"threads": 1, "unread": 1}))
+    );
+    assert_eq!(ids(&list(json!({"view": "all"}))).len(), 2, "each thread once");
+    assert!(page["folders"][0]["filter"]["savedAt"].is_number());
+    assert!(thread("A")["messages"][0].get("filters").is_none());
+}
+
+#[test]
+fn everybody_has_their_own_filters_also_for_a_message_to_everyone() {
+    board();
+    jay();
+    folder("J", json!({"to": [{"party": {"kind": "everyone"}}]}));
+    ryan();
+    folder("R", json!({"to": [{"party": {"kind": "user", "accountId": "ryan"}}]}));
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    send("B", json!({})).unwrap();
+    ryan();
+    assert_eq!((within("R"), inbox()), (vec!["B".to_owned()], vec!["A".to_owned()]));
+    jay();
+    assert_eq!((within("J"), inbox()), (vec!["A".to_owned()], vec![]));
+    // Somebody the thread reaches later: all of it counts.
+    folder("K", json!({"body": ["Body of B."]}));
+    at(1);
+    agent(1);
+    send("B2", json!({"replyTo": "B", "body": "Look", "to": [{"kind": "user", "accountId": "jay"}]})).unwrap();
+    jay();
+    assert_eq!(within("K"), ["B"]);
+}
+
+#[test]
+fn a_thread_taken_out_by_hand_returns_only_with_a_new_message_of_somebody_else() {
+    board();
+    TEST_UUID.with(|x| *x.borrow_mut() = "L1".into());
+    call("createLabel", json!({"name": "Billing", "color": "red"})).unwrap();
+    folder("F1", json!({"subject": ["Thread"]}));
+    folder("F2", json!({"labels": ["L1"]}));
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    assert_eq!((within("F1"), inbox()), (vec!["A".to_owned()], vec![]));
+    call("moveMessages", json!({"threadIds": ["A"], "to": "inbox"})).unwrap();
+    assert_eq!((within("F1"), inbox()), (vec![], vec!["A".to_owned()]));
+    at(1);
+    reply("A2", "A");
+    call("editMessage", json!({"id": "A2", "body": "Changed"})).unwrap();
+    assert_eq!(call("applyMessageFilter", json!({"folderId": "F1"})).unwrap(), json!({"matched": 0, "next": null}));
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(within("F1"), Vec::<String>::new(), "their own answer, its edit, the box and the relay leave it out");
+    // A label that is put on, but not the same one again.
+    call("labelMessages", json!({"threadIds": ["A"], "add": ["L1"]})).unwrap();
+    assert_eq!(within("F2"), ["A"]);
+    call("moveMessages", json!({"threadIds": ["A"], "remove": ["F2"]})).unwrap();
+    call("labelMessages", json!({"threadIds": ["A"], "remove": ["L1"]})).unwrap();
+    call("labelMessages", json!({"threadIds": ["A"], "add": ["L1"]})).unwrap();
+    assert_eq!((within("F2"), inbox()), (vec![], vec!["A".to_owned()]));
+    at(2);
+    agent(1);
+    pickup();
+    reply("A3", "A");
+    ryan();
+    assert_eq!((within("F1"), within("F2"), inbox()), (vec!["A".to_owned()], vec!["A".to_owned()], vec![]));
+    // Another computer may still take it out: the row says which message brought it, so that this one wins.
+    let by = || board_rows("SELECT json_extract(record,'$.by') FROM message_mine WHERE kind='in' AND id='A:F1'");
+    assert_eq!(by(), ["A3"]);
+    at(3);
+    agent(1);
+    reply("A4", "A");
+    assert_eq!(by(), ["A4"]);
+}
+
+#[test]
+fn a_label_of_somebody_else_takes_nothing_out_of_the_inbox() {
+    board();
+    TEST_UUID.with(|x| *x.borrow_mut() = "L1".into());
+    call("createLabel", json!({"name": "Billing", "color": "red"})).unwrap();
+    folder("F1", json!({"labels": ["L1"], "from": [{"party": {"kind": "agent", "agent": {"product": "claude-code", "conversation": "c1", "connectionId": "earlier"}}}]}));
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    ryan();
+    at(1);
+    reply("A2", "A");
+    jay();
+    call("labelMessages", json!({"threadIds": ["A"], "add": ["L1"]})).unwrap();
+    ryan();
+    assert_eq!((within("F1"), inbox()), (vec!["A".to_owned()], vec!["A".to_owned()]), "by a message that is not the last one");
+    // Without its label a filter fits nothing, rather than everything.
+    call("deleteLabel", json!({"labelId": "L1"})).unwrap();
+    at(2);
+    agent(1);
+    pickup();
+    send("B", json!({})).unwrap();
+    ryan();
+    assert_eq!(within("F1"), ["A"]);
+}
+
+#[test]
+fn a_thread_is_in_several_folders_by_hand_and_the_archive_leaves_it_there() {
+    board();
+    for id in ["F1", "F2"] {
+        folder(id, Value::Null);
+    }
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    let go = |change: Value| {
+        let mut p = json!({"threadIds": ["A"]});
+        change.as_object().unwrap().iter().for_each(|(k, v)| p[k] = v.clone());
+        call("moveMessages", p).unwrap();
+        (within("F1").len(), within("F2").len(), inbox().len(), ids(&list(json!({"view": "archive"}))).len())
+    };
+    assert_eq!(go(json!({"add": ["F1"]})), (1, 0, 0, 0));
+    // As a Task before 0.58 reads it.
+    assert_eq!(board_rows("SELECT record FROM message_mine WHERE kind='place'"), ["{\"folderId\":\"F1\"}"]);
+    assert_eq!(go(json!({"add": ["F2"]})), (1, 1, 0, 0));
+    assert_eq!(go(json!({"to": "archive"})), (1, 1, 0, 1));
+    assert_eq!(go(json!({"to": "inbox"})), (1, 1, 0, 0), "back from the archive, in its folders");
+    go(json!({"to": "archive"}));
+    at(1);
+    agent(1);
+    reply("A2", "A");
+    ryan();
+    assert_eq!((within("F1").len(), within("F2").len(), inbox().len()), (1, 1, 0), "and so with the next message");
+    assert_eq!(go(json!({"remove": ["F1"]})), (0, 1, 0, 0));
+    assert_eq!(go(json!({"to": "F1"})), (1, 0, 0, 0));
+    assert_eq!(go(json!({"add": ["F2"], "remove": ["F1"]})), (0, 1, 0, 0));
+    assert_eq!(go(json!({"add": ["F1"]})), (1, 1, 0, 0));
+    call("deleteMessageFolder", json!({"id": "F2"})).unwrap();
+    assert_eq!((within("F1").len(), inbox().len()), (1, 0));
+    assert_eq!(go(json!({"to": "inbox"})), (0, 0, 1, 0));
+    for wrong in [json!({"threadIds": ["A"]}), json!({"threadIds": ["A"], "to": "inbox", "add": ["F1"]}), json!({"threadIds": ["A"], "add": ["gone"]})] {
+        assert!(call("moveMessages", wrong).is_err());
+    }
+    call("deleteMessages", json!({"threadIds": ["A"]})).unwrap();
+    assert!(board_rows("SELECT id FROM message_mine WHERE kind IN ('in','place')").is_empty());
+}
+
+#[test]
+fn a_filter_can_be_tried_and_used_on_what_is_there() {
+    board();
+    agent(1);
+    for id in ["A", "B", "C"] {
+        send(id, json!({"body": format!("**Bank** {id}")})).unwrap();
+    }
+    ryan();
+    folder("F1", Value::Null);
+    let filter = json!({"body": ["bank a", " Bank  B "]});
+    assert_eq!(call("applyMessageFilter", json!({"folderId": "F1", "filter": filter, "count": true})).unwrap(), json!({"matched": 2, "next": null}));
+    assert_eq!(within("F1"), Vec::<String>::new());
+    let saved = call("saveMessageFilter", json!({"folderId": "F1", "filter": filter})).unwrap();
+    assert_eq!((saved["name"].as_str(), saved["filter"]["body"].clone(), saved["filter"]["skipInbox"].as_bool()), (Some("Folder F1"), json!(["bank a", "Bank B"]), Some(true)));
+    call("moveMessages", json!({"threadIds": ["B"], "to": "archive"})).unwrap();
+    assert_eq!(call("applyMessageFilter", json!({"folderId": "F1"})).unwrap()["matched"], 2);
+    assert_eq!((within("F1").len(), inbox()), (2, vec!["C".to_owned()]), "an archived one shows in the folder too");
+    // The box is changed and used again: what the filter filed follows it, what the person filed does not.
+    call("moveMessages", json!({"threadIds": ["C"], "to": "F1"})).unwrap();
+    call("saveMessageFilter", json!({"folderId": "F1", "filter": {"body": ["bank"], "skipInbox": false}})).unwrap();
+    call("applyMessageFilter", json!({"folderId": "F1"})).unwrap();
+    assert_eq!((within("F1").len(), inbox()), (3, vec!["A".to_owned()]));
+    // A name keeps the filter, an empty one takes it away.
+    call("saveMessageFolder", json!({"id": "F1", "name": "Banks"})).unwrap();
+    assert!(list(json!({}))["folders"][0]["filter"].is_object());
+    call("saveMessageFilter", json!({"folderId": "F1", "filter": {"body": [], "skipInbox": true}})).unwrap();
+    assert_eq!(list(json!({}))["folders"], json!([{"id": "F1", "name": "Banks"}]));
+    for wrong in [json!({"body": [" "]}), json!({"body": "x"}), json!({"from": [{"party": {"kind": "user"}}]})] {
+        assert!(call("saveMessageFilter", json!({"folderId": "F1", "filter": wrong})).is_err());
+    }
+    assert!(code(call("saveMessageFilter", json!({"folderId": "gone", "filter": filter}))).contains("message_folder_not_found"));
+}
+
+#[test]
+fn a_large_mailbox_is_filtered_a_piece_at_a_time() {
+    board();
+    folder("F1", json!({"subject": ["bulk"]}));
+    let db = Connection::open(FILE.with(|f| f.borrow().clone())).unwrap();
+    db.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<450) INSERT INTO messages(id,thread_id,sent_at,author,record,body) \
+         SELECT 'm'||i,'m'||i,1,'agent:x',json_object('id','m'||i,'threadId','m'||i,'title','Bulk','format','markdown','sender',json('{\"kind\":\"agent\",\"name\":\"X\"}'),'to',json('[{\"kind\":\"everyone\"}]')),'x' FROM n",
+    )
+    .unwrap();
+    let (mut matched, mut calls, mut before) = (0, 0, Value::Null);
+    loop {
+        let mut p = json!({"folderId": "F1"});
+        if before.is_string() {
+            p["before"] = before;
+        }
+        let piece = call("applyMessageFilter", p).unwrap();
+        matched += piece["matched"].as_i64().unwrap();
+        calls += 1;
+        before = piece["next"].clone();
+        if before.is_null() {
+            break;
+        }
+    }
+    assert_eq!((matched, calls, within("F1").len()), (450, 3, 50));
+}
+
+#[test]
+fn what_an_older_task_sent_is_filed_by_the_relay() {
+    board();
+    folder("F1", json!({"subject": ["thread"]}));
+    at(1);
+    agent(1);
+    for id in ["A", "B"] {
+        send(id, json!({})).unwrap();
+    }
+    ryan();
+    // As it would have come from a computer that knows no filters.
+    let db = Connection::open(FILE.with(|f| f.borrow().clone())).unwrap();
+    db.execute_batch("DELETE FROM message_mine WHERE kind='in'; UPDATE messages SET record=json_remove(record,'$.filters') WHERE id='A'").unwrap();
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!((within("F1"), inbox()), (vec!["A".to_owned()], vec!["B".to_owned()]), "B was seen by the filter when it was sent");
+    READS.with(|n| n.set(0));
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(READS.with(Cell::get), 2);
+    call("moveMessages", json!({"threadIds": ["A"], "to": "inbox"})).unwrap();
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(within("F1"), Vec::<String>::new());
+}
+
+#[test]
+fn a_filter_nobody_can_read_stops_no_message_and_files_nothing() {
+    board();
+    folder("F1", json!({"subject": ["Thread"]}));
+    let db = Connection::open(FILE.with(|f| f.borrow().clone())).unwrap();
+    for record in ["{\"subject\":[\"Thread\"],\"hasFile\":[true],\"skipInbox\":true,\"savedAt\":1}", "{\"subject\":\"Thread\"}", "{\"skipInbox\":true,\"savedAt\":1}", "[]"] {
+        db.execute("UPDATE message_mine SET record=?1 WHERE kind='filter'", [record]).unwrap();
+        agent(1);
+        send(&format!("T{}", record.len()), json!({})).unwrap();
+        call("relayToAgents", json!({})).unwrap();
+        ryan();
+        assert_eq!(within("F1"), Vec::<String>::new(), "{record}");
+    }
+    assert_eq!(inbox().len(), 4);
+}
+
+#[test]
+fn the_persons_own_thread_is_in_sent_only_until_somebody_answers() {
+    board();
+    folder("F1", json!({"to": [{"text": "work c1"}]}));
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    send("M", json!({"to": [{"kind": "agent", "connectionId": "conn-1"}]})).unwrap();
+    assert_eq!((within("F1"), ids(&list(json!({"view": "sent"}))), list(json!({}))["counts"]["F1"].clone()), (vec![], vec!["M"], Value::Null));
+    at(1);
+    agent(1);
+    pickup();
+    reply("M2", "M");
+    ryan();
+    assert_eq!((within("F1"), inbox()), (vec!["M".to_owned()], vec!["A".to_owned()]));
 }

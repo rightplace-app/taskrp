@@ -438,13 +438,14 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let nothing = json!({ "sent": 0, "announced": 0 });
     let Some(here) = decisions::this_device() else { return Ok(nothing) };
     let rid = bound_resource(ctx, &o)?;
+    let account = mailbox::Mailbox::of(&decisions::core_caller().unwrap_or_default()).account;
     let mut read_here = mailbox::read_here(ctx);
     if read_here.is_err() && !has_table(ctx, db::DEVICE_DB, "decision_notified")? {
         return Ok(nothing);
     }
     let ask = |read_here: &Res<Value>| {
         let asked = db::Read { sql: "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1".into(), columns: &["id"], params: Vec::new() };
-        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked];
+        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account)];
         if let Ok(read_here) = read_here {
             reads.extend(notices::reads(read_here));
         }
@@ -457,9 +458,13 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         read_here = mailbox::read_here(ctx);
         found = ask(&read_here);
     }
-    let [answers, mail, asked] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
+    let [answers, mail, asked, late] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
     // Never fails the run: the next one makes it good.
     let announced = if read_here.is_ok() { notices::apply(ctx, &rid, found.collect()).unwrap_or(0) } else { 0 };
+    if let Ok(late) = late.as_ref().map(Vec::as_slice).map_err(|_| ()) {
+        // Never fails the run either: a Viewer cannot file, and the next run finds the same again.
+        let _ = if late.is_empty() { Ok(0) } else { filters::file_late(ctx, &rid, late) };
+    }
     if !asked?.is_empty() {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
     }

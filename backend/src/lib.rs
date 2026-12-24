@@ -14,6 +14,8 @@ mod message_reactions;
 use message_reactions::react_message;
 use message_files::{add_message_file, discard_message_file, get_message_file};
 use messages::{cancel_message, edit_message, get_message_thread, list_message_contacts, list_message_threads, send_message};
+mod filters;
+use filters::{apply_message_filter, save_message_filter};
 mod mailbox;
 use mailbox::{delete_message_folder, delete_messages, label_messages, mark_messages, move_messages, save_message_folder};
 mod pickup;
@@ -102,6 +104,8 @@ checked! {
     checked_delete_messages = delete_messages,
     checked_save_message_folder = save_message_folder,
     checked_delete_message_folder = delete_message_folder,
+    checked_save_message_filter = save_message_filter,
+    checked_apply_message_filter = apply_message_filter,
     checked_add_attachment = add_attachment,
     checked_remove_attachment = remove_attachment,
     checked_save_file = save_file,
@@ -192,6 +196,8 @@ rp_applet_guest::methods! {
     deleteMessages => checked_delete_messages,
     saveMessageFolder => checked_save_message_folder,
     deleteMessageFolder => checked_delete_message_folder,
+    saveMessageFilter => checked_save_message_filter,
+    applyMessageFilter => checked_apply_message_filter,
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,
     addAttachment => checked_add_attachment,

@@ -4748,16 +4748,16 @@
         "properties": {
           "items": {
             "type": "array",
-            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive or a folder's id), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}; in a search hit {id, sentAt, excerpt}."
+            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive, sent, or the id of a folder that takes it out of the inbox), folders (ids of all folders it is in), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}; in a search hit {id, sentAt, excerpt}."
           },
           "next": {},
           "folders": {
             "type": "array",
-            "description": "The person's folders: id, name."
+            "description": "The person's folders: id, name, filter (what goes into it by itself) when it has one."
           },
           "counts": {
             "type": "object",
-            "description": "{inbox, archive, <folderId>: {threads, unread}}."
+            "description": "{inbox, archive, <folderId>, folders: {threads, unread}}; folders: in folders and not in the inbox, each thread once."
           }
         },
         "required": [
@@ -4823,7 +4823,7 @@
               "object",
               "null"
             ],
-            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive or a folder's id), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}."
+            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive, sent, or the id of a folder that takes it out of the inbox), folders (ids of all folders it is in), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}."
           },
           "messages": {
             "type": "array",
@@ -4881,7 +4881,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "File threads for the person: to one of their folders (its id), \"archive\" or \"inbox\". Only when the person asks to have their messages tidied. An archived thread comes back with its next message.",
+      "description": "File threads for the person: \"archive\" (out of the inbox until the next message; they stay in their folders), \"inbox\" (an archived one back, any other out of all folders), or a folder's id (into that one only). add and remove put them into single folders or take them out, and leave the others. Only when the person asks to have their messages tidied.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4900,12 +4900,27 @@
           },
           "to": {
             "type": "string",
-            "description": "inbox, archive or a folder's id."
+            "description": "inbox, archive or a folder's id. Either to, or add and remove."
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "Folder ids to put the threads into."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "Folder ids to take them out of."
           }
         },
         "required": [
-          "threadIds",
-          "to"
+          "threadIds"
         ],
         "additionalProperties": false
       },
@@ -5034,7 +5049,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Delete a folder of the person; its threads go back to the inbox. For the board's page.",
+      "description": "Delete a folder of the person with its filter; its threads that are in no other folder go back to the inbox. For the board's page.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -5053,6 +5068,208 @@
       },
       "returnsSchema": {
         "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.saveMessageFilter",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "What goes into a folder of the person by itself. For the board's page.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "folderId": {
+            "type": "string"
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "All fields that are filled must fit, of one field any entry. null: no filter.",
+            "properties": {
+              "from": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object"
+                },
+                "description": "{text} (part of the name) or {party} (a contact)."
+              },
+              "to": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object"
+                },
+                "description": "As from; {party:{kind:\"everyone\"}} for messages to everyone."
+              },
+              "labels": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Label ids of the thread."
+              },
+              "subject": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Part of the thread's title."
+              },
+              "body": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Part of the message's text."
+              },
+              "skipInbox": {
+                "type": "boolean",
+                "description": "Take it out of the inbox (default true)."
+              },
+              "savedAt": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "folderId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "filter": {}
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.applyMessageFilter",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "A folder's filter on the messages that are there already, a piece at a time: again with before = next until it is null. count: only how many threads, also for a filter that is not saved yet. For the board's page.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "folderId": {
+            "type": "string"
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "All fields that are filled must fit, of one field any entry. null: no filter.",
+            "properties": {
+              "from": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object"
+                },
+                "description": "{text} (part of the name) or {party} (a contact)."
+              },
+              "to": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object"
+                },
+                "description": "As from; {party:{kind:\"everyone\"}} for messages to everyone."
+              },
+              "labels": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Label ids of the thread."
+              },
+              "subject": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Part of the thread's title."
+              },
+              "body": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Part of the message's text."
+              },
+              "skipInbox": {
+                "type": "boolean",
+                "description": "Take it out of the inbox (default true)."
+              },
+              "savedAt": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          },
+          "count": {
+            "type": "boolean"
+          },
+          "before": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "folderId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "matched": {
+            "type": "integer"
+          },
+          "next": {}
+        },
+        "required": [
+          "matched"
+        ]
       },
       "tags": [
         "kind:action",

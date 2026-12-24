@@ -1,0 +1,436 @@
+//! Filters of a person's message folders (docs/messages-design.md section 12): what matches is put into the folder by
+//! itself. A filter is a `filter` row of the synced `message_mine`, a thread in a folder an `in` row, one per folder; one
+//! taken out by hand stays as `out`, so that only a new message brings it back. The one folder chosen by hand is still
+//! the thread's `place`, which a Task before 0.58 reads too.
+use super::*;
+use mailbox::{fold, Mailbox};
+use messages::{parsed, party_key, refuse};
+use std::collections::{HashMap, HashSet};
+
+const FIELDS: [&str; 5] = ["from", "to", "labels", "subject", "body"];
+/// Values of one field.
+const VALUES_MAX: usize = 20;
+const TEXT_MAX: usize = 200;
+/// Threads, and messages whose text is read, in one piece of `applyMessageFilter`: a call has 30 seconds.
+const PIECE_THREADS: i64 = 200;
+const PIECE_TEXTS: usize = 400;
+/// Bodies read at once: each may be `messages::BODY_MAX`.
+const TEXTS_AT_ONCE: usize = 10;
+/// What came past a filter is looked for this far back, and so many at a time.
+const LATE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const LATE_MOST: i64 = 200;
+
+/// A filter that runs: `{from?, to?, labels?, subject?, body?, skipInbox, savedAt}`. From and to hold `{text}` or `{party}`.
+struct Filter {
+    account: String,
+    folder: String,
+    rec: Value,
+}
+
+impl Filter {
+    /// `None` for one that has no field, cannot be read, or says something this version does not know: it might match more than it means.
+    fn new(row: &Value) -> Option<Filter> {
+        let rec = parsed(row, "filter");
+        let fields = rec.as_object()?;
+        let known = fields.iter().all(|(key, value)| match key.as_str() {
+            "skipInbox" => value.is_boolean(),
+            "savedAt" => value.is_number(),
+            "from" | "to" => value.as_array().is_some_and(|list| list.iter().all(|v| v["text"].is_string() || v["party"].is_object())),
+            _ => FIELDS.contains(&key.as_str()) && value.as_array().is_some_and(|list| list.iter().all(Value::is_string)),
+        });
+        let filter = Filter { account: to_js_string(&row["account"]), folder: to_js_string(&row["folder"]), rec };
+        (known && FIELDS.iter().any(|key| !filter.values(key).is_empty())).then_some(filter)
+    }
+
+    fn values(&self, field: &str) -> &[Value] {
+        self.rec[field].as_array().map_or(&[], Vec::as_slice)
+    }
+
+    fn keeps_inbox(&self) -> bool {
+        self.rec["skipInbox"] == false
+    }
+
+    /// One of the values of `field` fits, or it has none.
+    fn any(&self, field: &str, fits: impl Fn(&Value) -> bool) -> bool {
+        let values = self.values(field);
+        values.is_empty() || values.iter().any(fits)
+    }
+
+    /// Everything but the text of the message.
+    fn head(&self, message: &Value, thread: &Thread, names: &HashMap<String, String>) -> bool {
+        let party = |value: &Value, party: &Value, writer: &Value| match value["text"].as_str() {
+            Some(text) => {
+                let now = party["accountId"].as_str().filter(|_| party["kind"] == "user").and_then(|id| names.get(id)).map(String::as_str);
+                [party["name"].as_str(), now, writer["name"].as_str()].into_iter().flatten().any(|name| fold(name).contains(&fold(text)))
+            }
+            None => same(&value["party"], party),
+        };
+        self.any("from", |v| party(v, &message["sender"], &message["writer"]))
+            && self.any("to", |v| message["to"].as_array().into_iter().flatten().any(|to| party(v, to, &Value::Null)))
+            && self.any("labels", |v| v.as_str().is_some_and(|label| thread.labels.contains(label)))
+            && self.any("subject", |v| v.as_str().is_some_and(|text| fold(&thread.title).contains(&fold(text))))
+    }
+
+    fn text(&self, message: &Value, body: &str) -> bool {
+        if self.values("body").is_empty() {
+            return true;
+        }
+        let plain = fold(&message_text::plain_text(message["format"].as_str().unwrap_or_default(), body));
+        self.any("body", |v| v.as_str().is_some_and(|text| plain.contains(&fold(text))))
+    }
+}
+
+/// Whether a chosen party is this one. An agent is one conversation, as everywhere.
+fn same(chosen: &Value, party: &Value) -> bool {
+    chosen["kind"] == party["kind"]
+        && match chosen["kind"].as_str() {
+            Some("agent") => pickup::is_agent(chosen, party),
+            Some("user") => chosen["accountId"].is_string() && chosen["accountId"] == party["accountId"],
+            _ => true,
+        }
+}
+
+/// What all messages of a thread share.
+#[derive(Default)]
+struct Thread {
+    title: String,
+    labels: HashSet<String>,
+    messages: Vec<Value>,
+}
+
+/// Whether one of `messages` is from the person or to them, as `messages::THREADS` decides it.
+fn takes_part(messages: &[Value], account: &str) -> bool {
+    let key = format!("user:{account}");
+    messages.iter().any(|m| party_key(&m["sender"]) == key || m["to"].as_array().into_iter().flatten().any(|to| to["kind"] == "everyone" || party_key(to) == key))
+}
+
+const FILTERS: &str = "SELECT f.account, f.id AS folder, f.record AS filter FROM message_mine f \
+   JOIN message_mine d ON d.account=f.account AND d.kind='folder' AND d.id=f.id WHERE f.kind='filter'";
+
+fn filters(ctx: &Ctx) -> Res<Vec<Filter>> {
+    Ok(query(ctx, FILTERS, json!([]))?.iter().filter_map(Filter::new).collect())
+}
+
+/// The names people have now, for typed text; empty when no filter has any.
+fn names<'a>(ctx: &Ctx, mut filters: impl Iterator<Item = &'a Filter>) -> Res<HashMap<String, String>> {
+    if !filters.any(|f| f.values("from").iter().chain(f.values("to")).any(|v| v["text"].is_string())) {
+        return Ok(HashMap::new());
+    }
+    Ok(messages::people(ctx)?.iter().filter_map(|p| Some((p["accountId"].as_str()?.to_owned(), p["name"].as_str()?.to_owned()))).collect())
+}
+
+pub fn in_id(thread: &str, folder: &str) -> String {
+    format!("{thread}:{folder}")
+}
+
+/// What filing does to a row that is there.
+enum There {
+    /// A new message of somebody else: brings back what was taken out. A row that is there names it too, or a removal
+    /// that another computer has not told of yet would win over it.
+    Arrived,
+    /// The person asked for it: the box "take out of the Inbox" as it is now, except for what they filed or took out by hand.
+    Asked,
+    /// Never changed.
+    Keep,
+}
+
+fn file(account: &str, thread: &str, folder: &str, keep_inbox: bool, by: &Value, there: There) -> Value {
+    let record = json!({"threadId": thread, "folderId": folder, "keepInbox": keep_inbox, "by": by});
+    let conflict = match there {
+        There::Arrived => "UPDATE SET record=CASE WHEN json_extract(record,'$.out') THEN excluded.record ELSE json_set(record,'$.by',json_extract(excluded.record,'$.by')) END",
+        There::Asked => "UPDATE SET record=json_set(record,'$.keepInbox',json(CASE WHEN json_extract(excluded.record,'$.keepInbox') THEN 'true' ELSE 'false' END)) \
+             WHERE json_extract(record,'$.out') IS NULL AND json_extract(record,'$.hand') IS NULL",
+        There::Keep => "NOTHING",
+    };
+    stmt(&format!("INSERT INTO message_mine(account,kind,id,record) VALUES(?,'in',?,?) ON CONFLICT(account,kind,id) DO {conflict}"), json!([account, in_id(thread, folder), record.to_string()]))
+}
+
+/// The labels of `threads`, by thread.
+fn labels(ctx: &Ctx, threads: &[String]) -> Res<HashMap<String, HashSet<String>>> {
+    let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+    for row in query(ctx, "SELECT thread_id, ref FROM message_links WHERE kind='label' AND thread_id IN (SELECT value FROM json_each(?))", json!([json!(threads).to_string()]))? {
+        out.entry(to_js_string(&row["thread_id"])).or_default().insert(to_js_string(&row["ref"]));
+    }
+    Ok(out)
+}
+
+/// The bodies of the messages `ids`.
+fn bodies(ctx: &Ctx, ids: &[&Value]) -> Res<HashMap<String, String>> {
+    let rows = query(ctx, "SELECT id, body FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([json!(ids).to_string()]))?;
+    Ok(rows.iter().map(|r| (to_js_string(&r["id"]), to_js_string(&r["body"]))).collect())
+}
+
+/// The first of `messages` that the filter matches, reading texts only where all else fits; `read` counts them.
+fn first_match<'a>(ctx: &Ctx, filter: &Filter, thread: &'a Thread, names: &HashMap<String, String>, read: &mut usize) -> Res<Option<&'a Value>> {
+    let fits: Vec<&Value> = thread.messages.iter().filter(|m| filter.head(m, thread, names)).collect();
+    if filter.values("body").is_empty() {
+        return Ok(fits.first().copied());
+    }
+    for some in fits.chunks(TEXTS_AT_ONCE) {
+        *read += some.len();
+        let bodies = bodies(ctx, &some.iter().map(|m| &m["id"]).collect::<Vec<_>>())?;
+        if let Some(found) = some.iter().find(|m| m["id"].as_str().and_then(|id| bodies.get(id)).is_some_and(|body| filter.text(m, body))) {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+/// What the filters of everybody make of the message `rec`, which is about to be stored in the thread of `earlier`: the
+/// writes, and what `rec.filters` keeps: whose filters have seen it, up to which one (`late_read` looks for the others).
+/// Somebody the message brings into the thread has all of it checked. `edited`: only those are new to it.
+pub fn arriving(ctx: &Ctx, title: &str, earlier: &[Value], rec: &Value, body: &str, edited: bool) -> Res<(Vec<Value>, Value)> {
+    let (mut writes, mut seen) = (Vec::new(), Map::new());
+    let filters = filters(ctx)?;
+    if filters.is_empty() {
+        return Ok((writes, Value::Null));
+    }
+    let id = to_js_string(&rec["threadId"]);
+    let thread = Thread { title: title.to_owned(), labels: labels(ctx, std::slice::from_ref(&id))?.remove(&id).unwrap_or_default(), messages: earlier.iter().filter(|m| m["id"] != rec["id"]).cloned().collect() };
+    let names = names(ctx, filters.iter())?;
+    for filter in &filters {
+        let saved = filter.rec["savedAt"].as_i64().unwrap_or(0);
+        let known = seen.get(&filter.account).and_then(Value::as_i64).unwrap_or(0);
+        seen.insert(filter.account.clone(), json!(saved.max(known)));
+        let before = takes_part(earlier, &filter.account);
+        if (edited && before) || !(before || takes_part(std::slice::from_ref(rec), &filter.account)) {
+            continue;
+        }
+        if (filter.head(rec, &thread, &names) && filter.text(rec, body)) || (!before && first_match(ctx, filter, &thread, &names, &mut 0)?.is_some()) {
+            let own = party_key(&rec["sender"]) == format!("user:{}", filter.account);
+            writes.push(file(&filter.account, &id, &filter.folder, filter.keeps_inbox(), &rec["id"], if own { There::Keep } else { There::Arrived }));
+        }
+    }
+    Ok((writes, Value::Object(seen)))
+}
+
+/// The threads `ids` with their messages, without bodies.
+fn threads(ctx: &Ctx, ids: &[String]) -> Res<Vec<(String, Thread)>> {
+    let mut labels = labels(ctx, ids)?;
+    let mut out: HashMap<String, Thread> = HashMap::new();
+    for row in query(ctx, "SELECT thread_id, record FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([json!(ids).to_string()]))? {
+        let thread = out.entry(to_js_string(&row["thread_id"])).or_default();
+        let rec = parsed(&row, "record");
+        if thread.title.is_empty() {
+            thread.title = rec["title"].as_str().unwrap_or_default().to_owned();
+        }
+        thread.messages.push(rec);
+    }
+    Ok(ids
+        .iter()
+        .filter_map(|id| {
+            let mut thread = out.remove(id)?;
+            thread.labels = labels.remove(id).unwrap_or_default();
+            Some((id.clone(), thread))
+        })
+        .collect())
+}
+
+/// What the filters that name one of the labels `added` make of the threads `ids`, which get them now. `by`: whose hand it
+/// was. Labels are everybody's, so one that somebody else puts on takes nothing out of a person's inbox.
+pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Vec<Value>> {
+    let names_one = |f: &Filter| f.values("labels").iter().any(|v| v.as_str().is_some_and(|l| added.iter().any(|a| a == l)));
+    let filters: Vec<Filter> = if added.is_empty() { Vec::new() } else { filters(ctx)?.into_iter().filter(names_one).collect() };
+    if filters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names = names(ctx, filters.iter())?;
+    let mut writes = Vec::new();
+    for (id, mut thread) in threads(ctx, ids)? {
+        let new: Vec<&String> = added.iter().filter(|label| !thread.labels.contains(*label)).collect();
+        if new.is_empty() || mentions::ticket_of(&id).is_some() {
+            continue;
+        }
+        let new: HashSet<String> = new.into_iter().cloned().collect();
+        thread.labels.extend(new.iter().cloned());
+        for filter in &filters {
+            let fresh = filter.values("labels").iter().any(|v| v.as_str().is_some_and(|l| new.contains(l)));
+            if fresh && takes_part(&thread.messages, &filter.account) {
+                if let Some(found) = first_match(ctx, filter, &thread, &names, &mut 0)? {
+                    writes.push(file(&filter.account, &id, &filter.folder, filter.keeps_inbox() || filter.account != by, &found["id"], There::Keep));
+                }
+            }
+        }
+    }
+    Ok(writes)
+}
+
+/// `saveMessageFilter {folderId, filter}` → the folder: what goes into it by itself from now on; null, or a filter without
+/// a field, takes the filter away. Only a page asks: it is a standing rule of the person.
+pub fn save_message_filter(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let folder = req_str(&o, "folderId")?;
+    let filter = given(&o)?;
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let known = mailbox::folders(ctx, &box_)?;
+        let Some(mut row) = known.into_iter().find(|f| f["id"] == folder.as_str()) else {
+            return fail_with("message_folder_not_found", json!({ "id": folder }));
+        };
+        let write = match &filter {
+            Some(filter) => mailbox::put(&box_, "filter", &folder, filter.clone()),
+            None => stmt("DELETE FROM message_mine WHERE account=? AND kind='filter' AND id=?", json!([box_.account, folder])),
+        };
+        db::commit_with(ctx, entry, vec![write], None)?;
+        if let Some(fields) = row.as_object_mut() {
+            fields.remove("filter");
+            if let Some(filter) = filter {
+                fields.insert("filter".into(), filter);
+            }
+        }
+        Ok(row)
+    })?)
+}
+
+/// `filter` as it is stored; `None` for none.
+fn given(o: &Obj) -> Result<Option<Value>, MethodError> {
+    let asked = match o.get("filter") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(asked)) => asked,
+        Some(_) => return Err(params_invalid()),
+    };
+    let text = |v: &Value| -> Result<Value, MethodError> {
+        let text = messages::one_line(v.as_str().ok_or_else(params_invalid)?);
+        if text.is_empty() || text.chars().count() > TEXT_MAX {
+            return Err(refuse("message_filter_text_invalid", format!("A text of a filter has 1 to {TEXT_MAX} characters."), Value::Null));
+        }
+        Ok(json!(text))
+    };
+    let mut out = Map::new();
+    for field in FIELDS {
+        let list = match asked.get(field) {
+            None | Some(Value::Null) => continue,
+            Some(Value::Array(list)) => list,
+            Some(_) => return Err(params_invalid()),
+        };
+        if list.len() > VALUES_MAX {
+            return Err(refuse("message_filter_too_long", format!("A field of a filter holds at most {VALUES_MAX} entries."), json!({ "field": field })));
+        }
+        let values = list
+            .iter()
+            .map(|v| match field {
+                "from" | "to" if v["party"].is_object() => {
+                    let p = &v["party"];
+                    let id = |key: &str| p[key].as_str().filter(|x| !x.is_empty()).ok_or_else(params_invalid);
+                    Ok(json!({"party": match p["kind"].as_str() {
+                        Some("everyone") => json!({"kind": "everyone"}),
+                        Some("user") => json!({"kind": "user", "accountId": id("accountId")?, "name": p["name"]}),
+                        Some("agent") if p["agent"]["connectionId"].is_string() || p["agent"]["conversation"].is_string() => json!({"kind": "agent", "name": p["name"],
+                            "agent": {"product": p["agent"]["product"], "conversation": p["agent"]["conversation"], "connectionId": p["agent"]["connectionId"]}}),
+                        _ => return Err(params_invalid()),
+                    }}))
+                }
+                "from" | "to" => Ok(json!({"text": text(&v["text"])?})),
+                _ => text(v),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if !values.is_empty() {
+            out.insert(field.into(), json!(values));
+        }
+    }
+    if out.is_empty() {
+        return Ok(None);
+    }
+    out.insert("skipInbox".into(), json!(opt_bool(asked, "skipInbox")?.unwrap_or(true)));
+    out.insert("savedAt".into(), json!(now()));
+    Ok(Some(Value::Object(out)))
+}
+
+/// `applyMessageFilter {folderId, filter?, count?, before?}` → `{matched, next}`: the folder's filter on what is there
+/// already, a piece at a time: again with `before: next` until that is null. `count` only counts, for a `filter` that is
+/// not saved yet too. Threads that were taken out by hand stay out, and are not counted.
+pub fn apply_message_filter(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let folder = req_str(&o, "folderId")?;
+    let before = opt_str(&o, "before")?;
+    let count = opt_bool(&o, "count")?.unwrap_or(false);
+    let asked = given(&o)?;
+    if asked.is_some() && !count {
+        return Err(params_invalid());
+    }
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let filter = match asked {
+            Some(filter) => Filter::new(&json!({"account": box_.account, "folder": folder, "filter": filter.to_string()})),
+            None => filters(ctx)?.into_iter().find(|f| f.account == box_.account && f.folder == folder),
+        };
+        let Some(filter) = filter else { return Ok(json!({"matched": 0, "next": null})) };
+        let here = mailbox::read_here(ctx)?;
+        let rows = query(
+            ctx,
+            &format!("{}SELECT thread_id FROM mine WHERE (?4 IS NULL OR thread_id<?4) ORDER BY thread_id DESC LIMIT ?5", messages::THREADS),
+            json!([box_.account, box_.author, here, before, PIECE_THREADS]),
+        )?;
+        let ids: Vec<String> = rows.iter().map(|r| to_js_string(&r["thread_id"])).collect();
+        let out: HashSet<String> = query(ctx, "SELECT id FROM message_mine WHERE account=? AND kind='in' AND json_extract(record,'$.out')=1", json!([box_.account]))?.iter().map(|r| to_js_string(&r["id"])).collect();
+        let names = names(ctx, std::iter::once(&filter))?;
+        let (mut writes, mut matched, mut read, mut last) = (Vec::new(), 0, 0, None);
+        for (id, thread) in threads(ctx, &ids)? {
+            if !out.contains(&in_id(&id, &folder)) {
+                if let Some(found) = first_match(ctx, &filter, &thread, &names, &mut read)? {
+                    matched += 1;
+                    writes.push(file(&box_.account, &id, &folder, filter.keeps_inbox(), &found["id"], There::Asked));
+                }
+            }
+            last = Some(id);
+            if read >= PIECE_TEXTS {
+                break;
+            }
+        }
+        let done = last.is_none() || (rows.len() < PIECE_THREADS as usize && last.as_ref() == ids.last());
+        if !count {
+            db::commit_with(ctx, entry, writes, None)?;
+        }
+        Ok(json!({"matched": matched, "next": if done { Value::Null } else { json!(last) }}))
+    })?)
+}
+
+/// The messages the person's filters have not seen: sent by an older Task, or before the filter had come to the computer
+/// that sent them. Only for threads without a row in that folder, so one taken out by hand stays out.
+pub fn late_read(account: &str) -> db::Read {
+    db::Read {
+        sql: format!(
+            "WITH late AS MATERIALIZED (SELECT id, thread_id, sent_at, record FROM messages WHERE sent_at>?2 AND thread_id NOT LIKE 'ticket:%' AND EXISTS(SELECT 1 FROM message_mine WHERE account=?1 AND kind='filter')) \
+             SELECT f.account, f.id AS folder, f.record AS filter, m.thread_id AS thread, m.record AS message FROM message_mine f \
+             JOIN message_mine d ON d.account=f.account AND d.kind='folder' AND d.id=f.id \
+             JOIN late m ON m.sent_at>json_extract(f.record,'$.savedAt') \
+             WHERE f.account=?1 AND f.kind='filter' AND coalesce(json_extract(m.record,'$.filters.\"'||f.account||'\"'),0)<json_extract(f.record,'$.savedAt') \
+             AND NOT EXISTS(SELECT 1 FROM message_mine x WHERE x.account=f.account AND x.kind='in' AND x.id=m.thread_id||':'||f.id) \
+             ORDER BY m.sent_at DESC LIMIT {LATE_MOST}"
+        ),
+        columns: &["account", "folder", "filter", "thread", "message"],
+        params: vec![json!(account), json!(now() - LATE_MS)],
+    }
+}
+
+/// Files what `late_read` found. How many threads were filed.
+pub fn file_late(ctx: &Ctx, rid: &str, found: &[Value]) -> Res<usize> {
+    let mut by_folder: HashMap<String, (Filter, Vec<(String, Value)>)> = HashMap::new();
+    for row in found {
+        let Some(filter) = Filter::new(row) else { continue };
+        by_folder.entry(filter.folder.clone()).or_insert_with(|| (filter, Vec::new())).1.push((to_js_string(&row["thread"]), parsed(row, "message")));
+    }
+    let names = names(ctx, by_folder.values().map(|(filter, _)| filter))?;
+    let mut writes = Vec::new();
+    for (filter, messages) in by_folder.values() {
+        let ids = messages::unique(messages.iter().map(|(thread, _)| thread.clone()));
+        for (id, mut thread) in threads(ctx, &ids)? {
+            if !takes_part(&thread.messages, &filter.account) {
+                continue;
+            }
+            thread.messages = messages.iter().filter(|(of, _)| *of == id).map(|(_, m)| m.clone()).collect();
+            if let Some(found) = first_match(ctx, filter, &thread, &names, &mut 0)? {
+                writes.push(file(&filter.account, &id, &filter.folder, filter.keeps_inbox(), &found["id"], There::Keep));
+            }
+        }
+    }
+    let filed = writes.len();
+    if filed > 0 {
+        db::locked(ctx, rid, |entry| db::commit_with(ctx, entry, writes, None))?;
+    }
+    Ok(filed)
+}
