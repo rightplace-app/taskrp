@@ -311,7 +311,15 @@ it("the places of the sidebar show their own threads, and a new folder takes wha
   expect(host.querySelector(".comp-task-messages__tags")!.textContent).toBe("Releases");
   await render({ place: "archive" });
   expect(host.querySelector(".comp-task-messages__empty-title")!.textContent).toBe("Nothing in the archive");
+  // A place that was shown before is there at once, and right after it is read.
+  let read = () => {};
+  listMessageThreads.mockImplementationOnce(() => new Promise((done) => { read = () => done({ items: [item(board[1])], next: null, folders, counts: {}, account: "ryan" }); }));
   await render({ place: "inbox" });
+  expect(shown()).toEqual(["C", "B", "A"]);
+  await act(async () => { read(); });
+  await settle();
+  expect(shown()).toEqual(["B"]);
+  await again();
   await mouse(rows()[0], "contextmenu");
   await mouse(menu().find((b) => b.textContent === "Move to")!, "mouseover");
   await pick("New folder…");

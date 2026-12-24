@@ -478,11 +478,14 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>) -> Res<Vec<Value>> {
         .collect())
 }
 
-/// Where `message` holds every word in what a person reads of it: `Some(null)` when its row in the list shows them all,
-/// else the place of the first that it does not. `None`: only the markup looked like it.
+/// Where `message` holds every word in what a person reads of it: the place of the first one that its title, names and
+/// first line do not show, else its first line when a word is in it (the thread's row shows its last message, which can be
+/// another), else `Some(null)`. `None`: only the markup looked like it.
 fn hit(message: &Value, title: &str, body: &str, words: &[String]) -> Option<Value> {
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
-    let row = format!("{title} {} {} {}", text(&message["sender"]["name"]), text(&message["writer"]["name"]), text(&message["preview"])).to_ascii_lowercase();
+    let first = text(&message["preview"]);
+    let names = format!("{title} {} {}", text(&message["sender"]["name"]), text(&message["writer"]["name"])).to_ascii_lowercase();
+    let row = format!("{names} {}", first.to_ascii_lowercase());
     let plain = plain_text(&text(&message["format"]), body);
     let mut found = Value::Null;
     for word in words.iter().filter(|word| !row.contains(*word)) {
@@ -490,6 +493,9 @@ fn hit(message: &Value, title: &str, body: &str, words: &[String]) -> Option<Val
         if found.is_null() {
             found = json!(part);
         }
+    }
+    if found.is_null() && words.iter().any(|word| !names.contains(word)) {
+        found = json!(first);
     }
     Some(found)
 }

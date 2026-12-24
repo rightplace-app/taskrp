@@ -93,7 +93,7 @@
 .comp-task-messages__chip .comp-task-messages__avatar svg, .comp-task-messages__contact .comp-task-messages__avatar svg { width: 14px; height: 14px; }
 .comp-task-messages__chip-remove { display: flex; padding: 2px; border-radius: 50%; color: var(--muted-foreground); }
 .comp-task-messages__chip-remove:hover { color: var(--foreground); }
-.comp-task-messages__to-input { flex: 1; min-width: 120px; height: 24px; border: 0; outline: none; background: none; color: inherit; font: inherit; }
+.comp-task-messages__to-input { flex: 1; min-width: 48px; height: 24px; border: 0; outline: none; background: none; color: inherit; font: inherit; }
 .comp-task-messages__contacts { position: absolute; z-index: 20; top: 100%; left: 8px; right: 8px; max-height: 300px; margin-top: 4px; padding: 4px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--popover, var(--background)); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
 .comp-task-messages__contacts-title { padding: 4px 8px; color: var(--muted-foreground); }
 .comp-task-messages__contact { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 6px; text-align: left; }

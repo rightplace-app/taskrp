@@ -121,6 +121,9 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
   const wanted = useRef(PAGE);
   const stored = useRef<Page>(EMPTY);
   const live = useRef<unknown>(null);
+  /** What each place showed last, so that going back to it does not start empty. */
+  const seen = useRef(new Map<string, Page>());
+  const key = JSON.stringify([resourceId, place, unread, only]);
   const refresh = useMemo(() => {
     const filter = params({ place, query, unread, label: only });
     const list = (limit: number, before: Cursor | null) => call<Page>(ctx, "listMessageThreads", { limit, ...filter, ...(before ? { before } : {}) });
@@ -139,6 +142,7 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
         if (live.current !== run) return;
         landed();
         stored.current = read;
+        if (!query) seen.current.set(key, read);
         setPage(changes.over(read));
         setError(null);
       } catch (cause) {
@@ -146,15 +150,18 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
       }
     });
     return run;
-  }, [ctx, resourceId, place, query, unread, only, changes]);
+  }, [ctx, resourceId, place, query, unread, only, key, changes]);
+  useEffect(() => { seen.current.clear(); }, [ctx]);
   useEffect(() => { setPage(null); setRefused(null); }, [ctx, resourceId, place]);
-  // Another list starts at the top; what is shown stays until it is read.
+  // Another list starts at the top; what is shown stays until it is read, and a place that was shown before is there at once.
   useEffect(() => {
     live.current = refresh;
     wanted.current = PAGE;
-    stored.current = EMPTY;
+    const before = query ? undefined : seen.current.get(key);
+    stored.current = before ?? EMPTY;
+    if (before) setPage(changes.over(before));
     void refresh();
-  }, [refresh]);
+  }, [refresh, query, key, changes]);
   useBoardChanges(ctx, refresh);
   const next = page?.next ?? null;
   const loadMore = useCallback(() => {

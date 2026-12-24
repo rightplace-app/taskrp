@@ -570,6 +570,7 @@ fn the_search_finds_every_word_where_a_person_reads_it() {
     assert_eq!(ids(&find("INVOICE")), ["B", "C", "A"]);
     assert_eq!(ids(&find("invoice codex")), ["B"]);
     assert_eq!(ids(&find("invoice comma")), ["B"], "an answer counts with its thread's title");
+    assert_eq!(find("done")["items"][0]["hit"]["excerpt"], "Done.", "B's row shows its last message, so the found one is given");
     assert_eq!(ids(&find("r&d")), ["D", "A"]);
     assert_eq!(ids(&find("계산서")), ["D"]);
     assert!(ids(&find("class")).is_empty() && ids(&find("missing")).is_empty(), "markup is not text");
