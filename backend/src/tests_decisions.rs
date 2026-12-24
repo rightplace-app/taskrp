@@ -1160,3 +1160,41 @@ fn the_asker_is_told_what_to_do_next() {
     let text = next("D2");
     assert!(text.contains("rprp agent wait") && text.contains("pickUpDecisions"), "{text}");
 }
+
+/// Anybody who may edit a shared board can answer: the agent hears that it was not its own person.
+#[test]
+fn an_answer_of_another_person_says_so_to_the_agent() {
+    board();
+    let mine = || {
+        set_caller(Some(Caller {
+            kind: "agent".into(),
+            name: "Claude Code".into(),
+            via: "cli".into(),
+            account_id: Some("acc".into()),
+            agent: Some(CallerAgent { product: "claude-code".into(), conversation: "c1".into(), connection_id: Some("conn-1".into()) }),
+            ..Default::default()
+        }));
+    };
+    let jay = || set_caller(Some(Caller { kind: "user".into(), name: "Jay".into(), via: "page".into(), account_id: Some("jay".into()), ..Default::default() }));
+    const OTHER: &str = "[Jay, another person on this board, not the one you work for]";
+    let mut answers = Vec::new();
+    for (id, other) in [("D1", true), ("D2", false)] {
+        mine();
+        TEST_UUID.with(|x| *x.borrow_mut() = id.into());
+        let options = ask(json!({})).unwrap()["options"].clone();
+        if other { jay() } else { person("page") }
+        call("answerDecision", json!({"id": id, "revision": 1, "answer": {"optionIds": [options[0]["id"]]}})).unwrap();
+        let told = POSTED.with(|p| p.borrow().last().unwrap()["text"].as_str().unwrap().to_owned());
+        assert_eq!(told.contains(OTHER), other, "{told}");
+        mine();
+        answers.push(call("pickUpDecisions", json!({})).unwrap()["answers"].as_str().unwrap().to_owned());
+    }
+    assert!(answers[0].contains(OTHER) && !answers[1].contains("another person"), "{answers:?}");
+    mine();
+    TEST_UUID.with(|x| *x.borrow_mut() = "D3".into());
+    ask(json!({})).unwrap();
+    jay();
+    call("cancelDecision", json!({"id": "D3", "reason": "Skipped"})).unwrap();
+    let told = POSTED.with(|p| p.borrow().last().unwrap()["text"].as_str().unwrap().to_owned());
+    assert!(told.contains("skipped") && told.contains(OTHER), "{told}");
+}

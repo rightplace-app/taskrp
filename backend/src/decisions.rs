@@ -735,9 +735,20 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// What the person said, in words.
+/// Said before what somebody else than the asking agent's own person decided: anybody who may edit a shared board can answer,
+/// and the agent must not take it for its person's word.
+fn by_another(rec: &Value) -> String {
+    let who = if rec["state"] == "answered" { &rec["answeredBy"] } else { &rec["canceledBy"] };
+    let (theirs, own) = (&who["accountId"], &rec["askedBy"]["accountId"]);
+    if who["kind"] != "user" || theirs.is_null() || own.is_null() || theirs == own {
+        return String::new();
+    }
+    format!("[{}, another person on this board, not the one you work for] ", who["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Somebody"))
+}
+
+/// What the person said, in words, for the agent.
 fn closed_with(rec: &Value) -> String {
-    if rec["state"] == "answered" { summary(rec, &rec["answer"]) } else { rec["cancelReason"].as_str().unwrap_or("Canceled").to_owned() }
+    by_another(rec) + &if rec["state"] == "answered" { summary(rec, &rec["answer"]) } else { rec["cancelReason"].as_str().unwrap_or("Canceled").to_owned() }
 }
 
 /// The answers that wait for `me`, in words, and as data (`pickup::refuse_while_waiting`).
@@ -1180,7 +1191,7 @@ pub fn cancel_linked(ctx: &Ctx, pipeline_id: &str, steps: Option<&[String]>, who
 /// `pickUpDecisions` has it whole.
 fn answer_message(ctx: &Ctx, rec: &Value) -> String {
     let question: String = rec["question"].as_str().unwrap_or_default().chars().take(200).collect();
-    let answer: String = summary(rec, &rec["answer"]).chars().take(1100).collect();
+    let answer: String = closed_with(rec).chars().take(1100).collect();
     format!(
         "Decision {} answered on task {}: \"{question}\" → {answer}. {}",
         rec["id"].as_str().unwrap_or_default(),
@@ -1201,8 +1212,9 @@ fn cancel_message(ctx: &Ctx, rec: &Value) -> String {
     let id = rec["id"].as_str().unwrap_or_default();
     let how = if reason.starts_with(SKIPPED) { "skipped (you decide, skill ask-decision section 4)" } else { "canceled" };
     format!(
-        "Decision {id} {how} on task {}: \"{question}\"{}{reason}. {}",
+        "Decision {id} {how} on task {}: {}\"{question}\"{}{reason}. {}",
         rec["taskId"].as_str().unwrap_or_default(),
+        by_another(rec),
         if reason.is_empty() { "" } else { " → " },
         pick_up_line(ctx),
     )
@@ -1235,7 +1247,7 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) -> Vec<String> {
         } else {
             let lines: Vec<String> = list.iter().map(|r| {
                 let question: String = r["question"].as_str().unwrap_or_default().chars().take(120).collect();
-                let answer: String = summary(r, &r["answer"]).chars().take(300).collect();
+                let answer: String = closed_with(r).chars().take(300).collect();
                 format!("- {} \"{question}\" → {answer}", r["id"].as_str().unwrap_or_default())
             }).collect();
             let head = format!("{} of your decisions were answered together (a long one is cut here). {}\n", list.len(), pick_up_line(ctx));
