@@ -31,6 +31,7 @@ const make = (id: string, more: Partial<Message> = {}): Thread => ({ id, title: 
 
 let board: Thread[], folders: { id: string; name: string }[], changed: () => void, root: Root, host: HTMLDivElement, width: number, resized: () => void, ctx: ReturnType<typeof makeCtx>, sent: number;
 const openExternal = vi.fn();
+const openAppletTool = vi.fn(async (_tool: unknown) => {});
 const unreadOf = (t: Thread) => t.messages.filter((m) => !m.own && m.readAt === null).length;
 /** As the backend: the row is about the last message of somebody else, in Sent about one's own. */
 const item = (t: Thread, sent = false) => {
@@ -93,7 +94,7 @@ const makeCtx = () => ({
     listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
-  sdk: { openExternal, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
+  sdk: { openExternal, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
 });
 const LABELS = [{ id: "L1", name: "Billing", color: "#8b5cf6" }];
 let props: { place: string; focus: { id: string } | null; compose: number };
@@ -135,7 +136,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [cancelMessage, openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [cancelMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -166,7 +167,11 @@ it("lists who wrote what and marks the messages of a thread read when it is open
   expect(meta).toContain("to you");
   expect(host.querySelector(".comp-task-messages__body .rp-md-h2")!.textContent).toBe("Done");
   await click(host.querySelector(".comp-task-messages__body a")!);
-  expect(openExternal).toHaveBeenCalledWith("https://ok.example/C");
+  // In RightPlace's browser; in the system's where that one is not there.
+  expect([openAppletTool.mock.calls, openExternal.mock.calls]).toEqual([[[{ appletId: "@rightplace/browser", seed: { url: "https://ok.example/C" } }]], []]);
+  openAppletTool.mockRejectedValueOnce(new Error("not installed"));
+  await click(host.querySelector(".comp-task-messages__body a")!);
+  expect(openExternal.mock.calls).toEqual([["https://ok.example/C"]]);
   // A read one is not marked again.
   markMessages.mockClear();
   await click(rows()[2]);
@@ -779,9 +784,10 @@ it("puts an HTML message into a frame without scripts of its own, as high as it 
   await say({ ...from, type: "height", height: "50" });
   expect(frame.style.height).toBe("20000px");
   await say({ ...from, type: "link", href: "https://ok.example/" });
+  await say({ ...from, type: "link", href: "mailto:jay@ok.example" });
   await say({ ...from, type: "link", href: "javascript:alert(1)" });
   await say({ ...from, type: "link", href: "https://other.example/" }, window);
-  expect(openExternal.mock.calls).toEqual([["https://ok.example/"]]);
+  expect([openAppletTool.mock.calls.map(([tool]) => (tool as { seed: unknown }).seed), openExternal.mock.calls]).toEqual([[{ url: "https://ok.example/" }], [["mailto:jay@ok.example"]]]);
   // The theme is passed on; the message has no colours of its own.
   await act(async () => { document.documentElement.classList.add("dark"); await new Promise((done) => setTimeout(done, 0)); });
   expect(post.mock.lastCall![0]).toMatchObject({ ...from, type: "theme", variables: { "color-scheme": "dark" } });

@@ -6,6 +6,7 @@ import { Button, useConfirm } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import { openWebLink } from "../lib/openWebLink";
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { confirmMessageCancel } from "../table/confirmDelete";
 import { Tip } from "../lib/Tip";
@@ -63,9 +64,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   const thread = item ?? page?.thread ?? null;
   const messages = page?.messages;
   const scroller = useRef<HTMLDivElement>(null);
-  const openLink = useCallback((url: string) => {
-    void Promise.resolve((ctx as { sdk?: { openExternal?(url: string): unknown } }).sdk?.openExternal?.(url)).catch(() => {});
-  }, [ctx]);
+  const openLink = useCallback((url: string) => void openWebLink(ctx, url), [ctx]);
   useMarkShown(thread, messages, scroller, onShown);
   const gone = error != null && !thread;
   return (

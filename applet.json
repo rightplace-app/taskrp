@@ -64,6 +64,7 @@
     "resourceDb:write",
     "projects:read",
     "places:read",
+    "places:write",
     "fs:local:read",
     "fs:local:write",
     "resource_sync:read",

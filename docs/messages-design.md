@@ -261,7 +261,8 @@ An HTML message is untrusted. The Task page runs in the isolation frame, whose p
 - Before that the HTML is parsed inertly (`DOMParser`) and loses scripts, frames, media, `meta`, `link`, `base`, handlers and addresses other
   than `http(s)`, `mailto`, `#` and `data:` images: two walls, not one.
 - The page takes a height only from that frame and gives at most 20,000 px; a document that grows with its frame is followed 60 times.
-- A link opens through `ctx.sdk.openExternal`.
+- A web link opens in RightPlace's own browser, in a new tab (owner, 2026-12-24: `openWebLink`, `workspaces.openAppletTool` with scope
+  `places:write`); without the Browser Applet, and for a mail address, through `ctx.sdk.openExternal`.
 - Colours: a message that sets none, or uses `var(--report-foreground | background | muted | border | accent)`, follows the theme. One that
   sets its own is shown on a white page in both themes, because its author chose the colours for one.
 - Markdown goes through `lib/commentMarkdown`.
