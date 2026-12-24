@@ -39,3 +39,26 @@ export function installPressAfterComposition(root: HTMLElement): () => void {
     doc.removeEventListener("mouseup", onUp, true);
   };
 }
+
+const installed = new WeakMap<HTMLElement, { uses: number; stop(): void }>();
+
+/** Repairs such presses for a page mounted in `container`. A page in a frame has the document to itself, so its windows
+ *  and menus, which are drawn outside the container, are repaired too. A page that shares RightPlace's document keeps to
+ *  its container: what lies outside belongs to others as well. Mounted twice over the same place, it is there once. */
+export function installPressRepairForPage(container: HTMLElement): () => void {
+  const view = container.ownerDocument.defaultView;
+  const root = view && view.top !== view ? container.ownerDocument.documentElement : container;
+  const have = installed.get(root);
+  if (have) have.uses += 1;
+  else installed.set(root, { uses: 1, stop: installPressAfterComposition(root) });
+  let taken = false;
+  return () => {
+    const now = installed.get(root);
+    if (taken || !now) return;
+    taken = true;
+    now.uses -= 1;
+    if (now.uses > 0) return;
+    now.stop();
+    installed.delete(root);
+  };
+}

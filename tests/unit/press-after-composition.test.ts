@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The press that ends a composition reaches the page as a release only (macOS WebKit): the button still gets its click.
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { installPressAfterComposition } from "../../page/lib/pressAfterComposition";
+import { installPressAfterComposition, installPressRepairForPage } from "../../page/lib/pressAfterComposition";
 
 let root: HTMLElement, field: HTMLTextAreaElement, button: HTMLButtonElement, clicks: number, stop: () => void;
 const fire = (el: Element, type: string, init: MouseEventInit = {}) => el.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, ...init }));
@@ -67,4 +67,21 @@ it("does nothing outside its page, and nothing once it is taken away", () => {
   fire(button, "mouseup");
   expect(clicks).toBe(0);
   outside.remove();
+});
+
+it("is there once for a page that is mounted twice, until both are gone", () => {
+  stop();
+  const first = installPressRepairForPage(root), second = installPressRepairForPage(root);
+  endComposition();
+  fire(button, "mouseup");
+  expect(clicks).toBe(1);
+  first();
+  first();
+  endComposition();
+  fire(button, "mouseup");
+  expect(clicks).toBe(2);
+  second();
+  endComposition();
+  fire(button, "mouseup");
+  expect(clicks).toBe(2);
 });
