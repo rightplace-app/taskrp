@@ -1,7 +1,6 @@
 // An opened thread: its title, the place to answer, and the messages with the newest on top, as an inbox has them (owner,
 // 2026-12-23: a new message must not be somewhere to scroll to). No bar over it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import TextareaAutosize from "react-textarea-autosize";
 import { ArrowLeft, ArrowUp, Copy, MoreHorizontal } from "lucide-react";
 import { Button } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
@@ -11,6 +10,7 @@ import { useSmoothMoves } from "../lib/smoothMoves";
 import { Tip } from "../lib/Tip";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
+import { GrowingText } from "./GrowingText";
 import { MessageComposer } from "./MessageComposer";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
@@ -282,8 +282,7 @@ function Editor({ body, error, onChange, onSave, onCancel }: EditorProps) {
   };
   return (
     <div className="comp-task-messages__composer comp-task-messages__composer--edit" onKeyDown={onKey}>
-      <TextareaAutosize className="comp-task-messages__write" minRows={2} maxRows={24} autoFocus value={body} aria-label="Message text"
-        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => onChange(event.target.value)}
+      <GrowingText minRows={2} autoFocus value={body} aria-label="Message text" onChange={(event) => onChange(event.target.value)}
         onFocus={(event) => event.target.setSelectionRange(event.target.value.length, event.target.value.length)} />
       {error && <div className="comp-task-messages__error" role="alert">{error}</div>}
       <div className="comp-task-messages__send">

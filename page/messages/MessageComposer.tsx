@@ -1,9 +1,9 @@
 // Writing: an answer over the messages of a thread, one line until the person writes there, or a new message. What is typed is kept on this computer until it is sent.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import TextareaAutosize from "react-textarea-autosize";
 import { Button } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { ContactPicker } from "./ContactPicker";
+import { GrowingText } from "./GrowingText";
 import { refusal, sameAgent, sendMessage, useContacts, type Message, type NewMessage, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
 
@@ -115,14 +115,14 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   const note = [reach === undefined ? null : reach === "none" ? "Not connected: it gets this when its conversation is opened again" : REACH[String(reach)], shared ? "Everyone on this board can read this" : null].filter(Boolean).join(" · ");
   const whole = open || draft.body !== "" || draft.to !== null;
   return (
-    <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}>
+    <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}${whole ? "" : " comp-task-messages__composer--closed"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}>
       {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} autoFocus={!thread} />}
       {!thread && (
         <input className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, title: event.target.value })} />
       )}
-      <TextareaAutosize className="comp-task-messages__write" minRows={!thread ? 8 : whole ? 2 : 1} maxRows={24} value={draft.body} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].name}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
-        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, body: event.target.value })} />
+      <GrowingText closed={!whole} minRows={thread ? 2 : 8} value={draft.body} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].name}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
+        onChange={(event) => set({ ...draft, body: event.target.value })} />
       {error && <div className="comp-task-messages__error" role="alert">{error}</div>}
       {whole && (
         <div className="comp-task-messages__send">
