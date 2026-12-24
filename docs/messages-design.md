@@ -81,17 +81,20 @@ a page's drag ends at its own edge.
 ### Thread
 - Title, labels and folder, and a `⋯` with the row's menu beside the title. **No bar above it** (owner, 2026-12-23): the head
   scrolls with the text.
-- It reads as one conversation: a line runs from avatar to avatar, down to the person's own beside the place to answer.
-- Messages from old to new. With more than three, the read ones between the first and the last are one line, "5 earlier messages".
-  The page opens at the first unread message.
+- **The newest message is on top, the older ones under it** (owner, 2026-12-23: as an inbox; a new message is not something to
+  scroll to). First comes the place to answer, then the newest message. Older pages are read at the end.
+- It reads as one conversation: a line runs from the person's own avatar beside the place to answer down from avatar to avatar.
+- With more than three, the read ones between the newest and the first are one line, "5 earlier messages".
+- A message that arrives shows at once. Who reads further down keeps their place and gets a **New message** button.
 - Each message: icon, writer, "to …", time, text. HTML is shown as today, in its frame. The frame's own script now also reports its
   height, so that the thread scrolls as one (section 7).
 - Under a message to an agent, one line: `Waiting · Invoice import gets it at its next step`, `Waiting · not connected` with
   **Copy message**, or `Picked up 14:06`. The receipt number is the tooltip. The words are those of the decision card (`reach`).
-- Showing a thread marks its messages read. One that arrives while the thread is open is marked read when it comes into view.
+- Showing a thread marks its messages read. One that arrives while the thread is open is marked read when the person does
+  something here with it in view.
 
 ### Reply and New message
-- Reply stands under the last message: To as chips, a text field that grows, Send (also ⌘/Ctrl+Enter). Markdown.
+- Reply stands over the newest message, one line until the person writes there: then To as chips, a text field that grows, Send (also ⌘/Ctrl+Enter). Markdown.
 - **Who gets a reply.** People in the thread always do. An agent gets it only when it stands in To, because a woken turn costs the
   person's plan. To is filled with the agent whose message is answered; another one can be added, so a thread can be handed over.
 - New message: To, Subject, text. To offers Agents (with how they can be reached), People, Everyone on this board.
