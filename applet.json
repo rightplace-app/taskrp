@@ -71,6 +71,7 @@
     "context_ids:create",
     "notifications:send",
     "clipboard:write",
+    "media:read",
     "agent_connections:post",
     "cron:register"
   ],

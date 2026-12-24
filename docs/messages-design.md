@@ -63,9 +63,14 @@ typed in a small modal: the sidebar offers inline input only in a tree block. No
 The board's row in the project's list keeps counting open decisions only.
 
 ### List
-The column of today, one row per thread: who wrote last, time, title, two lines of the last message, the number of messages when
-there is more than one, label dots, the unread dot. When the person's own last message still waits for an agent, the row says
-`Waiting`; once picked up `Picked up`. Toolbar: search, a filter (Unread, one label), New message.
+The column of today, one row per thread, **about what somebody else wrote** (owner, 2026-12-23): who, when, the title, two lines of their last
+message, label dots, the unread dot, and under the avatar the number of answers in the thread, as a bare number. The one somebody else
+wrote in last is first; an answer of the person's own neither moves nor changes the row. While that answer is the newest message the row says
+`Waiting`, once its agent has it `Picked up`.
+
+**Sent** has every thread the person wrote in, by their own last message: their picture, "To …", and how far it got. A thread that nobody else
+has written in is there and nowhere else. The number on the Sent row counts the messages no agent has picked up yet; what is archived is not
+counted. Toolbar: search, a filter (Unread, one label), New message.
 
 Search goes through all threads of the person, archived and filed ones too. Every word must be in one message of the thread.
 
@@ -76,6 +81,7 @@ a page's drag ends at its own edge.
 ### Thread
 - Title, labels and folder, and a `⋯` with the row's menu beside the title. **No bar above it** (owner, 2026-12-23): the head
   scrolls with the text.
+- It reads as one conversation: a line runs from avatar to avatar, down to the person's own beside the place to answer.
 - Messages from old to new. With more than three, the read ones between the first and the last are one line, "5 earlier messages".
   The page opens at the first unread message.
 - Each message: icon, writer, "to …", time, text. HTML is shown as today, in its frame. The frame's own script now also reports its
@@ -96,6 +102,12 @@ a page's drag ends at its own edge.
 Each thread with an unread message to the person is one entry in RightPlace's notification list: the writer and title, then the first
 line. A click opens the thread (`?message=<threadId>`); reading it on any computer ends the entry. This replaces the activity toast
 of today.
+
+### People and their pictures
+Owner, 2026-12-23: a person is always shown with their RightPlace profile picture, also somebody who was invited. `page/lib/people.tsx` draws
+every person and agent of the page (messages, Feed, comments, assignees). RightPlace gives the picture of the person at this computer
+(`ctx.sdk.avatars.own`, scope `media:read`; needs a Core UI build that is not made yet, until then the first letter shows). It has none of
+other people yet: they show their letter, by their own account id, never the picture of whoever is looking.
 
 ## 4. Who may write to whom
 
@@ -189,8 +201,8 @@ CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NO
   count as read by a time.
 - **Archive** ends with the next message: a thread is archived up to the number of messages it had (`archived`), not up to a time, for the
   same reason. A thread in a folder stays there and counts as unread there.
-- **Inbox** of a person: threads they are part of (wrote in, or stand in the To of a message, or that went to everyone), without a
-  folder and not archived. One's own new message is there too: it says `Waiting` until its agent has it.
+- **Inbox** of a person: threads they are part of (wrote in, or stand in the To of a message, or that went to everyone), that
+  somebody else wrote in, without a folder and not archived.
 - A Viewer cannot write to the board (`resource_read_only`). Their read marks go to the device database (`report_reads`, which exists),
   and a mark counts from either.
 - **Deleting** a thread deletes it for everyone, as a report today, with its deliveries and links and the caller's own marks. A text that
