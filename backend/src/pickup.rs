@@ -450,7 +450,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     }
     let ask = |read_here: &Res<Value>, looked_at: &Value, looks: &stored::Looks| {
         let asked = db::Read { sql: "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1".into(), columns: &["id"], params: Vec::new() };
-        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at), stored::work_read(&here, &looks.skip)];
+        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at), stored::work_read(&here, looks)];
         if let Ok(read_here) = read_here {
             reads.extend(notices::reads(read_here));
         }
@@ -458,7 +458,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     };
     let mut found = ask(&read_here, &looked_at, &looks);
     // Opened before, but not since Task was updated: the new tables are made now, or nothing could sync into them.
-    if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !has_table(ctx, db::BOARD_DB, "stored_files")? {
+    if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !(has_table(ctx, db::BOARD_DB, "stored_files")? && has_table(ctx, db::DEVICE_DB, "files_here")?) {
         db::locked(ctx, &rid, |_| Ok(()))?;
         (read_here, looked_at, looks) = both(ctx);
         found = ask(&read_here, &looked_at, &looks);
@@ -476,7 +476,9 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
     }
     // Never fails the run either. A lock of its own: what the server takes its time for holds up no edit of the board.
-    if let Some(files) = files.ok().filter(|files| !looks.resting && !(files.is_empty() && looks.wanted.is_empty())) {
+    if !looks.begun {
+        let _ = resolve_bound_stage(ctx, &rid).and_then(|entry| stored::begin(ctx, &entry));
+    } else if let Some(files) = files.ok().filter(|files| !looks.resting && !(files.is_empty() && looks.wanted.is_empty())) {
         let _ = bound::queued(ctx, &format!("task-files:{rid}"), || stored::carry(ctx, &resolve_bound_stage(ctx, &rid)?, &here, &files, &looks.wanted));
     }
     let mut waiting: Vec<String> = decisions::answers_in(&answers?).iter().map(|r| to_js_string(&r["id"])).collect();

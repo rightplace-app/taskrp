@@ -860,6 +860,8 @@ fn a_run_with_nothing_to_do_only_reads() {
     on("mac-1", claude());
     uuid("D1");
     ask(json!({})).unwrap();
+    // The very first run notes which files are here (`stored::begin`).
+    tick("mac-1");
     clear();
     assert_eq!(tick("mac-1"), (0, 0));
     let ops = OPS.with(|o| o.borrow().clone());

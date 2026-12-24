@@ -117,10 +117,14 @@ fn unname(ctx: &Ctx, path: &str) {
 fn run(ctx: &Ctx, device: &str) -> usize {
     on(device);
     let looks = stored::looks(ctx).ok().unwrap();
+    if !looks.begun {
+        stored::begin(ctx, &bound::resolve_bound_stage(ctx, "R1").ok().unwrap()).ok().unwrap();
+        return run(ctx, device);
+    }
     if looks.resting {
         return 0;
     }
-    let work = db::query_each(ctx, &[stored::work_read(device, &looks.skip)]).pop().unwrap().ok().unwrap();
+    let work = db::query_each(ctx, &[stored::work_read(device, &looks)]).pop().unwrap().ok().unwrap();
     let entry = bound::resolve_bound_stage(ctx, "R1").ok().unwrap();
     stored::carry(ctx, &entry, device, &work, &looks.wanted).ok().unwrap();
     work.len() + looks.wanted.len()
@@ -164,15 +168,29 @@ fn a_file_is_stored_by_its_computer_and_fetched_when_somebody_asks() {
 }
 
 #[test]
-fn a_file_of_another_computer_is_looked_for_once_and_not_fetched_unasked() {
+fn a_row_alone_never_makes_a_computer_send_a_file() {
     let ctx = boards();
+    run(&ctx, "B");
+    // A file that was taken off its ticket is still in B's folder. Somebody else on the board names it, and also claims that B
+    // had begun to store it, with a key of theirs.
+    put(PNG);
     name(&ctx, PNG);
-    assert_eq!(run(&ctx, "B"), 1);
     assert_eq!(run(&ctx, "B"), 0);
+    db::batch_in(&ctx, db::BOARD_DB, vec![stmt("INSERT INTO stored_files VALUES('x',?,'theirs',0,'B',0)", json!([PNG]))]).ok().unwrap();
+    assert_eq!(run(&ctx, "B"), 0);
+    assert!(MOVES.with(|m| m.borrow().is_empty()));
+}
+
+#[test]
+fn a_file_added_here_that_is_missing_is_looked_for_again_after_an_hour() {
+    let ctx = boards();
+    run(&ctx, "A");
+    name(&ctx, PNG);
+    stored::added_here(&ctx, PNG).ok().unwrap();
+    assert_eq!((run(&ctx, "A"), run(&ctx, "A")), (1, 0));
     later(2 * 60 * 60 * 1000);
     put(PNG);
-    assert_eq!(run(&ctx, "B"), 1, "an hour later it is looked for again");
-    assert_eq!(rows(&ctx).len(), 1);
+    assert_eq!((run(&ctx, "A"), rows(&ctx).len()), (1, 1));
 }
 
 #[test]
@@ -283,6 +301,8 @@ fn the_regular_run_stores_a_tickets_file_and_the_other_computer_gets_it() {
     call("addTask", json!({ "input": { "title": "With a file" } }));
     call("addAttachment", json!({ "taskId": "t1", "meta": { "hash": "h", "name": "a.png", "ext": "png", "mime": "image/png", "size": 5, "relPath": PNG } }));
     put(PNG);
+    // The first run only looks at what was there before.
+    call("relayToAgents", json!({}));
     let state = || call("listAttachments", json!({ "taskId": "t1" }))[0]["state"].clone();
     let ask = || call("getAttachmentFile", json!({ "taskId": "t1", "hash": "h" }));
     id("copy");

@@ -7,6 +7,9 @@
 //! copy, made by one computer: two computers never write the same row, so a copy cannot be forgotten on the server. When two
 //! stored the same file, the first by id stays. A row whose file no ticket and no message names any more goes, with its copy.
 //!
+//! A computer stores only what was added on it (`files_here`). Who may edit a shared board can write any row, also one that names
+//! another file of somebody's folder, such as one taken off its ticket: a row alone never makes this computer send a file.
+//!
 //! `reference` holds the key of the file. It is never in an answer, a log or an error.
 use super::*;
 use bound::Bound;
@@ -18,6 +21,9 @@ CREATE INDEX stored_files_of ON stored_files(path);";
 /// 005 of this device's own: what the regular run knows of a file here. `away`: it is not on this computer. `wanted`: somebody
 /// here asked for it. `failed`: it does not come or go, `code` says why. The place `*`: nothing is tried before `at`.
 pub const LOOKED_MIGRATION: &str = "CREATE TABLE file_looks (path TEXT PRIMARY KEY, state TEXT NOT NULL, code TEXT, at INTEGER NOT NULL);";
+
+/// 006: the files that were added on this computer. The place `*`: those of before this table are in it (`begin`).
+pub const HERE_MIGRATION: &str = "CREATE TABLE files_here (path TEXT PRIMARY KEY);";
 
 /// A file that was not here is looked for again after this: an agent or a person may have put it there.
 const LOOK_AGAIN_MS: i64 = 60 * 60 * 1000;
@@ -56,25 +62,49 @@ fn forget(path: &str) -> Value {
     stmt("DELETE FROM file_looks WHERE path=?", json!([path]))
 }
 
-/// What the regular run has to do on the board, as one read (`db::query_each`): `offer` a file nothing is stored of, go on
-/// with one of this computer (`carry`), or `drop` a stored copy. `skip`: places this device need not look at again.
-pub fn work_read(device: &str, skip: &Value) -> db::Read {
+/// `path` was added on this computer: it may be stored for the others.
+pub fn added_here(ctx: &Ctx, path: &str) -> Res<()> {
+    if !storable(path) {
+        return Ok(());
+    }
+    batch_in(ctx, DEVICE_DB, vec![stmt("INSERT INTO files_here(path) VALUES(?) ON CONFLICT(path) DO NOTHING", json!([path])), forget(path)])
+}
+
+/// Once, when this table is new here: the files the board names already and this computer has. No row could make a computer send
+/// one before, so none was written for that.
+pub fn begin(ctx: &Ctx, entry: &Bound) -> Res<()> {
+    let mut writes = vec![stmt("INSERT INTO files_here(path) VALUES('*') ON CONFLICT(path) DO NOTHING", json!([]))];
+    for row in query(ctx, NAMED, json!([]))? {
+        let path = row["path"].as_str().unwrap_or_default();
+        if storable(path) && here(ctx, entry, path)? {
+            writes.push(stmt("INSERT INTO files_here(path) VALUES(?) ON CONFLICT(path) DO NOTHING", json!([path])));
+        }
+    }
+    batch_in(ctx, DEVICE_DB, writes)
+}
+
+/// What the regular run has to do on the board, as one read (`db::query_each`): `offer` a file of this computer nothing is
+/// stored of, go on with one (`carry`), or `drop` a stored copy.
+pub fn work_read(device: &str, Looks { own, skip, .. }: &Looks) -> db::Read {
     db::Read {
         sql: format!(
             "WITH named AS ({NAMED}) \
-             SELECT 'offer' AS what, path AS id, path, NULL AS reference FROM named WHERE path IS NOT NULL AND path NOT IN (SELECT path FROM stored_files) AND path NOT IN (SELECT value FROM json_each(?1)) \
-             UNION ALL SELECT 'carry', id, path, reference FROM stored_files WHERE uploaded=0 AND device=?2 AND path IN (SELECT path FROM named) AND path NOT IN (SELECT value FROM json_each(?1)) \
+             SELECT 'offer' AS what, path AS id, path, NULL AS reference FROM named WHERE path IS NOT NULL AND path IN (SELECT value FROM json_each(?4)) AND path NOT IN (SELECT path FROM stored_files) AND path NOT IN (SELECT value FROM json_each(?1)) \
+             UNION ALL SELECT 'carry', id, path, reference FROM stored_files WHERE uploaded=0 AND device=?2 AND path IN (SELECT path FROM named) AND path IN (SELECT value FROM json_each(?4)) AND path NOT IN (SELECT value FROM json_each(?1)) \
              UNION ALL SELECT 'drop', id, path, reference FROM stored_files WHERE created_at<?3 AND path NOT IN (SELECT path FROM named WHERE path IS NOT NULL) \
              UNION ALL SELECT 'drop', s.id, s.path, s.reference FROM stored_files s WHERE s.uploaded=1 AND EXISTS(SELECT 1 FROM stored_files o WHERE o.path=s.path AND o.uploaded=1 AND o.id<s.id) \
              LIMIT {AT_ONCE}"
         ),
         columns: &["what", "id", "path", "reference"],
-        params: vec![json!(skip.to_string()), json!(device), json!(now() - UNNAMED_MS)],
+        params: vec![json!(skip.to_string()), json!(device), json!(now() - UNNAMED_MS), json!(own.to_string())],
     }
 }
 
-/// What this device knows: the places to skip, those somebody waits for, and whether everything rests.
+/// What this device knows: the files added here (`begun`: with those of before), the places to skip, those somebody waits for,
+/// and whether everything rests.
 pub struct Looks {
+    pub own: Value,
+    pub begun: bool,
     pub skip: Value,
     pub wanted: Vec<String>,
     pub resting: bool,
@@ -82,22 +112,26 @@ pub struct Looks {
 
 #[cfg(test)]
 pub fn looks(ctx: &Ctx) -> Res<Looks> {
-    Ok(looks_in(&db::query_in(ctx, DEVICE_DB, "SELECT path, state, at FROM file_looks", json!([]))?))
+    Ok(looks_in(&db::query_in(ctx, DEVICE_DB, "SELECT path, state, at FROM file_looks UNION ALL SELECT path, 'own', 0 FROM files_here", json!([]))?))
 }
 
-/// The rows of `file_looks`, as one column of another read of this device.
-pub const LOOKS: &str = "SELECT json_group_array(json_object('path',path,'state',state,'at',at)) FROM file_looks";
+/// The rows of `file_looks` and `files_here`, as one column of another read of this device.
+pub const LOOKS: &str = "SELECT json_group_array(json_object('path',path,'state',state,'at',at)) FROM (SELECT path, state, at FROM file_looks UNION ALL SELECT path, 'own', 0 FROM files_here)";
 
 pub fn looks_in(rows: &[Value]) -> Looks {
     let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
     let age = |row: &Value| now() - row["at"].as_i64().unwrap_or(0);
+    let own: Value = rows.iter().filter(|r| r["state"] == "own").map(|r| r["path"].clone()).collect();
     Looks {
+        begun: own.as_array().is_some_and(|own| own.contains(&json!("*"))),
+        own,
         skip: rows
             .iter()
             .filter(|r| match r["state"].as_str() {
                 Some("failed") => age(r) < TRY_AGAIN_MS,
                 // Its look stays until the file came.
                 Some("wanted") => true,
+                Some("own") => false,
                 _ => age(r) < LOOK_AGAIN_MS,
             })
             .map(|r| r["path"].clone())

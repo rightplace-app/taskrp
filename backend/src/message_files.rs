@@ -192,6 +192,7 @@ pub fn attach(ctx: &Ctx, entry: &Bound, id: &str, files: &[Given]) -> Res<Vec<Va
             ctx.op(how, json!({ "from": path, "to": path_of(ctx, entry, &own)? }))?;
             record["file"] = json!(own);
         }
+        stored::added_here(ctx, record["file"].as_str().unwrap_or_default())?;
         record["size"] = json!(size);
         record["deviceId"] = json!(decisions::this_device());
         record["deviceName"] = ctx.op("agentConnections.device", json!({})).map_or(Value::Null, |d| d["name"].clone());

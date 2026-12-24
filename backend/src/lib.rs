@@ -1377,6 +1377,7 @@ fn add_attachment(ctx: &Ctx, params: Value) -> R {
         Some(_) => return Err(params_invalid()),
     };
     let rid = bound_resource(ctx, &o)?;
+    let path = to_js_string(&rec["relPath"]);
     let result = mutate_task_aux(ctx, &rid, &task_id, |task| {
         rec.insert("addedAt".into(), added_at.clone().unwrap_or_else(|| json!(now())));
         let attachments = task["attachments"].as_array_mut().expect("attachments");
@@ -1393,6 +1394,7 @@ fn add_attachment(ctx: &Ctx, params: Value) -> R {
             }
         }
     })?;
+    stored::added_here(ctx, &path)?;
     shape_attach(&result)
 }
 
