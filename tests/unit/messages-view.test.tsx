@@ -41,6 +41,7 @@ const item = (t: Thread, sent = false) => {
   return {
     id: t.id, title: t.title, count: t.messages.length, others: t.messages.filter((m) => !m.own).length, unread: unreadOf(t), place: t.place, labels: t.labels,
     delivery: waits && waits.deliveries.length > 0 ? (waits.deliveries.every((d) => d.pickedUpAt) ? "picked-up" : "waiting") : null,
+    deliverySince: waits?.sentAt ?? null,
     last: { id: last.id, preview: `First line of ${last.id}`, format: last.format, sender: last.sender, writer: last.writer, to: last.to, sentAt: last.sentAt },
   };
 };
@@ -186,11 +187,14 @@ it("answers in the thread, to the agent that wrote, and shows how far the answer
   expect(field("Reply").value).toBe("");
   await again();
   expect(host.querySelectorAll("[data-message]").length).toBe(2);
-  expect(host.querySelector(".comp-task-messages__delivery > span")!.textContent).toBe("Waiting · gets it at its next step");
+  // A mark without a word while it is on its way; how it gets there is in its tip.
+  const mark = () => host.querySelector(".comp-task-messages__delivery > .comp-task-messages__state")!;
+  expect([mark().textContent, mark().getAttribute("aria-label"), mark().querySelector("svg") !== null]).toEqual(["", "Waiting · gets it at its next step", true]);
   // The row stays what the other one wrote, with the number of answers under the icon.
   expect(rows()[0].querySelector(".comp-task-messages__from")!.textContent).toBe("Release work · by Codex");
   expect([rows()[0].textContent!.includes("First line of C"), rows()[0].querySelector(".comp-task-messages__answers")!.textContent, rows()[1].querySelector(".comp-task-messages__answers")]).toEqual([true, "1", null]);
-  expect(rows()[0].textContent).toContain("Waiting");
+  expect(rows()[0].querySelector('[aria-label="Waiting to be picked up"]')).not.toBeNull();
+  expect(rows()[0].textContent).not.toContain("Waiting");
   // Still to the same agent under one's own message; without a chip only the people get it.
   expect(chips()).toEqual([]);
   await act(async () => { field("Reply").blur(); field("Reply").focus(); });
@@ -259,6 +263,22 @@ it("a message can be changed until it is picked up", async () => {
   expect([field("Message text").value, part("M2").querySelector('[role="alert"]')!.textContent]).toEqual(["Too late", "It was picked up already."]);
   await act(async () => { field("Message text").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(part("M2").querySelector(".comp-task-messages__body")!.textContent).toBe("Mine, better");
+});
+
+it("a message nobody picked up can go to another agent instead", async () => {
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 }), own("M2", { replyTo: null, to: [AGENT], deliveries: [{ to: AGENT, pickedUpAt: null, receipt: null, reach: "none" }] })] }];
+  editMessage.mockClear();
+  await again();
+  await click(rows()[0]);
+  const part = host.querySelector('[data-message="M2"]')!;
+  await click(button("Edit", part)!);
+  await click(part.querySelector('[aria-label="Remove Release work"]')!);
+  expect(button("Save")!.disabled).toBe(true);
+  await act(async () => { part.querySelector<HTMLInputElement>('[aria-label="To"]')!.focus(); });
+  await settle();
+  await click([...part.querySelectorAll(".comp-task-messages__contact")].find((el) => el.textContent!.includes("Sync tests"))!);
+  await click(button("Save")!);
+  expect(editMessage.mock.calls).toEqual([[{ id: "M2", body: "Mine M2", to: [{ kind: "agent", connectionId: "conn-2" }] }]]);
 });
 
 it("files are pasted, dropped, taken back, and sent with an answer or alone", async () => {
@@ -781,12 +801,18 @@ it("an answer goes to whoever wrote, a person too, and a new message can go to e
   expect([offered.some((t) => t!.includes("Kim")), offered.some((t) => t!.includes("Ryan"))]).toEqual([true, false]);
 });
 
-it("the read messages in the middle of a long thread are one line", () => {
+it("the newest five messages are always there, the read ones before them are one line", () => {
   const read = { own: false, readAt: 1 }, fresh = { own: false, readAt: null }, mine = { own: true, readAt: null };
-  expect([
-    folded([read, mine, read]), folded([read, mine, read, read]), folded([read, mine, read, mine, fresh]),
-    folded([read, mine, fresh, mine, fresh]), folded([read, mine, read, fresh, fresh, fresh]), folded([fresh, mine, read, read]),
-  ]).toEqual([0, 2, 3, 0, 2, 0]);
+  const of = (n: number, first: object[] = []) => [...first, ...Array.from({ length: n - first.length }, (_, i) => (i % 2 ? mine : read))] as never;
+  expect([folded(of(5)), folded(of(6)), folded(of(7)), folded(of(20))]).toEqual([0, 0, 2, 15]);
+  // What was not read stays.
+  expect([folded(of(9, [fresh])), folded(of(9, [read, mine, fresh]))]).toEqual([0, 2]);
+});
+
+it("what nobody picked up for five minutes says so in a word", async () => {
+  const { Waiting } = await import("../../page/messages/Waiting");
+  const shown = async (minutes: number) => { await act(async () => { root.render(<Waiting since={0} now={minutes * 60_000} />); }); return [host.textContent, host.querySelector("svg") !== null, host.querySelector(".comp-task-messages__state--late") !== null]; };
+  expect([await shown(4.9), await shown(5)]).toEqual([["", true, false], ["Waiting", false, true]]);
 });
 
 it("says to whom a message went, and how far it got", () => {
@@ -807,6 +833,6 @@ it("the sidebar has the inbox with its unread number and the folders under it", 
     return built.body.find((block) => block.type === "list" && block.id === VIEWS_BLOCK) as unknown as { items: Record<string, unknown>[]; selected: string[] };
   };
   expect(model(true)).toMatchObject({ selected: ["messages:F1"], items: [
-    { icon: "Mail", count: 2, toggle: "open" }, { icon: "Folder", label: "Releases", indent: 1, trailing: "1" }, { icon: "Send", label: "Sent", indent: 1, badges: [{ text: "3", tone: "amber", title: "Not picked up yet" }] }, { icon: "Archive", indent: 1 }] });
+    { icon: "Mail", count: 2, toggle: "open" }, { icon: "Folder", label: "Releases", indent: 1, trailing: "1" }, { icon: "Send", label: "Sent", indent: 1, badges: [{ text: "3", tone: "muted", title: "Not picked up yet" }] }, { icon: "Archive", indent: 1 }] });
   expect(model(false).items.map((row) => [row.label, row.indent, row.toggle])).toEqual([["Messages", undefined, undefined], ["↳ Releases", undefined, undefined], ["↳ Sent", undefined, undefined], ["↳ Archive", undefined, undefined]]);
 });

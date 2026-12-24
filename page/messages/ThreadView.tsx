@@ -13,15 +13,17 @@ import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
 import { Attachments } from "./Attachments";
 import { GrowingText } from "./GrowingText";
-import { MessageComposer } from "./MessageComposer";
+import { ContactPicker } from "./ContactPicker";
+import { MessageComposer, useAddressees } from "./MessageComposer";
+import { Waiting } from "./Waiting";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { isWebAddress } from "./messageHtml";
 import { isOpen, partyKey, refusal, useThread, type Delivery, type Message, type Party, type ThreadItem } from "./messagesApi";
 import { deliveryText, fullTime, nameOf, pasteText, toWhom } from "./messageText";
 
-/** More messages than this and the read ones in the middle are one line. */
-const SHOWN = 3;
+/** This many of the newest are always there; the read ones before them are one line (owner, 2026-12-24). */
+const SHOWN = 5;
 
 export interface ThreadViewProps {
   ctx: unknown;
@@ -154,23 +156,23 @@ interface MessagesProps {
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
   /** Changes one of the person's messages. */
-  onChange?: (id: string, body: string) => Promise<void>;
+  onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
   onEarlier?: () => Promise<void>;
 }
 
-/** Which messages stand behind "n earlier messages": the read ones between the first and the last. */
+/** How many of the first messages stand behind "n earlier messages": the read ones before the newest five. */
 export function folded(messages: readonly Pick<Message, "own" | "readAt">[]): number {
-  if (messages.length <= SHOWN) return 0;
   const unread = messages.findIndex((m) => !m.own && m.readAt === null);
-  const end = unread < 0 ? messages.length - 1 : Math.min(unread, messages.length - 1);
-  return Math.max(0, end - 1) >= 2 ? end - 1 : 0;
+  const end = Math.min(messages.length - SHOWN, unread < 0 ? Infinity : unread);
+  // One message is no longer than the line in its place.
+  return end >= 2 ? end : 0;
 }
 
 function Messages({ ctx, resourceId, title, messages, now, account, scroller, onOpenLink, onChange, onEarlier }: MessagesProps) {
   // Decided when the thread opens: what is read while it is open does not fold under the person's eyes.
   const [fold, setFold] = useState(() => {
     const count = folded(messages);
-    return count > 0 ? new Set(messages.slice(1, 1 + count).map((m) => m.id)) : null;
+    return count > 0 ? new Set(messages.slice(0, count).map((m) => m.id)) : null;
   });
   const { people } = usePeople();
   const names = useMemo(() => {
@@ -224,11 +226,17 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
       {shown.map((message, i) => (
         fold?.has(message.id)
           ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} smooth={!first.has(message.id)} />
+          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} smooth={!first.has(message.id)} />
       ))}
       {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
   );
+}
+
+/** Whom the person chose for a message: a thread's messages go to the people in it by themselves. */
+function chosenIn(messages: readonly Message[], message: Message): Party[] {
+  const there = new Set(messages.filter((m) => m.sentAt < message.sentAt).flatMap((m) => [m.sender as Party, ...m.to]).filter((p) => p.kind !== "agent").map(partyKey));
+  return message.to.filter((party) => !there.has(partyKey(party)));
 }
 
 interface MessageItemProps {
@@ -241,20 +249,24 @@ interface MessageItemProps {
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
   /** While it can still be changed. */
-  onChange?: (id: string, body: string) => Promise<void>;
+  onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
+  /** Whom it goes to, without those who are in the thread anyway. */
+  chosen: Party[];
   smooth: boolean;
 }
 
-function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpenLink, onChange, smooth }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, smooth }: MessageItemProps) {
   const who = useWho();
-  /** The text that is changed, and why it was not stored. */
-  const [editing, setEditing] = useState<{ body: string; error?: string } | null>(null);
+  /** The text and whom it goes to, while they are changed, and why they were not stored. */
+  const [editing, setEditing] = useState<{ body: string; to: Party[]; error?: string } | null>(null);
   const save = async () => {
     const body = editing?.body.trim() ?? "";
     if ((!body && !message.attachments?.length) || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
+    const { to } = editing!;
+    const moved = [...to.map(partyKey)].sort().join() !== chosen.map(partyKey).sort().join();
     setEditing(null);
-    if (body === message.body) return;
-    await onChange(message.id, body).catch((cause) => setEditing({ body, error: refusal(cause, "The change could not be saved. Your text is kept.") }));
+    if (body === message.body && !moved) return;
+    await onChange(message.id, body, moved ? to : undefined).catch((cause) => setEditing({ body, to, error: refusal(cause, "The change could not be saved. Your text is kept.") }));
   };
   return (
     <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
@@ -267,51 +279,62 @@ function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpe
           {message.editedAt && <span>edited</span>}
           <Ago className="comp-task-messages__sent" at={message.sentAt} now={now} />
         </div>
-        {editing ? <Editor {...editing} mayBeEmpty={(message.attachments?.length ?? 0) > 0} onChange={(body) => setEditing({ body })} onSave={() => void save()} onCancel={() => setEditing(null)} />
+        {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={(message.attachments?.length ?? 0) > 0} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
           : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
         <Attachments ctx={ctx} files={message.attachments ?? []} />
         {message.deliveries.map((delivery, i) => (
-          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
-            onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body }) : undefined} />
+          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} since={message.editedAt ?? message.sentAt} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
+            onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body, to: chosen }) : undefined} />
         ))}
       </div>
     </div>
   );
 }
 
-interface EditorProps { body: string; error?: string; /** Files stand for it. */ mayBeEmpty: boolean; onChange(body: string): void; onSave(): void; onCancel(): void }
+interface EditorProps {
+  ctx: unknown; resourceId: string | null | undefined;
+  body: string; to: Party[]; error?: string;
+  /** Files stand for the text. */
+  mayBeEmpty: boolean;
+  /** An answer has the people of its thread. */
+  toNobody: boolean;
+  onChange(next: { body?: string; to?: Party[] }): void; onSave(): void; onCancel(): void;
+}
 
 /** A message of the person's that nobody has picked up, being changed. */
-function Editor({ body, error, mayBeEmpty, onChange, onSave, onCancel }: EditorProps) {
+function Editor({ ctx, resourceId, body, to, error, mayBeEmpty, toNobody, onChange, onSave, onCancel }: EditorProps) {
+  const contacts = useAddressees(ctx, resourceId);
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); onCancel(); }
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSave(); }
   };
   return (
     <div className="comp-task-messages__composer comp-task-messages__composer--edit" onKeyDown={onKey}>
-      <GrowingText minRows={2} autoFocus value={body} aria-label="Message text" onChange={(event) => onChange(event.target.value)}
+      <ContactPicker to={to} contacts={contacts} onChange={(next) => onChange({ to: next })} onOpen={contacts.reload} />
+      <GrowingText minRows={2} autoFocus value={body} aria-label="Message text" onChange={(event) => onChange({ body: event.target.value })}
         onFocus={(event) => event.target.setSelectionRange(event.target.value.length, event.target.value.length)} />
       {error && <div className="comp-task-messages__error" role="alert">{error}</div>}
       <div className="comp-task-messages__send">
         <span className="comp-task-messages__note" />
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" onClick={onSave} disabled={body.trim() === "" && !mayBeEmpty} title="⌘ Enter">Save</Button>
+        <Button size="sm" onClick={onSave} disabled={(body.trim() === "" && !mayBeEmpty) || (to.length === 0 && !toNobody)} title="⌘ Enter">Save</Button>
       </div>
     </div>
   );
 }
 
-interface DeliveryLineProps { ctx: unknown; delivery: Delivery; now: number; sending?: boolean; named: boolean; paste(): string; onEdit?: () => void }
+interface DeliveryLineProps { ctx: unknown; delivery: Delivery; /** When it was sent or changed last. */ since: number; now: number; sending?: boolean; named: boolean; paste(): string; onEdit?: () => void }
 
-function DeliveryLine({ ctx, delivery, now, sending, named, paste, onEdit }: DeliveryLineProps) {
+function DeliveryLine({ ctx, delivery, since, now, sending, named, paste, onEdit }: DeliveryLineProps) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const waiting = delivery.pickedUpAt === null && !sending;
   const copy = () => { void copyText(ctx, paste()).then(() => setCopied("yes"), () => setCopied("no")); };
   return (
-    <div className={`comp-task-messages__delivery${waiting ? " comp-task-messages__delivery--waiting" : ""}`}>
+    <div className="comp-task-messages__delivery">
       {delivery.pickedUpAt !== null
         ? <Tip label={fullTime(delivery.pickedUpAt)} description={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>{deliveryText(delivery, named, now)}</Tip>
-        : <span>{sending ? "Sending…" : deliveryText(delivery, named, now)}</span>}
+        : sending ? <span>Sending…</span>
+        : <>{named && <span>{delivery.to.name}</span>}<Waiting since={since} now={now} title={deliveryText(delivery, false, now)} /></>}
       {/* The person takes it to an agent RightPlace cannot reach. It still waits until it is picked up. */}
       {waiting && delivery.reach === "none" && (
         <button type="button" className="comp-task-messages__copy" onClick={copy}><Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy message"}</button>

@@ -179,17 +179,15 @@ pub fn tell(ctx: &Ctx, message: &Value, subject: &str, body: &str, to: &Value) -
     seq.is_some()
 }
 
-/// Tells the agents of `deliveries` the new text of a message in place of the old one. What Core does not take now, the
-/// relay tells, so this device's marks of the old text go first.
-pub fn tell_again(ctx: &Ctx, message: &Value, subject: &str, body: &str, deliveries: &[Value]) {
-    let id = message["id"].as_str().unwrap_or_default();
-    for to in deliveries.iter().map(|d| &d["to"]).filter(|to| to["deviceId"].as_str() == decisions::this_device().as_deref()) {
-        let mark = mark(id, to);
-        withdraw(ctx, &[(mark.clone(), to)]);
-        let marks: Vec<String> = ["told", "msg", "tried"].map(|kind| format!("{kind}:{mark}")).into();
-        let _ = db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))", json!([json!(marks).to_string()]))]);
-        tell(ctx, message, subject, body, to);
+/// Takes back what the agent `to` was told of a message, and this device's marks of it: the relay tells what has none.
+pub fn take_back(ctx: &Ctx, message: &str, to: &Value) {
+    if to["deviceId"].as_str() != decisions::this_device().as_deref() {
+        return;
     }
+    let mark = mark(message, to);
+    withdraw(ctx, &[(mark.clone(), to)]);
+    let marks: Vec<String> = ["told", "msg", "tried"].map(|kind| format!("{kind}:{mark}")).into();
+    let _ = db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))", json!([json!(marks).to_string()]))]);
 }
 
 /// What an agent that sent something does next.

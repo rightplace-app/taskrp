@@ -43,6 +43,8 @@ export interface ThreadItem {
   edited?: number | null;
   /** How far the person's own last message got with its agent. */
   delivery: "waiting" | "picked-up" | null;
+  /** When that message was sent, or changed last. */
+  deliverySince?: number | null;
   /** The message the row is about: the last one of somebody else, in Sent the person's own. */
   last: { id: string; preview: string; format: string; sender: TaskActor; writer: { name: string } | null; to?: Party[]; sentAt: number };
   /** In a search: the message that was found, and the place in it when the row does not show it already. */
@@ -318,18 +320,20 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
     const there = (page: ThreadPage) => page.messages.some((m) => m.own && !m.sending && m.body === mine.body && (m.attachments?.length ?? 0) === mine.attachments!.length && m.sentAt >= mine.sentAt - CLOCK_MS);
     return store((page) => (there(page) ? page : { ...page, messages: [...page.messages, mine] }), async () => (await sendMessage(ctx, message)).threadId);
   }, [ctx, id, store]);
-  const change = useCallback((message: string, body: string) => store(
+  const change = useCallback((message: string, body: string, to?: Party[]) => store(
     (page) => ({ ...page, messages: page.messages.map((m) => (m.id === message ? { ...m, body } : m)) }),
-    async () => { await call(ctx, "editMessage", { id: message, body }); },
+    async () => { await call(ctx, "editMessage", { id: message, body, ...(to ? { to: to.map(address) } : {}) }); },
   ), [ctx, store]);
   return { ...state, loadEarlier, send, change };
 }
 
 export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }
 
+/** A party as the backend takes it. */
+const address = ({ kind, name, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId, ...(name ? { name } : {}) } : { kind });
+
 /** Sends as the person. The key makes a second try of the same text send nothing twice. */
 export function sendMessage(ctx: unknown, { to, attachments, ...message }: NewMessage): Promise<{ id: string; threadId: string }> {
-  const address = ({ kind, name, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId, ...(name ? { name } : {}) } : { kind });
   const files = attachments?.map(({ size: _size, ...file }) => file);
   return call(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}), ...(files && files.length > 0 ? { attachments: files } : {}) });
 }

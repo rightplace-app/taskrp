@@ -91,8 +91,12 @@
 .comp-task-messages__earlier::before { content: ""; position: absolute; top: 0; bottom: 6px; left: 12px; border-left: 3px dotted color-mix(in srgb, var(--foreground) 22%, transparent); }
 .comp-task-messages__earlier:hover { color: var(--foreground); }
 .comp-task-messages__delivery { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted-foreground); }
-.comp-task-messages__delivery--waiting > span:first-child, .comp-task-messages__state--waiting { color: #b45309; }
-.dark :is(.comp-task-messages__delivery--waiting > span:first-child, .comp-task-messages__state--waiting) { color: #f59e0b; }
+.comp-task-messages__state--waiting { display: inline-flex; animation: comp-task-messages-blink 1.4s ease-in-out infinite; }
+@keyframes comp-task-messages-blink { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .comp-task-messages__state--waiting { animation: none; } }
+/* Amber only for what is wrong: nobody has picked it up for minutes. */
+.comp-task-messages__state--late { color: #b45309; }
+.dark .comp-task-messages__state--late { color: #f59e0b; }
 .comp-task-messages__edit { color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
 .comp-task-messages__composer--edit { margin-top: 2px; }
 .comp-task-messages__copy { display: inline-flex; align-items: center; gap: 5px; color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }

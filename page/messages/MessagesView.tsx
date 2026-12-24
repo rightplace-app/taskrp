@@ -15,6 +15,7 @@ import { useSmoothMoves } from "../lib/smoothMoves";
 import { usePeople, useWho } from "../lib/people";
 import { isReadOnly } from "../lib/readOnly";
 import { ActorIcon } from "./ActorIcon";
+import { Waiting } from "./Waiting";
 import { Ago } from "./Ago";
 import { FolderNameModal } from "./FolderNameModal";
 import { MessageComposer } from "./MessageComposer";
@@ -362,7 +363,7 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
         {own ? <Marked text={capital(toWhom({ to: last.to ?? [] }, account, names)) || "You"} words={words} /> : <Marked text={who({ author: last.sender.name, actor: last.sender })} words={words} />}{last.writer && <> · by <Marked text={last.writer.name} words={words} /></>}
       </span>
       <span className="comp-task-messages__time">
-        {delivery && <span className={`comp-task-messages__state${delivery === "waiting" ? " comp-task-messages__state--waiting" : ""}`}>{delivery === "waiting" ? "Waiting" : "Picked up"}</span>}
+        {delivery === "waiting" ? <Waiting since={thread.deliverySince ?? last.sentAt} now={now} /> : delivery && <span className="comp-task-messages__state">Picked up</span>}
         <Ago at={last.sentAt} now={now} />
       </span>
       <span className="comp-task-messages__title"><Marked text={title} words={words} /></span>

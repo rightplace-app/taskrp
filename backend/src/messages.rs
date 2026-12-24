@@ -213,8 +213,8 @@ fn fits(body: &str) -> Result<(), MethodError> {
     Err(refuse("message_too_large", message, json!({ "bytes": body.len(), "maxBytes": BODY_MAX })))
 }
 
-/// `editMessage {id, body}` → the message: a person changes what they wrote while no agent has picked it up (owner,
-/// 2026-12-23). What an agent picks up is the text as it is then; what it was told is taken back and told again.
+/// `editMessage {id, body, to?}` → the message: a person changes what they wrote, and whom it goes to, while no agent has
+/// picked it up (owner, 2026-12-23 and 24). `to` as in `sendMessage`; left out, it stays. What an agent picks up is the text as it is then; what it was told is taken back and told again.
 pub fn edit_message(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -226,8 +226,9 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         return Err(refuse("message_person_only", "Only a person changes a message they sent. Send another one.".into(), Value::Null));
     }
     let author = Mailbox::of(&who).author;
+    let asked = addressed(&o)?;
     let rid = bound_resource(ctx, &o)?;
-    let (rec, waiting) = db::locked(ctx, &rid, |entry| {
+    let (rec, told) = db::locked(ctx, &rid, |entry| {
         let rows = query(ctx, "SELECT record, body, (SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id) AS subject FROM messages m WHERE id=? AND author=?", json!([id, author]))?;
         let Some(row) = rows.first() else { return fail_with("message_not_found", json!({ "id": id })) };
         let mut rec = parsed(row, "record");
@@ -235,7 +236,16 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         if deliveries.is_empty() || deliveries.iter().any(|d| !d["pickedUpAt"].is_null()) {
             return Err(E::Method(refuse("message_picked_up", "It was picked up already, so it stays as it is. Send another message.".into(), json!({ "id": id }))));
         }
-        if row["body"] == body.as_str() {
+        let to = match asked {
+            None => rec["to"].as_array().cloned().unwrap_or_default(),
+            Some(asked) => {
+                let earlier: Vec<Value> = query(ctx, "SELECT record FROM messages WHERE thread_id=? AND sent_at<=? AND id<>? ORDER BY sent_at, id", json!([rec["threadId"], rec["sentAt"], id]))?.iter().map(|row| parsed(row, "record")).collect();
+                recipients(ctx, &rec["sender"], true, Some(asked), &earlier, rec["replyTo"].as_str())?
+            }
+        };
+        let keys = |list: &[Value]| list.iter().map(party_key).collect::<std::collections::BTreeSet<_>>();
+        let same_text = row["body"] == body.as_str();
+        if same_text && keys(&to) == keys(rec["to"].as_array().map_or(&[], Vec::as_slice)) {
             return Ok((rec, None));
         }
         let files: Vec<message_files::Given> = message_files::of(ctx, &[&rec["id"]], false)?.remove(&id).unwrap_or_default().into_iter().map(|file| (file, None)).collect();
@@ -244,12 +254,34 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         }
         rec["preview"] = json!(if trim(&body).is_empty() { message_files::names(&files) } else { preview(rec["format"].as_str().unwrap_or(FORMATS[0]), &body) });
         rec["editedAt"] = json!(now());
-        db::commit_with(ctx, entry, vec![stmt("UPDATE messages SET record=?, body=? WHERE id=?", json!([rec.to_string(), body, id]))], None)?;
-        let told = message_files::said(&body, &files);
-        Ok((rec, Some((deliveries, to_js_string(&row["subject"]), told))))
+        rec["to"] = json!(to);
+        // Who stays, whom it is taken from, and who has it from now on.
+        let now_to = keys(&to);
+        let (kept, gone): (Vec<Value>, Vec<Value>) = deliveries.into_iter().map(|d| d["to"].clone()).partition(|to| now_to.contains(&party_key(to)));
+        let had = keys(&kept);
+        let new: Vec<Value> = to.into_iter().filter(|p| p["kind"] == "agent" && !had.contains(&party_key(p))).collect();
+        let mut writes = vec![stmt("UPDATE messages SET record=?, body=? WHERE id=?", json!([rec.to_string(), body, id]))];
+        writes.extend(gone.iter().map(|to| stmt("DELETE FROM message_deliveries WHERE message_id=? AND reader=?", json!([id, agent_key(to)]))));
+        writes.extend(new.iter().map(|to| pickup::delivery(&id, to)));
+        db::commit_with(ctx, entry, writes, None)?;
+        let text = message_files::said(&body, &files);
+        Ok((rec, Some((if same_text { Vec::new() } else { kept }, gone, new, to_js_string(&row["subject"]), text))))
     })?;
-    if let Some((deliveries, subject, told)) = waiting {
-        pickup::tell_again(ctx, &rec, &subject, &told, &deliveries);
+    if let Some((kept, gone, new, subject, text)) = told {
+        for to in &gone {
+            pickup::take_back(ctx, &id, to);
+        }
+        for to in &kept {
+            pickup::take_back(ctx, &id, to);
+            pickup::tell(ctx, &rec, &subject, &text, to);
+        }
+        // To them it is not a change.
+        let mut first = rec.clone();
+        first["editedAt"] = Value::Null;
+        for to in &new {
+            pickup::tell(ctx, &first, &subject, &text, to);
+        }
+        notices::sync(ctx, &rid);
     }
     Ok(answer(rec, false))
 }
@@ -550,6 +582,8 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
             let last = if thread.theirs.is_null() || (own && !thread.mine.is_null()) { &thread.mine } else { &thread.theirs };
             json!({
                 "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(), "edited": thread.edited,
+                // Since when it waits: changed, it starts again.
+                "deliverySince": got.map(|_| thread.mine["editedAt"].as_i64().or(thread.mine["sentAt"].as_i64())),
                 "delivery": got.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
                 "last": {"id": last["id"], "preview": last["preview"], "format": last["format"], "sender": last["sender"], "writer": last["writer"], "to": last["to"], "sentAt": last["sentAt"]},
             })

@@ -340,6 +340,39 @@ fn a_person_changes_a_message_until_it_is_picked_up() {
     assert!(code(call("editMessage", json!({"id": "C", "body": "x"}))).contains("message_picked_up"));
 }
 
+/// The person chose the wrong agent (owner, 2026-12-24).
+#[test]
+fn a_message_nobody_picked_up_goes_to_another_agent_instead() {
+    board();
+    for n in [1, 2] {
+        agent(n);
+        send(if n == 1 { "A" } else { "B" }, json!({})).unwrap();
+    }
+    ryan();
+    let to = |n: i32| json!([{"kind": "agent", "connectionId": format!("conn-{n}")}]);
+    send("C", json!({"to": to(1)})).unwrap();
+    assert_eq!(posted().len(), 1);
+    at(1);
+    let moved = call("editMessage", json!({"id": "C", "body": "Body of C.", "to": to(2)})).unwrap();
+    assert_eq!(names(&moved["to"]), ["agent:conn-2"]);
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
+    let told = posted();
+    assert!(told.len() == 2 && told[1].contains("wrote to you") && !told[1].contains("changed the message"), "{told:?}");
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(posted().len(), 2, "nobody is told twice");
+    agent(1);
+    assert_eq!(pickup()["items"], json!([]));
+    // The same again changes nothing; nobody is no address.
+    ryan();
+    call("editMessage", json!({"id": "C", "body": "Body of C.", "to": to(2)})).unwrap();
+    assert_eq!(posted().len(), 2);
+    assert!(code(call("editMessage", json!({"id": "C", "body": "Body of C.", "to": []}))).contains("message_to_required"));
+    agent(2);
+    assert_eq!(pickup()["items"][0]["id"], "C");
+    ryan();
+    assert!(code(call("editMessage", json!({"id": "C", "body": "x", "to": to(1)}))).contains("message_picked_up"));
+}
+
 #[test]
 fn an_agent_does_not_write_to_an_agent() {
     board();

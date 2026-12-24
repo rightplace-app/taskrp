@@ -25,7 +25,11 @@ export const REACH: Record<string, string> = { listening: "Listening now", conta
 
 const LATER: Record<string, string> = { listening: "", contact: "gets it at its next step", none: "not connected", null: "runs on another computer" };
 
-/** Under one's own message: "Waiting · gets it at its next step", "Picked up 5m ago". `named`: several agents have it. */
+/** A message nobody picked up for this long is shown as one that waits too long (owner, 2026-12-24). */
+const LATE_MS = 5 * 60_000;
+export const isLate = (since: number, now: number) => now - since >= LATE_MS;
+
+/** Under one's own message, and in the tip of its mark: "Waiting · gets it at its next step", "Picked up 5m ago". `named`: several agents have it. */
 export function deliveryText(delivery: Delivery, named: boolean, now?: number): string {
   const state = delivery.pickedUpAt !== null ? `Picked up ${agoLabel(delivery.pickedUpAt, now)}` : ["Waiting", LATER[String(delivery.reach ?? null)]].filter(Boolean).join(" · ");
   return named ? `${delivery.to.name}: ${state}` : state;

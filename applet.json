@@ -4214,7 +4214,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "A person changes the text of a message they sent, while no agent has picked it up. Agents cannot: send another message.",
+      "description": "A person changes the text of a message they sent, or whom it goes to, while no agent has picked it up. Agents cannot: send another message.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4228,6 +4228,48 @@
           "body": {
             "type": "string",
             "description": "The whole new text. At most 256 KiB."
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "everyone"
+                ]
+              },
+              {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "agent",
+                        "everyone"
+                      ]
+                    },
+                    "accountId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "A person's name, kept to show it."
+                    },
+                    "connectionId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ],
+            "description": "Whom it goes to from now on, as in sendMessage. Left out, that stays."
           }
         },
         "required": [

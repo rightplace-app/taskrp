@@ -62,6 +62,16 @@ export function answered(messages: readonly Message[]): Party[] {
   return [];
 }
 
+/** Whom one can write to: the agents of the board, and everybody who can use it, also before they wrote anything; the
+ *  board's own records where RightPlace cannot say who they are. */
+export function useAddressees(ctx: unknown, resourceId: string | null | undefined): ReturnType<typeof useContacts> {
+  const written = useContacts(ctx, resourceId);
+  const { people } = usePeople();
+  return useMemo(() => people.length === 0 ? written : {
+    ...written, people: people.filter((person) => !person.me).map(({ accountId, name }) => ({ kind: "user" as const, accountId, name })),
+  }, [written, people]);
+}
+
 export interface MessageComposerProps {
   ctx: unknown;
   resourceId: string | null | undefined;
@@ -76,12 +86,8 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   const { draft, set, leave, done, back } = useDraft(ctx, resourceId, thread?.id ?? "new");
   const attached = useStagedFiles(ctx, `${resourceId ?? ""}:${thread?.id ?? "new"}`);
   const { files, add } = attached;
-  const written = useContacts(ctx, resourceId);
-  // Everybody who can use the board, also before they wrote anything; the board's own records where RightPlace cannot say.
   const all = usePeople();
-  const contacts = useMemo(() => all.people.length === 0 ? written : {
-    ...written, people: all.people.filter((person) => !person.me).map(({ accountId, name }) => ({ kind: "user" as const, accountId, name })),
-  }, [written, all.people]);
+  const contacts = useAddressees(ctx, resourceId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Once open it stays so until it is sent: closing under a click further down would move what is clicked.

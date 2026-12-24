@@ -216,11 +216,11 @@ const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarCont
     // The Feed is a stream, not a set of tasks: no count.
     // The Core's unread dot (sidebarFeatures itemUnread); an older host ignores it.
     if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { unread: true } : {}) };
-    // Messages and its folders: the unread count, as an inbox has it; Sent: what its agent has not picked up yet.
+    // Messages and its folders: the unread count, as an inbox has it; Sent: what its agent has not picked up yet, quietly, since amber says that something is wrong.
     if (item.id === MESSAGES) return { id: item.id, label: item.label, icon: "Mail", ...(item.count > 0 ? { count: item.count } : {}), ...(item.toggle ? { toggle: item.toggle } : {}) };
     if (isMessagesRow(item.id)) {
       const place = placeOfRow(item.id);
-      return { id: item.id, label: item.label, icon: isFolder(place) ? "Folder" : place === "sent" ? "Send" : "Archive", indent: 1, ...(item.count === 0 ? {} : item.hint ? { badges: [{ text: String(item.count), tone: "amber" as const, title: item.hint }] } : { trailing: String(item.count) }) };
+      return { id: item.id, label: item.label, icon: isFolder(place) ? "Folder" : place === "sent" ? "Send" : "Archive", indent: 1, ...(item.count === 0 ? {} : item.hint ? { badges: [{ text: String(item.count), tone: "muted" as const, title: item.hint }] } : { trailing: String(item.count) }) };
     }
     // Insights: its numbers are on its page.
     if (item.id === INSIGHTS) return { id: item.id, label: item.label, icon: "ChartColumn" };
