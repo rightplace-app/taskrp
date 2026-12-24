@@ -69,6 +69,8 @@ describe("buildGroupSidebarModel", () => {
     const base = { items, selected: "g1", canAdd: true, renamingId: null, error: null };
     expect(buildGroupSidebarModel(base).body.map((block) => block.type)).toEqual(["list", "divider", "section"]);
     const withPipelines = buildGroupSidebarModel({ ...base, pipelines: { rows: [], selected: null, canAdd: true } });
+    // Who may only look is not told to start one.
+    expect([true, false].map((canAdd) => JSON.stringify(buildGroupSidebarModel({ ...base, canAdd, pipelines: { rows: [], selected: null, canAdd: false } })).includes("to start one"))).toEqual([true, false]);
     expect(withPipelines.body.map((block) => block.type)).toEqual(["list", "divider", "section", "divider", "section"]);
     expect(withPipelines.body.map((block) => ("label" in block ? block.label : block.type))).toEqual(["list", "divider", "Pipelines", "divider", "Groups"]);
   });

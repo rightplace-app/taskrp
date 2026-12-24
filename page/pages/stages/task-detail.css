@@ -55,6 +55,8 @@
 /* The kit's toolbar carries flex-1 for a horizontal toolbar row (Docs portals it there); here it sits
    in the editor's column, where flex-1 would take half the height from the text. */
 .comp-task-content-editor .comp-docs-live-toolbar { flex: none; }
+/* The editor keeps its tools when it is read-only, and they would still change the text on the screen. */
+.comp-task-content-editor--read-only .comp-docs-live-toolbar { display: none; }
 
 /* Log: a timeline grouped by day */
 .comp-task-log__timeline, .comp-task-log__entries { list-style: none; margin: 0; padding: 0; }

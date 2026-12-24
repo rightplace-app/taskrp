@@ -123,7 +123,7 @@ export function TaskContentEditor(props: TaskContentEditorProps) {
   if (kit === null) return <>{fallback}</>;
   const Live = kit.LiveMarkdownEditor;
   return (
-    <div ref={host} className="comp-task-content-editor">
+    <div ref={host} className={`comp-task-content-editor${props.readOnly ? " comp-task-content-editor--read-only" : ""}`}>
       <Live
         ref={editor}
         className="comp-task-content-editor__live"

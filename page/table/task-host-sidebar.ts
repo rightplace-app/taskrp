@@ -284,7 +284,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
         id: "task-pipelines-section",
         label: "Pipelines",
         // While the first read runs: skeleton rows (a host with "sectionLoading"), else "Loading…".
-        emptyText: pipelines.loading ? "Loading…" : "Right-click a group to start one",
+        emptyText: pipelines.loading ? "Loading…" : canAdd ? "Right-click a group to start one" : "None yet",
         ...(pipelines.loading ? { loading: true } : {}),
         ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
         // A tree: a sub-pipeline sits under its parent (owner, 2026-12-21).

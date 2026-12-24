@@ -33,6 +33,9 @@ describe("TaskContentEditor", () => {
     expect(text).not.toContain("<p>");
     expect(host.querySelector(".old-editor")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+    // Read-only: the text opens, the tools are marked to be hidden.
+    await act(async () => { root.render(createElement(TaskContentEditor, { ...props, readOnly: true, content: "x" })); });
+    expect(host.querySelector(".comp-task-content-editor--read-only .comp-docs-live-toolbar")).not.toBeNull();
     // Without the Live editor (older Core UI) the previous editor shows.
     await act(async () => { root.render(createElement(TaskContentEditor, { ...props, kit: null, content: "x" })); });
     expect(host.querySelector(".old-editor")).not.toBeNull();
