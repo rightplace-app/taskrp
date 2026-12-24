@@ -15,6 +15,11 @@ like an email. This version is the inbox, the tool agents send with, and the ski
   found. The list column is dragged to the width the person wants, kept per board; a double click resets it.
 - An opened report: title, sender, writer when it is someone else, the full time, then the body; no bar over it (owner, 2026-12-23). Opening marks it
   read, and so does the page when it opens with the report that was open last (owner, 2026-12-23).
+- A row's menu (right click; owner, 2026-12-23): mark as read or unread, copy context, delete. Several rows are selected like tasks:
+  Cmd/Ctrl-click, Shift-click, or the box that takes the place of the sender's icon under the pointer. A bar at the end of the list, and the
+  menu of any selected row, then do the same for all of them. A plain click opens a report and ends the selection.
+- The opened report is closed when it is marked unread (shown, it would count as read again) and when it is deleted.
+- Deleting asks first. A change shows at once; a refused one goes back and says so.
 - Lines between parts of the page are the app's divider (`--header-border`, 0.5 px, as in every bar); a table, a quote and a
   rule inside a report are `--border`, as in Docs.
 - A report that arrives shows by itself (`lib/boardChanges`); what is being read does not move.
@@ -30,10 +35,15 @@ like an email. This version is the inbox, the tool agents send with, and the ski
 | `sendReport` | `stage:write` | `{title, body, format?, writer?, dedupeKey?}` → the report without its body, and `duplicate` |
 | `listReports` | `stage:read` | `{query?, before?, limit?}` → `{items, next, total, unread}`, newest first, without bodies |
 | `getReport` | `stage:read` | `{id}` → the report with `body` and `readAt`; reading marks nothing |
-| `markReport` | `stage:write` | `{id, read?}` → `{id, readAt, unread}`; page only, not a tool |
+| `markReports` | `stage:write` | `{ids, read?}` → `{readAt, unread}`; page only, not a tool |
+| `deleteReports` | `stage:delete` | `{ids}` → `{deleted, total, unread}`; page only, not a tool |
 
 - `dedupeKey`: a retried call by the same sender answers with the report it already sent (`duplicate: true`). The same key with
   another title or body is refused (`report_key_used`), so a new report is never dropped in silence.
+- `ids`: 1 to 1000. One that is gone is passed over: another device may have deleted it meanwhile.
+- `deleteReports` deletes the rows of the board database, so for everyone the board is shared with and on every device, and logs
+  one activity. Nothing remembers a deleted report: its `dedupeKey` is free again. Another device keeps its read mark of it,
+  which counts for nothing.
 - The search compares in SQL on the stored text, ten bodies at a time, and decides on the plain text, so markup is never a
   hit. Letters without case and ASCII letters in either case are found; É and é are two letters. No stored index.
 - `sendReport` ends in `commit`: the activity "report "…" from …" and the open pages' re-read.
@@ -68,5 +78,5 @@ clicks from it, except by message.
 - Markdown goes through `lib/commentMarkdown`, extended with nested lists and checkboxes.
 
 ## Not in this version
-Writing a report as a person, replies, archive or delete, slides, a link from a report to a ticket or pipeline, read
+Writing a report as a person, replies, archive, undoing a delete, slides, a link from a report to a ticket or pipeline, read
 marks shared between a person's computers.

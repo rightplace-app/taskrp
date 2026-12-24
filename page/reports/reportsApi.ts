@@ -43,11 +43,18 @@ const MOST = 200;
 type Inbox = Page;
 const EMPTY: Inbox = { items: [], next: null, total: 0, unread: 0 };
 
-/** `inbox` with one report read. */
-function withRead(inbox: Inbox, id: string, readAt: number): Inbox {
-  const item = inbox.items.find((r) => r.id === id);
-  if (!item || item.readAt !== null) return inbox;
-  return { ...inbox, unread: inbox.unread - 1, items: inbox.items.map((r) => (r === item ? { ...r, readAt } : r)) };
+const unreadIn = (items: readonly ReportItem[]) => items.filter((r) => r.readAt === null).length;
+
+/** `inbox` with `ids` read (`readAt`), or unread again (null). */
+function withRead(inbox: Inbox, ids: ReadonlySet<string>, readAt: number | null): Inbox {
+  const items = inbox.items.map((r) => (ids.has(r.id) && (r.readAt === null) !== (readAt === null) ? { ...r, readAt } : r));
+  return { ...inbox, items, unread: inbox.unread + unreadIn(items) - unreadIn(inbox.items) };
+}
+
+/** `inbox` without `ids`. */
+function without(inbox: Inbox, ids: ReadonlySet<string>): Inbox {
+  const items = inbox.items.filter((r) => !ids.has(r.id));
+  return { ...inbox, items, total: inbox.total + items.length - inbox.items.length, unread: inbox.unread + unreadIn(items) - unreadIn(inbox.items) };
 }
 
 /** Whether `head`, the first page read just now, says nothing that `inbox` does not show. */
@@ -60,9 +67,12 @@ export interface ReportsState extends Omit<Inbox, "next"> {
   /** Nothing to show yet. */
   loading: boolean;
   error: unknown;
+  /** What was not stored the last time something was changed here. */
+  refused: "mark" | "delete" | null;
   hasMore: boolean;
   loadMore(): void;
-  markRead(id: string): void;
+  mark(ids: readonly string[], read: boolean): void;
+  remove(ids: readonly string[]): void;
 }
 
 /** The list, newest first, or with `query` what the search finds. It is read page by page as the person
@@ -71,17 +81,18 @@ export interface ReportsState extends Omit<Inbox, "next"> {
 export function useReports(ctx: unknown, resourceId: string | null | undefined, query = ""): ReportsState {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [marks] = useState(() => new PendingChanges<Inbox>());
+  const [refused, setRefused] = useState<ReportsState["refused"]>(null);
+  const [changes] = useState(() => new PendingChanges<Inbox>());
   const wanted = useRef(PAGE);
   const stored = useRef<Inbox>(EMPTY);
   const live = useRef<unknown>(null);
   const refresh = useMemo(() => {
     const list = (limit: number, before: Cursor | null) => call<Page>(ctx, "listReports", { limit, ...(query ? { query } : {}), ...(before ? { before } : {}) });
     const run: () => Promise<void> = oneAtATime(async () => {
-      const landed = marks.readBegins();
+      const landed = changes.readBegins();
       try {
         const head = await list(PAGE, null);
-        const shown = marks.over(stored.current);
+        const shown = changes.over(stored.current);
         let read = sameHead(shown, head) ? shown : head;
         while (read.next && read.items.length < wanted.current && live.current === run) {
           const page = await list(Math.min(MOST, wanted.current - read.items.length), read.next);
@@ -90,15 +101,15 @@ export function useReports(ctx: unknown, resourceId: string | null | undefined, 
         if (live.current !== run) return;
         landed();
         stored.current = read;
-        setInbox(marks.over(read));
+        setInbox(changes.over(read));
         setError(null);
       } catch (cause) {
         if (live.current === run) setError(cause);
       }
     });
     return run;
-  }, [ctx, resourceId, query, marks]);
-  useEffect(() => { setInbox(null); }, [ctx, resourceId]);
+  }, [ctx, resourceId, query, changes]);
+  useEffect(() => { setInbox(null); setRefused(null); }, [ctx, resourceId]);
   // Another search starts at the top; what is shown stays until it is read.
   useEffect(() => {
     live.current = refresh;
@@ -113,17 +124,24 @@ export function useReports(ctx: unknown, resourceId: string | null | undefined, 
     wanted.current = stored.current.items.length + PAGE;
     void refresh();
   }, [next, refresh]);
-  const markRead = useCallback((id: string) => {
-    const at = Date.now();
-    // Shown at once; a refused one goes back.
-    const change = marks.add((state) => withRead(state, id, at));
-    setInbox((now) => now && withRead(now, id, at));
-    call(ctx, "markReport", { id })
+  /** Shown at once; a refused one goes back, and says so. */
+  const store = useCallback((what: "mark" | "delete", apply: (state: Inbox) => Inbox, method: string, params: unknown) => {
+    const change = changes.add(apply);
+    setRefused(null);
+    setInbox((now) => now && apply(now));
+    call(ctx, method, params)
       .then(() => { change.stored = true; return refresh(); })
-      .catch((cause) => { marks.drop(change); setInbox(marks.over(stored.current)); setError(cause); });
-  }, [ctx, marks, refresh]);
+      .catch(() => { changes.drop(change); setInbox(changes.over(stored.current)); setRefused(what); });
+  }, [ctx, changes, refresh]);
+  const mark = useCallback((ids: readonly string[], read: boolean) => {
+    const at = read ? Date.now() : null;
+    store("mark", (state) => withRead(state, new Set(ids), at), "markReports", { ids, read });
+  }, [store]);
+  const remove = useCallback((ids: readonly string[]) => {
+    store("delete", (state) => without(state, new Set(ids)), "deleteReports", { ids });
+  }, [store]);
   const { items, total, unread } = inbox ?? EMPTY;
-  return { items, total, unread, loading: inbox === null && error === null, error, hasMore: next !== null, loadMore, markRead };
+  return { items, total, unread, loading: inbox === null && error === null, error, refused, hasMore: next !== null, loadMore, mark, remove };
 }
 
 /** The opened report. One is never changed after it was sent, so it is read once. */

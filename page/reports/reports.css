@@ -19,16 +19,26 @@
 
 .comp-task-reports__list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
 /* Icon column, then name and time, the title, two lines of its text. The unread dot stands before the icon. */
-.comp-task-reports__row { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; align-items: center; width: 100%; padding: 9px 10px 10px 16px; border-radius: 8px; text-align: left; line-height: 1.45; }
+.comp-task-reports__row { position: relative; display: grid; user-select: none; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; align-items: center; width: 100%; padding: 9px 10px 10px 16px; border-radius: 8px; text-align: left; line-height: 1.45; }
 .comp-task-reports__row + .comp-task-reports__row { margin-top: 2px; }
 .comp-task-reports__row:hover { background: color-mix(in srgb, var(--foreground) 4%, transparent); }
 .comp-task-reports__row--open, .comp-task-reports__row--open:hover { background: color-mix(in srgb, var(--foreground) 9%, transparent); }
+.comp-task-reports__row--selected, .comp-task-reports__row--selected:hover { background: color-mix(in oklch, var(--primary) 14%, transparent); }
 .comp-task-reports__row:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: -2px; }
 .comp-task-reports__dot { position: absolute; top: 16px; left: 5px; width: 7px; height: 7px; border-radius: 50%; background: #3b82f6; }
 .comp-task-reports__avatar { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
 .comp-task-reports__avatar--app { background: none; }
 .comp-task-reports__avatar--app svg { width: 18px; height: 18px; }
-.comp-task-reports__row > .comp-task-reports__avatar { grid-row: 1 / span 3; align-self: start; }
+.comp-task-reports__row > .comp-task-reports__avatar, .comp-task-reports__pick { grid-row: 1 / span 3; align-self: start; }
+/* The sender's icon is the row's checkbox: under the pointer, and in every row while some are selected. */
+.comp-task-reports__box { display: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 3px; border: 1px solid var(--muted-foreground); border-radius: 4px; }
+.comp-task-reports__box svg { width: 12px; height: 12px; }
+.comp-task-reports__row--selected .comp-task-reports__box { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+:is(.comp-task-reports__pick:hover, .comp-task-reports__list--selecting .comp-task-reports__pick) > .comp-task-reports__avatar { display: none; }
+:is(.comp-task-reports__pick:hover, .comp-task-reports__list--selecting .comp-task-reports__pick) > .comp-task-reports__box { display: flex; }
+/* The last row can be scrolled out from under the bar. */
+.comp-task-reports__list--selecting { padding-bottom: 60px; }
+.comp-task-reports__selection .comp-task-selection-bar__action { padding: 0 6px; }
 .comp-task-reports__from, .comp-task-reports__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-reports__from, .comp-task-reports__time, .comp-task-reports__preview { color: var(--muted-foreground); }
 .comp-task-reports__title, .comp-task-reports__preview { grid-column: 2 / -1; }

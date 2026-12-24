@@ -165,17 +165,42 @@ fn read_marks_belong_to_this_device_and_can_be_taken_back() {
     assert_eq!(list(json!({"limit": 1}))["unread"], 3);
     TEST_NOW.with(|n| n.set(T0 + 60));
     set_caller(Some(Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), ..Default::default() }));
-    assert_eq!(call("markReport", json!({"id": "B"})).unwrap(), json!({"id": "B", "readAt": T0 + 60, "unread": 2}));
+    // One that is gone is passed over.
+    assert_eq!(call("markReports", json!({"ids": ["B", "gone"]})).unwrap(), json!({"readAt": T0 + 60, "unread": 2}));
     let page = list(json!({}));
     let read: Vec<_> = page["items"].as_array().unwrap().iter().map(|r| (r["id"].as_str().unwrap(), r["readAt"].is_number())).collect();
     assert_eq!((read, page["unread"].as_i64()), (vec![("C", false), ("B", true), ("A", false)], Some(2)));
     assert_eq!(call("getReport", json!({"id": "B"})).unwrap()["readAt"], T0 + 60);
-    assert_eq!(call("markReport", json!({"id": "B", "read": false})).unwrap()["unread"], 3);
-    assert!(call("markReport", json!({"id": "none"})).is_err());
+    assert_eq!(call("markReports", json!({"ids": ["A", "C"]})).unwrap()["unread"], 0);
+    assert_eq!(call("markReports", json!({"ids": ["A", "B", "gone"], "read": false})).unwrap(), json!({"readAt": null, "unread": 2}));
+    assert!(call("markReports", json!({"ids": []})).is_err());
+    assert!(call("markReports", json!({})).is_err());
     // Clearing the board clears its reports and what this device knew of them.
-    call("markReport", json!({"id": "A"})).unwrap();
     call("delete", json!({"resourceId": "R1"})).unwrap();
     assert_eq!((list(json!({}))["total"].as_i64(), list(json!({}))["unread"].as_i64()), (Some(0), Some(0)));
+}
+
+#[test]
+fn deleted_reports_are_gone_with_their_read_marks_and_told_once() {
+    board();
+    for id in ["A", "B", "C", "D"] {
+        send(id, json!({"dedupeKey": id})).unwrap();
+    }
+    call("markReports", json!({"ids": ["A", "B"]})).unwrap();
+    ACTIVITIES.with(|a| a.borrow_mut().clear());
+    let events = EVENTS.with(|e| e.get());
+    assert_eq!(call("deleteReports", json!({"ids": ["A", "C", "gone"]})).unwrap(), json!({"deleted": 2, "total": 2, "unread": 1}));
+    assert_eq!((ids(&list(json!({}))), EVENTS.with(|e| e.get())), (vec!["D", "B"], events + 1));
+    assert!(call("getReport", json!({"id": "A"})).is_err());
+    // Nothing left to delete: nothing is told.
+    assert_eq!(call("deleteReports", json!({"ids": ["A"]})).unwrap()["deleted"], 0);
+    call("deleteReports", json!({"ids": ["B"]})).unwrap();
+    let link = "<applink id=\"rightplace://app/resource/R1\">Board</applink>: ";
+    assert_eq!(ACTIVITIES.with(|a| a.borrow().clone()), vec![format!("{link}2 reports deleted"), format!("{link}report \"Report B\" deleted")]);
+    assert!(call("deleteReports", json!({"ids": []})).is_err());
+    // The key of a deleted report may be used again; it arrives unread.
+    send("A", json!({"dedupeKey": "A"})).unwrap();
+    assert_eq!(list(json!({}))["unread"], 2);
 }
 
 #[test]

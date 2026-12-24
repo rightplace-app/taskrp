@@ -4198,11 +4198,11 @@
       ]
     },
     {
-      "name": "@rightplace/task.markReport",
+      "name": "@rightplace/task.markReports",
       "category": "reports",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Mark a report as read by the person on this device, or as unread again (read: false). For the board's page; an agent does not mark the person's reports.",
+      "description": "Mark reports as read by the person on this device, or as unread again (read: false). For the board's page; an agent does not mark the person's reports.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4210,8 +4210,14 @@
           "resourceId": {
             "type": "string"
           },
-          "id": {
-            "type": "string"
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Report ids. One that is gone is passed over."
           },
           "read": {
             "type": "boolean",
@@ -4219,16 +4225,13 @@
           }
         },
         "required": [
-          "id"
+          "ids"
         ],
         "additionalProperties": false
       },
       "returnsSchema": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "readAt": {
             "type": [
               "number",
@@ -4240,7 +4243,6 @@
           }
         },
         "required": [
-          "id",
           "readAt",
           "unread"
         ]
@@ -4248,6 +4250,59 @@
       "tags": [
         "kind:action",
         "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.deleteReports",
+      "category": "reports",
+      "permission": "stage:delete",
+      "defaultEnabled": false,
+      "description": "Delete reports from the board, for everyone it is shared with and on every device. It cannot be undone. For the board's page; an agent deletes one only when the person asks for it.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Report ids. One that is gone is passed over."
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "description": "How many there were."
+          },
+          "total": {
+            "type": "integer"
+          },
+          "unread": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleted",
+          "total",
+          "unread"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:destructive"
       ]
     },
     {

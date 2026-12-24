@@ -66,6 +66,26 @@ export function pipelineContext(board: Board, pipeline: { id: string; title: str
   ].join("\n"));
 }
 
+/** The most items one context may name (Core's `context_ids::REFS_MAX`). */
+const REFS_MAX = 50;
+
+/** One report, or several handed over together. */
+export function reportsContext(board: Board, reports: readonly { id: string; title: string }[]): ContextRequest {
+  const { resourceId } = board;
+  const [first] = reports;
+  const one = reports.length === 1;
+  const read = (id: string) => run("getReport", { resourceId, id });
+  const made = request(board, "task.report", "task.report", first.id, first.title, [
+    `${one ? "A report" : `${reports.length} reports`} in the Reports inbox of a RightPlace Task board, sent to the person who hands you this.`,
+    ...(one ? [`Read it: ${read(first.id)}`] : [`Read each one: ${read(first.id)}, then with these ids:`, ...reports.slice(1).map(({ id }) => id)]),
+    "Reading marks nothing as read. Mark or delete a report only when asked.",
+  ].join("\n"));
+  if (one) return made;
+  const [ref, resource] = made.refs;
+  // The text names them all; the references as many as fit beside the board.
+  return { ...made, title: `${reports.length} reports`, refs: [...reports.slice(0, REFS_MAX - 1).map(({ id, title }) => ({ ...ref, id, label: title })), resource] };
+}
+
 /** What goes on the clipboard: readable inside a sentence, and clear to an agent that never saw an rpid. */
 export const contextLine = (name: string, rpid: string) => `“${name}” (${rpid}, read it with \`rprp context ${rpid}\`)`;
 
@@ -81,6 +101,7 @@ export function useContextRecipes() {
     const recipe = ({ kind, title, refs, text, ttlSeconds }: ContextRequest) => JSON.stringify({ kind, title, refs, text, ttlSeconds });
     return {
       task: (task: { id: string; title: string }) => recipe(taskContext(board(), task)),
+      report: (report: { id: string; title: string }) => recipe(reportsContext(board(), [report])),
       /** The requests themselves, for the app sidebar's rows (`SidebarItem.context`). */
       requests: {
         task: (id: string, title: string) => taskContext(board(), { id, title }),
@@ -108,6 +129,7 @@ export function useCopyContext() {
       copyTask: (task: { id: string; title: string }) => copy(taskContext(board(), task)),
       copyGroup: (id: string, title: string) => copy(groupContext(board(), { id, title })),
       copyPipeline: (id: string, title: string) => copy(pipelineContext(board(), { id, title })),
+      copyReports: (reports: readonly { id: string; title: string }[]) => copy(reportsContext(board(), reports)),
     };
   }, [ctx, confirm]);
 }

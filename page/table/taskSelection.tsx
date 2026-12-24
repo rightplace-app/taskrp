@@ -1,4 +1,4 @@
-// Multi-select shared by the Table, List and Board views.
+// Multi-select shared by the Table, List and Board views, and by the Reports inbox.
 //
 // A plain click selects one task as before (and clears this selection). Cmd/Ctrl-click toggles a
 // task; Shift-click selects every task on screen between the last clicked one and this one. The
@@ -12,7 +12,6 @@ export type SelectionModifiers = { metaKey?: boolean; ctrlKey?: boolean; shiftKe
 
 /** Every task item, in every view, carries these context-anchor attributes (rule 32). */
 export const TASK_ITEM_TYPE = "stage.task";
-const TASK_ITEM_SELECTOR = `[data-rp-type="${TASK_ITEM_TYPE}"][data-rp-id]`;
 
 export function hasSelectionModifier(mods?: SelectionModifiers | null): boolean {
   return !!mods && !!(mods.metaKey || mods.ctrlKey || mods.shiftKey);
@@ -58,17 +57,17 @@ export function applySelectionClick(
   return { ids: next, anchor: id };
 }
 
-/** The task ids shown inside `root`, in page order, once each. */
 /** True for keys typed into a text field (input, textarea, rich text), which keep their own handling. */
 export function isTextEditingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return !!el?.closest?.("input,textarea,[contenteditable=true],[contenteditable=''],[contenteditable=plaintext-only]");
 }
 
-export function taskOrderIn(root: ParentNode | null): string[] {
+/** The ids of the tasks (or items of another `type`) shown inside `root`, in page order, once each. */
+export function taskOrderIn(root: ParentNode | null, type = TASK_ITEM_TYPE): string[] {
   if (!root) return [];
   const seen = new Set<string>();
-  for (const element of Array.from(root.querySelectorAll<HTMLElement>(TASK_ITEM_SELECTOR))) {
+  for (const element of Array.from(root.querySelectorAll<HTMLElement>(`[data-rp-type="${type}"][data-rp-id]`))) {
     const id = element.dataset.rpId;
     if (id) seen.add(id);
   }
@@ -88,16 +87,16 @@ export function useIsTaskSelected(id: string): boolean {
 }
 
 /** The page's selection: `rootRef` marks the element whose task items define the on-screen order. */
-export function useTaskSelection(focusedId: string | null) {
+export function useTaskSelection(focusedId: string | null, type = TASK_ITEM_TYPE) {
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const focusedRef = useRef(focusedId);
   focusedRef.current = focusedId;
 
   const click = useCallback((id: string, mods: SelectionModifiers) => {
-    const order = taskOrderIn(rootRef.current);
+    const order = taskOrderIn(rootRef.current, type);
     setSelection((state) => applySelectionClick(state, id, mods, order, focusedRef.current));
-  }, []);
+  }, [type]);
 
   /** Sets the selection outright (the table's checkboxes); the newly added task becomes the anchor. */
   const replace = useCallback((ids: ReadonlySet<string>) => {

@@ -8,7 +8,7 @@ mod reactions;
 use reactions::react_comment;
 mod reports;
 mod report_text;
-use reports::{get_report, list_reports, mark_report, send_report};
+use reports::{delete_reports, get_report, list_reports, mark_reports, send_report};
 use feed::list_feed;
 mod folders;
 mod groups;
@@ -79,7 +79,8 @@ checked! {
     checked_edit_decision = edit_decision,
     checked_mark_read = mark_read,
     checked_send_report = send_report,
-    checked_mark_report = mark_report,
+    checked_mark_reports = mark_reports,
+    checked_delete_reports = delete_reports,
     checked_add_attachment = add_attachment,
     checked_remove_attachment = remove_attachment,
     checked_save_file = save_file,
@@ -155,7 +156,8 @@ rp_applet_guest::methods! {
     sendReport => checked_send_report,
     listReports => list_reports,
     getReport => get_report,
-    markReport => checked_mark_report,
+    markReports => checked_mark_reports,
+    deleteReports => checked_delete_reports,
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,
     addAttachment => checked_add_attachment,

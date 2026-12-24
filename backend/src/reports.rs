@@ -1,5 +1,6 @@
 //! Reports (docs/reports-design.md): formal reports an agent sends to the board, read like an inbox.
-//! One row per report in the synced `reports` table (migration 012), written once and never changed;
+//! One row per report in the synced `reports` table (migration 012), written once, never changed, and
+//! deleted when the person deletes it;
 //! what is read is this device's own (`report_reads`).
 use super::*;
 use report_text::{excerpt, plain_text, preview};
@@ -20,6 +21,8 @@ const LIMIT_DEFAULT: i64 = 50;
 const LIMIT_MAX: i64 = 200;
 const QUERY_MAX: usize = 200;
 const WORDS_MAX: usize = 8;
+/// Reports one call marks or deletes.
+const IDS_MAX: usize = 1000;
 /// Bodies the search reads at once: each may be `BODY_MAX`.
 const SEARCH_BATCH: i64 = 10;
 
@@ -107,14 +110,19 @@ pub fn send_report(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// The activity: the board's link, then what arrived. The agent's words must not become a link of their own.
-fn notice(entry: &bound::Bound, title: &str, sender: &Value) -> String {
-    let plain = |text: &str| text.replace(['<', '>'], "");
+/// Words of an agent in an activity: they must not become a link of their own.
+fn plain(text: &str) -> String {
+    text.replace(['<', '>'], "")
+}
+
+/// An activity: the board's link, then what happened.
+fn on_board(entry: &bound::Bound, what: &str) -> String {
     let board = entry.resource["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Tasks");
-    format!(
-        "<applink id=\"rightplace://app/resource/{}\">{board}</applink>: report \"{}\" from {}",
-        entry.resource_id(), plain(title), plain(sender["name"].as_str().unwrap_or("Agent")),
-    )
+    format!("<applink id=\"rightplace://app/resource/{}\">{board}</applink>: {what}", entry.resource_id())
+}
+
+fn notice(entry: &bound::Bound, title: &str, sender: &Value) -> String {
+    on_board(entry, &format!("report \"{}\" from {}", plain(title), plain(sender["name"].as_str().unwrap_or("Agent"))))
 }
 
 /// The report this sender sent with `key`, with its body.
@@ -278,24 +286,55 @@ pub fn get_report(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// `markReport {id, read?}` → `{id, readAt, unread}`: read (the default) or unread again, on this device.
-pub fn mark_report(ctx: &Ctx, params: Value) -> R {
+/// The reports a call is about. One that is gone is passed over, not an error: another device may
+/// have deleted it since the list was read.
+fn chosen(o: &Obj) -> Result<Value, MethodError> {
+    let ids = str_list(o, "ids")?;
+    if ids.is_empty() || ids.len() > IDS_MAX {
+        return Err(params_invalid());
+    }
+    Ok(json!([json!(ids).to_string()]))
+}
+
+/// `markReports {ids, read?}` → `{readAt, unread}`: read (the default) or unread again, on this device.
+pub fn mark_reports(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
-    let id = req_str(&o, "id")?;
+    let ids = chosen(&o)?;
     let read = opt_bool(&o, "read")?.unwrap_or(true);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
-        if query(ctx, "SELECT id FROM reports WHERE id=?", json!([id]))?.is_empty() {
-            return fail_with("report_not_found", json!({ "id": id }));
-        }
-        let at = if read { json!(now()) } else { Value::Null };
-        let write = if read {
-            stmt("INSERT INTO report_reads(id,read_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET read_at=excluded.read_at", json!([id, at]))
+        let (at, write) = if read {
+            let here = query(ctx, "SELECT json_group_array(id) AS ids FROM reports WHERE id IN (SELECT value FROM json_each(?))", ids)?;
+            let at = json!(now());
+            // `WHERE true`: SQLite would read ON as the join's.
+            let sql = "INSERT INTO report_reads(id,read_at) SELECT value, ?2 FROM json_each(?1) WHERE true ON CONFLICT(id) DO UPDATE SET read_at=excluded.read_at";
+            (at.clone(), stmt(sql, json!([here[0]["ids"], at])))
         } else {
-            stmt("DELETE FROM report_reads WHERE id=?", json!([id]))
+            (Value::Null, stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", ids))
         };
         db::batch_in(ctx, db::DEVICE_DB, vec![write])?;
-        Ok(json!({"id": id, "readAt": at, "unread": counts(ctx)?.1}))
+        Ok(json!({"readAt": at, "unread": counts(ctx)?.1}))
+    })?)
+}
+
+/// `deleteReports {ids}` → `{deleted, total, unread}`: from the board, so for everyone it is shared with.
+pub fn delete_reports(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = chosen(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let found: Vec<Value> = query(ctx, "SELECT record FROM reports WHERE id IN (SELECT value FROM json_each(?))", ids.clone())?.iter().map(record).collect();
+        if let Some(first) = found.first() {
+            let what = match found.len() {
+                1 => format!("report \"{}\" deleted", plain(first["title"].as_str().unwrap_or_default())),
+                n => format!("{n} reports deleted"),
+            };
+            db::commit(ctx, entry, vec![stmt("DELETE FROM reports WHERE id IN (SELECT value FROM json_each(?))", ids.clone())], &on_board(entry, &what))?;
+            db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", ids)])?;
+        }
+        let (total, unread) = counts(ctx)?;
+        Ok(json!({"deleted": found.len(), "total": total, "unread": unread}))
     })?)
 }

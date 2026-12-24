@@ -1,15 +1,19 @@
 // The Reports view (docs/reports-design.md): an inbox. The list is a column of the page on the left
 // (the owner's choice for this page), the opened report on the right; a narrow pane shows one of them.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft } from "lucide-react";
-import { Button, ResizeHandle, SearchInput, useResize } from "@rightplace/ui";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { ArrowLeft, Check, Copy, Mail, MailOpen, Trash2 } from "lucide-react";
+import { Button, ContextMenu, ResizeHandle, SearchInput, useConfirm, useResize, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { actorLabel, type TaskActor } from "../lib/taskActivity";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import { useContextRecipes, useCopyContext } from "../compat/copyContext";
+import { confirmReportsDelete } from "../table/confirmDelete";
+import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
 import { agoLabel } from "../feed/feedText";
 import { useNow } from "../feed/FeedRow";
 import { ReportHtmlFrame } from "./ReportHtmlFrame";
+import { ReportSelectionBar, type ReportActions } from "./ReportSelectionBar";
 import { ReportsSkeleton, ReportSkeleton } from "./ReportsSkeleton";
 import { isWebAddress } from "./reportHtml";
 import { useReport, useReports, type ReportItem, type ReportsState } from "./reportsApi";
@@ -30,6 +34,8 @@ const SEARCH_MS = 200;
 const LIST_PX = 320;
 const LIST_MIN_PX = 200;
 const READER_MIN_PX = 320;
+/** The rows' context anchor (rule 32). */
+const ITEM_TYPE = "task.report";
 
 export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
   const [typed, setTyped] = useState("");
@@ -63,7 +69,43 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
     event.preventDefault();
     saveWidth(Math.min(max, Math.max(LIST_MIN_PX, next)));
   };
-  const open = useCallback((report: ReportItem) => setOpenId(report.id), [setOpenId]);
+  const { items, mark, remove } = reports;
+  const { ids: selectedIds, rootRef: listRef, click: clickSelect, replace: replaceSelection, clear: clearSelection, keepOnly } = useTaskSelection(openId, ITEM_TYPE);
+  // Only what the list still shows stays selected (a search, a delete here or on another device).
+  useEffect(() => { keepOnly(new Set(items.map((report) => report.id))); }, [items, keepOnly]);
+  const selected = useMemo(() => items.filter((report) => selectedIds.has(report.id)), [items, selectedIds]);
+  const open = useCallback((report: ReportItem) => { clearSelection(); setOpenId(report.id); }, [clearSelection, setOpenId]);
+  const markShown = useCallback((id: string) => mark([id], true), [mark]);
+  const confirm = useConfirm();
+  const { copyReports } = useCopyContext();
+  const actions = useMemo<ReportActions>(() => {
+    const ids = (some: readonly ReportItem[]) => some.map((report) => report.id);
+    // An opened report counts as read, so one that is to stay unread is closed.
+    const close = (some: readonly ReportItem[]) => { if (openId && ids(some).includes(openId)) setOpenId(null); };
+    return {
+      mark: (some, read) => { if (!read) close(some); mark(ids(some), read); },
+      copy: (some) => void copyReports(some),
+      remove: async (some) => {
+        if (!(await confirmReportsDelete(confirm, some))) return;
+        close(some);
+        remove(ids(some));
+      },
+    };
+  }, [openId, setOpenId, mark, remove, copyReports, confirm]);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  /** On a selected row the menu is about the whole selection, on any other about that row. */
+  const openMenu = (report: ReportItem, event: MouseEvent) => {
+    event.preventDefault();
+    const about = selectedIds.has(report.id) ? selected : [report];
+    if (about !== selected) clearSelection();
+    setMenu({ x: event.clientX, y: event.clientY, items: menuItems(about, actions) });
+  };
+  const select = (report: ReportItem, event: MouseEvent, box: boolean) => {
+    if (!box || event.shiftKey) return clickSelect(report.id, event);
+    const next = new Set(selectedIds);
+    if (!next.delete(report.id)) next.add(report.id);
+    replaceSelection(next);
+  };
 
   return (
     <div ref={root} className={`comp-task-reports${narrow ? " comp-task-reports--narrow" : ""}${isResizing ? " comp-task-reports--resizing" : ""}`} data-rp-type="task.reports">
@@ -74,7 +116,8 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
               value={typed} onChange={(event) => setTyped(event.target.value)} onClear={() => setTyped("")}
               onKeyDown={(event) => { if (event.key === "Escape" && typed) { event.preventDefault(); setTyped(""); } }} />
           </header>
-          <Inbox key={query} reports={reports} query={query} openId={openId} source={resourceId} onOpen={open} />
+          <Inbox key={query} reports={reports} query={query} openId={openId} source={resourceId} listRef={listRef} selectedIds={selectedIds} onOpen={open} onSelect={select} onMenu={openMenu} />
+          {selected.length > 0 && <ReportSelectionBar selected={selected} actions={actions} onClear={clearSelection} />}
           {!narrow && (
             <ResizeHandle edge="right" {...handleProps} className="comp-task-reports__divider" title="Drag to resize, double-click to reset" onDoubleClick={() => saveWidth(LIST_PX)}
               role="separator" tabIndex={0} aria-label="List width" aria-orientation="vertical" aria-valuemin={LIST_MIN_PX} aria-valuemax={max} aria-valuenow={size} onKeyDown={byKey} />
@@ -83,21 +126,49 @@ export function ReportsView({ ctx, resourceId }: ReportsViewProps) {
       )}
       {!(narrow && !openId) && (
         <Reader key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={reports.items.find((r) => r.id === openId)} hint={reports.total > 0}
-          onShown={reports.markRead} onBack={narrow ? () => setOpenId(null) : undefined} />
+          onShown={markShown} onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
+      <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
     </div>
   );
 }
 
-function Inbox({ reports, query, openId, source, onOpen }: { reports: ReportsState; query: string; openId: string | null; source?: string | null; onOpen(report: ReportItem): void }) {
+function menuItems(reports: readonly ReportItem[], actions: ReportActions): ContextMenuItem[] {
+  const item = (label: string, icon: ContextMenuItem["icon"], onAction: () => void, more?: Partial<ContextMenuItem>): ContextMenuItem => ({ label, icon, onAction, ...more });
+  return [
+    ...(reports.some((report) => report.readAt === null) ? [item("Mark as read", MailOpen, () => actions.mark(reports, true))] : []),
+    ...(reports.some((report) => report.readAt !== null) ? [item("Mark as unread", Mail, () => actions.mark(reports, false))] : []),
+    item("Copy context", Copy, () => actions.copy(reports)),
+    item("", undefined, () => {}, { separator: true }),
+    item(reports.length === 1 ? "Delete" : `Delete ${reports.length} reports`, Trash2, () => actions.remove(reports), { danger: true }),
+  ];
+}
+
+interface RowActions {
+  onOpen(report: ReportItem): void;
+  /** A click that selects; `box`: on the row's checkbox. */
+  onSelect(report: ReportItem, event: MouseEvent, box: boolean): void;
+  onMenu(report: ReportItem, event: MouseEvent): void;
+}
+
+interface InboxProps extends RowActions {
+  reports: ReportsState;
+  query: string;
+  openId: string | null;
+  source?: string | null;
+  listRef: RefObject<HTMLDivElement | null>;
+  selectedIds: ReadonlySet<string>;
+}
+
+function Inbox({ reports, query, openId, source, listRef: scroller, selectedIds, ...actions }: InboxProps) {
   const now = useNow();
-  const scroller = useRef<HTMLDivElement>(null);
-  const { items, total, loading, error, hasMore, loadMore } = reports;
+  const recipes = useContextRecipes();
+  const { items, total, loading, error, refused, hasMore, loadMore } = reports;
   const words = useMemo(() => query.split(/\s+/).filter(Boolean), [query]);
   const loadAhead = useCallback(() => {
     const el = scroller.current;
     if (el && hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_AHEAD_PX) loadMore();
-  }, [hasMore, loadMore]);
+  }, [scroller, hasMore, loadMore]);
   // A short page may not fill the column.
   useLayoutEffect(loadAhead, [loadAhead, items.length]);
   const step = (event: KeyboardEvent) => {
@@ -108,8 +179,9 @@ function Inbox({ reports, query, openId, source, onOpen }: { reports: ReportsSta
     next.focus();
   };
   return (
-    <div ref={scroller} className="comp-task-reports__list" onScroll={loadAhead} onKeyDown={step}>
+    <div ref={scroller} className={`comp-task-reports__list${selectedIds.size > 0 ? " comp-task-reports__list--selecting" : ""}`} onScroll={loadAhead} onKeyDown={step}>
       {error != null && <div className="comp-task-reports__error" role="alert">Reports could not be read.</div>}
+      {refused && <div className="comp-task-reports__error" role="alert">{refused === "delete" ? "The reports could not be deleted." : "The change could not be saved."}</div>}
       {loading && <ReportsSkeleton />}
       {!loading && error == null && items.length === 0 && (
         <div className="comp-task-reports__empty">
@@ -117,7 +189,9 @@ function Inbox({ reports, query, openId, source, onOpen }: { reports: ReportsSta
           {total === 0 && <div className="comp-task-reports__empty-text">Reports your agents send show here.</div>}
         </div>
       )}
-      {items.map((report) => <Row key={report.id} report={report} words={words} open={report.id === openId} now={now} source={source} onOpen={onOpen} />)}
+      {items.map((report) => (
+        <Row key={report.id} report={report} words={words} open={report.id === openId} selected={selectedIds.has(report.id)} now={now} source={source} context={recipes.report(report)} {...actions} />
+      ))}
       {hasMore && <ReportsSkeleton more />}
     </div>
   );
@@ -131,21 +205,41 @@ function Marked({ text, words }: { text: string; words: readonly string[] }) {
   return parts.map((part, i) => (i % 2 ? <mark key={i} className="comp-task-reports__mark">{part}</mark> : part));
 }
 
-function Row({ report, words, open, now, source, onOpen }: { report: ReportItem; words: readonly string[]; open: boolean; now: number; source?: string | null; onOpen(report: ReportItem): void }) {
+interface RowProps extends RowActions {
+  report: ReportItem;
+  words: readonly string[];
+  open: boolean;
+  selected: boolean;
+  now: number;
+  source?: string | null;
+  /** What dropping the row on an agent hands over. */
+  context: string;
+}
+
+function Row({ report, words, open, selected, now, source, context, onOpen, onSelect, onMenu }: RowProps) {
   const unread = report.readAt === null;
   return (
     <button
       type="button"
-      className={`comp-task-reports__row${open ? " comp-task-reports__row--open" : ""}${unread ? " comp-task-reports__row--unread" : ""}`}
+      className={`comp-task-reports__row${open ? " comp-task-reports__row--open" : ""}${unread ? " comp-task-reports__row--unread" : ""}${selected ? " comp-task-reports__row--selected" : ""}`}
       aria-current={open ? "true" : undefined}
-      onClick={() => onOpen(report)}
+      onClick={(event) => {
+        const box = (event.target as Element).closest(".comp-task-reports__pick") !== null;
+        if (box || hasSelectionModifier(event)) onSelect(report, event, box);
+        else onOpen(report);
+      }}
+      onContextMenu={(event) => onMenu(report, event)}
       data-rp-id={report.id}
-      data-rp-type="task.report"
+      data-rp-type={ITEM_TYPE}
       data-rp-label={report.title}
       data-rp-source={source ?? undefined}
+      data-rp-context={context}
     >
       {unread && <span className="comp-task-reports__dot" role="img" aria-label="Unread" />}
-      <Avatar actor={report.sender} />
+      <span className="comp-task-reports__pick" title="Select">
+        <Avatar actor={report.sender} />
+        <span className="comp-task-reports__box" role={selected ? "img" : undefined} aria-label={selected ? "Selected" : undefined}>{selected && <Check aria-hidden />}</span>
+      </span>
       <span className="comp-task-reports__from">
         <Marked text={nameOf(report.sender)} words={words} />{report.writer && <> · by <Marked text={report.writer.name} words={words} /></>}
       </span>
@@ -186,19 +280,20 @@ interface ReaderProps {
 
 function Reader({ ctx, resourceId, id, item, hint, onShown, onBack }: ReaderProps) {
   const { report, error } = useReport(ctx, resourceId, id);
+  const shown = item ?? report;
   // Being shown is what marks it, not the click: the page also opens with the report that was open
-  // last. Once per showing, or a refused mark would be tried without end.
-  const marked = useRef(false);
-  const unread = (item ?? report)?.readAt === null;
+  // last. Only at first: a refused mark is not tried without end, and one marked unread in another
+  // window stays unread.
+  const looked = useRef(false);
+  const readAt = shown?.readAt;
   useEffect(() => {
-    if (!id || !unread || marked.current) return;
-    marked.current = true;
-    onShown(id);
-  }, [id, unread, onShown]);
+    if (!id || readAt === undefined || looked.current) return;
+    looked.current = true;
+    if (readAt === null) onShown(id);
+  }, [id, readAt, onShown]);
   const openLink = useCallback((url: string) => {
     void Promise.resolve((ctx as { sdk?: { openExternal?(url: string): unknown } }).sdk?.openExternal?.(url)).catch(() => {});
   }, [ctx]);
-  const shown = item ?? report;
   const gone = error != null && !shown;
   return (
     <section className="comp-task-reports__reader" aria-label="Report">
@@ -210,7 +305,7 @@ function Reader({ ctx, resourceId, id, item, hint, onShown, onBack }: ReaderProp
       {!id ? hint && <div className="comp-task-reports__hint">Pick a report to read it.</div>
         : gone ? <div className="comp-task-reports__hint">This report is no longer here.</div>
         : (
-          <article className={`comp-task-reports__report${report?.format === "html" ? " comp-task-reports__report--html" : ""}`} data-rp-id={id} data-rp-type="task.report" data-rp-label={shown?.title} data-rp-source={resourceId ?? undefined}>
+          <article className={`comp-task-reports__report${report?.format === "html" ? " comp-task-reports__report--html" : ""}`} data-rp-id={id} data-rp-type={ITEM_TYPE} data-rp-label={shown?.title} data-rp-source={resourceId ?? undefined}>
             {shown && <Head report={shown} />}
             {report ? <Body report={report} onOpenLink={openLink} />
               : error != null ? <div className="comp-task-reports__error" role="alert">The report could not be read.</div>

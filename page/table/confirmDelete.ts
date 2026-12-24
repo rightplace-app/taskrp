@@ -19,6 +19,18 @@ export function confirmTaskDelete(confirm: Confirm, task: Task): Promise<boolean
   });
 }
 
+/** Asks before reports are deleted; a single one is named. */
+export function confirmReportsDelete(confirm: Confirm, reports: readonly { title: string }[]): Promise<boolean> {
+  const one = reports.length === 1;
+  return confirm({
+    title: one ? `Delete “${reports[0].title}”?` : `Delete ${reports.length} reports?`,
+    description: `${one ? "This report" : "The selected reports"} will be deleted for everyone on this board. This can't be undone.`,
+    confirmLabel: "Delete",
+    cancelLabel: "Cancel",
+    variant: "danger",
+  });
+}
+
 /** Asks before several selected tasks are deleted at once. */
 export function confirmTasksDelete(confirm: Confirm, count: number): Promise<boolean> {
   return confirm({
