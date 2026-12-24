@@ -71,12 +71,12 @@ fn plain_id(v: Option<&Value>, what: &str) -> Result<Option<String>, MethodError
 /// Core's caller of this call (rightplace-project docs/proposals/2026-12-19-applet-method-caller-identity.md).
 /// The kit builds with crate set 1.93.0-4 (`backend/rightplace-crates.lock`), whose guest crate
 /// carries `caller()`; a Core that passes no caller leaves it `None`.
-fn core_caller() -> Option<Value> {
+pub fn core_caller() -> Option<Value> {
     rp_applet_guest::caller().map(|c| c.to_json())
 }
 
 /// The device this call runs on, when Core says.
-fn this_device() -> Option<String> {
+pub fn this_device() -> Option<String> {
     rp_applet_guest::caller().and_then(|c| c.device_id)
 }
 
@@ -97,7 +97,7 @@ pub fn who(o: &Obj) -> Result<Value, MethodError> {
 /// `actor` with the name of the computer this call runs on, as a decision records it: a person on another
 /// one sees where the agent runs, and where an answer was given. Best effort: a Core without the
 /// operation leaves it out.
-fn with_device_name(ctx: &Ctx, mut actor: Value) -> Value {
+pub fn with_device_name(ctx: &Ctx, mut actor: Value) -> Value {
     if actor["deviceId"].is_string() {
         if let Ok(device) = ctx.op("agentConnections.device", json!({})) {
             if let Some(name) = device["name"].as_str().filter(|n| !n.is_empty()) {
@@ -120,12 +120,9 @@ pub fn same_actor(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Whether `me` is the conversation that asked. Unlike `same_actor` never by name: two agents that
-/// name no conversation must not take each other's answers.
+/// Whether `me` is the conversation that asked (`pickup::is_agent`; unlike `same_actor` never by name).
 fn asked_by(rec: &Value, me: &Value) -> bool {
-    let (asker, me) = (&rec["askedBy"]["agent"], &me["agent"]);
-    let same = |key: &str| asker[key].as_str().is_some_and(|x| !x.is_empty()) && asker[key] == me[key];
-    same("connectionId") || (same("conversation") && asker["product"] == me["product"])
+    pickup::is_agent(&rec["askedBy"], me)
 }
 
 /// Marks a record a person closes: its agent has to pick it up. Not for a question of a person, or
@@ -598,24 +595,9 @@ pub fn get_decision(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// How an answer would reach the asker, for the person: `listening` (at once), `contact` (at its next
-/// call), `none` (not connected); `None` when this device cannot know: an agent of another one, or a
-/// Core without the operation.
+/// How an answer would reach the asker (`pickup::reach`).
 fn reach(ctx: &Ctx, rec: &Value) -> Option<&'static str> {
-    if rec["askedBy"]["deviceId"].as_str() != this_device().as_deref() {
-        return None;
-    }
-    let connection = rec["askedBy"]["agent"]["connectionId"].as_str()?;
-    match ctx.op("agentConnections.status", json!({ "connectionId": connection })) {
-        Ok(status) => Some(match (status["reach"].as_str(), status["connected"] == true, status["listening"] == true) {
-            (Some("none"), ..) | (None, false, _) => "none",
-            (Some("listening"), ..) | (None, true, true) => "listening",
-            _ => "contact",
-        }),
-        // Core forgot the connection, or it no longer works on this board: a message is refused too.
-        Err(error) if error.message.contains("agent_connection_") => Some("none"),
-        Err(_) => None,
-    }
+    pickup::reach(ctx, &rec["askedBy"])
 }
 
 /// `reach` for what the person still waits on, asked once per connection.
@@ -727,7 +709,7 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
         taken.sort_by_key(|r| r["answeredAt"].as_i64().or(r["canceledAt"].as_i64()));
         let mut writes = Vec::new();
         let mut logged = std::collections::HashSet::new();
-        let receipt = receipt_number();
+        let receipt = pickup::receipt_number();
         for rec in taken.iter_mut() {
             rec["receipt"] = json!(receipt);
             rec["pickedUpAt"] = json!(now());
@@ -741,7 +723,7 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
             }
         }
         db::commit_with(ctx, entry, writes, None)?;
-        withdraw_messages(ctx, &taken);
+        pickup::withdraw(ctx, &taken.iter().map(|r| (to_js_string(&r["id"]), &r["askedBy"])).collect::<Vec<_>>());
         let items = taken.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
         let lines: Vec<String> = taken
             .iter()
@@ -753,38 +735,29 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// Random, not counted: two devices that are offline must not give the same number.
-fn receipt_number() -> String {
-    format!("R-{}", new_uuid().chars().filter(char::is_ascii_alphanumeric).take(8).collect::<String>().to_uppercase())
-}
-
 /// What the person said, in words.
 fn closed_with(rec: &Value) -> String {
     if rec["state"] == "answered" { summary(rec, &rec["answer"]) } else { rec["cancelReason"].as_str().unwrap_or("Canceled").to_owned() }
 }
 
-/// Refuses a change to the board by an agent that has an answer to pick up (owner, 2026-12-22: "거절하기").
-/// An error, not a note in the result: agents call through scripts that drop the output. Runs before the
-/// method (`checked!` in lib.rs), never inside one: answering a decision ticket passes its step by itself.
-pub fn refuse_while_answers_wait(ctx: &Ctx) -> Result<(), MethodError> {
-    let Some(me) = core_caller().filter(|c| c["kind"] == "agent") else { return Ok(()) };
-    let Some(rid) = ctx.resource_id.as_deref() else { return Ok(()) };
+/// The answers that wait for `me`, in words, and as data (`pickup::refuse_while_waiting`).
+pub fn waiting_answers(ctx: &Ctx, me: &Value, rid: &str) -> Option<(String, Value)> {
     // A board not opened on this device yet has no table: nothing can wait, and the method opens it.
     let rows = query(ctx, "SELECT record FROM decisions WHERE json_extract(record,'$.needsPickup')=1 AND json_extract(record,'$.pickedUpAt') IS NULL", json!([]))
         .unwrap_or_default();
-    let mine: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str::<Value>(r["record"].as_str()?).ok()).filter(|r| asked_by(r, &me)).collect();
+    let mine: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str::<Value>(r["record"].as_str()?).ok()).filter(|r| asked_by(r, me)).collect();
     if mine.is_empty() {
-        return Ok(());
+        return None;
     }
     let cut = |text: &str, most: usize| -> String { text.chars().take(most).collect() };
     let each = (1500 / mine.len()).max(60);
     let lines: Vec<String> = mine.iter().map(|r| format!("- \"{}\" → {}", cut(r["question"].as_str().unwrap_or_default(), 120), cut(&closed_with(r), each))).collect();
-    let message = format!(
-        "Nothing was changed: the person answered {} of your questions and you have not picked the answers up. Run {}, act on them, then repeat this call if it still fits.\n{}",
+    let text = format!(
+        "the person answered {} of your questions and you have not picked the answers up. Run {}, act on them, then repeat this call if it still fits.\n{}",
         mine.len(), pick_up_call(rid), lines.join("\n"),
     );
     let waiting: Vec<Value> = mine.iter().map(|r| json!({"id": r["id"], "taskId": r["taskId"], "question": r["question"], "state": r["state"], "answer": closed_with(r)})).collect();
-    Err(MethodError::coded("decisions_waiting", message).with_details(json!({ "decisions": waiting, "run": pick_up_call(rid) })))
+    Some((text, json!({ "decisions": waiting, "run": pick_up_call(rid) })))
 }
 
 /// `cancelDecision {id, reason?}`: the asker or a person.
@@ -1238,45 +1211,11 @@ fn cancel_message(ctx: &Ctx, rec: &Value) -> String {
 /// Posts the person's skip or cancel to the asking agent; true when Core took it (it keeps the
 /// message until the agent collects it).
 fn tell_asker(ctx: &Ctx, rec: &Value, text: String) -> bool {
-    let sent = post_to_asker(ctx, rec, text);
+    let sent = pickup::post(ctx, &rec["askedBy"], text);
     if let Some(seq) = sent {
-        let _ = note_sent(ctx, &to_js_string(&rec["id"]), seq);
+        let _ = pickup::note_sent(ctx, &to_js_string(&rec["id"]), seq);
     }
     sent.is_some()
-}
-
-/// The message's number in the connection, by which its way can be followed; `None`: not taken.
-fn post_to_asker(ctx: &Ctx, rec: &Value, text: String) -> Option<i64> {
-    // A connection is known only to the Core it runs on: the asker's own device tells it.
-    if rec["askedBy"]["deviceId"].as_str() != this_device().as_deref() {
-        return None;
-    }
-    let connection = rec["askedBy"]["agent"]["connectionId"].as_str()?;
-    let taken = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text })).ok()?;
-    Some(taken["seq"].as_i64().unwrap_or(0))
-}
-
-/// The answer's message number, on this device (`decision_notified`: `msg:<id>`, the number as `at`).
-fn note_sent(ctx: &Ctx, id: &str, seq: i64) -> Res<()> {
-    db::batch_in(ctx, db::DEVICE_DB, vec![db::stmt("INSERT OR REPLACE INTO decision_notified(id,at) VALUES(?,?)", json!([format!("msg:{id}"), seq]))])?;
-    Ok(())
-}
-
-/// Takes back the messages of picked-up decisions that still wait in Core: they would wake or hold up
-/// the agent for nothing. Best effort: a Core without the operation delivers them, and their text
-/// says what to do then. One message can carry several answers.
-fn withdraw_messages(ctx: &Ctx, recs: &[Value]) {
-    let marks: Vec<String> = recs.iter().map(|r| format!("msg:{}", to_js_string(&r["id"]))).collect();
-    let rows = db::query_in(ctx, db::DEVICE_DB, "SELECT id, at FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))", json!([json!(marks).to_string()]))
-        .unwrap_or_default();
-    let mut done = std::collections::HashSet::new();
-    for (mark, rec) in marks.iter().zip(recs) {
-        let Some(connection) = rec["askedBy"]["agent"]["connectionId"].as_str() else { continue };
-        let Some(seq) = rows.iter().find(|r| r["id"] == mark.as_str()).and_then(|r| r["at"].as_i64()) else { continue };
-        if done.insert((connection, seq)) {
-            let _ = ctx.op("agentConnections.withdraw", json!({ "connectionId": connection, "seq": seq }));
-        }
-    }
 }
 
 /// Tells each asking agent its answers in one message; the ids Core took.
@@ -1303,9 +1242,9 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) -> Vec<String> {
             // Core takes 2000 characters.
             head.chars().chain(lines.join("\n").chars()).take(1900).collect()
         };
-        if let Some(seq) = post_to_asker(ctx, list[0], text) {
+        if let Some(seq) = pickup::post(ctx, &list[0]["askedBy"], text) {
             for rec in &list {
-                let _ = note_sent(ctx, &to_js_string(&rec["id"]), seq);
+                let _ = pickup::note_sent(ctx, &to_js_string(&rec["id"]), seq);
             }
             told.extend(list.iter().map(|r| to_js_string(&r["id"])));
         }
@@ -1316,87 +1255,29 @@ fn tell_askers(ctx: &Ctx, recs: &[&Value]) -> Vec<String> {
 // ---------------------------------------------------------------------------
 // What another device did (synced in)
 
-/// How far back an answer from another device is still passed on: as long as Core keeps the
-/// connection of an agent it does not hear from (30 days), so a device that slept misses none.
-const RELAY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-/// An answer Core did not take (its agent is not connected) is tried again this often.
-const RELAY_RETRY_MS: i64 = 60_000;
-
 /// The decisions a person closed, here or on another device, that wait for pickup by an agent of this
 /// device and that Core has no message of yet. Reads only.
-fn not_told(ctx: &Ctx, here: &str) -> Res<Vec<Value>> {
-    let at = now();
+pub fn answers_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<Value>> {
     let rows = query(
         ctx,
         "SELECT record FROM decisions WHERE \
          json_extract(record,'$.needsPickup')=1 AND json_extract(record,'$.pickedUpAt') IS NULL \
          AND json_extract(record,'$.askedBy.deviceId')=?1 AND json_extract(record,'$.askedBy.agent.connectionId') IS NOT NULL \
          AND COALESCE(json_extract(record,'$.answeredAt'),json_extract(record,'$.canceledAt'))>?2",
-        json!([here, at - RELAY_WINDOW_MS]),
+        json!([here, now() - pickup::RELAY_WINDOW_MS]),
     )?;
-    let mut close: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str(r["record"].as_str()?).ok()).collect();
-    if close.is_empty() {
-        return Ok(close);
-    }
-    let marks: Vec<String> = close
-        .iter()
-        .flat_map(|r| ["told", "msg", "tried"].map(|m| format!("{m}:{}", to_js_string(&r["id"]))))
-        .collect();
-    let seen: std::collections::HashMap<String, i64> = db::query_in(
-        ctx,
-        db::DEVICE_DB,
-        "SELECT id, at FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))",
-        json!([json!(marks).to_string()]),
-    )?
-    .iter()
-    .map(|r| (to_js_string(&r["id"]), r["at"].as_i64().unwrap_or(0)))
-    .collect();
-    let mark = |kind: &str, r: &Value| seen.get(&format!("{kind}:{}", to_js_string(&r["id"]))).copied();
-    close.retain(|r| mark("told", r).is_none() && mark("msg", r).is_none() && mark("tried", r).is_none_or(|t| at - t >= RELAY_RETRY_MS));
-    Ok(close)
+    let close: Vec<Value> = rows.iter().filter_map(|r| serde_json::from_str(r["record"].as_str()?).ok()).collect();
+    let open = pickup::untold(ctx, &close.iter().map(|r| to_js_string(&r["id"])).collect::<Vec<_>>())?;
+    Ok(close.into_iter().filter(|r| open.contains(&to_js_string(&r["id"]))).collect())
 }
 
-/// `relayDecisionAnswers {}` → `{sent, announced}`: tells the agents of this device what they were not
-/// told yet. An answer, skip or cancel given on another device: an agent's connection is known only to
-/// the Core it runs on, so the device that answered cannot reach it. One given here that Core did not
-/// take then. The notification list follows what synced in (`notices`).
-///
-/// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So
-/// a run with nothing to do only reads, and a board never opened on this device is left alone.
-/// Its permission is a read: it changes marks of this device only, never the board, and a write
-/// would make every open page read the board again on each run.
-pub fn relay_decision_answers(ctx: &Ctx, params: Value) -> R {
-    let o = object(&params)?;
-    opt_str(&o, "resourceId")?;
-    let nothing = json!({ "sent": 0, "announced": 0 });
-    let Some(here) = this_device() else { return Ok(nothing) };
-    let rid = bound_resource(ctx, &o)?;
-    let opened = db::query_in(ctx, db::DEVICE_DB, "SELECT name FROM sqlite_master WHERE type='table' AND name='decision_notified'", json!([]))?;
-    if opened.is_empty() {
-        return Ok(nothing);
-    }
-    let announced = notices::sync(ctx, &rid);
-    if not_told(ctx, &here)?.is_empty() {
-        return Ok(json!({ "sent": 0, "announced": announced }));
-    }
-    Ok(db::locked(ctx, &rid, |_| {
-        // Read again under the board's lock: an open page may have done it meanwhile.
-        let close = not_told(ctx, &here)?;
-        let (answered, canceled): (Vec<&Value>, Vec<&Value>) = close.iter().partition(|r| r["state"] == "answered");
-        let mut told = tell_askers(ctx, &answered);
-        told.extend(canceled.iter().filter(|r| tell_asker(ctx, r, cancel_message(ctx, r))).map(|r| to_js_string(&r["id"])));
-        // Marked after Core took it: a failure in between tells twice, never not at all.
-        let mark = |kind: &str, id: &str| {
-            db::stmt("INSERT INTO decision_notified(id,at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at", json!([format!("{kind}:{id}"), now()]))
-        };
-        let writes: Vec<Value> = close
-            .iter()
-            .map(|r| to_js_string(&r["id"]))
-            .map(|id| mark(if told.contains(&id) { "told" } else { "tried" }, &id))
-            .collect();
-        if !writes.is_empty() {
-            db::batch_in(ctx, db::DEVICE_DB, writes)?;
-        }
-        Ok(json!({ "sent": told.len(), "announced": announced }))
-    })?)
+/// Tells the agents of this device what a person decided and they were not told yet; how many Core took. Under the board's
+/// lock (`pickup::relay_to_agents`).
+pub fn tell_answers(ctx: &Ctx, here: &str) -> Res<usize> {
+    let close = answers_to_tell(ctx, here)?;
+    let (answered, canceled): (Vec<&Value>, Vec<&Value>) = close.iter().partition(|r| r["state"] == "answered");
+    let mut told = tell_askers(ctx, &answered);
+    told.extend(canceled.iter().filter(|r| tell_asker(ctx, r, cancel_message(ctx, r))).map(|r| to_js_string(&r["id"])));
+    pickup::mark_told(ctx, &close.iter().map(|r| to_js_string(&r["id"])).collect::<Vec<_>>(), &told)?;
+    Ok(told.len())
 }

@@ -19,12 +19,12 @@ export function confirmTaskDelete(confirm: Confirm, task: Task): Promise<boolean
   });
 }
 
-/** Asks before reports are deleted; a single one is named. */
-export function confirmReportsDelete(confirm: Confirm, reports: readonly { title: string }[]): Promise<boolean> {
-  const one = reports.length === 1;
+/** Asks before threads are deleted; a single one is named. */
+export function confirmMessagesDelete(confirm: Confirm, titles: readonly string[]): Promise<boolean> {
+  const one = titles.length === 1;
   return confirm({
-    title: one ? `Delete “${reports[0].title}”?` : `Delete ${reports.length} reports?`,
-    description: `${one ? "This report" : "The selected reports"} will be deleted for everyone on this board. This can't be undone.`,
+    title: one ? `Delete “${titles[0]}”?` : `Delete ${titles.length} messages?`,
+    description: `${one ? "This message and its replies" : "The selected messages and their replies"} will be deleted for everyone on this board. This can't be undone.`,
     confirmLabel: "Delete",
     cancelLabel: "Cancel",
     variant: "danger",

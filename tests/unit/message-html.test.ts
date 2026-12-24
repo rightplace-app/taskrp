@@ -2,7 +2,7 @@
 // An HTML report is untrusted: what goes into its frame runs no script of the report's and asks for
 // nothing, by its own policy and by what is taken out of it.
 import { expect, it } from "vitest";
-import { isWebAddress, reportDocument, type ReportTheme } from "../../page/reports/reportHtml";
+import { isWebAddress, reportDocument, type ReportTheme } from "../../page/messages/messageHtml";
 
 const theme: ReportTheme = { dark: true, foreground: "#eee", background: "#111", muted: "#999", border: "#333", accent: "#6af", fontFamily: "Inter", fontSize: "13px" };
 const made = (html: string) => {

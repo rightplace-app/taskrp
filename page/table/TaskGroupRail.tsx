@@ -13,7 +13,7 @@ export interface RailItem {
   review?: number;
   inProgress?: number;
   Icon: ComponentType<{ "aria-hidden"?: boolean }>;
-  /** `count` waits for the person: the number that stands out (Decisions, Reports). */
+  /** `count` waits for the person: the number that stands out (Decisions, Messages). */
   waiting?: boolean;
   /** No count on the right (the Feed). */
   noCount?: boolean;
@@ -25,6 +25,8 @@ export interface RailItem {
   view?: boolean;
   /** A folder of groups: a heading over the groups it holds, not a row to select. */
   folder?: boolean;
+  /** Messages: whether the rows under it show. */
+  toggle?: "open" | "closed";
   /** How many folders the row is inside. */
   depth?: number;
 }

@@ -18,12 +18,22 @@ pub fn of(o: &Obj) -> Result<Value, MethodError> {
     Ok(actor)
 }
 
-/// Adds which program Core says is calling, `agent: {product}` ("claude-code", "codex", ...): Insights
-/// counts work by it (owner, 2026-12-23: by kind of agent, not by conversation). The shown name stays
-/// what the caller passed. Nothing for a person, or when Core names no agent.
+/// Adds which agent Core says is calling. `product` ("claude-code", "codex", ...): Insights counts work by it (owner,
+/// 2026-12-23: by kind of agent, not by conversation). The conversation, its title and its computer: a person can write to
+/// an agent that worked here (`messages::agents`). The shown name stays what the caller passed. Nothing for a person, or
+/// when Core names no agent.
 pub fn with_agent(record: &mut Value) {
-    if let Some(agent) = rp_applet_guest::caller().filter(|c| c.kind == "agent").and_then(|c| c.agent) {
-        record["agent"] = json!({"product": agent.product});
+    if let Some(caller) = rp_applet_guest::caller().filter(|c| c.kind == "agent") {
+        if let Some(agent) = &caller.agent {
+            record["agent"] = json!({"product": agent.product});
+            if let Some(connection) = &agent.connection_id {
+                record["agent"]["connectionId"] = json!(connection);
+                record["agent"]["conversation"] = json!(agent.conversation);
+                record["agent"]["name"] = json!(caller.name);
+                record["agent"]["accountId"] = json!(caller.account_id);
+                record["agent"]["deviceId"] = json!(caller.device_id);
+            }
+        }
     }
 }
 

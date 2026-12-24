@@ -1,14 +1,12 @@
 # Messages: working with agents and people by mail
 
-Status, 2026-12-23: designed and both decisions of section 10 answered by the owner; being built. Ordered by the owner the same day: Reports becomes Messages. A person answers
+Status, 2026-12-23: designed and both decisions of section 11 answered by the owner; built the same evening. Ordered by the owner the same day: Reports becomes Messages. A person answers
 a message, the agent picks the answer up as it picks up a decision, and the two go back and forth in a thread, as in email,
 instead of in chat windows. A person can write first, and another person can answer. Rules that put an agent's messages into a
 folder by themselves come later (owner).
 
-Mockup: [`mockups/messages-mockup.html`](mockups/messages-mockup.html). Replaces [reports-design](reports-design.md) when built;
-that file stays true until then. Its parts on showing HTML, limits and the look of the inbox go on unchanged.
-
-Screens and methods here are proposed unless the text says "today". The code was read at `45c2378`.
+Mockup: [`mockups/messages-mockup.html`](mockups/messages-mockup.html). Replaces the Reports design, whose parts on showing HTML and
+on limits are section 7 now. "Today" and "Reports" in sections 1 to 3 mean Task 0.52.
 
 ## 1. What the person gets
 
@@ -28,7 +26,7 @@ thread. The person never opens its chat.
 - **A closed conversation is not woken.** A message reaches an agent whose program is open and connected. If it is closed, the
   message waits and the page says so; opening that conversation again delivers it. Starting an agent that is not running is the
   separate design [agents called from outside](../../../rightplace-project/docs/proposals/2026-12-23-agents-called-from-outside-design.md);
-  when that is built, a saved agent becomes one more entry in To (section 9).
+  when that is built, a saved agent becomes one more entry in To (section 10).
 - **How fast** depends on the program, as for decisions today:
 
 | Agent | Gets the message |
@@ -81,7 +79,7 @@ a page's drag ends at its own edge.
 - Messages from old to new. With more than three, the read ones between the first and the last are one line, "5 earlier messages".
   The page opens at the first unread message.
 - Each message: icon, writer, "to …", time, text. HTML is shown as today, in its frame. The frame's own script now also reports its
-  height, so that the thread scrolls as one (section 8).
+  height, so that the thread scrolls as one (section 7).
 - Under a message to an agent, one line: `Waiting · Invoice import gets it at its next step`, `Waiting · not connected` with
   **Copy message**, or `Picked up 14:06`. The receipt number is the tooltip. The words are those of the decision card (`reach`).
 - Showing a thread marks its messages read. One that arrives while the thread is open is marked read when it comes into view.
@@ -181,7 +179,7 @@ CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NO
 | `messages` | `author` is `user:<accountId>` or `agent:<connectionId>`. `record`: `{id, threadId, replyTo, title, format, preview, sender, writer, to, sentAt, dedupeKey}`; `title` in the first message only | never |
 | `message_deliveries` | One row per agent in To. `reader` is its connection. `record`: `{to, pickedUpAt, pickedUpBy, receipt}` | once, when picked up |
 | `message_links` | Labels of a thread: `kind` `label`, `ref` the label's id. **The board's own labels**, so tickets and messages share one set. `kind` leaves room for a linked ticket | labels |
-| `message_mine` | What belongs to one person: `read` (id of a message), `place` (id of a thread: `{folderId, archivedAt}`), `folder` (`{name}`). Rules come here later | reading, filing |
+| `message_mine` | What belongs to one person: `read` (id of a message), `place` (id of a thread: `{folderId}` or `{archived}`), `folder` (`{name}`). Rules come here later | reading, filing |
 
 - **Folders and read marks are the person's, labels are everybody's.** They are in the synced board, under the person's account, so
   that they follow the person to every computer. The page and the methods show only one's own.
@@ -189,17 +187,17 @@ CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NO
   database per person inside a shared Resource. If it gets one, `message_mine` moves there whole.
 - **Unread** is a row per message that was read, not a time: two computers' clocks differ, and a message that arrives late would
   count as read by a time.
-- **Archive** ends when a newer message arrives: `archivedAt` is older than the thread's last message. A thread in a folder stays there
-  and counts as unread there.
-- **Inbox** of a person: threads they are part of (wrote in, or stand in the To of a message, or that went to everyone) that somebody
-  else wrote in, without a folder and not archived.
-- A Viewer cannot write to the board. Their read marks go to the device database (`report_reads`, which exists), and `readAt` is
-  taken from either.
+- **Archive** ends with the next message: a thread is archived up to the number of messages it had (`archived`), not up to a time, for the
+  same reason. A thread in a folder stays there and counts as unread there.
+- **Inbox** of a person: threads they are part of (wrote in, or stand in the To of a message, or that went to everyone), without a
+  folder and not archived. One's own new message is there too: it says `Waiting` until its agent has it.
+- A Viewer cannot write to the board (`resource_read_only`). Their read marks go to the device database (`report_reads`, which exists),
+  and a mark counts from either.
 - **Deleting** a thread deletes it for everyone, as a report today, with its deliveries and links and the caller's own marks. A text that
   still waits in Core is taken back.
 
-**Reports become messages.** At the first opening, `reports` is copied into `messages` (same id, own thread, to everyone), `report_reads` into
-`message_mine`, then the copied reports are removed, all under the board's lock as `carry_read_marks` does. Two computers doing it
+**Reports become messages.** At the first opening, `reports` is copied into `messages` (same id, own thread, to everyone) and removed, under
+the board's lock. What was read of them on this computer stays read on this computer (`report_reads`). Two computers doing it
 at once write equal rows. A stop in between repeats harmlessly. A computer that still runs an older Task shows an empty Reports page
 until it is updated; nothing is lost. The table stays declared: an older Task may still send into it, and the next opening here
 carries that over too.
@@ -208,7 +206,26 @@ carries that over too.
 37 ms, "does something wait for this agent" under 0.1 ms by connection and 18 ms with the conversation fallback. Without the `author`
 column and the delivery table the last two took 290 ms and 200 ms; that is why both exist.
 
-## 7. When something fails
+## 7. Limits, and showing HTML
+- Core takes 4 MiB of parameters per call; sync 16 MiB per value, and a value over 24 KiB travels in 24 KiB parts. Neither is a size a
+  person reads, so: `body` at most 256 KiB, `title` 200 characters on one line, 20 addressees, a folder's name 60.
+- `format`: `markdown` (default) or `html`; a person writes markdown.
+
+An HTML message is untrusted. The Task page runs in the isolation frame, whose policy admits one nested frame only: Core's
+`/_rp-html-preview.html` (Docs uses the same). There a nested frame cannot be read by the page, so everything goes by message.
+- The frame has `sandbox="allow-scripts"` and no `allow-same-origin`. The document written into it starts with its own policy:
+  `default-src 'none'`, styles inline only, images and fonts from `data:` only, and scripts by a nonce made for this one showing. Only the
+  page's own few lines carry it: they send link clicks, the document's height and jumps to a place in it, and take the theme. A script or
+  handler of the message does not run, and nothing is requested.
+- Before that the HTML is parsed inertly (`DOMParser`) and loses scripts, frames, media, `meta`, `link`, `base`, handlers and addresses other
+  than `http(s)`, `mailto`, `#` and `data:` images: two walls, not one.
+- The page takes a height only from that frame and gives at most 20,000 px; a document that grows with its frame is followed 60 times.
+- A link opens through `ctx.sdk.openExternal`.
+- Colours: a message that sets none, or uses `var(--report-foreground | background | muted | border | accent)`, follows the theme. One that
+  sets its own is shown on a white page in both themes, because its author chose the colours for one.
+- Markdown goes through `lib/commentMarkdown`.
+
+## 8. When something fails
 
 | Case | What happens |
 |---|---|
@@ -222,15 +239,15 @@ column and the delivery table the last two took 290 ms and 200 ms; that is why b
 | A message arrives before the first one of its thread (sync order) | The thread shows with the oldest message it has; the title follows |
 | Core without `agentConnections` or `notifications` | Messages work; the agent finds them by the refusal or by asking, nothing is announced |
 
-## 8. Work, in order
+## 9. Work
 
-Task Applet only. No change to Core or Core UI.
+Task Applet only. No change to Core or Core UI. What is still to be seen in the app is at the end of this section.
 
 | Part | Files | Contents |
 |---|---|---|
 | M1 Store and threads | new `backend/src/messages.rs` (from `reports.rs`), `report_text.rs` → `message_text.rs`, `db.rs` (013, carry), `lib.rs` (registration, `delete_stage`, `change_label`: a deleted label's links go too), `applet.json` (methods, sync tables and policies) | Everything in 5 and 6 except pickup |
 | M2 Pickup | new `backend/src/pickup.rs`: the telling, refusal, receipt and relay code of `decisions.rs`, moved and used by both; `actor.rs` (`with_agent` also keeps `connectionId`, `conversation` and the caller's name) | `relayDecisionAnswers` becomes `relayToAgents` (cron and page) |
-| M3 Page | `page/reports/` → `page/messages/`: list, thread, `MessageComposer`, `ContactPicker`; `reportHtml.ts` sends `{type: "height"}` from its own script (`ResizeObserver`), the page takes it only from that frame and limits it to 20,000 px | |
+| M3 Page | `page/reports/` → `page/messages/`: list, thread, `MessageComposer`, `ContactPicker`; `reportHtml.ts` sends `{type: "height"}` from its own script (`ResizeObserver`) | |
 | M4 Sidebar | `task-host-sidebar.ts`, `useTaskGroups.tsx`, `TaskGroupRail.tsx`, `StagesPage.tsx`, `copyContext.ts` | Rows, menus, folder modal |
 | M5 Notification | `notices.rs` | `message:<threadId>`, kind `read`, `at` = newest unread message to the person; only messages under 7 days old. Decisions take Core's 100 places first |
 | M6 Skill and guidance | `skills/work-by-message.md`, the pointer in `run-task-pipeline.md`, `agent_instruction` | |
@@ -251,14 +268,14 @@ deleting a label and a board leaves no rows. **Page tests:** collapsing, compose
 touching its chat; the same with the agent busy; a reply given on a second computer; a new message to an agent; a closed conversation
 that is opened later; folder, label, archive and read marks on two computers; the old reports are there.
 
-## 9. Later
+## 10. Later
 - Rules: "messages of this agent go to this folder" (owner: later).
 - To a saved agent that is not running (after "agents called from outside").
 - Pictures and files in a message. Between two people they need file sharing in RightPlace first.
 - A ticket made from a message, and a ticket linked to a thread (`message_links` has room).
 - Private messages between people: that is the Chat Applet's.
 
-## 10. Decided
+## 11. Decided
 - **D-1 Storage** (owner, 2026-12-23): the four tables of section 6; read marks and folders follow the person to every computer.
 - **D-2 Another person's text to my agent** (owner, 2026-12-23): arrives at once. "Whoever is in here already has access."
 - Decided in the design: labels are the board's own; folders have one level; agents do not write to agents; delete is for everyone.

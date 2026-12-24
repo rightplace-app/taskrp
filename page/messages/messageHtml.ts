@@ -1,4 +1,4 @@
-// A report's HTML made ready for its frame (docs/reports-design.md, Showing HTML). It is untrusted:
+// A message's HTML made ready for its frame (docs/messages-design.md section 7). It is untrusted:
 //   1. parsed inertly (DOMParser runs and loads nothing) and stripped of everything active;
 //   2. written into a frame of an opaque origin, under a policy of its own that refuses every request
 //      and every script but the lines below, which carry a nonce made for this one showing.
@@ -6,7 +6,7 @@
 // the page's own document.
 
 /** Marks the messages between the page and the lines in the frame. */
-export const FRAME = "rp-task-report";
+export const FRAME = "rp-task-message";
 
 const ACTIVE = "script,noscript,base,meta,link,title,iframe,frame,frameset,object,embed,applet,template,portal,audio,video,source,track";
 /** Attributes that name an address, or a document of their own. */
@@ -89,7 +89,8 @@ function strip(doc: Document): void {
 // `:where` weighs nothing: any rule of the report wins over these.
 const BASE = `
 :where(html){background:var(--report-background);color:var(--report-foreground);font:var(--report-size)/1.6 var(--report-font)}
-:where(body){box-sizing:border-box;max-width:760px;margin:0;padding:4px 20px 48px;overflow-wrap:anywhere}
+:where(body){box-sizing:border-box;margin:0;padding:var(--report-inset);overflow-wrap:anywhere}
+:where(body>:first-child){margin-top:0}:where(body>:last-child){margin-bottom:0}
 :where(h1){font-size:1.5em}:where(h2){font-size:1.25em}:where(h3,h4,h5,h6){font-size:1.05em}
 :where(h1,h2,h3,h4,h5,h6){margin:1.4em 0 .5em;line-height:1.3}
 :where(a){color:var(--report-accent)}
@@ -110,8 +111,16 @@ var href=(a.getAttribute("href")||a.getAttribute("xlink:href")||"").trim();
 if(href.charAt(0)!=="#"){page.postMessage({source:FRAME,type:"link",href:href},"*");return}
 var id=href.slice(1);try{id=decodeURIComponent(id)}catch(_){}
 var to=document.getElementById(id);
-if(to)to.scrollIntoView();else if(!id)window.scrollTo(0,0);
+if(to||!id)page.postMessage({source:FRAME,type:"jump",top:to?to.getBoundingClientRect().top:0},"*");
 }
+// As high as its text, so that the thread scrolls as one. A page that grows with its frame is not followed for ever.
+var told=0,times=0;
+function size(){
+var h=Math.ceil(document.documentElement.getBoundingClientRect().height);
+if(h===told||(h>told&&++times>60))return;
+told=h;page.postMessage({source:FRAME,type:"height",height:h},"*");
+}
+new ResizeObserver(size).observe(document.documentElement);
 document.addEventListener("click",open,true);
 document.addEventListener("auxclick",open,true);
 window.addEventListener("message",function(e){
@@ -146,7 +155,8 @@ export function reportDocument(source: string, theme: ReportTheme): ReportDocume
     for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
     return el;
   };
-  const variables = Object.entries(themeVariables(paper ? { ...theme, ...PAPER } : theme)).map(([name, value]) => `${name}:${value}`).join(";");
+  // On its own white page the text keeps a distance from the edge.
+  const variables = Object.entries({ ...themeVariables(paper ? { ...theme, ...PAPER } : theme), "--report-inset": paper ? "16px 20px" : "2px 0 4px" }).map(([name, value]) => `${name}:${value}`).join(";");
   // First in the head: the policy holds for everything after it.
   doc.head.prepend(
     make("meta", "", { charset: "utf-8" }),

@@ -1,0 +1,652 @@
+//! Messages (docs/messages-design.md) against fresh SQLite files through the registered methods.
+use super::*;
+use crate::messages::BODY_MAX;
+use crate::tests::{call, sql};
+use rp_applet_guest::testing::{set_caller, set_op_handler};
+use rp_applet_guest::{Caller, CallerAgent};
+use rusqlite::Connection;
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+
+const T0: i64 = 1_700_000_000_000;
+const MINUTE: i64 = 60_000;
+
+thread_local!(static POSTED: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) });
+thread_local!(static WITHDRAWN: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) });
+thread_local!(static NOTICES: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) });
+thread_local!(static CONNECTED: Cell<bool> = const { Cell::new(true) });
+// A Viewer of a shared board: Core refuses writes to the synced database.
+thread_local!(static VIEWER: Cell<bool> = const { Cell::new(false) });
+thread_local!(static FILE: RefCell<PathBuf> = RefCell::new(PathBuf::new()));
+
+fn board() {
+    let path = std::env::temp_dir().join(format!(
+        "task-messages-{}-{:?}-{}.db",
+        std::process::id(),
+        std::thread::current().id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    FILE.with(|f| *f.borrow_mut() = path.clone());
+    CONNECTED.with(|c| c.set(true));
+    VIEWER.with(|c| c.set(false));
+    POSTED.with(|p| p.borrow_mut().clear());
+    WITHDRAWN.with(|p| p.borrow_mut().clear());
+    NOTICES.with(|p| p.borrow_mut().clear());
+    set_op_handler(move |op, p| match op {
+        "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        "activity.create" | "eventEmit" | "lock.release" => Ok(Value::Null),
+        "notifications.list" => Ok(json!(NOTICES.with(|n| n.borrow().clone()))),
+        "notifications.put" => {
+            let mut entry = p.clone();
+            entry["waiting"] = json!(true);
+            NOTICES.with(|n| {
+                n.borrow_mut().retain(|e| e["key"] != entry["key"]);
+                n.borrow_mut().push(entry);
+            });
+            Ok(json!({"state": "waiting"}))
+        }
+        "notifications.resolve" => {
+            NOTICES.with(|n| n.borrow_mut().iter_mut().filter(|e| e["key"] == p["key"]).for_each(|e| e["waiting"] = json!(false)));
+            Ok(json!({"resolved": true}))
+        }
+        "agentConnections.status" => Ok(json!({"connected": true, "listening": true, "reach": "listening"})),
+        "agentConnections.device" => Ok(json!({"name": "Studio Mac"})),
+        "agentConnections.withdraw" => {
+            WITHDRAWN.with(|w| w.borrow_mut().push(p["seq"].as_i64().unwrap()));
+            Ok(json!({"withdrawn": true}))
+        }
+        "agentConnections.post" if !CONNECTED.with(Cell::get) => Err(("failed".into(), "failed_precondition: agent_connection_not_connected".into())),
+        "agentConnections.post" => Ok(json!({"seq": POSTED.with(|list| { list.borrow_mut().push(p.clone()); list.borrow().len() })})),
+        "resourceDb.batch" if p["database"] == "tasks" && VIEWER.with(Cell::get) => Err(("resource_read_only".into(), "resource_read_only: this Applet is shared with you to read".into())),
+        _ => sql(&mut Connection::open(if p["database"] == "device" { path.with_extension("device.db") } else { path.clone() }).unwrap(), op, &p, false)
+            .map_err(|e| ("failed".into(), e.to_string())),
+    });
+    at(0);
+    ryan();
+    call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+}
+
+fn at(minutes: i64) {
+    TEST_NOW.with(|n| n.set(T0 + minutes * MINUTE));
+}
+
+fn person(account: &str, name: &str) {
+    set_caller(Some(Caller { kind: "user".into(), name: name.into(), via: "page".into(), account_id: Some(account.into()), device_id: Some("mac".into()), ..Default::default() }));
+}
+fn ryan() {
+    person("ryan", "Ryan");
+}
+fn jay() {
+    person("jay", "Jay");
+}
+
+/// The agent of `account` on `device`, in the conversation `c1` with the connection `conn-1`.
+fn agent_of(account: &str, device: &str, conversation: &str, connection: &str) {
+    set_caller(Some(Caller {
+        kind: "agent".into(),
+        name: format!("Work {conversation}"),
+        via: "cli".into(),
+        account_id: Some(account.into()),
+        device_id: Some(device.into()),
+        agent: Some(CallerAgent { product: "claude-code".into(), conversation: conversation.into(), connection_id: Some(connection.into()) }),
+        ..Default::default()
+    }));
+}
+fn agent(n: i32) {
+    agent_of("ryan", "mac", &format!("c{n}"), &format!("conn-{n}"));
+}
+
+fn send(id: &str, extra: Value) -> R {
+    TEST_UUID.with(|x| *x.borrow_mut() = id.into());
+    let mut p = json!({"body": format!("Body of {id}.")});
+    if extra.get("replyTo").is_none() {
+        p["title"] = json!(format!("Thread {id}"));
+    }
+    for (k, v) in extra.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    call("sendMessage", p)
+}
+fn reply(id: &str, to: &str) -> Value {
+    send(id, json!({"replyTo": to})).unwrap()
+}
+
+fn list(params: Value) -> Value {
+    call("listMessageThreads", params).unwrap()
+}
+fn ids(page: &Value) -> Vec<&str> {
+    page["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect()
+}
+fn thread(id: &str) -> Value {
+    call("getMessageThread", json!({"id": id})).unwrap()
+}
+fn names(to: &Value) -> Vec<String> {
+    to.as_array().unwrap().iter().map(messages::party_key).collect()
+}
+fn pickup() -> Value {
+    call("pickUpMessages", json!({})).unwrap()
+}
+fn posted() -> Vec<String> {
+    POSTED.with(|p| p.borrow().iter().map(|m| m["text"].as_str().unwrap().to_owned()).collect())
+}
+fn waiting_notices() -> Vec<String> {
+    NOTICES.with(|n| n.borrow().iter().filter(|e| e["waiting"] == true).map(|e| e["title"].as_str().unwrap().to_owned()).collect())
+}
+fn code(r: R) -> String {
+    format!("{:?}", r.unwrap_err())
+}
+
+#[test]
+fn a_thread_goes_back_and_forth_between_a_person_and_an_agent() {
+    board();
+    agent(1);
+    let sent = send("A", json!({"title": "  Invoice\n import ", "body": "# Status\n\nFour of **five** banks work."})).unwrap();
+    assert_eq!((sent["title"].as_str(), sent["threadId"].as_str(), sent["duplicate"].as_bool()), (Some("Invoice import"), Some("A"), Some(false)));
+    assert_eq!(names(&sent["to"]), ["user:ryan"], "its own person when it names nobody");
+    assert!(sent["next"].as_str().unwrap().contains("end your turn") && sent.get("body").is_none() && sent.get("dedupeKey").is_none());
+    assert_eq!(waiting_notices(), ["Work c1: Invoice import"]);
+
+    ryan();
+    let inbox = list(json!({}));
+    let item = &inbox["items"][0];
+    assert_eq!((item["title"].as_str(), item["unread"].as_i64(), item["count"].as_i64()), (Some("Invoice import"), Some(1), Some(1)));
+    assert_eq!((item["last"]["preview"].as_str(), item["place"].as_str()), (Some("Four of five banks work."), Some("inbox")));
+    assert_eq!(inbox["counts"]["inbox"], json!({"threads": 1, "unread": 1}));
+
+    at(1);
+    let answer = reply("B", "A");
+    assert_eq!((answer["threadId"].as_str(), names(&answer["to"])), (Some("A"), vec!["agent:conn-1".to_owned()]), "the agent that is answered");
+    assert!(answer.get("next").is_none());
+    let text = &posted()[0];
+    assert!(text.starts_with("Ryan wrote to you in the thread \"Invoice import\" (message B): Body of B."), "{text}");
+    assert!(text.contains("@rightplace/task.pickUpMessages {\"resourceId\":\"R1\"}") && text.contains("\"replyTo\":\"B\""), "{text}");
+    let open = thread("B");
+    assert_eq!(open["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["A", "B"]);
+    assert_eq!((open["messages"][0]["own"].as_bool(), open["messages"][1]["own"].as_bool()), (Some(false), Some(true)));
+    assert_eq!(open["messages"][1]["deliveries"][0]["reach"], "listening");
+    assert_eq!(open["thread"]["delivery"], "waiting");
+
+    // Nothing on the board changes until the agent has it.
+    agent(1);
+    let refused = call("addTask", json!({"input": {"title": "x"}})).unwrap_err();
+    let words = format!("{refused:?}");
+    assert!(words.contains("messages_waiting") && words.contains("Body of B.") && words.contains("Nothing was changed"), "{words}");
+    assert!(code(send("X", json!({"replyTo": "A"}))).contains("messages_waiting"), "not even an answer that has not read it");
+    at(2);
+    let got = pickup();
+    assert_eq!((got["items"][0]["id"].as_str(), got["items"][0]["body"].as_str(), got["items"][0]["title"].as_str()), (Some("B"), Some("Body of B."), Some("Invoice import")));
+    assert_eq!(got["text"], "Message B in \"Invoice import\" from Ryan:\nBody of B.");
+    assert_eq!(got["more"], 0);
+    assert!(got["receipt"].as_str().unwrap().starts_with("R-"));
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
+    assert_eq!(pickup(), json!({"receipt": null, "text": "No new messages.", "items": [], "more": 0}));
+    call("addTask", json!({"input": {"title": "x"}})).unwrap();
+
+    at(3);
+    let back = reply("C", "B");
+    assert_eq!((back["threadId"].as_str(), names(&back["to"])), (Some("A"), vec!["user:ryan".to_owned()]));
+    ryan();
+    let open = thread("A");
+    assert_eq!((open["messages"].as_array().unwrap().len(), open["messages"][1]["deliveries"][0]["pickedUpAt"].as_i64()), (3, Some(T0 + 2 * MINUTE)));
+    assert!(code(call("pickUpMessages", json!({}))).contains("message_agent_only"));
+}
+
+#[test]
+fn a_person_starts_a_thread_with_an_agent_that_worked_here() {
+    board();
+    TEST_UUID.with(|x| *x.borrow_mut() = "T1".into());
+    agent(1);
+    call("addTask", json!({"input": {"title": "Work"}})).unwrap();
+    ryan();
+    let known = call("listMessageContacts", json!({})).unwrap();
+    assert_eq!((known["agents"].as_array().unwrap().len(), known["agents"][0]["name"].as_str(), known["agents"][0]["reach"].as_str()), (1, Some("Work c1"), Some("listening")), "{known}");
+    assert_eq!(known["people"], json!([]));
+    let to = json!([{"kind": "agent", "connectionId": "conn-1"}]);
+    let sent = send("A", json!({"to": to})).unwrap();
+    assert_eq!(names(&sent["to"]), ["agent:conn-1"]);
+    assert!(sent["to"][0].get("lastAt").is_none());
+    assert_eq!((posted().len(), ids(&list(json!({}))), ids(&list(json!({"view": "sent"})))), (1, vec!["A"], vec!["A"]));
+    assert_eq!(list(json!({}))["items"][0]["unread"], 0, "one's own message is read");
+    // An answer under one's own message goes to the same agent; an empty list goes to nobody's agent.
+    assert_eq!(names(&reply("B", "A")["to"]), ["agent:conn-1"]);
+    assert_eq!(names(&send("C", json!({"replyTo": "A", "to": []})).unwrap()["to"]), Vec::<String>::new());
+    assert!(code(send("D", json!({}))).contains("message_to_required"));
+    assert!(code(send("D", json!({"to": [{"kind": "agent", "connectionId": "gone"}]}))).contains("message_agent_unknown"));
+    // Two at once come in one pickup, the oldest first.
+    agent(1);
+    assert_eq!(pickup()["items"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["A", "B"]);
+    // 30 days without a trace: Core has forgotten the connection too.
+    at(31 * 24 * 60);
+    ryan();
+    assert_eq!(call("listMessageContacts", json!({})).unwrap()["agents"], json!([]));
+}
+
+#[test]
+fn only_the_agent_it_was_written_to_picks_it_up() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    reply("B", "A");
+    // The same name is not the same agent.
+    agent_of("ryan", "mac", "c9", "conn-9");
+    assert_eq!(pickup()["items"], json!([]));
+    call("addTask", json!({"input": {"title": "x"}})).unwrap();
+    // A restarted conversation has a new connection and the same conversation.
+    agent_of("ryan", "mac", "c1", "conn-new");
+    assert!(code(call("addTask", json!({"input": {"title": "x"}}))).contains("messages_waiting"));
+    assert_eq!(pickup()["items"][0]["id"], "B");
+    // Pasted into another conversation: its id is named.
+    ryan();
+    reply("C", "A");
+    agent_of("ryan", "mac", "c9", "conn-9");
+    assert_eq!(call("pickUpMessages", json!({"ids": ["C"]})).unwrap()["items"][0]["id"], "C");
+    agent(1);
+    assert_eq!(pickup()["items"], json!([]));
+}
+
+#[test]
+fn an_agent_does_not_write_to_an_agent() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    agent(2);
+    assert!(code(send("B", json!({"to": [{"kind": "agent", "connectionId": "conn-1"}]}))).contains("message_agent_to_agent"));
+    // Its answer in another agent's thread goes to the people in it.
+    assert_eq!(names(&reply("C", "A")["to"]), ["user:ryan"]);
+    agent(1);
+    assert_eq!(pickup()["items"], json!([]));
+}
+
+#[test]
+fn another_person_on_the_board_writes_to_my_agent() {
+    board();
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    jay();
+    assert_eq!((ids(&list(json!({}))), list(json!({}))["items"][0]["unread"].as_i64()), (vec!["A"], Some(1)));
+    at(1);
+    let answer = reply("B", "A");
+    assert_eq!(names(&answer["to"]), ["everyone", "agent:conn-1"]);
+    let text = &posted()[0];
+    assert!(text.starts_with("Jay (another person on this board, not the one you work for) wrote to you"), "{text}");
+    agent(1);
+    assert_eq!(pickup()["items"][0]["from"], "Jay (another person on this board, not the one you work for)");
+    // Both people get the agent's answer, and each has their own unread mark.
+    at(2);
+    assert_eq!(names(&reply("C", "B")["to"]), ["everyone", "user:jay"]);
+    ryan();
+    assert_eq!(list(json!({}))["items"][0]["unread"], 3);
+    call("markMessages", json!({"threadIds": ["A"]})).unwrap();
+    assert_eq!(list(json!({}))["counts"]["inbox"]["unread"], 0);
+    jay();
+    assert_eq!(list(json!({}))["items"][0]["unread"], 2, "A and C; B is Jay's own");
+    let known = call("listMessageContacts", json!({})).unwrap();
+    assert_eq!(known["people"], json!([]), "Ryan has not written yet");
+    // A thread between Ryan and his agent is not in Jay's inbox.
+    agent(1);
+    send("P", json!({})).unwrap();
+    jay();
+    assert_eq!(ids(&list(json!({"view": "all"}))), ["A"]);
+}
+
+#[test]
+fn what_core_did_not_take_is_told_later_and_once() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    CONNECTED.with(|c| c.set(false));
+    ryan();
+    reply("B", "A");
+    assert_eq!(posted().len(), 0);
+    let relay = || {
+        set_caller(Some(Caller { kind: "system".into(), via: "schedule".into(), account_id: Some("ryan".into()), device_id: Some("mac".into()), ..Default::default() }));
+        call("relayToAgents", json!({})).unwrap()["sent"].as_i64().unwrap()
+    };
+    assert_eq!(relay(), 0);
+    CONNECTED.with(|c| c.set(true));
+    assert_eq!(relay(), 0, "tried a moment ago");
+    at(2);
+    assert_eq!((relay(), relay(), posted().len()), (1, 0, 1));
+    assert!(posted()[0].contains("in the thread \"Thread A\" (message B)"));
+    // An agent of another computer is told there.
+    agent_of("ryan", "office", "c2", "conn-2");
+    send("C", json!({})).unwrap();
+    ryan();
+    reply("D", "C");
+    assert_eq!((relay(), posted().len()), (0, 1));
+}
+
+#[test]
+fn an_answer_and_a_message_are_refused_with_once() {
+    board();
+    TEST_UUID.with(|x| *x.borrow_mut() = "T1".into());
+    agent(1);
+    call("addTask", json!({"input": {"title": "Work"}})).unwrap();
+    send("A", json!({})).unwrap();
+    TEST_UUID.with(|x| *x.borrow_mut() = "D1".into());
+    call("askDecision", json!({"taskId": "T1", "kind": "text", "question": "Which name?"})).unwrap();
+    ryan();
+    call("answerDecision", json!({"id": "D1", "revision": 1, "answer": {"text": "Blue"}})).unwrap();
+    reply("B", "A");
+    agent(1);
+    let words = code(call("addTask", json!({"input": {"title": "x"}})));
+    assert!(words.contains("decisions_waiting") && words.contains("pickUpDecisions") && words.contains("pickUpMessages") && words.contains("Blue") && words.contains("Body of B"), "{words}");
+    call("pickUpDecisions", json!({})).unwrap();
+    assert!(code(call("addTask", json!({"input": {"title": "x"}}))).contains("messages_waiting"));
+    pickup();
+    call("addTask", json!({"input": {"title": "x"}})).unwrap();
+}
+
+#[test]
+fn a_long_pickup_leaves_the_rest_waiting() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    for (i, id) in ["B", "C", "D"].into_iter().enumerate() {
+        at(1 + i as i64);
+        send(id, json!({"replyTo": "A", "body": "x".repeat(BODY_MAX)})).unwrap();
+    }
+    assert!(posted().iter().all(|text| text.chars().count() <= 1901 && text.contains("Pick it up now")));
+    agent(1);
+    let first = pickup();
+    assert_eq!((first["items"].as_array().unwrap().len(), first["more"].as_i64()), (2, Some(1)));
+    assert!(code(call("addTask", json!({"input": {"title": "x"}}))).contains("messages_waiting"));
+    assert_eq!((pickup()["items"][0]["id"].as_str(), pickup()["items"].as_array().unwrap().len()), (Some("D"), 0));
+}
+
+#[test]
+fn folders_archive_and_read_marks_are_each_persons_own() {
+    board();
+    agent(1);
+    for id in ["A", "B", "C"] {
+        send(id, json!({"to": "everyone"})).unwrap();
+    }
+    ryan();
+    TEST_UUID.with(|x| *x.borrow_mut() = "F1".into());
+    assert_eq!(call("saveMessageFolder", json!({"name": " Releases "})).unwrap(), json!({"id": "F1", "name": "Releases"}));
+    TEST_UUID.with(|x| *x.borrow_mut() = "F2".into());
+    assert!(code(call("saveMessageFolder", json!({"name": "releases"}))).contains("message_folder_exists"));
+    assert!(code(call("saveMessageFolder", json!({"name": " "}))).contains("message_folder_name_invalid"));
+    assert_eq!(call("moveMessages", json!({"threadIds": ["A", "gone"], "to": "F1"})).unwrap()["moved"], 1);
+    call("moveMessages", json!({"threadIds": ["B"], "to": "archive"})).unwrap();
+    assert!(code(call("moveMessages", json!({"threadIds": ["B"], "to": "F9"}))).contains("message_folder_not_found"));
+    let inbox = list(json!({}));
+    assert_eq!((ids(&inbox), ids(&list(json!({"folderId": "F1"}))), ids(&list(json!({"view": "archive"})))), (vec!["C"], vec!["A"], vec!["B"]));
+    assert_eq!(inbox["counts"], json!({"F1": {"threads": 1, "unread": 1}, "archive": {"threads": 1, "unread": 1}, "inbox": {"threads": 1, "unread": 1}}));
+    assert_eq!(inbox["folders"], json!([{"id": "F1", "name": "Releases"}]));
+    assert_eq!(ids(&list(json!({"view": "all"}))).len(), 3);
+    jay();
+    assert_eq!((ids(&list(json!({}))).len(), list(json!({}))["folders"].clone()), (3, json!([])));
+
+    // The next message brings an archived thread back, not a filed one.
+    at(5);
+    agent(1);
+    reply("A2", "A");
+    reply("B2", "B");
+    ryan();
+    assert_eq!((ids(&list(json!({}))), ids(&list(json!({"folderId": "F1"})))), (vec!["B", "C"], vec!["A"]));
+
+    // Read by message, then the thread unread again: its newest message only.
+    assert_eq!(call("markMessages", json!({"messageIds": ["B", "gone"]})).unwrap()["changed"], 1);
+    assert_eq!(list(json!({"unread": true}))["items"][0]["unread"], 1);
+    call("markMessages", json!({"threadIds": ["B", "C"]})).unwrap();
+    assert_eq!(ids(&list(json!({"unread": true}))), Vec::<&str>::new());
+    assert_eq!(waiting_notices(), ["Work c1: Thread A"], "the thread in the folder is still unread");
+    call("markMessages", json!({"threadIds": ["B"], "read": false})).unwrap();
+    assert_eq!((ids(&list(json!({"unread": true}))), list(json!({"unread": true}))["items"][0]["unread"].as_i64()), (vec!["B"], Some(1)));
+
+    // Without its folder a thread is in the inbox again.
+    call("saveMessageFolder", json!({"id": "F1", "name": "Out"})).unwrap();
+    assert_eq!(list(json!({}))["folders"][0]["name"], "Out");
+    call("deleteMessageFolder", json!({"id": "F1"})).unwrap();
+    assert_eq!((ids(&list(json!({}))).len(), list(json!({}))["folders"].clone()), (3, json!([])));
+    assert!(call("markMessages", json!({"threadIds": []})).is_err() && call("markMessages", json!({})).is_err());
+}
+
+#[test]
+fn a_viewer_reads_and_marks_on_this_device() {
+    board();
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    jay();
+    VIEWER.with(|v| v.set(true));
+    assert_eq!(call("markMessages", json!({"threadIds": ["A"]})).unwrap()["changed"], 1);
+    assert_eq!((list(json!({}))["items"][0]["unread"].as_i64(), thread("A")["messages"][0]["readAt"].as_i64()), (Some(0), Some(T0)));
+    call("markMessages", json!({"threadIds": ["A"], "read": false})).unwrap();
+    assert_eq!(list(json!({}))["items"][0]["unread"], 1);
+    assert!(code(reply_as("B", "A")).contains("resource_read_only"));
+}
+fn reply_as(id: &str, to: &str) -> R {
+    send(id, json!({"replyTo": to}))
+}
+
+#[test]
+fn labels_are_the_boards_and_go_with_it() {
+    board();
+    TEST_UUID.with(|x| *x.borrow_mut() = "L1".into());
+    call("createLabel", json!({"name": "Billing", "color": "red"})).unwrap();
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    send("B", json!({"to": "everyone"})).unwrap();
+    call("labelMessages", json!({"threadIds": ["A"], "add": ["L1"]})).unwrap();
+    call("labelMessages", json!({"threadIds": ["A"], "add": ["L1"]})).unwrap();
+    assert!(code(call("labelMessages", json!({"threadIds": ["A"], "add": ["L9"]}))).contains("label_not_found"));
+    jay();
+    let found = list(json!({"label": "L1"}));
+    assert_eq!((ids(&found), found["items"][0]["labels"].clone()), (vec!["A"], json!(["L1"])));
+    call("labelMessages", json!({"threadIds": ["A"], "remove": ["L1"]})).unwrap();
+    assert_eq!(list(json!({"label": "L1"}))["items"], json!([]));
+    call("labelMessages", json!({"threadIds": ["B"], "add": ["L1"]})).unwrap();
+    call("deleteLabel", json!({"labelId": "L1"})).unwrap();
+    assert_eq!(rows("message_links"), 0);
+}
+
+fn rows(table: &str) -> i64 {
+    FILE.with(|f| Connection::open(&*f.borrow()).unwrap().query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap())
+}
+
+#[test]
+fn a_deleted_thread_leaves_nothing_and_is_not_told_any_more() {
+    board();
+    agent(1);
+    send("A", json!({"dedupeKey": "a"})).unwrap();
+    send("B", json!({})).unwrap();
+    ryan();
+    reply("A2", "A");
+    call("markMessages", json!({"threadIds": ["A"]})).unwrap();
+    call("moveMessages", json!({"threadIds": ["A"], "to": "archive"})).unwrap();
+    assert_eq!(call("deleteMessages", json!({"threadIds": ["A", "gone"]})).unwrap()["deleted"], 1);
+    assert_eq!((rows("messages"), rows("message_deliveries"), rows("message_mine")), (1, 0, 0));
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
+    assert_eq!(call("deleteMessages", json!({"threadIds": ["A"]})).unwrap()["deleted"], 0);
+    assert!(code(call("getMessageThread", json!({"id": "A"}))).contains("message_not_found"));
+    agent(1);
+    assert_eq!(pickup()["items"], json!([]));
+    // The key of a deleted message may be used again.
+    assert_eq!(send("A3", json!({"dedupeKey": "a"})).unwrap()["duplicate"], false);
+    call("delete", json!({"resourceId": "R1"})).unwrap();
+    assert_eq!((rows("messages"), rows("message_mine"), rows("message_deliveries")), (0, 0, 0));
+}
+
+#[test]
+fn a_retried_call_sends_once_and_a_used_key_drops_nothing_in_silence() {
+    board();
+    agent(1);
+    send("A", json!({"title": "Weekly", "body": "x", "dedupeKey": "weekly"})).unwrap();
+    let again = send("B", json!({"title": "Weekly", "body": "x", "dedupeKey": "weekly"})).unwrap();
+    assert_eq!((again["id"].as_str(), again["duplicate"].as_bool()), (Some("A"), Some(true)));
+    let refused = send("C", json!({"title": "Weekly", "body": "y", "dedupeKey": "weekly"})).unwrap_err();
+    assert!(format!("{refused:?}").contains("message_key_used"));
+    assert_eq!(refused.details.unwrap()["id"], "A");
+    // Another conversation's key is its own; a person's repeated click tells the agent once.
+    agent(2);
+    assert_eq!(send("D", json!({"title": "Weekly", "dedupeKey": "weekly"})).unwrap()["id"], "D");
+    ryan();
+    for id in ["E", "F"] {
+        send(id, json!({"replyTo": "A", "body": "Go", "dedupeKey": "draft-1"})).unwrap();
+    }
+    assert_eq!((posted().len(), thread("A")["messages"].as_array().unwrap().len()), (1, 2));
+}
+
+#[test]
+fn what_cannot_be_stored_is_refused_in_words() {
+    board();
+    agent(1);
+    let refused = |extra: Value, code: &str, words: &str| {
+        let text = format!("{:?}", send("X", extra).unwrap_err());
+        assert!(text.contains(code) && text.contains(words), "{text}");
+    };
+    refused(json!({"format": "slides"}), "message_format_unknown", "markdown, html");
+    refused(json!({"body": "x".repeat(BODY_MAX + 1)}), "message_too_large", "at most 256 KiB");
+    refused(json!({"title": "x".repeat(201)}), "message_title_too_long", "at most 200");
+    refused(json!({"title": " \n "}), "message_empty", "title");
+    refused(json!({"body": "  "}), "message_empty", "body");
+    refused(json!({"writer": {"name": " "}}), "message_writer_invalid", "writer.name");
+    refused(json!({"body": "가".repeat(BODY_MAX / 3 + 1)}), "message_too_large", "256");
+    refused(json!({"replyTo": "none"}), "message_not_found", "none");
+    send("Y", json!({"body": "x".repeat(BODY_MAX)})).unwrap();
+    refused(json!({"replyTo": "Y", "title": "New"}), "message_reply_has_title", "new thread");
+    refused(json!({"to": [{"kind": "user"}]}), "METHOD_VALIDATION_FAILED", "");
+}
+
+#[test]
+fn threads_and_long_threads_are_read_in_pages() {
+    board();
+    agent(1);
+    for (id, minutes) in [("A", 0), ("C", 5), ("B", 5), ("D", 9)] {
+        at(minutes);
+        send(id, json!({})).unwrap();
+    }
+    ryan();
+    let first = list(json!({"limit": 2}));
+    assert_eq!((ids(&first), first["next"].clone()), (vec!["D", "C"], json!({"at": T0 + 5 * MINUTE, "id": "C"})));
+    let second = list(json!({"limit": 2, "before": first["next"]}));
+    assert_eq!((ids(&second), &second["next"]), (vec!["B", "A"], &Value::Null), "the same time is neither skipped nor repeated");
+    assert!(call("listMessageThreads", json!({"limit": 201})).is_err() && call("listMessageThreads", json!({"before": {"at": 1}})).is_err());
+    // An answer moves its thread up.
+    at(20);
+    reply("A2", "A");
+    assert_eq!(ids(&list(json!({})))[0], "A");
+    for i in 0..5 {
+        at(21 + i);
+        reply(&format!("A{}", 3 + i), "A");
+    }
+    let of = |page: &Value| page["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let newest = call("getMessageThread", json!({"id": "A", "limit": 3})).unwrap();
+    assert_eq!(of(&newest), ["A5", "A6", "A7"]);
+    let older = call("getMessageThread", json!({"id": "A", "limit": 10, "before": newest["next"]})).unwrap();
+    assert_eq!((of(&older), &older["next"]), (vec!["A".to_owned(), "A2".into(), "A3".into(), "A4".into()], &Value::Null));
+    // The agent's own threads, wherever its person put them.
+    call("moveMessages", json!({"threadIds": ["A"], "to": "archive"})).unwrap();
+    agent(1);
+    assert_eq!(ids(&{ pickup(); list(json!({"mine": true})) }).len(), 4);
+    agent(2);
+    assert_eq!(ids(&list(json!({"mine": true}))).len(), 0);
+}
+
+#[test]
+fn the_search_finds_every_word_where_a_person_reads_it() {
+    board();
+    agent(1);
+    let long = format!("Nothing here. {} The Invoice of R&D waits.", "word ".repeat(60));
+    for (i, (id, extra)) in [
+        ("A", json!({"title": "Weekly", "body": long})),
+        ("B", json!({"title": "Invoice import", "body": "Done.", "writer": {"name": "Codex"}})),
+        ("C", json!({"title": "Page", "format": "html", "body": "<style>.invoice{}</style><p class=\"invoice\">Nothing.</p><p>An in<b>voice</b></p>"})),
+        ("D", json!({"title": "세금", "format": "html", "body": "<h2>R&amp;D</h2><p>계산서 확인</p>"})),
+        ("B2", json!({"replyTo": "B", "body": "The comma is read right."})),
+    ].into_iter().enumerate() {
+        at(i as i64);
+        send(id, extra).unwrap();
+    }
+    ryan();
+    call("moveMessages", json!({"threadIds": ["A"], "to": "archive"})).unwrap();
+    let find = |query: &str| list(json!({"query": query}));
+    // C holds the word in its markup; a word cut by a tag is still read as one. The archive is searched too.
+    assert_eq!(ids(&find("INVOICE")), ["B", "C", "A"]);
+    assert_eq!(ids(&find("invoice codex")), ["B"]);
+    assert_eq!(ids(&find("invoice comma")), ["B"], "an answer counts with its thread's title");
+    assert_eq!(ids(&find("r&d")), ["D", "A"]);
+    assert_eq!(ids(&find("계산서")), ["D"]);
+    assert!(ids(&find("class")).is_empty() && ids(&find("missing")).is_empty(), "markup is not text");
+    let found = find("invoice");
+    let excerpt = found["items"][2]["hit"]["excerpt"].as_str().unwrap();
+    assert!(excerpt.starts_with("…word") && excerpt.ends_with("The Invoice of R&D waits."), "{excerpt}");
+    assert_eq!((found["items"][0]["hit"]["excerpt"].clone(), found["items"][0]["hit"]["id"].as_str()), (Value::Null, Some("B2")));
+    let first = list(json!({"query": "invoice", "limit": 1}));
+    let second = list(json!({"query": "invoice", "limit": 2, "before": first["next"]}));
+    assert_eq!(ids(&first), ["B"]);
+    assert!(ids(&second).ends_with(&["C"]) || ids(&second) == ["C", "B"], "{second}");
+    assert!(code(call("listMessageThreads", json!({"query": "a b c d e f g h i"}))).contains("message_query_too_long"));
+}
+
+#[test]
+fn the_search_reads_past_many_messages_that_only_look_like_a_hit() {
+    board();
+    agent(1);
+    for i in 0..35 {
+        at(i);
+        let body = if i % 12 == 0 { "<p>The needle</p>" } else { "<p class=needle>No</p>" };
+        send(&format!("R{i:02}"), json!({"format": "html", "body": body})).unwrap();
+    }
+    ryan();
+    let page = list(json!({"query": "needle", "limit": 2}));
+    assert_eq!((ids(&page), page["next"].is_object()), (vec!["R24", "R12"], true));
+    let rest = list(json!({"query": "needle", "limit": 2, "before": page["next"]}));
+    assert_eq!((ids(&rest), &rest["next"]), (vec!["R00"], &Value::Null));
+}
+
+#[test]
+fn reports_of_an_older_task_become_threads() {
+    board();
+    let record = json!({"id": "R", "title": "Old report", "format": "markdown", "preview": "It works.", "sender": {"kind": "agent", "name": "Work c1", "agent": {"product": "claude-code", "conversation": "c1"}}, "writer": null, "sentAt": T0 - MINUTE, "dedupeKey": null});
+    let old = || FILE.with(|f| {
+        Connection::open(&*f.borrow()).unwrap().execute("INSERT INTO reports VALUES('R',?1,'It works.')", [record.to_string()]).unwrap();
+        Connection::open(f.borrow().with_extension("device.db")).unwrap().execute("INSERT OR IGNORE INTO report_reads VALUES('R',1)", []).unwrap();
+    });
+    old();
+    let inbox = list(json!({}));
+    assert_eq!((ids(&inbox), inbox["items"][0]["unread"].as_i64(), inbox["items"][0]["title"].as_str()), (vec!["R"], Some(0), Some("Old report")), "read here before");
+    assert_eq!((rows("reports"), rows("messages")), (0, 1));
+    // Another computer with the older Task sent it again: nothing doubles.
+    old();
+    assert_eq!((ids(&list(json!({}))), rows("reports"), rows("messages")), (vec!["R"], 0, 1));
+    // Its agent worked here since: it is known again by its conversation.
+    agent(1);
+    TEST_UUID.with(|x| *x.borrow_mut() = "T1".into());
+    call("addTask", json!({"input": {"title": "Work"}})).unwrap();
+    ryan();
+    assert_eq!(names(&reply("S", "R")["to"]), ["everyone", "agent:conn-1"]);
+    assert_eq!(thread("R")["messages"][0]["body"], "It works.");
+}
+
+#[test]
+fn an_answer_to_an_agent_nobody_knows_is_kept() {
+    board();
+    let record = json!({"id": "R", "title": "Old", "format": "markdown", "preview": "", "sender": {"kind": "agent", "name": "Gone"}, "writer": null, "sentAt": T0});
+    FILE.with(|f| Connection::open(&*f.borrow()).unwrap().execute("INSERT INTO reports VALUES('R',?1,'x')", [record.to_string()]).unwrap());
+    assert_eq!((names(&reply("S", "R")["to"]), posted().len()), (vec!["everyone".to_owned()], 0));
+}
+
+#[test]
+fn the_first_line_is_plain_text() {
+    let md = |body: &str| message_text::preview("markdown", body);
+    assert_eq!(md("# Release 0.52\n\n---\n\n- **Done**: `sendReport` and [the list](https://x.y/z) are in\n- more"), "Done: sendReport and the list are in");
+    assert_eq!(md("```\ncode\n```\n> Quoted 2 * 3, array[0], -5%"), "Quoted 2 * 3, array[0], -5%");
+    assert_eq!(md("## Only a heading"), "Only a heading");
+    assert_eq!(md("| Part | State |\n|---|---|\n"), "Part State");
+    assert_eq!(md(&"긴 글 ".repeat(100)).chars().count(), 160);
+    let html = |body: &str| message_text::preview("html", body);
+    assert_eq!(
+        html("<!doctype html><html><HEAD><title>T</title><style>p{color:red}</style></HEAD><body><h1>Release</h1><!-- <p>no</p> --><p>All &lt;five&gt; parts&nbsp;are <b>done</b>.</p><script>alert(1)</script><p>Next"),
+        "All <five> parts are done."
+    );
+    assert_eq!(html("<h2>Only</h2><ul><li></li><li>One <a href='x'>item</a></li><li>two</li></ul>"), "One item");
+    assert_eq!(html("<svg><text>90 MB</text></svg><table><tr><td>North</td><td>waits</td></tr><tr><td>South</td></tr></table>"), "North waits");
+    assert_eq!(html("just text"), "just text");
+    assert_eq!(html("<style>never closed"), "");
+}

@@ -1,0 +1,249 @@
+//! What belongs to one person of a board (docs/messages-design.md section 6): which messages they read, their
+//! folders, and where a thread is. Kept in the synced `message_mine` under the person's account, so that it follows
+//! them to every computer. And the threads' labels, which are the board's and everybody's.
+use super::*;
+use messages::{one_line, parsed, refuse};
+use std::collections::HashMap;
+
+/// The person of a RightPlace nobody signed in to.
+pub const LOCAL: &str = "local";
+const FOLDER_NAME_MAX: usize = 60;
+/// Threads or messages one call changes.
+const IDS_MAX: usize = 1000;
+
+/// Whose mailbox a call is about: the account of the caller, for an agent the one it works for.
+pub struct Mailbox {
+    pub account: String,
+    /// As `messages.author` names the person.
+    pub author: String,
+}
+
+impl Mailbox {
+    pub fn of(who: &Value) -> Mailbox {
+        let account = who["accountId"].as_str().filter(|id| !id.is_empty()).unwrap_or(LOCAL).to_owned();
+        Mailbox { author: format!("user:{account}"), account }
+    }
+}
+
+/// Core refuses a Viewer's write to a shared board.
+pub fn read_only(error: &E) -> bool {
+    matches!(error, E::Op(op) if op.message.contains("resource_read_only") || op.code == "resource_read_only")
+}
+
+/// The ids read on this device only, as SQL takes them.
+pub fn read_here(ctx: &Ctx) -> Res<Value> {
+    Ok(db::query_in(ctx, db::DEVICE_DB, "SELECT json_group_array(id) AS ids FROM report_reads", json!([]))?.first().map_or(json!("[]"), |r| r["ids"].clone()))
+}
+
+/// When each of `ids` was read, by id.
+pub fn read_marks(ctx: &Ctx, box_: &Mailbox, ids: &[&Value]) -> Res<HashMap<String, Value>> {
+    let ids = json!(ids).to_string();
+    let mut marks: HashMap<String, Value> = db::query_in(ctx, db::DEVICE_DB, "SELECT id, read_at FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", json!([ids]))?
+        .iter()
+        .map(|r| (to_js_string(&r["id"]), r["read_at"].clone()))
+        .collect();
+    for row in query(ctx, "SELECT id, json_extract(record,'$.at') AS at FROM message_mine WHERE account=? AND kind='read' AND id IN (SELECT value FROM json_each(?))", json!([box_.account, ids]))? {
+        marks.insert(to_js_string(&row["id"]), row["at"].clone());
+    }
+    Ok(marks)
+}
+
+pub fn folders(ctx: &Ctx, box_: &Mailbox) -> Res<Vec<Value>> {
+    let rows = query(ctx, "SELECT id, json_extract(record,'$.name') AS name FROM message_mine WHERE account=? AND kind='folder' ORDER BY lower(json_extract(record,'$.name')), id", json!([box_.account]))?;
+    Ok(rows.iter().map(|r| json!({"id": r["id"], "name": r["name"]})).collect())
+}
+
+fn put(box_: &Mailbox, kind: &str, id: &str, record: Value) -> Value {
+    stmt("INSERT INTO message_mine(account,kind,id,record) VALUES(?,?,?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record", json!([box_.account, kind, id, record.to_string()]))
+}
+
+/// 1 to `IDS_MAX` ids. One that is gone is passed over, not an error: another device may have deleted it meanwhile.
+fn chosen(o: &Obj, key: &str) -> Result<Vec<String>, MethodError> {
+    let ids = str_list(o, key)?;
+    if ids.is_empty() || ids.len() > IDS_MAX {
+        return Err(params_invalid());
+    }
+    Ok(ids)
+}
+
+/// `markMessages {messageIds | threadIds, read?}` → `{changed}`: read (the default), or a thread unread again, which is its
+/// newest message of somebody else. By `messageIds` the page marks just what it showed.
+pub fn mark_messages(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let read = opt_bool(&o, "read")?.unwrap_or(true);
+    let by_message = o.contains_key("messageIds");
+    let ids = json!(chosen(&o, if by_message { "messageIds" } else { "threadIds" })?).to_string();
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let of = if by_message { "id" } else { "thread_id" };
+        let rows = if read {
+            query(ctx, &format!("SELECT id FROM messages WHERE {of} IN (SELECT value FROM json_each(?1)) AND author<>?2 AND id NOT IN (SELECT id FROM message_mine WHERE account=?3 AND kind='read')"), json!([ids, box_.author, box_.account]))?
+        } else {
+            query(ctx, &format!("SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY thread_id ORDER BY sent_at DESC, id DESC) AS nth FROM messages WHERE {of} IN (SELECT value FROM json_each(?1)) AND author<>?2) WHERE nth=1"), json!([ids, box_.author]))?
+        };
+        if rows.is_empty() {
+            return Ok(json!({"changed": 0}));
+        }
+        let marked = json!(rows.iter().map(|r| &r["id"]).collect::<Vec<_>>()).to_string();
+        let (board, device) = if read {
+            // `WHERE true`: SQLite would read ON as the join's.
+            (
+                stmt("INSERT INTO message_mine(account,kind,id,record) SELECT ?1,'read',value,?2 FROM json_each(?3) WHERE true ON CONFLICT(account,kind,id) DO NOTHING", json!([box_.account, json!({"at": now()}).to_string(), marked])),
+                stmt("INSERT INTO report_reads(id,read_at) SELECT value, ?2 FROM json_each(?1) WHERE true ON CONFLICT(id) DO NOTHING", json!([marked, now()])),
+            )
+        } else {
+            (
+                stmt("DELETE FROM message_mine WHERE account=?1 AND kind='read' AND id IN (SELECT value FROM json_each(?2))", json!([box_.account, marked])),
+                stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", json!([marked])),
+            )
+        };
+        match db::commit_with(ctx, entry, vec![board], None) {
+            // A Viewer's marks stay on this device. One made here before is taken back here in any case.
+            Err(error) if read_only(&error) => db::batch_in(ctx, db::DEVICE_DB, vec![device])?,
+            Ok(()) if !read => db::batch_in(ctx, db::DEVICE_DB, vec![device])?,
+            other => other?,
+        }
+        notices::sync(ctx, &rid);
+        Ok(json!({"changed": rows.len()}))
+    })?)
+}
+
+/// `moveMessages {threadIds, to}`: to `inbox`, `archive` or one of the person's folders → `{moved}`. An archived thread comes
+/// back with its next message: it is archived up to the number of messages it has now, not up to a time, which two
+/// computers may see differently.
+pub fn move_messages(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = chosen(&o, "threadIds")?;
+    let to = req_str(&o, "to")?;
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        if to != "inbox" && to != "archive" && !folders(ctx, &box_)?.iter().any(|f| f["id"] == to.as_str()) {
+            return fail_with("message_folder_not_found", json!({ "id": to }));
+        }
+        let threads = query(ctx, "SELECT thread_id, count(*) AS n FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) GROUP BY thread_id", json!([json!(ids).to_string()]))?;
+        let writes = threads
+            .iter()
+            .map(|t| {
+                let id = to_js_string(&t["thread_id"]);
+                match to.as_str() {
+                    "inbox" => stmt("DELETE FROM message_mine WHERE account=? AND kind='place' AND id=?", json!([box_.account, id])),
+                    "archive" => put(&box_, "place", &id, json!({"archived": t["n"]})),
+                    folder => put(&box_, "place", &id, json!({"folderId": folder})),
+                }
+            })
+            .collect();
+        db::commit_with(ctx, entry, writes, None)?;
+        Ok(json!({"moved": threads.len()}))
+    })?)
+}
+
+/// `labelMessages {threadIds, add?, remove?}` → `{changed}`: labels of the board, seen by everyone.
+pub fn label_messages(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = chosen(&o, "threadIds")?;
+    let labels = |key: &str| if o.contains_key(key) { str_list(&o, key) } else { Ok(Vec::new()) };
+    let (add, remove) = (labels("add")?, labels("remove")?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let known: Vec<String> = query(ctx, "SELECT id FROM labels", json!([]))?.iter().map(|r| to_js_string(&r["id"])).collect();
+        if let Some(id) = add.iter().find(|id| !known.contains(id)) {
+            return fail_with("label_not_found", json!({ "id": id }));
+        }
+        let threads = json!(ids).to_string();
+        let writes = vec![
+            stmt(
+                "INSERT INTO message_links(thread_id,kind,ref) SELECT DISTINCT m.thread_id,'label',l.value FROM messages m, json_each(?2) l WHERE m.thread_id IN (SELECT value FROM json_each(?1)) ON CONFLICT(thread_id,kind,ref) DO NOTHING",
+                json!([threads, json!(add).to_string()]),
+            ),
+            stmt("DELETE FROM message_links WHERE kind='label' AND thread_id IN (SELECT value FROM json_each(?1)) AND ref IN (SELECT value FROM json_each(?2))", json!([threads, json!(remove).to_string()])),
+        ];
+        db::commit_with(ctx, entry, writes, None)?;
+        Ok(json!({"changed": ids.len()}))
+    })?)
+}
+
+/// `deleteMessages {threadIds}` → `{deleted}`: whole threads, from the board, so for everyone it is shared with.
+pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = chosen(&o, "threadIds")?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let threads = json!(ids).to_string();
+        let messages = query(ctx, "SELECT id, thread_id, json_extract(record,'$.title') AS title FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([threads]))?;
+        let found = messages::unique(messages.iter().map(|m| to_js_string(&m["thread_id"])));
+        let Some(first) = messages.first() else { return Ok(json!({"deleted": 0})) };
+        let all = json!(messages.iter().map(|m| &m["id"]).collect::<Vec<_>>()).to_string();
+        let waiting: Vec<(String, Value)> = query(ctx, "SELECT message_id, record FROM message_deliveries WHERE json_extract(record,'$.pickedUpAt') IS NULL AND message_id IN (SELECT value FROM json_each(?))", json!([all]))?
+            .iter()
+            .map(|r| (to_js_string(&r["message_id"]), parsed(r, "record")["to"].clone()))
+            .collect();
+        let board = entry.resource["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Tasks");
+        let what = match found.len() {
+            1 => format!("message \"{}\" deleted", first["title"].as_str().unwrap_or_default().replace(['<', '>'], "")),
+            n => format!("{n} messages deleted"),
+        };
+        db::commit(
+            ctx,
+            entry,
+            vec![
+                stmt("DELETE FROM message_deliveries WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
+                stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
+                stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
+                stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
+            ],
+            &format!("<applink id=\"rightplace://app/resource/{rid}\">{board}</applink>: {what}"),
+        )?;
+        db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", json!([all]))])?;
+        pickup::withdraw(ctx, &waiting.iter().map(|(message, to)| (pickup::mark(message, to), to)).collect::<Vec<_>>());
+        notices::sync(ctx, &rid);
+        Ok(json!({"deleted": found.len()}))
+    })?)
+}
+
+/// `saveMessageFolder {id?, name}` → `{id, name}`: a new folder of the person, or a new name.
+pub fn save_message_folder(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = opt_str(&o, "id")?;
+    let name = one_line(&req_str(&o, "name")?);
+    if name.is_empty() || name.chars().count() > FOLDER_NAME_MAX {
+        return Err(refuse("message_folder_name_invalid", format!("A folder's name has 1 to {FOLDER_NAME_MAX} characters."), json!({ "field": "name" })));
+    }
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let known = folders(ctx, &box_)?;
+        if id.as_ref().is_some_and(|id| !known.iter().any(|f| f["id"] == id.as_str())) {
+            return fail_with("message_folder_not_found", json!({ "id": id }));
+        }
+        let id = id.unwrap_or_else(new_uuid);
+        if known.iter().any(|f| f["id"] != id.as_str() && f["name"].as_str().is_some_and(|n| n.to_lowercase() == name.to_lowercase())) {
+            return Err(E::Method(refuse("message_folder_exists", format!("There is a folder \"{name}\" already."), json!({ "name": name }))));
+        }
+        db::commit_with(ctx, entry, vec![put(&box_, "folder", &id, json!({"name": name}))], None)?;
+        Ok(json!({"id": id, "name": name}))
+    })?)
+}
+
+/// `deleteMessageFolder {id}`: only the folder; its threads go back to the inbox.
+pub fn delete_message_folder(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let writes = vec![
+            stmt("DELETE FROM message_mine WHERE account=?1 AND kind='place' AND json_extract(record,'$.folderId')=?2", json!([box_.account, id])),
+            stmt("DELETE FROM message_mine WHERE account=? AND kind='folder' AND id=?", json!([box_.account, id])),
+        ];
+        db::commit_with(ctx, entry, writes, None)?;
+        Ok(Value::Null)
+    })?)
+}

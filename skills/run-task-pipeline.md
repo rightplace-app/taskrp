@@ -100,7 +100,7 @@ Loop until done:
    they never replace a result comment. Step changes write the ticket's Log by themselves.
 
 When the pipeline is done, or reached a milestone the person waits for, send one
-report of the whole (skill `send-report`).
+message about the whole (skill `work-by-message`).
 
 The pipeline becomes `done` by itself when every step is passed, skipped or
 canceled. `pausePipeline`, `resumePipeline` and `cancelPipeline` take

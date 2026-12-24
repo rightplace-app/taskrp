@@ -1,0 +1,353 @@
+//! How an agent gets what a person wrote to it, the same for the answer to a decision (`decisions.rs`) and a message
+//! (docs/messages-design.md section 5). It is saved first and then waits until the agent picks it up. Core is asked to tell
+//! the agent (`agentConnections.post`), and a change the agent makes meanwhile is refused with the text.
+use super::*;
+use messages::{parsed, refuse};
+use std::collections::HashMap;
+
+/// How far back something is still passed on: as long as Core keeps the connection of an agent it does not
+/// hear from (30 days), so a device that slept misses none.
+pub const RELAY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// What Core did not take (its agent is not connected) is tried again this often.
+const RELAY_RETRY_MS: i64 = 60_000;
+/// Bytes of bodies one pickup answers with; the rest keeps waiting.
+pub const PICKUP_BYTES: i64 = 512 * 1024;
+/// Core takes 2000 characters.
+const TEXT_MAX: usize = 1900;
+
+/// Whether both are one agent: the same connection, else the same conversation. Never by name: two agents that
+/// name no conversation must not take each other's messages.
+pub fn is_agent(a: &Value, b: &Value) -> bool {
+    let (a, b) = (&a["agent"], &b["agent"]);
+    let same = |key: &str| a[key].as_str().is_some_and(|x| !x.is_empty()) && a[key] == b[key];
+    same("connectionId") || (same("conversation") && a["product"] == b["product"])
+}
+
+/// How something would get to the agent `party`, for the person: `listening` (at once), `contact` (at its next call),
+/// `none` (not connected); `None` when this device cannot know: an agent of another one, or a Core without the operation.
+pub fn reach(ctx: &Ctx, party: &Value) -> Option<&'static str> {
+    if party["deviceId"].as_str() != decisions::this_device().as_deref() {
+        return None;
+    }
+    let connection = party["agent"]["connectionId"].as_str()?;
+    match ctx.op("agentConnections.status", json!({ "connectionId": connection })) {
+        Ok(status) => Some(match (status["reach"].as_str(), status["connected"] == true, status["listening"] == true) {
+            (Some("none"), ..) | (None, false, _) => "none",
+            (Some("listening"), ..) | (None, true, true) => "listening",
+            _ => "contact",
+        }),
+        // Core forgot the connection, or it no longer works on this board: a message is refused too.
+        Err(error) if error.message.contains("agent_connection_") => Some("none"),
+        Err(_) => None,
+    }
+}
+
+/// The text's number in the agent's connection, by which its way can be followed; `None`: not taken.
+pub fn post(ctx: &Ctx, party: &Value, text: String) -> Option<i64> {
+    // A connection is known only to the Core it runs on: the agent's own device tells it.
+    if party["deviceId"].as_str() != decisions::this_device().as_deref() {
+        return None;
+    }
+    let connection = party["agent"]["connectionId"].as_str()?;
+    let taken = ctx.op("agentConnections.post", json!({ "connectionId": connection, "text": text })).ok()?;
+    Some(taken["seq"].as_i64().unwrap_or(0))
+}
+
+/// The number of what was told about `id`, on this device (`decision_notified`: `msg:<id>`, the number as `at`).
+pub fn note_sent(ctx: &Ctx, id: &str, seq: i64) -> Res<()> {
+    db::batch_in(ctx, db::DEVICE_DB, vec![stmt("INSERT OR REPLACE INTO decision_notified(id,at) VALUES(?,?)", json!([format!("msg:{id}"), seq]))])
+}
+
+/// Takes back what was told about `ids` and still waits in Core: it would wake or hold up the agent for nothing. Best
+/// effort: a Core without the operation delivers it, and its text says what to do then. One text can carry several.
+pub fn withdraw(ctx: &Ctx, ids: &[(String, &Value)]) {
+    if ids.is_empty() {
+        return;
+    }
+    let marks: Vec<String> = ids.iter().map(|(id, _)| format!("msg:{id}")).collect();
+    let rows = db::query_in(ctx, db::DEVICE_DB, "SELECT id, at FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))", json!([json!(marks).to_string()])).unwrap_or_default();
+    let mut done = std::collections::HashSet::new();
+    for (mark, (_, party)) in marks.iter().zip(ids) {
+        let Some(connection) = party["agent"]["connectionId"].as_str() else { continue };
+        let Some(seq) = rows.iter().find(|r| r["id"] == mark.as_str()).and_then(|r| r["at"].as_i64()) else { continue };
+        if done.insert((connection, seq)) {
+            let _ = ctx.op("agentConnections.withdraw", json!({ "connectionId": connection, "seq": seq }));
+        }
+    }
+}
+
+/// Random, not counted: two devices that are offline must not give the same number.
+pub fn receipt_number() -> String {
+    format!("R-{}", new_uuid().chars().filter(char::is_ascii_alphanumeric).take(8).collect::<String>().to_uppercase())
+}
+
+/// Of `ids`, those this device has not told yet and did not try a moment ago.
+pub fn untold(ctx: &Ctx, ids: &[String]) -> Res<Vec<String>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks: Vec<String> = ids.iter().flat_map(|id| ["told", "msg", "tried"].map(|kind| format!("{kind}:{id}"))).collect();
+    let seen: HashMap<String, i64> = db::query_in(ctx, db::DEVICE_DB, "SELECT id, at FROM decision_notified WHERE id IN (SELECT value FROM json_each(?))", json!([json!(marks).to_string()]))?
+        .iter()
+        .map(|r| (to_js_string(&r["id"]), r["at"].as_i64().unwrap_or(0)))
+        .collect();
+    let mark = |kind: &str, id: &str| seen.get(&format!("{kind}:{id}")).copied();
+    let at = now();
+    Ok(ids.iter().filter(|id| mark("told", id).is_none() && mark("msg", id).is_none() && mark("tried", id).is_none_or(|t| at - t >= RELAY_RETRY_MS)).cloned().collect())
+}
+
+/// Marks `ids` as told, or as tried when Core did not take them. After Core took them: a failure in between tells
+/// twice, never not at all.
+pub fn mark_told(ctx: &Ctx, ids: &[String], told: &[String]) -> Res<()> {
+    let writes: Vec<Value> = ids
+        .iter()
+        .map(|id| {
+            let kind = if told.contains(id) { "told" } else { "tried" };
+            stmt("INSERT INTO decision_notified(id,at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at", json!([format!("{kind}:{id}"), now()]))
+        })
+        .collect();
+    if writes.is_empty() {
+        return Ok(());
+    }
+    db::batch_in(ctx, db::DEVICE_DB, writes)
+}
+
+// ---------------------------------------------------------------------------
+// Messages
+
+/// The row by which a message waits for one agent.
+pub fn delivery(message: &str, to: &Value) -> Value {
+    let record = json!({"to": to, "pickedUpAt": null, "pickedUpBy": null, "receipt": null});
+    stmt("INSERT INTO message_deliveries(reader,message_id,record) VALUES(?,?,?)", json!([messages::agent_key(to), message, record.to_string()]))
+}
+
+/// What a delivery is called in this device's marks.
+pub fn mark(message: &str, to: &Value) -> String {
+    format!("mail:{message}:{}", messages::agent_key(to))
+}
+
+/// The deliveries of `messages`, by message.
+pub fn deliveries(ctx: &Ctx, messages: &[&Value]) -> Res<HashMap<String, Vec<Value>>> {
+    let mut out: HashMap<String, Vec<Value>> = HashMap::new();
+    for row in query(ctx, "SELECT message_id, record FROM message_deliveries WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY reader", json!([json!(messages).to_string()]))? {
+        out.entry(to_js_string(&row["message_id"])).or_default().push(parsed(&row, "record"));
+    }
+    Ok(out)
+}
+
+fn call_line(rid: &str) -> String {
+    format!("@rightplace/task.pickUpMessages {{\"resourceId\":\"{rid}\"}}")
+}
+
+/// Who wrote it, as its agent is told. Another person on the board has access to it, and the agent must know that it is
+/// not the one it works for.
+fn writer_of(message: &Value, to: &Value) -> String {
+    let name = message["sender"]["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Your person");
+    if message["sender"]["accountId"] == to["accountId"] || to["accountId"].is_null() {
+        name.to_owned()
+    } else {
+        format!("{name} (another person on this board, not the one you work for)")
+    }
+}
+
+fn cut(text: &str, most: usize) -> String {
+    let mut out: String = text.chars().take(most).collect();
+    if out.len() < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// Asks Core to tell `to` about `message`; true when Core took it (it keeps the text until the agent collects it).
+pub fn tell(ctx: &Ctx, message: &Value, subject: &str, body: &str, to: &Value) -> bool {
+    let rid = ctx.resource_id.as_deref().unwrap_or_default();
+    let id = message["id"].as_str().unwrap_or_default();
+    let end = format!(
+        "\nPick it up now, your receipt: {}. Then answer in the thread: @rightplace/task.sendMessage {{\"resourceId\":\"{rid}\",\"replyTo\":\"{id}\",\"body\":\"…\"}}. Already picked up: nothing to do.",
+        call_line(rid)
+    );
+    let head = format!("{} wrote to you in the thread \"{subject}\" (message {id}): ", writer_of(message, to));
+    let room = TEXT_MAX.saturating_sub(head.chars().count() + end.chars().count() + 1);
+    let seq = post(ctx, to, format!("{head}{}{end}", cut(body.trim(), room)));
+    if let Some(seq) = seq {
+        let _ = note_sent(ctx, &mark(id, to), seq);
+    }
+    seq.is_some()
+}
+
+/// What an agent that sent something does next.
+pub fn next_step(ctx: &Ctx, rid: &str, me: &Value) -> String {
+    let wait = if reach(ctx, me) == Some("listening") {
+        "with nothing else to do, just end your turn: an answer wakes you, so start no wait"
+    } else {
+        "with nothing else to do, wait for an answer: `rprp agent wait` in the background, again each time it ends without one"
+    };
+    format!("Sent. Go on with work that needs no answer; {wait}. An answer is picked up with {} (skill work-by-message).", call_line(rid))
+}
+
+/// Waiting for the agent ?1 (connection), ?2 (conversation) of ?3 (product).
+const WAITING: &str = "json_extract(d.record,'$.pickedUpAt') IS NULL AND (d.reader=?1 OR (json_extract(d.record,'$.to.agent.conversation')=?2 AND json_extract(d.record,'$.to.agent.product')=?3))";
+const TITLE: &str = "(SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id) AS title";
+
+fn agent_params(me: &Value) -> [Value; 3] {
+    ["connectionId", "conversation", "product"].map(|key| me["agent"][key].clone())
+}
+
+/// `pickUpMessages {ids?}` → `{receipt, text, items, more}`: the messages to this agent that it has not picked up yet, whole, the
+/// oldest first. They are marked in one write, so every device sees that the agent has them. `ids` also takes ones to an
+/// earlier conversation: the person pasted the text, which names them. `text` is the same as plain words: `rprp execute`
+/// prints a list as bare ids.
+pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = if o.contains_key("ids") { str_list(&o, "ids")? } else { Vec::new() };
+    let me = decisions::who(&o)?;
+    if me["kind"] != "agent" {
+        return Err(refuse("message_agent_only", "Only the agent a message was written to picks it up.".into(), Value::Null));
+    }
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let [connection, conversation, product] = agent_params(&me);
+        let rows = query(
+            ctx,
+            &format!("SELECT d.reader, d.message_id, d.record, length(CAST(m.body AS BLOB)) AS size FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
+                      WHERE ({WAITING}) OR (json_extract(d.record,'$.pickedUpAt') IS NULL AND d.message_id IN (SELECT value FROM json_each(?4))) ORDER BY m.sent_at, m.id"),
+            json!([connection, conversation, product, json!(ids).to_string()]),
+        )?;
+        let mut bytes = 0;
+        let taken: Vec<&Value> = rows
+            .iter()
+            .enumerate()
+            .take_while(|(i, row)| {
+                bytes += row["size"].as_i64().unwrap_or(0);
+                *i == 0 || bytes <= PICKUP_BYTES
+            })
+            .map(|(_, row)| row)
+            .collect();
+        if taken.is_empty() {
+            return Ok(json!({"receipt": null, "text": "No new messages.", "items": [], "more": 0}));
+        }
+        let receipt = receipt_number();
+        let mut writes = Vec::new();
+        let mut told = Vec::new();
+        for row in &taken {
+            let mut record = parsed(row, "record");
+            record["pickedUpAt"] = json!(now());
+            record["pickedUpBy"] = me.clone();
+            record["receipt"] = json!(receipt);
+            writes.push(stmt("UPDATE message_deliveries SET record=? WHERE reader=? AND message_id=?", json!([record.to_string(), row["reader"], row["message_id"]])));
+            told.push((mark(row["message_id"].as_str().unwrap_or_default(), &record["to"]), record["to"].clone()));
+        }
+        db::commit_with(ctx, entry, writes, None)?;
+        withdraw(ctx, &told.iter().map(|(id, to)| (id.clone(), to)).collect::<Vec<_>>());
+        let picked = json!(taken.iter().map(|r| &r["message_id"]).collect::<Vec<_>>()).to_string();
+        let items: Vec<Value> = query(ctx, &format!("SELECT m.record, m.body, {TITLE} FROM messages m WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.sent_at, m.id"), json!([picked]))?
+            .iter()
+            .map(|row| {
+                let m = parsed(row, "record");
+                json!({
+                    "id": m["id"], "threadId": m["threadId"], "title": row["title"], "from": writer_of(&m, &me), "sender": m["sender"],
+                    "sentAt": m["sentAt"], "format": m["format"], "body": row["body"],
+                })
+            })
+            .collect();
+        let text: Vec<String> = items
+            .iter()
+            .map(|m| format!("Message {} in \"{}\" from {}:\n{}", m["id"].as_str().unwrap_or_default(), m["title"].as_str().unwrap_or_default(), m["from"].as_str().unwrap_or_default(), m["body"].as_str().unwrap_or_default()))
+            .collect();
+        Ok(json!({"receipt": receipt, "text": text.join("\n\n"), "items": items, "more": rows.len() - taken.len()}))
+    })?)
+}
+
+/// The messages that wait for `me`, in words, and as data.
+fn waiting_messages(ctx: &Ctx, me: &Value, rid: &str) -> Option<(String, Value)> {
+    let rows = query(ctx, &format!("SELECT d.record, m.id, m.record AS message, substr(m.body,1,2000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id WHERE {WAITING} ORDER BY m.sent_at, m.id"), json!(agent_params(me)))
+        // A board not opened on this device yet has no table: nothing can wait, and the method opens it.
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return None;
+    }
+    let each = (1500 / rows.len()).max(60);
+    let title = |row: &Value| row["title"].as_str().unwrap_or_default().to_owned();
+    let lines: Vec<String> = rows.iter().map(|row| format!("- in \"{}\", {}: {}", cut(&title(row), 120), writer_of(&parsed(row, "message"), me), cut(row["body"].as_str().unwrap_or_default().trim(), each))).collect();
+    let many = if rows.len() == 1 { "a message".to_owned() } else { format!("{} messages", rows.len()) };
+    let text = format!("{many} waits for you and you have not picked it up. Run {}, act on it, then repeat this call if it still fits.\n{}", call_line(rid), lines.join("\n"));
+    let data = rows.iter().map(|row| json!({"id": row["id"], "title": row["title"]})).collect::<Vec<_>>();
+    Some((text, json!({"messages": data, "run": call_line(rid)})))
+}
+
+/// Refuses a change to the board by an agent that has something to pick up (owner, 2026-12-22: "거절하기"). An error, not
+/// a note in the result: agents call through scripts that drop the output. Runs before the method (`checked!` in lib.rs),
+/// never inside one: answering a decision ticket passes its step by itself.
+pub fn refuse_while_waiting(ctx: &Ctx) -> Result<(), MethodError> {
+    let Some(me) = decisions::core_caller().filter(|c| c["kind"] == "agent") else { return Ok(()) };
+    let Some(rid) = ctx.resource_id.as_deref() else { return Ok(()) };
+    let answers = decisions::waiting_answers(ctx, &me, rid);
+    let messages = waiting_messages(ctx, &me, rid);
+    let (code, text, mut details) = match (answers, messages) {
+        (None, None) => return Ok(()),
+        (Some((text, details)), None) => ("decisions_waiting", text, details),
+        (None, Some((text, details))) => ("messages_waiting", text, details),
+        (Some((text, mut details)), Some((more, messages))) => {
+            details["messages"] = messages["messages"].clone();
+            ("decisions_waiting", format!("{text}\nAlso, {more}"), details)
+        }
+    };
+    details["waiting"] = json!(true);
+    Err(MethodError::coded(code, format!("Nothing was changed: {text}")).with_details(details))
+}
+
+// ---------------------------------------------------------------------------
+// What another device did (synced in)
+
+/// The deliveries to agents of this device that Core has no text of yet, as `(mark, row)`. Reads only.
+fn mail_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<(String, Value)>> {
+    let rows = query(
+        ctx,
+        &format!("SELECT d.record, m.record AS message, substr(m.body,1,4000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
+                  WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND json_extract(d.record,'$.to.deviceId')=?1 AND m.sent_at>?2 ORDER BY m.sent_at, m.id"),
+        json!([here, now() - RELAY_WINDOW_MS]),
+    )?;
+    let named: Vec<(String, Value)> = rows.into_iter().map(|row| (mark(parsed(&row, "message")["id"].as_str().unwrap_or_default(), &parsed(&row, "record")["to"]), row)).collect();
+    let open = untold(ctx, &named.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?;
+    Ok(named.into_iter().filter(|(id, _)| open.contains(id)).collect())
+}
+
+/// `relayToAgents {}` → `{sent, announced}`: tells the agents of this device what they were not told yet: an answer or a
+/// message written on another device, whose Core does not know the agent's connection, and one written here that Core did
+/// not take then. The notification list follows what synced in (`notices`).
+///
+/// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So a run with nothing to do
+/// only reads, and a board never opened on this device is left alone. Its permission is a read: it changes marks of this
+/// device only, never the board, and a write would make every open page read the board again on each run.
+pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let nothing = json!({ "sent": 0, "announced": 0 });
+    let Some(here) = decisions::this_device() else { return Ok(nothing) };
+    let rid = bound_resource(ctx, &o)?;
+    let opened = db::query_in(ctx, db::DEVICE_DB, "SELECT name FROM sqlite_master WHERE type='table' AND name='decision_notified'", json!([]))?;
+    if opened.is_empty() {
+        return Ok(nothing);
+    }
+    // Opened before, but not since Task was updated: the new tables are made now, or nothing could sync into them.
+    if query(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='message_deliveries'", json!([]))?.is_empty() {
+        db::locked(ctx, &rid, |_| Ok(()))?;
+    }
+    let announced = notices::sync(ctx, &rid);
+    if decisions::answers_to_tell(ctx, &here)?.is_empty() && mail_to_tell(ctx, &here)?.is_empty() {
+        return Ok(json!({ "sent": 0, "announced": announced }));
+    }
+    Ok(db::locked(ctx, &rid, |_| {
+        // Read again under the board's lock: an open page may have done it meanwhile.
+        let answers = decisions::tell_answers(ctx, &here)?;
+        let mail = mail_to_tell(ctx, &here)?;
+        let told: Vec<String> = mail
+            .iter()
+            .filter(|(_, row)| tell(ctx, &parsed(row, "message"), row["title"].as_str().unwrap_or_default(), row["body"].as_str().unwrap_or_default(), &parsed(row, "record")["to"]))
+            .map(|(id, _)| id.clone())
+            .collect();
+        mark_told(ctx, &mail.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(), &told)?;
+        Ok(json!({ "sent": answers + told.len(), "announced": announced }))
+    })?)
+}

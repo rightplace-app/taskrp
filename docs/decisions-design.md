@@ -298,7 +298,7 @@ This replaces the refusal "Failed to submit" and the "Lost connection" mark of 2
   refused with `decisions_waiting`; the message carries the answers. The check sits in front of the methods
   (`checked!` in `lib.rs`), so answering a decision ticket can pass its step. Reads, `cancelDecision`, opening
   a board and persons are not checked.
-- **Telling the agent.** Submit posts one message per agent; what Core does not take, `relayDecisionAnswers`
+- **Telling the agent.** Submit posts one message per agent; what Core does not take, `relayToAgents`
   sends again every minute, for answers of this device too. `pickUpDecisions` withdraws a message that still
   waits in Core (`agentConnections.withdraw`; a Core without it delivers the message, whose text says that
   nothing is left to do).
@@ -331,7 +331,7 @@ rows into the local database about 0.2 s after they arrive. Two things then act 
 | A question asked on another device is in this device's notification list; one closed there leaves it | within 10 s | within 10 s |
 | List and count | at once | read when the page opens |
 
-`relayDecisionAnswers` does the second and third. The page calls it on a synced change
+`relayToAgents` does the second and third. The page calls it on a synced change
 (`page/lib/boardChanges.ts`), and Core calls it every 10 seconds for each board (`crons` in applet.json,
 `autoStart: "resource-resume"`, scope `cron:register`): an Applet has no event for "sync wrote rows here".
 

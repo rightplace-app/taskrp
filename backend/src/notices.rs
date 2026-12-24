@@ -1,6 +1,7 @@
-//! The open decisions in RightPlace's notification list. An entry is a call for attention: the
-//! question first, since a toast shows little more, then who asks and the ticket. Everything else is on the board, which a click opens on
-//! that decision (the page reads `?decision=`).
+//! What the board has for the person, in RightPlace's notification list: the open decisions, and threads with an unread
+//! message to them. An entry is a call for attention: the question or title first, since a toast shows little more, then who
+//! it is from. Everything else is on the board, which a click opens on that very place (the page reads `?decision=` and
+//! `?message=`).
 use super::*;
 use crate::bound::Res;
 use crate::db::query;
@@ -8,13 +9,16 @@ use rp_applet_guest::Ctx;
 use std::collections::HashMap;
 
 const PREFIX: &str = "decision:";
+const MESSAGE: &str = "message:";
+/// An unread message older than this calls for nobody any more.
+const MESSAGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Core's limit of waiting entries per board.
 const MOST: usize = 100;
 /// Core's limit of a title.
 const TITLE_MAX: usize = 200;
 
-/// Makes the list match the board: each open decision has its entry, and one that was answered,
-/// skipped, withdrawn or expired, here or on another device, has none. Answers how many are new.
+/// Makes the list match the board: each open decision and each thread with an unread message has
+/// its entry, and one that was answered, skipped, withdrawn, expired or read, here or on another device, has none. Answers how many are new.
 /// Runs on every schedule tick, so with nothing to change it only reads. Never fails its caller:
 /// what goes wrong here is made good by the next tick.
 pub fn sync(ctx: &Ctx, rid: &str) -> i64 {
@@ -25,8 +29,8 @@ fn try_sync(ctx: &Ctx, rid: &str) -> Res<i64> {
     // A Core without the list.
     let Ok(listed) = ctx.op("notifications.list", json!({})) else { return Ok(0) };
     let known: HashMap<&str, &Value> =
-        listed.as_array().into_iter().flatten().filter_map(|e| Some((e["key"].as_str().filter(|k| k.starts_with(PREFIX))?, e))).collect();
-    let open: Vec<Value> = query(
+        listed.as_array().into_iter().flatten().filter_map(|e| Some((e["key"].as_str().filter(|k| k.starts_with(PREFIX) || k.starts_with(MESSAGE))?, e))).collect();
+    let mut open: Vec<Value> = query(
         ctx,
         "SELECT d.record,t.number,t.title,(SELECT ticket_prefix FROM board LIMIT 1) AS prefix FROM decisions d JOIN tasks t ON t.id=d.task_id \
          WHERE json_extract(d.record,'$.state')='open' ORDER BY json_extract(d.record,'$.askedAt') DESC",
@@ -35,6 +39,7 @@ fn try_sync(ctx: &Ctx, rid: &str) -> Res<i64> {
     .iter()
     .filter_map(|row| entry(rid, row))
     .collect();
+    open.extend(unread(ctx, rid)?);
     let keys: std::collections::HashSet<&str> = open.iter().filter_map(|e| e["key"].as_str()).collect();
     // Ended ones first: they make room under the limit.
     for (key, seen) in &known {
@@ -53,6 +58,38 @@ fn try_sync(ctx: &Ctx, rid: &str) -> Res<i64> {
         }
     }
     Ok(new)
+}
+
+/// The entries of the threads with a message of the last days that the person of this device has not read.
+fn unread(ctx: &Ctx, rid: &str) -> Res<Vec<Value>> {
+    let Some(caller) = decisions::core_caller() else { return Ok(Vec::new()) };
+    let box_ = mailbox::Mailbox::of(&caller);
+    let rows = query(
+        ctx,
+        &format!(
+            "{}SELECT mine.thread_id AS thread, m.record, (SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id) AS title \
+             FROM mine JOIN messages m ON m.thread_id=mine.thread_id \
+             WHERE mine.fresh>0 AND m.author<>?2 AND m.sent_at>?4 AND m.id NOT IN (SELECT value FROM json_each(?3)) \
+             AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') ORDER BY m.sent_at DESC, m.id DESC",
+            messages::THREADS
+        ),
+        json!([box_.account, box_.author, mailbox::read_here(ctx)?, now() - MESSAGE_MS]),
+    )?;
+    let mut seen = std::collections::HashSet::new();
+    let cut = |text: String, most: usize| if text.chars().count() > most { text.chars().take(most - 1).chain(['…']).collect() } else { text };
+    Ok(rows
+        .iter()
+        .filter(|row| seen.insert(to_js_string(&row["thread"])))
+        .map(|row| {
+            let (thread, message) = (to_js_string(&row["thread"]), messages::parsed(row, "record"));
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+            json!({
+                "key": format!("{MESSAGE}{thread}"), "at": message["sentAt"], "kind": "read",
+                "title": cut(format!("{}: {}", text(&message["sender"]["name"]), text(&row["title"])), TITLE_MAX), "body": text(&message["preview"]),
+                "openUrl": format!("rightplace://app/resource/{rid}?message={thread}"),
+            })
+        })
+        .collect())
 }
 
 /// The entry of a stored decision, or `None` when it is not open any more.

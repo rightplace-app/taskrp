@@ -3,12 +3,16 @@ mod dates;
 mod db;
 mod feed;
 mod decisions;
-use decisions::{answer_decision, answer_decisions, ask_decision, cancel_decision, edit_decision, get_decision, list_decisions, pick_up_decisions, relay_decision_answers};
+use decisions::{answer_decision, answer_decisions, ask_decision, cancel_decision, edit_decision, get_decision, list_decisions, pick_up_decisions};
 mod reactions;
 use reactions::react_comment;
-mod reports;
-mod report_text;
-use reports::{delete_reports, get_report, list_reports, mark_reports, send_report};
+mod messages;
+mod message_text;
+use messages::{get_message_thread, list_message_contacts, list_message_threads, send_message};
+mod mailbox;
+use mailbox::{delete_message_folder, delete_messages, label_messages, mark_messages, move_messages, save_message_folder};
+mod pickup;
+use pickup::{pick_up_messages, relay_to_agents};
 use feed::list_feed;
 mod folders;
 mod groups;
@@ -53,12 +57,12 @@ use serde_json::{json, Map, Value};
 
 type Obj = Map<String, Value>;
 
-/// The board's changes as an agent calls them: refused while an answer of its own waits
-/// (`refuse_while_answers_wait`). Inside the backend the plain functions are used.
+/// The board's changes as an agent calls them: refused while an answer or a message waits for it
+/// (`pickup::refuse_while_waiting`). Inside the backend the plain functions are used.
 macro_rules! checked {
     ($($name:ident = $handler:ident),* $(,)?) => {
         $(fn $name(ctx: &Ctx, params: Value) -> Result<Value, MethodError> {
-            decisions::refuse_while_answers_wait(ctx)?;
+            pickup::refuse_while_waiting(ctx)?;
             $handler(ctx, params)
         })*
     };
@@ -78,9 +82,13 @@ checked! {
     checked_ask_decision = ask_decision,
     checked_edit_decision = edit_decision,
     checked_mark_read = mark_read,
-    checked_send_report = send_report,
-    checked_mark_reports = mark_reports,
-    checked_delete_reports = delete_reports,
+    checked_send_message = send_message,
+    checked_mark_messages = mark_messages,
+    checked_move_messages = move_messages,
+    checked_label_messages = label_messages,
+    checked_delete_messages = delete_messages,
+    checked_save_message_folder = save_message_folder,
+    checked_delete_message_folder = delete_message_folder,
     checked_add_attachment = add_attachment,
     checked_remove_attachment = remove_attachment,
     checked_save_file = save_file,
@@ -153,11 +161,17 @@ rp_applet_guest::methods! {
     listLog => list_log,
     listFeed => list_feed,
     markRead => checked_mark_read,
-    sendReport => checked_send_report,
-    listReports => list_reports,
-    getReport => get_report,
-    markReports => checked_mark_reports,
-    deleteReports => checked_delete_reports,
+    sendMessage => checked_send_message,
+    pickUpMessages => pick_up_messages,
+    listMessageThreads => list_message_threads,
+    getMessageThread => get_message_thread,
+    listMessageContacts => list_message_contacts,
+    markMessages => checked_mark_messages,
+    moveMessages => checked_move_messages,
+    labelMessages => checked_label_messages,
+    deleteMessages => checked_delete_messages,
+    saveMessageFolder => checked_save_message_folder,
+    deleteMessageFolder => checked_delete_message_folder,
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,
     addAttachment => checked_add_attachment,
@@ -212,7 +226,7 @@ rp_applet_guest::methods! {
     cancelDecision => cancel_decision,
     editDecision => checked_edit_decision,
     pickUpDecisions => pick_up_decisions,
-    relayDecisionAnswers => relay_decision_answers,
+    relayToAgents => relay_to_agents,
 }
 
 type R = Result<Value, MethodError>;
@@ -847,6 +861,10 @@ fn delete_stage(ctx: &Ctx, params: Value) -> R {
             "tasks",
             "groups",
             "reports",
+            "messages",
+            "message_deliveries",
+            "message_links",
+            "message_mine",
             "board",
         ]
         .iter()
@@ -1032,6 +1050,7 @@ fn change_label(ctx: &Ctx, params: Value, delete: bool) -> R {
                 "DELETE FROM task_links WHERE kind='labels' AND ref=?",
                 json!([json!(id).to_string()]),
             ),
+            stmt("DELETE FROM message_links WHERE kind='label' AND ref=?", json!([id])),
             stmt("DELETE FROM labels WHERE id=?", json!([id])),
         ]
     } else {
@@ -1390,4 +1409,4 @@ mod tests_insights;
 #[cfg(test)]
 mod tests_decisions;
 #[cfg(test)]
-mod tests_reports;
+mod tests_messages;

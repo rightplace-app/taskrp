@@ -1,0 +1,91 @@
+// The To line of a message: whom it goes to as chips, and a field that finds agents and people of the board.
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { X } from "lucide-react";
+import { ActorIcon } from "./ActorIcon";
+import { partyKey, type Contact, type Contacts, type Party } from "./messagesApi";
+import { REACH } from "./messageText";
+
+const EVERYONE: Contact = { kind: "everyone", name: "Everyone on this board" };
+
+export interface ContactPickerProps {
+  to: readonly Party[];
+  contacts: Contacts;
+  onChange(to: Party[]): void;
+  /** The field is opened: how the agents can be reached is read again. */
+  onOpen(): void;
+  autoFocus?: boolean;
+}
+
+export function ContactPicker({ to, contacts, onChange, onOpen, autoFocus }: ContactPickerProps) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const field = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const chosen = useMemo(() => new Set(to.map(partyKey)), [to]);
+  const groups = useMemo(() => {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    const fits = (contact: Contact) => !chosen.has(partyKey(contact)) && words.every((word) => (contact.name ?? "").toLowerCase().includes(word));
+    return [
+      { title: "Agents", items: contacts.agents.filter(fits) },
+      { title: "People", items: [...contacts.people, EVERYONE].filter(fits) },
+    ].filter((group) => group.items.length > 0);
+  }, [contacts, chosen, text]);
+  const flat = groups.flatMap((group) => group.items);
+  const add = (contact: Contact) => {
+    const { reach: _reach, ...party } = contact;
+    onChange([...to, party]);
+    setText("");
+    setAt(0);
+    field.current?.focus();
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Backspace" && !text && to.length > 0) onChange(to.slice(0, -1));
+    else if (event.key === "Escape" && open) setOpen(false);
+    else if (event.key === "Enter" && open && flat[at] && !event.metaKey && !event.ctrlKey) add(flat[at]);
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      setOpen(true);
+      setAt((now) => Math.max(0, Math.min(flat.length - 1, now + (event.key === "ArrowDown" ? 1 : -1))));
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  return (
+    <div className="comp-task-messages__to">
+      <span className="comp-task-messages__to-label">To</span>
+      {to.map((party) => (
+        <span key={partyKey(party)} className="comp-task-messages__chip">
+          <ActorIcon actor={party} />{party.name ?? "Everyone"}
+          <button type="button" className="comp-task-messages__chip-remove" aria-label={`Remove ${party.name}`} onClick={() => onChange(to.filter((other) => other !== party))}><X size={12} aria-hidden /></button>
+        </span>
+      ))}
+      <input ref={field} className="comp-task-messages__to-input" value={text} placeholder={to.length === 0 ? "An agent or a person" : "Add"} aria-label="To" autoFocus={autoFocus}
+        role="combobox" aria-expanded={open && flat.length > 0} aria-controls={listId} aria-activedescendant={open && flat[at] ? `${listId}-${at}` : undefined}
+        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+        onFocus={() => { setOpen(true); setAt(0); onOpen(); }} onClick={() => setOpen(true)} onBlur={() => { setOpen(false); setText(""); }}
+        onChange={(event) => { setText(event.target.value); setAt(0); setOpen(true); }} onKeyDown={onKey} />
+      {open && (
+        <div id={listId} className="comp-task-messages__contacts" role="listbox" aria-label="Agents and people" onMouseDown={(event) => event.preventDefault()}>
+          {flat.length === 0 && <div className="comp-task-messages__contacts-title">Nobody found</div>}
+          {groups.map((group) => (
+            <div key={group.title} role="group" aria-label={group.title}>
+              <div className="comp-task-messages__contacts-title">{group.title}</div>
+              {group.items.map((contact) => {
+                const index = flat.indexOf(contact);
+                return (
+                  <button type="button" key={partyKey(contact)} id={`${listId}-${index}`} role="option" tabIndex={-1} aria-selected={index === at}
+                    className={`comp-task-messages__contact${index === at ? " comp-task-messages__contact--at" : ""}`} onMouseMove={() => setAt(index)} onClick={() => add(contact)}>
+                    <ActorIcon actor={contact} />
+                    <span className="comp-task-messages__contact-name">{contact.name}</span>
+                    {contact.kind === "agent" && <span className="comp-task-messages__contact-reach">{REACH[String(contact.reach ?? null)]}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

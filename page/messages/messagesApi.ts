@@ -1,0 +1,288 @@
+// The board's messages (docs/messages-design.md): the person's threads with their folders and counts, one thread with
+// its messages, and what the person does with them.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBoardChanges } from "../lib/boardChanges";
+import { oneAtATime, PendingChanges } from "../lib/pendingChanges";
+import type { TaskActor } from "../lib/taskActivity";
+
+/** The sidebar's Messages row, directly under Feed: the inbox. */
+export const MESSAGES = "messages";
+const UNDER = `${MESSAGES}:`;
+/** The row under it of another place. */
+export const placeRow = (place: string) => (place === "inbox" ? MESSAGES : UNDER + place);
+export const isMessagesRow = (id: string) => id === MESSAGES || id.startsWith(UNDER);
+/** The place a row shows: "inbox", "sent", "archive" or a folder's id. */
+export const placeOfRow = (id: string) => (id.startsWith(UNDER) ? id.slice(UNDER.length) : "inbox");
+export const isFolder = (place: string) => place !== "inbox" && place !== "sent" && place !== "archive";
+
+/** Whom a message goes to. An agent is one conversation of an agent program. */
+export interface Party {
+  kind: "user" | "agent" | "everyone";
+  name?: string | null;
+  accountId?: string | null;
+  deviceName?: string | null;
+  agent?: { product?: string; connectionId?: string; conversation?: string };
+}
+/** How a message gets to an agent: at once, at its next call, not connected; null: it runs on another computer. */
+export type Reach = "listening" | "contact" | "none" | null;
+export interface Contact extends Party { reach?: Reach }
+
+export interface ThreadItem {
+  id: string;
+  title: string | null;
+  /** Its messages, and those of others the person has not read. */
+  count: number;
+  unread: number;
+  /** "inbox", "archive" or a folder's id; null for a thread of others. */
+  place: string | null;
+  labels: string[];
+  /** How far the person's own last message got with its agent. */
+  delivery: "waiting" | "picked-up" | null;
+  last: { id: string; preview: string; format: string; sender: TaskActor; writer: { name: string } | null; sentAt: number };
+  /** In a search: the message that was found, and the place in it when the row does not show it already. */
+  hit?: { id: string; sentAt: number; excerpt: string | null };
+}
+
+export interface Delivery { to: Party; pickedUpAt: number | null; receipt: string | null; reach?: Reach }
+export interface Message {
+  id: string;
+  threadId: string;
+  replyTo: string | null;
+  /** "markdown" or "html"; a newer board may hold others. */
+  format: string;
+  body: string;
+  sender: TaskActor;
+  writer: { kind: "user" | "agent"; name: string } | null;
+  to: Party[];
+  sentAt: number;
+  own: boolean;
+  readAt: number | null;
+  deliveries: Delivery[];
+}
+
+export interface Folder { id: string; name: string }
+export type Counts = Record<string, { threads: number; unread: number } | undefined>;
+interface Cursor { at: number; id: string }
+interface Page { items: ThreadItem[]; next: Cursor | null; folders: Folder[]; counts: Counts; account?: string }
+
+const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> => {
+  const method = (ctx as { methods?: Record<string, (p: unknown) => Promise<unknown>> } | null)?.methods?.[`@rightplace/task.${name}`];
+  return method ? method(params) as Promise<T> : Promise.reject(new Error(`@rightplace/task.${name} is not available`));
+};
+
+/** Read at first, and with each scroll to the end. */
+const PAGE = 30;
+/** The most one call may read. */
+const MOST = 200;
+
+/** What the list shows of all threads. */
+export interface ThreadFilter { place: string; query: string; unread: boolean; label: string | null }
+
+const params = ({ place, query, unread, label }: ThreadFilter) => ({
+  ...(query ? { query } : isFolder(place) ? { folderId: place } : { view: place }),
+  ...(!query && unread ? { unread } : {}), ...(!query && label ? { label } : {}),
+});
+
+const EMPTY: Page = { items: [], next: null, folders: [], counts: {} };
+
+/** `page` with `change` made to the threads `ids`; one it returns null for leaves the list. */
+function changed(page: Page, ids: ReadonlySet<string>, change: (thread: ThreadItem) => ThreadItem | null): Page {
+  return { ...page, items: page.items.flatMap((thread) => (ids.has(thread.id) ? change(thread) ?? [] : thread)) };
+}
+
+/** Whether `head`, the first page read just now, says nothing that `page` does not show. */
+const sameHead = (page: Page, head: Page) =>
+  page.items.length >= head.items.length && JSON.stringify(head.items) === JSON.stringify(page.items.slice(0, head.items.length))
+  && JSON.stringify([head.counts, head.folders]) === JSON.stringify([page.counts, page.folders]);
+
+export interface ThreadsState extends Omit<Page, "next"> {
+  /** Nothing to show yet. */
+  loading: boolean;
+  error: unknown;
+  /** What was not stored the last time something was changed here. */
+  refused: "change" | "delete" | null;
+  hasMore: boolean;
+  loadMore(): void;
+  /** Marks whole threads, or with `messageIds` just what was shown of one. */
+  mark(ids: readonly string[], read: boolean, messageIds?: readonly string[]): void;
+  move(ids: readonly string[], to: string): void;
+  label(ids: readonly string[], label: string, on: boolean): void;
+  remove(ids: readonly string[]): void;
+  refresh(): Promise<void>;
+}
+
+/** The list, the newest first, or what a search finds. It is read page by page as the person scrolls. The board changes
+ *  all the time while agents work, so a change reads the first page only, and the rest again only when that one differs. */
+export function useThreads(ctx: unknown, resourceId: string | null | undefined, { place, query, unread, label: only }: ThreadFilter): ThreadsState {
+  const [page, setPage] = useState<Page | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [refused, setRefused] = useState<ThreadsState["refused"]>(null);
+  const [changes] = useState(() => new PendingChanges<Page>());
+  const wanted = useRef(PAGE);
+  const stored = useRef<Page>(EMPTY);
+  const live = useRef<unknown>(null);
+  const refresh = useMemo(() => {
+    const filter = params({ place, query, unread, label: only });
+    const list = (limit: number, before: Cursor | null) => call<Page>(ctx, "listMessageThreads", { limit, ...filter, ...(before ? { before } : {}) });
+    const run: () => Promise<void> = oneAtATime(async () => {
+      const landed = changes.readBegins();
+      try {
+        const head = await list(PAGE, null);
+        const shown = changes.over(stored.current);
+        let read = sameHead(shown, head) ? shown : head;
+        while (read.next && read.items.length < wanted.current && live.current === run) {
+          const more = await list(Math.min(MOST, wanted.current - read.items.length), read.next);
+          // A search can find a thread once more by an older message.
+          const known = new Set(read.items.map((thread) => thread.id));
+          read = { ...more, items: [...read.items, ...more.items.filter((thread) => !known.has(thread.id))] };
+        }
+        if (live.current !== run) return;
+        landed();
+        stored.current = read;
+        setPage(changes.over(read));
+        setError(null);
+      } catch (cause) {
+        if (live.current === run) setError(cause);
+      }
+    });
+    return run;
+  }, [ctx, resourceId, place, query, unread, only, changes]);
+  useEffect(() => { setPage(null); setRefused(null); }, [ctx, resourceId, place]);
+  // Another list starts at the top; what is shown stays until it is read.
+  useEffect(() => {
+    live.current = refresh;
+    wanted.current = PAGE;
+    stored.current = EMPTY;
+    void refresh();
+  }, [refresh]);
+  useBoardChanges(ctx, refresh);
+  const next = page?.next ?? null;
+  const loadMore = useCallback(() => {
+    if (!next) return;
+    wanted.current = stored.current.items.length + PAGE;
+    void refresh();
+  }, [next, refresh]);
+  /** Shown at once; a refused one goes back, and says so. */
+  const store = useCallback((what: "change" | "delete", apply: (state: Page) => Page, method: string, args: unknown) => {
+    const change = changes.add(apply);
+    setRefused(null);
+    setPage((now) => now && apply(now));
+    call(ctx, method, args)
+      .then(() => { change.stored = true; return refresh(); })
+      .catch(() => { changes.drop(change); setPage(changes.over(stored.current)); setRefused(what); });
+  }, [ctx, changes, refresh]);
+  const mark = useCallback((ids: readonly string[], read: boolean, messageIds?: readonly string[]) => {
+    const set = new Set(ids);
+    store("change", (state) => changed(state, set, (thread) => ({ ...thread, unread: read ? 0 : Math.max(1, thread.unread) })), "markMessages", { ...(messageIds ? { messageIds } : { threadIds: ids }), read });
+  }, [store]);
+  const move = useCallback((ids: readonly string[], to: string) => {
+    const set = new Set(ids);
+    // Sent and a search show threads of every place.
+    const leaves = !query && place !== "sent" && place !== to;
+    store("change", (state) => changed(state, set, (thread) => (leaves ? null : { ...thread, place: to })), "moveMessages", { threadIds: ids, to });
+  }, [store, query, place]);
+  const label = useCallback((ids: readonly string[], id: string, on: boolean) => {
+    const set = new Set(ids);
+    store("change", (state) => changed(state, set, (thread) => ({ ...thread, labels: on ? [...new Set([...thread.labels, id])] : thread.labels.filter((x) => x !== id) })), "labelMessages", { threadIds: ids, [on ? "add" : "remove"]: [id] });
+  }, [store]);
+  const remove = useCallback((ids: readonly string[]) => {
+    const set = new Set(ids);
+    store("delete", (state) => changed(state, set, () => null), "deleteMessages", { threadIds: ids });
+  }, [store]);
+  const { items, folders, counts, account } = page ?? EMPTY;
+  return { items, folders, counts, account, loading: page === null && error === null, error, refused, hasMore: next !== null, loadMore, mark, move, label, remove, refresh };
+}
+
+interface ThreadPage { thread: ThreadItem | null; messages: Message[]; next: Cursor | null; account?: string }
+export interface ThreadState { page: ThreadPage | null; error: unknown; loadEarlier(): Promise<void>; refresh(): void }
+
+/** The opened thread. A message is never changed, so what was read stays; `version` says when there is something new
+ *  (from its row in the list), and without one every change of the board reads it again. */
+export function useThread(ctx: unknown, resourceId: string | null | undefined, id: string | null, version: string | null): ThreadState {
+  const [state, setState] = useState<{ of: string; page: ThreadPage | null; error: unknown } | null>(null);
+  const live = useRef<string | null>(null);
+  live.current = id;
+  const refresh = useMemo(() => oneAtATime(async () => {
+    if (!id) return;
+    try {
+      const read = await call<ThreadPage>(ctx, "getMessageThread", { id });
+      if (live.current !== id) return;
+      setState((before) => {
+        // Earlier messages the person asked for stay above the newest ones.
+        const known = new Set(read.messages.map((m) => m.id));
+        const earlier = before?.of === id && before.page ? before.page.messages.filter((m) => !known.has(m.id) && m.sentAt <= (read.messages[0]?.sentAt ?? 0)) : [];
+        const page = earlier.length > 0 ? { ...read, messages: [...earlier, ...read.messages], next: before!.page!.next } : read;
+        return { of: id, page, error: null };
+      });
+    } catch (error) {
+      if (live.current === id) setState((before) => ({ of: id, page: before?.of === id ? before.page : null, error }));
+    }
+  }), [ctx, resourceId, id]);
+  useEffect(() => { void refresh(); }, [refresh, version]);
+  useBoardChanges(ctx, () => { if (version === null) void refresh(); });
+  const shown = state?.of === id ? state : null;
+  const next = shown?.page?.next ?? null;
+  const loadEarlier = useCallback(async () => {
+    if (!id || !next) return;
+    const read = await call<ThreadPage>(ctx, "getMessageThread", { id, before: next });
+    if (live.current === id) setState((now) => (now?.page ? { ...now, page: { ...now.page, messages: [...read.messages, ...now.page.messages], next: read.next } } : now));
+  }, [ctx, id, next]);
+  return { page: shown?.page ?? null, error: shown?.error ?? null, loadEarlier, refresh: () => void refresh() };
+}
+
+export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; dedupeKey: string }
+
+/** Sends as the person. The key makes a second try of the same text send nothing twice. */
+export function sendMessage(ctx: unknown, { to, ...message }: NewMessage): Promise<{ id: string; threadId: string }> {
+  const address = ({ kind, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId } : { kind });
+  return call(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}) });
+}
+
+export const saveFolder = (ctx: unknown, name: string, id?: string) => call<Folder>(ctx, "saveMessageFolder", { name, ...(id ? { id } : {}) });
+export const deleteFolder = (ctx: unknown, id: string) => call<null>(ctx, "deleteMessageFolder", { id });
+
+/** A refusal of the backend in words a person reads; else what is given. */
+export function refusal(error: unknown, otherwise: string): string {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  return code?.startsWith("message_") && message && !message.startsWith("AppletMethodError") ? message : otherwise;
+}
+
+/** One key per party, as the backend's `party_key`. */
+export const partyKey = (party: Party) =>
+  party.kind === "everyone" ? "everyone" : party.kind === "user" ? `user:${party.accountId ?? "local"}` : `agent:${party.agent?.connectionId ?? party.agent?.conversation ?? party.name}`;
+
+/** Whether both are one agent: the same connection, else the same conversation. */
+export function sameAgent(a: Party, b: Party): boolean {
+  const same = (key: "connectionId" | "conversation") => !!a.agent?.[key] && a.agent[key] === b.agent?.[key];
+  return same("connectionId") || (same("conversation") && a.agent?.product === b.agent?.product);
+}
+
+const NEAR: Record<string, number> = { listening: 0, contact: 1, null: 2, none: 3 };
+export interface Contacts { agents: Contact[]; people: Contact[] }
+
+/** Whom one can write to: the agents that can be reached first. Read when it is needed and again on `reload`. */
+export function useContacts(ctx: unknown, resourceId: string | null | undefined): Contacts & { reload(): void } {
+  const [contacts, setContacts] = useState<Contacts>({ agents: [], people: [] });
+  const seq = useRef(0);
+  const reload = useCallback(() => {
+    const mine = ++seq.current;
+    call<Contacts>(ctx, "listMessageContacts", {}).then(({ agents, people }) => {
+      if (mine === seq.current) setContacts({ agents: agents.map((a, i) => ({ a, i })).sort((x, y) => NEAR[String(x.a.reach)] - NEAR[String(y.a.reach)] || x.i - y.i).map(({ a }) => a), people });
+    }).catch(() => {});
+  }, [ctx]);
+  useEffect(() => { reload(); }, [reload, resourceId]);
+  return { ...contacts, reload };
+}
+
+/** The folders and the unread numbers for the sidebar. */
+export function useMailbox(ctx: unknown, resourceId: string | null | undefined): { folders: Folder[]; counts: Counts; reload(): void } {
+  const [box, setBox] = useState<{ folders: Folder[]; counts: Counts }>(EMPTY);
+  const seq = useRef(0);
+  const reload = useCallback(() => {
+    const mine = ++seq.current;
+    call<Page>(ctx, "listMessageThreads", { limit: 1 }).then(({ folders, counts }) => { if (mine === seq.current) setBox({ folders, counts }); }).catch(() => {});
+  }, [ctx]);
+  useEffect(() => { reload(); }, [reload, resourceId]);
+  useBoardChanges(ctx, reload);
+  return { ...box, reload };
+}

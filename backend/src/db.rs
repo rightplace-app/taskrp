@@ -30,7 +30,7 @@ pub fn stmt(sql: &str, params: Value) -> Value {
 
 /// The board's database: synced between the account's devices when the
 /// Resource's sync is on.
-const BOARD_DB: &str = "tasks";
+pub const BOARD_DB: &str = "tasks";
 /// This device's own state (comment read marks): declared with no synced
 /// tables, so it never leaves the device and never reaches collaborators.
 pub const DEVICE_DB: &str = "device";
@@ -116,11 +116,14 @@ fn opened(ctx: &Ctx, rid: &str) -> Res<Bound> {
     ctx.op(
         "resourceDb.migrate",
         json!({"database":BOARD_DB,"migrations":[
-            {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION},{"id":"010","sql":crate::decisions::DECISIONS_MIGRATION},{"id":"011","sql":crate::pipelines::SUB_PIPELINES_MIGRATION},{"id":"012","sql":crate::reports::REPORTS_MIGRATION}]}),
+            {"id":"001","sql":SCHEMA},{"id":"002","sql":ARCHIVE_MIGRATION},{"id":"003","sql":crate::folders::FOLDERS_MIGRATION},{"id":"004","sql":NUMBERS_MIGRATION},{"id":"005","sql":crate::relations::RELATIONS_MIGRATION},{"id":"006","sql":ASSIGNEE_MIGRATION},{"id":"007","sql":crate::dates::DATES_MIGRATION},{"id":"008","sql":crate::pipelines::ARCHIVE_PIPELINES_MIGRATION},{"id":"009","sql":crate::order::PIPELINE_ORDER_MIGRATION},{"id":"010","sql":crate::decisions::DECISIONS_MIGRATION},{"id":"011","sql":crate::pipelines::SUB_PIPELINES_MIGRATION},{"id":"012","sql":crate::messages::REPORTS_MIGRATION},{"id":"013","sql":crate::messages::MESSAGES_MIGRATION}]}),
     )?;
-    ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION},{"id":"003","sql":crate::decisions::WAITS_MIGRATION},{"id":"004","sql":crate::reports::READS_MIGRATION}]}))?;
+    ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION},{"id":"003","sql":crate::decisions::WAITS_MIGRATION},{"id":"004","sql":crate::messages::READS_MIGRATION}]}))?;
     carry_read_marks(ctx)?;
-    let boards = query(ctx, "SELECT id FROM board", json!([]))?;
+    let boards = query(ctx, "SELECT id, EXISTS(SELECT 1 FROM reports) AS reports FROM board", json!([]))?;
+    if boards.iter().any(|b| b["reports"] == 1) {
+        crate::messages::carry_reports(ctx)?;
+    }
     // A copy of a Resource keeps its database and gets a new Resource id: the one board in
     // the file is this Resource's own.
     if boards.len() == 1 && boards[0]["id"] != rid {

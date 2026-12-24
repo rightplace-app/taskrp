@@ -1,4 +1,4 @@
-//! A report as plain text: its first line for its row in the list, and what the search finds.
+//! A message as plain text: its first line for its row in the list, and what the search finds.
 
 const MAX: usize = 160;
 /// Characters of an excerpt before the word that was found.

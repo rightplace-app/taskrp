@@ -16,7 +16,7 @@ const ctx = {
   resourceId: "r1",
   methods: {
     "@rightplace/task.listDecisions": ({ state }: { state: string }) => page(state === "open" ? open : state === "waiting" ? closed : []),
-    "@rightplace/task.relayDecisionAnswers": async () => { calls.relay(); return { sent: 1, announced: 0 }; },
+    "@rightplace/task.relayToAgents": async () => { calls.relay(); return { sent: 1, announced: 0 }; },
   },
   sdk: {
     resourceSync: { onChanged: async (listener: () => void) => { synced = listener; return () => {}; } },
@@ -65,7 +65,7 @@ it("Core's schedule does it with no page open, as a read: a write would reload e
     scopes: string[]; crons: Record<string, unknown>[]; methods: { name: string; permission: string }[];
     nativeCapabilities: { isolatedMethods: string[] };
   };
-  const handler = "@rightplace/task.relayDecisionAnswers";
+  const handler = "@rightplace/task.relayToAgents";
   expect(manifest.crons).toEqual([expect.objectContaining({ handler, autoStart: "resource-resume", intervalMs: 10_000 })]);
   expect(manifest.scopes).toEqual(expect.arrayContaining(["cron:register", "notifications:send"]));
   expect(manifest.nativeCapabilities.isolatedMethods).toContain(handler);

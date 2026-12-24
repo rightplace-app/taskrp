@@ -1,0 +1,625 @@
+//! Messages (docs/messages-design.md): threads between agents and people, read like email. A message is one row
+//! of the synced `messages` table (migration 013), written once and never changed. Whom it waits for is in
+//! `pickup.rs`; what belongs to one person (read, folders, archive) in `mailbox.rs`.
+use super::*;
+use mailbox::Mailbox;
+use message_text::{excerpt, plain_text, preview};
+use std::collections::{HashMap, HashSet};
+
+/// 012: reports, as messages were called until 0.52. Their rows move into `messages` (`carry_reports`); the
+/// table stays for a computer that still runs an older Task.
+pub const REPORTS_MIGRATION: &str = "CREATE TABLE reports (id TEXT PRIMARY KEY, record TEXT NOT NULL, body TEXT NOT NULL);";
+/// Device DB 004: messages read on this device by somebody who may not write to the board, and the
+/// reports read here until 0.52 (never synced).
+pub const READS_MIGRATION: &str = "CREATE TABLE report_reads (id TEXT PRIMARY KEY, read_at INTEGER NOT NULL);";
+/// 013: messages. Additive: older builds ignore the tables. The body is the last column, so that a list
+/// never reads it.
+pub const MESSAGES_MIGRATION: &str = "CREATE TABLE messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, sent_at INTEGER NOT NULL, author TEXT NOT NULL, record TEXT NOT NULL, body TEXT NOT NULL);\
+CREATE INDEX message_thread ON messages(thread_id, sent_at, author, id);\
+CREATE TABLE message_deliveries (reader TEXT NOT NULL, message_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(reader, message_id));\
+CREATE TABLE message_links (thread_id TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY(thread_id, kind, ref));\
+CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(account, kind, id));";
+
+const FORMATS: [&str; 2] = ["markdown", "html"];
+const TITLE_MAX: usize = 200;
+/// Bytes. Far under what a call (4 MiB) and a synced value (16 MiB) may hold: a person reads it.
+pub const BODY_MAX: usize = 256 * 1024;
+const NAME_MAX: usize = 80;
+const KEY_MAX: usize = 100;
+/// Agents and people one message is addressed to.
+const TO_MAX: usize = 20;
+const LIMIT_DEFAULT: i64 = 50;
+const LIMIT_MAX: i64 = 200;
+const THREAD_LIMIT: i64 = 50;
+/// Bytes of bodies one `getMessageThread` answers with.
+const THREAD_BYTES: i64 = 2 * 1024 * 1024;
+const QUERY_MAX: usize = 200;
+const WORDS_MAX: usize = 8;
+/// Bodies the search reads at once: each may be `BODY_MAX`.
+const SEARCH_BATCH: i64 = 10;
+/// An agent is offered as long as Core keeps its connection.
+const CONTACT_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+pub fn refuse(code: &str, message: String, details: Value) -> MethodError {
+    MethodError::coded(code, message).with_details(details)
+}
+
+pub fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A stored `record` column.
+pub fn parsed(row: &Value, key: &str) -> Value {
+    row[key].as_str().and_then(|text| serde_json::from_str(text).ok()).unwrap_or(Value::Null)
+}
+
+/// What makes an agent known again: its connection, else its conversation, else only its name.
+pub fn agent_key(party: &Value) -> &str {
+    let agent = &party["agent"];
+    [&agent["connectionId"], &agent["conversation"], &party["name"]].into_iter().find_map(|v| v.as_str().filter(|x| !x.is_empty())).unwrap_or("Agent")
+}
+
+/// `user:<account>`, `agent:<connection>` or `everyone`.
+pub fn party_key(party: &Value) -> String {
+    match party["kind"].as_str() {
+        Some("user") => format!("user:{}", party["accountId"].as_str().unwrap_or(mailbox::LOCAL)),
+        Some("everyone") => "everyone".into(),
+        _ => format!("agent:{}", agent_key(party)),
+    }
+}
+
+/// The caller as a message keeps it.
+fn sender(ctx: &Ctx, who: &Value, account: &str) -> Value {
+    if decisions::is_person(who) {
+        return json!({"kind": "user", "accountId": account, "name": who["name"]});
+    }
+    let mut out = decisions::with_device_name(ctx, who.clone());
+    out["kind"] = json!("agent");
+    out
+}
+
+/// `writer: {name, kind?}`: who wrote it, when that is not the sender.
+fn writer(o: &Obj, sender: &Value) -> Result<Value, MethodError> {
+    let w = match o.get("writer") {
+        None | Some(Value::Null) => return Ok(Value::Null),
+        Some(Value::Object(w)) => w,
+        Some(_) => return Err(params_invalid()),
+    };
+    let name = one_line(&req_str(w, "name")?);
+    let kind = opt_enum(w, "kind", &["user", "agent"])?.unwrap_or_else(|| "agent".into());
+    if name.is_empty() || name.chars().count() > NAME_MAX {
+        return Err(refuse("message_writer_invalid", format!("writer.name must be 1 to {NAME_MAX} characters."), json!({ "field": "writer.name" })));
+    }
+    Ok(if sender["name"] == name.as_str() { Value::Null } else { json!({"kind": kind, "name": name}) })
+}
+
+/// `to`: `"everyone"`, or a list of `{kind: "user", accountId}`, `{kind: "agent", connectionId}` and
+/// `{kind: "everyone"}`. `None` when it is left out.
+fn addressed(o: &Obj) -> Result<Option<Vec<Value>>, MethodError> {
+    let list = match o.get("to") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(all)) if all == "everyone" => return Ok(Some(vec![json!({"kind": "everyone"})])),
+        Some(Value::Array(list)) if list.len() <= TO_MAX => list,
+        _ => return Err(params_invalid()),
+    };
+    list.iter()
+        .map(|item| {
+            let id = |key: &str| item[key].as_str().filter(|x| !x.is_empty()).ok_or_else(params_invalid);
+            Ok(match item["kind"].as_str() {
+                Some("everyone") => json!({"kind": "everyone"}),
+                Some("user") => json!({"kind": "user", "accountId": id("accountId")?}),
+                Some("agent") => json!({"kind": "agent", "agent": {"connectionId": id("connectionId")?}}),
+                _ => return Err(params_invalid()),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+/// `sendMessage {title, body, format?, to?, writer?, dedupeKey?}` starts a thread, `{replyTo, body, …}`
+/// answers in one → `{id, threadId, title, to, sentAt, duplicate, next?}`.
+pub fn send_message(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let reply_to = opt_str(&o, "replyTo")?.filter(|id| !id.is_empty());
+    let title = opt_str(&o, "title")?.map(|t| one_line(&t)).filter(|t| !t.is_empty());
+    let body = req_str(&o, "body")?;
+    let format = opt_str(&o, "format")?.unwrap_or_else(|| FORMATS[0].into());
+    if !FORMATS.contains(&format.as_str()) {
+        let message = format!("Unknown format \"{format}\". Use one of: {}.", FORMATS.join(", "));
+        return Err(refuse("message_format_unknown", message, json!({ "format": format, "formats": FORMATS })));
+    }
+    if reply_to.is_some() && title.is_some() {
+        return Err(refuse("message_reply_has_title", "A reply has the title of its thread. Leave title out, or leave replyTo out to start a new thread.".into(), json!({ "field": "title" })));
+    }
+    if trim(&body).is_empty() || (reply_to.is_none() && title.is_none()) {
+        let field = if trim(&body).is_empty() { "body" } else { "title" };
+        return Err(refuse("message_empty", "A new message needs a title and a body, a reply a body.".into(), json!({ "field": field })));
+    }
+    let length = title.as_ref().map_or(0, |t| t.chars().count());
+    if length > TITLE_MAX {
+        let message = format!("The title has {length} characters; at most {TITLE_MAX}. Move the rest into the body.");
+        return Err(refuse("message_title_too_long", message, json!({ "length": length, "max": TITLE_MAX })));
+    }
+    if body.len() > BODY_MAX {
+        let message = format!("The body has {} KiB; at most {} KiB. Shorten it, or make embedded pictures smaller.", body.len().div_ceil(1024), BODY_MAX / 1024);
+        return Err(refuse("message_too_large", message, json!({ "bytes": body.len(), "maxBytes": BODY_MAX })));
+    }
+    let key = opt_str(&o, "dedupeKey")?.map(|k| trim(&k).to_owned()).filter(|k| !k.is_empty());
+    if key.as_ref().is_some_and(|k| k.chars().count() > KEY_MAX) {
+        return Err(params_invalid());
+    }
+    let who = decisions::who(&o)?;
+    let box_ = Mailbox::of(&who);
+    let person = decisions::is_person(&who);
+    let asked = addressed(&o)?;
+    if !person && asked.iter().flatten().any(|to| to["kind"] == "agent") {
+        let message = "An agent cannot write to another agent here: two agents that wake each other would never stop. Leave `to` out to write to your person.";
+        return Err(refuse("message_agent_to_agent", message.into(), json!({ "field": "to" })));
+    }
+    let sender = sender(ctx, &who, &box_.account);
+    let author = party_key(&sender);
+    let writer = writer(&o, &sender)?;
+    let rid = bound_resource(ctx, &o)?;
+    let (mut sent, told) = db::locked(ctx, &rid, |entry| {
+        if let Some(sent) = already_sent(ctx, key.as_deref(), &author)? {
+            let same = sent["format"] == format.as_str() && sent["body"] == body.as_str() && sent["title"].as_str() == title.as_deref() && sent["replyTo"].as_str() == reply_to.as_deref();
+            if same {
+                return Ok((answer(sent, true), Vec::new()));
+            }
+            let message = format!("You already sent another message with this dedupeKey{}. A new message needs a new key.", sent["title"].as_str().map(|t| format!(" (\"{t}\")")).unwrap_or_default());
+            return Err(E::Method(refuse("message_key_used", message, json!({ "id": sent["id"], "title": sent["title"], "sentAt": sent["sentAt"] }))));
+        }
+        let id = new_uuid();
+        let thread = match &reply_to {
+            Some(parent) => Some(thread_of(ctx, parent)?),
+            None => None,
+        };
+        let messages = match &thread {
+            Some(thread) => query(ctx, "SELECT id, author, record FROM messages WHERE thread_id=? ORDER BY sent_at, id", json!([thread]))?.iter().map(|row| parsed(row, "record")).collect(),
+            None => Vec::new(),
+        };
+        let to = recipients(ctx, &sender, person, asked, &messages, reply_to.as_deref())?;
+        let rec = json!({
+            "id": id, "threadId": thread.as_deref().unwrap_or(&id), "replyTo": reply_to, "title": title, "format": format, "preview": preview(&format, &body),
+            "sender": sender, "writer": writer, "to": to, "sentAt": now(), "dedupeKey": key,
+        });
+        let mut writes = vec![stmt("INSERT INTO messages(id,thread_id,sent_at,author,record,body) VALUES(?,?,?,?,?,?)", json!([rec["id"], rec["threadId"], rec["sentAt"], author, rec.to_string(), body]))];
+        let agents: Vec<Value> = to.iter().filter(|p| p["kind"] == "agent").cloned().collect();
+        writes.extend(agents.iter().map(|agent| pickup::delivery(&id, agent)));
+        db::commit_with(ctx, entry, writes, None)?;
+        let subject = title.clone().or_else(|| messages.iter().find_map(|m| m["title"].as_str().map(str::to_owned))).unwrap_or_default();
+        Ok((answer(rec, false), agents.into_iter().map(|agent| (agent, subject.clone())).collect::<Vec<_>>()))
+    })?;
+    // After the message is safe. What Core does not take now, the relay tells (`pickup::relay`).
+    for (agent, subject) in &told {
+        pickup::tell(ctx, &sent, subject, &body, agent);
+    }
+    notices::sync(ctx, &rid);
+    if !person {
+        sent["next"] = json!(pickup::next_step(ctx, &rid, &sender));
+    }
+    Ok(sent)
+}
+
+/// What `sendMessage` answers with.
+fn answer(mut rec: Value, duplicate: bool) -> Value {
+    if let Some(fields) = rec.as_object_mut() {
+        fields.remove("body");
+        fields.remove("dedupeKey");
+    }
+    rec["duplicate"] = json!(duplicate);
+    rec
+}
+
+/// The message this sender sent with `key`, with its body.
+fn already_sent(ctx: &Ctx, key: Option<&str>, author: &str) -> Res<Option<Value>> {
+    let Some(key) = key else { return Ok(None) };
+    let rows = query(ctx, "SELECT record, body FROM messages WHERE author=? AND json_extract(record,'$.dedupeKey')=?", json!([author, key]))?;
+    Ok(rows.first().map(|row| {
+        let mut rec = parsed(row, "record");
+        rec["body"] = row["body"].clone();
+        rec
+    }))
+}
+
+/// The thread of a message, or of a thread.
+fn thread_of(ctx: &Ctx, id: &str) -> Res<String> {
+    match query(ctx, "SELECT thread_id FROM messages WHERE id=?1 OR thread_id=?1 LIMIT 1", json!([id]))?.first() {
+        Some(row) => Ok(to_js_string(&row["thread_id"])),
+        None => fail_with("message_not_found", json!({ "id": id })),
+    }
+}
+
+/// Whom the message goes to, each once. People in the thread always get an answer; an agent only when it is
+/// named, or when nobody is named and it wrote what is answered.
+fn recipients(ctx: &Ctx, sender: &Value, person: bool, asked: Option<Vec<Value>>, thread: &[Value], reply_to: Option<&str>) -> Res<Vec<Value>> {
+    let own = party_key(sender);
+    let mut to: Vec<Value> = Vec::new();
+    let mut add = |party: Value| {
+        if party_key(&party) != own && !to.iter().any(|known| party_key(known) == party_key(&party)) {
+            to.push(party);
+        }
+    };
+    for message in thread {
+        let parties = message["to"].as_array().into_iter().flatten().chain([&message["sender"]]);
+        parties.filter(|p| p["kind"] == "user" || p["kind"] == "everyone").for_each(|p| add(p.clone()));
+    }
+    let answered = thread.iter().find(|m| m["id"].as_str() == reply_to).or(thread.last());
+    let named = match asked {
+        Some(list) => list,
+        None if !person => Vec::new(),
+        // The agent that wrote it; under one's own message, the agents that one went to.
+        None => answered
+            .map(|m| if m["sender"]["kind"] == "agent" { vec![m["sender"].clone()] } else { m["to"].as_array().into_iter().flatten().filter(|p| p["kind"] == "agent").cloned().collect() })
+            .unwrap_or_default(),
+    };
+    let known = if named.is_empty() { Vec::new() } else { agents(ctx)? };
+    let people = if named.iter().any(|p| p["kind"] == "user") { people(ctx)? } else { Vec::new() };
+    for party in named {
+        match party["kind"].as_str() {
+            Some("agent") => match known.iter().find(|a| pickup::is_agent(a, &party)) {
+                Some(agent) => {
+                    let mut agent = agent.clone();
+                    agent.as_object_mut().map(|fields| fields.remove("lastAt"));
+                    add(agent);
+                }
+                // One that cannot be known again was not chosen by the person: the answer is kept, nobody is told.
+                None if party["name"].is_string() => {}
+                None => return Err(E::Method(refuse("message_agent_unknown", "This agent has not worked on this board in the last 30 days.".into(), json!({ "agent": party["agent"] })))),
+            },
+            Some("user") => add(people.iter().find(|p| p["accountId"] == party["accountId"]).cloned().unwrap_or(party)),
+            _ => add(party),
+        }
+    }
+    if to.is_empty() && !person {
+        // The person this agent works for.
+        to.push(json!({"kind": "user", "accountId": sender["accountId"].as_str().unwrap_or(mailbox::LOCAL), "name": null}));
+    }
+    if to.is_empty() && thread.is_empty() {
+        return Err(E::Method(refuse("message_to_required", "Choose whom the message goes to.".into(), json!({ "field": "to" }))));
+    }
+    if to.len() > TO_MAX {
+        return Err(E::Method(params_invalid()));
+    }
+    Ok(to)
+}
+
+// ---------------------------------------------------------------------------
+// Whom one can write to
+
+/// The agents that left something on this board in the last 30 days, the latest first, one per conversation.
+pub fn agents(ctx: &Ctx) -> Res<Vec<Value>> {
+    let rows = query(
+        ctx,
+        "SELECT who, max(at) AS at FROM ( \
+           SELECT json_extract(record,'$.sender') AS who, sent_at AS at FROM messages WHERE author>='agent:' AND author<'agent;' AND sent_at>?1 \
+           UNION ALL SELECT json_extract(record,'$.askedBy'), json_extract(record,'$.askedAt') FROM decisions WHERE json_extract(record,'$.askedAt')>?1 \
+           UNION ALL SELECT json_extract(record,'$.actor'), json_extract(record,'$.createdAt') FROM activity WHERE json_extract(record,'$.createdAt')>?1) \
+         WHERE json_extract(who,'$.agent.connectionId') IS NOT NULL GROUP BY json_extract(who,'$.agent.connectionId') ORDER BY at DESC",
+        json!([now() - CONTACT_MS]),
+    )?;
+    let mut out: Vec<Value> = Vec::new();
+    for row in &rows {
+        let who = parsed(row, "who");
+        let agent = &who["agent"];
+        // A ticket's log keeps the conversation's title and computer beside the product (`actor::with_agent`).
+        let of = |key: &str| if agent[key].is_null() { who[key].clone() } else { agent[key].clone() };
+        let party = json!({
+            "kind": "agent", "name": of("name"), "accountId": of("accountId"), "deviceId": of("deviceId"), "deviceName": who["deviceName"],
+            "agent": {"product": agent["product"], "conversation": agent["conversation"], "connectionId": agent["connectionId"]},
+            "lastAt": row["at"],
+        });
+        if !out.iter().any(|known| pickup::is_agent(known, &party)) {
+            out.push(party);
+        }
+    }
+    Ok(out)
+}
+
+/// The people that wrote or answered on this board.
+fn people(ctx: &Ctx) -> Res<Vec<Value>> {
+    let rows = query(
+        ctx,
+        "SELECT account, name, max(at) AS at FROM ( \
+           SELECT json_extract(record,'$.sender.accountId') AS account, json_extract(record,'$.sender.name') AS name, sent_at AS at FROM messages WHERE author>='user:' \
+           UNION ALL SELECT json_extract(record,'$.answeredBy.accountId'), json_extract(record,'$.answeredBy.name'), json_extract(record,'$.answeredAt') FROM decisions WHERE json_extract(record,'$.answeredBy.kind')='user') \
+         WHERE account IS NOT NULL GROUP BY account ORDER BY name",
+        json!([]),
+    )?;
+    Ok(rows.iter().map(|row| json!({"kind": "user", "accountId": row["account"], "name": row["name"]})).collect())
+}
+
+/// `listMessageContacts {}` → `{agents, people}`: whom a person can write to. An agent has `reach`
+/// (`pickup::reach`): how a message would get to it.
+pub fn list_message_contacts(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let me = Mailbox::of(&decisions::who(&o)?).account;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |_| {
+        let mut agents = agents(ctx)?;
+        for agent in agents.iter_mut() {
+            agent["reach"] = json!(pickup::reach(ctx, agent));
+        }
+        let people: Vec<Value> = people(ctx)?.into_iter().filter(|p| p["accountId"] != me.as_str()).collect();
+        Ok(json!({"agents": agents, "people": people}))
+    })?)
+}
+
+// ---------------------------------------------------------------------------
+// Threads
+
+/// The threads the person ?1 (written ?2) takes part in: `place` is one of their folders, `archive` or `inbox`,
+/// `fresh` how many messages of others they have not read. ?3: ids read on this device only.
+pub const THREADS: &str = "WITH t AS (SELECT thread_id, max(sent_at) AS at, count(*) AS n, max(author=?2) AS wrote, \
+   sum(author<>?2 AND id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND id NOT IN (SELECT value FROM json_each(?3))) AS fresh \
+   FROM messages GROUP BY thread_id), \
+ mine AS (SELECT t.*, CASE WHEN json_extract(p.record,'$.folderId') IN (SELECT id FROM message_mine WHERE account=?1 AND kind='folder') THEN json_extract(p.record,'$.folderId') \
+   WHEN json_extract(p.record,'$.archived')>=t.n THEN 'archive' ELSE 'inbox' END AS place \
+   FROM t LEFT JOIN message_mine p ON p.account=?1 AND p.kind='place' AND p.id=t.thread_id \
+   WHERE t.wrote=1 OR EXISTS(SELECT 1 FROM messages m, json_each(m.record,'$.to') x WHERE m.thread_id=t.thread_id \
+     AND (json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?1)))) ";
+
+/// `?4`, `?5` the cursor; `?6` the view; `?7` a label; `?8` unread only; `?9` an agent's own threads; `?10` how many.
+const LIST: &str = "SELECT thread_id, at, n, fresh, place FROM mine WHERE (?4 IS NULL OR at<?4 OR (at=?4 AND thread_id<?5)) \
+   AND (?6='all' OR (?6='sent' AND wrote=1) OR place=?6) \
+   AND (?7 IS NULL OR EXISTS(SELECT 1 FROM message_links l WHERE l.thread_id=mine.thread_id AND l.kind='label' AND l.ref=?7)) \
+   AND (?8=0 OR fresh>0) \
+   AND (?9 IS NULL OR EXISTS(SELECT 1 FROM messages a WHERE a.thread_id=mine.thread_id AND (a.author=?9 OR EXISTS(SELECT 1 FROM message_deliveries d WHERE 'agent:'||d.reader=?9 AND d.message_id=a.id)))) \
+ ORDER BY at DESC, thread_id DESC LIMIT ?10";
+
+/// The messages, newest first, that hold every word of `?6` (`[word, word as HTML writes it]`). SQL sees the stored
+/// text, tags included: `hit` decides on the plain one.
+const SEARCH: &str = "SELECT id, thread_id, sent_at, title, record, body FROM (SELECT m.id, m.thread_id, m.sent_at, m.record, m.body, \
+     coalesce((SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id),'') AS title \
+     FROM messages m WHERE m.thread_id IN (SELECT thread_id FROM mine) AND (?4 IS NULL OR m.sent_at<?4 OR (m.sent_at=?4 AND m.id<?5))) \
+   WHERE NOT EXISTS (SELECT 1 FROM json_each(?6) w WHERE instr(lower(title||' '||json_extract(record,'$.sender.name')||' '||coalesce(json_extract(record,'$.writer.name'),'')||' '||body), json_extract(w.value,'$[0]'))=0 \
+     AND instr(lower(title||' '||body), json_extract(w.value,'$[1]'))=0) \
+ ORDER BY sent_at DESC, id DESC LIMIT ?7";
+
+/// `before: {at, id}` of a page.
+fn cursor(o: &Obj) -> Result<(Value, Value), MethodError> {
+    match o.get("before") {
+        None | Some(Value::Null) => Ok((Value::Null, Value::Null)),
+        Some(b) => match (b["at"].as_i64(), b["id"].as_str()) {
+            (Some(at), Some(id)) => Ok((json!(at), json!(id))),
+            _ => Err(params_invalid()),
+        },
+    }
+}
+
+fn limit(o: &Obj, default: i64) -> Result<i64, MethodError> {
+    match o.get("limit") {
+        None => Ok(default),
+        Some(v) => v.as_i64().filter(|n| (1..=LIMIT_MAX).contains(n)).ok_or_else(params_invalid),
+    }
+}
+
+/// The words of a search, in ASCII lower case as SQLite compares.
+fn words(o: &Obj) -> Result<Vec<String>, MethodError> {
+    let query = opt_str(o, "query")?.unwrap_or_default();
+    let words: Vec<String> = query.split_whitespace().map(str::to_ascii_lowercase).collect();
+    if query.chars().count() > QUERY_MAX || words.len() > WORDS_MAX {
+        return Err(refuse("message_query_too_long", format!("Search for at most {WORDS_MAX} words."), json!({ "maxWords": WORDS_MAX, "maxLength": QUERY_MAX })));
+    }
+    Ok(words)
+}
+
+/// `listMessageThreads {view?, folderId?, label?, unread?, mine?, query?, before?, limit?}` → `{items, next, folders,
+/// counts}`: the newest thread first, without bodies. `counts` is `{inbox, archive, <folderId>: {threads, unread}}` of
+/// everything, so the sidebar needs one call. A search looks everywhere and answers with `hit`, the place.
+pub fn list_message_threads(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let folder = opt_str(&o, "folderId")?;
+    let view = opt_enum(&o, "view", &["inbox", "sent", "archive", "all"])?.unwrap_or_else(|| "inbox".into());
+    let label = opt_str(&o, "label")?;
+    let unread = opt_bool(&o, "unread")?.unwrap_or(false);
+    let who = decisions::who(&o)?;
+    let box_ = Mailbox::of(&who);
+    let agent = (opt_bool(&o, "mine")?.unwrap_or(false) && !decisions::is_person(&who)).then(|| format!("agent:{}", agent_key(&who)));
+    let before = cursor(&o)?;
+    let limit = limit(&o, LIMIT_DEFAULT)?;
+    let words = words(&o)?;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |_| {
+        let here = mailbox::read_here(ctx)?;
+        let (items, next) = if words.is_empty() {
+            // Another view than its own for an agent that asks for its threads: they may be filed anywhere.
+            let place = folder.unwrap_or(if agent.is_some() { "all".into() } else { view });
+            let mut rows = query(ctx, &format!("{THREADS}{LIST}"), json!([box_.account, box_.author, here, before.0, before.1, place, label, unread, agent, limit + 1]))?;
+            let more = rows.len() as i64 > limit;
+            rows.truncate(limit as usize);
+            let next = rows.last().filter(|_| more).map_or(Value::Null, |r| json!({"at": r["at"], "id": r["thread_id"]}));
+            (shaped(ctx, &box_, rows)?, next)
+        } else {
+            search(ctx, &box_, &here, &words, before, limit)?
+        };
+        let counts: Map<String, Value> = query(ctx, &format!("{THREADS}SELECT place, count(*) AS threads, sum(fresh>0) AS unread FROM mine GROUP BY place"), json!([box_.account, box_.author, here]))?
+            .iter()
+            .map(|r| (to_js_string(&r["place"]), json!({"threads": r["threads"], "unread": r["unread"]})))
+            .collect();
+        Ok(json!({"items": items, "next": next, "folders": mailbox::folders(ctx, &box_)?, "counts": counts, "account": box_.account}))
+    })?)
+}
+
+/// `[{thread_id, n, fresh, place}]` as the list shows them: title, last message, labels, and how far the person's own
+/// last message got.
+fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>) -> Res<Vec<Value>> {
+    let ids = json!([json!(rows.iter().map(|r| &r["thread_id"]).collect::<Vec<_>>()).to_string()]);
+    let mut titles: HashMap<String, Value> = HashMap::new();
+    let mut last: HashMap<String, Value> = HashMap::new();
+    for row in query(ctx, "SELECT thread_id, record FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", ids.clone())? {
+        let (thread, rec) = (to_js_string(&row["thread_id"]), parsed(&row, "record"));
+        if rec["title"].is_string() {
+            titles.entry(thread.clone()).or_insert_with(|| rec["title"].clone());
+        }
+        last.insert(thread, rec);
+    }
+    let mut labels: HashMap<String, Vec<Value>> = HashMap::new();
+    for row in query(ctx, "SELECT thread_id, ref FROM message_links WHERE kind='label' AND ref IN (SELECT id FROM labels) AND thread_id IN (SELECT value FROM json_each(?)) ORDER BY ref", ids)? {
+        labels.entry(to_js_string(&row["thread_id"])).or_default().push(row["ref"].clone());
+    }
+    let own: Vec<&Value> = last.values().filter(|m| party_key(&m["sender"]) == box_.author).map(|m| &m["id"]).collect();
+    let deliveries = pickup::deliveries(ctx, &own)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let id = to_js_string(&row["thread_id"]);
+            let message = last.remove(&id).unwrap_or(Value::Null);
+            let sent = deliveries.get(message["id"].as_str().unwrap_or_default());
+            json!({
+                "id": id, "title": titles.remove(&id), "count": row["n"], "unread": row["fresh"], "place": row["place"], "labels": labels.remove(&id).unwrap_or_default(),
+                "delivery": sent.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
+                "last": {"id": message["id"], "preview": message["preview"], "format": message["format"], "sender": message["sender"], "writer": message["writer"], "sentAt": message["sentAt"]},
+            })
+        })
+        .collect())
+}
+
+/// Where `message` holds every word in what a person reads of it: `Some(null)` when its row in the list shows them all,
+/// else the place of the first that it does not. `None`: only the markup looked like it.
+fn hit(message: &Value, title: &str, body: &str, words: &[String]) -> Option<Value> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let row = format!("{title} {} {} {}", text(&message["sender"]["name"]), text(&message["writer"]["name"]), text(&message["preview"])).to_ascii_lowercase();
+    let plain = plain_text(&text(&message["format"]), body);
+    let mut found = Value::Null;
+    for word in words.iter().filter(|word| !row.contains(*word)) {
+        let part = excerpt(&plain, word)?;
+        if found.is_null() {
+            found = json!(part);
+        }
+    }
+    Some(found)
+}
+
+/// Up to `limit` threads with a message that holds all `words`, by that message, the newest first.
+fn search(ctx: &Ctx, box_: &Mailbox, here: &Value, words: &[String], mut before: (Value, Value), limit: i64) -> Res<(Vec<Value>, Value)> {
+    let written = |word: &String| word.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let pairs = json!(words.iter().map(|word| json!([word, written(word)])).collect::<Vec<_>>()).to_string();
+    let mut found: Vec<(String, Value)> = Vec::new();
+    let mut more = false;
+    'pages: loop {
+        let batch = query(ctx, &format!("{THREADS}{SEARCH}"), json!([box_.account, box_.author, here, before.0, before.1, pairs, SEARCH_BATCH]))?;
+        for row in &batch {
+            let rec = parsed(row, "record");
+            if let Some(excerpt) = hit(&rec, row["title"].as_str().unwrap_or_default(), row["body"].as_str().unwrap_or_default(), words) {
+                let thread = to_js_string(&row["thread_id"]);
+                if !found.iter().any(|(id, _)| *id == thread) {
+                    if found.len() as i64 == limit {
+                        more = true;
+                        break 'pages;
+                    }
+                    found.push((thread, json!({"id": row["id"], "sentAt": row["sent_at"], "excerpt": excerpt})));
+                }
+            }
+            before = (row["sent_at"].clone(), row["id"].clone());
+        }
+        if (batch.len() as i64) < SEARCH_BATCH {
+            break;
+        }
+    }
+    let ids = json!(found.iter().map(|(id, _)| id).collect::<Vec<_>>()).to_string();
+    let rows = query(ctx, &format!("{THREADS}SELECT thread_id, at, n, fresh, place FROM mine WHERE thread_id IN (SELECT value FROM json_each(?4))"), json!([box_.account, box_.author, here, ids]))?;
+    let mut threads: HashMap<String, Value> = shaped(ctx, box_, rows)?.into_iter().map(|t| (to_js_string(&t["id"]), t)).collect();
+    let items = found
+        .into_iter()
+        .filter_map(|(id, hit)| {
+            let mut thread = threads.remove(&id)?;
+            thread["hit"] = hit;
+            Some(thread)
+        })
+        .collect();
+    Ok((items, if more { json!({"at": before.0, "id": before.1}) } else { Value::Null }))
+}
+
+/// `getMessageThread {id, before?, limit?}` → `{thread, messages, next, account}`: `id` of a thread or of any message in it; the
+/// newest messages, oldest first, with their bodies. Reading marks nothing: agents read too.
+pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let before = cursor(&o)?;
+    let limit = limit(&o, THREAD_LIMIT)?;
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |_| {
+        let thread = thread_of(ctx, &id)?;
+        let sizes = query(
+            ctx,
+            "SELECT id, sent_at, length(CAST(body AS BLOB)) AS size FROM messages WHERE thread_id=?1 AND (?2 IS NULL OR sent_at<?2 OR (sent_at=?2 AND id<?3)) ORDER BY sent_at DESC, id DESC LIMIT ?4",
+            json!([thread, before.0, before.1, limit + 1]),
+        )?;
+        let mut bytes = 0;
+        let taken: Vec<&Value> = sizes
+            .iter()
+            .take(limit as usize)
+            .enumerate()
+            .take_while(|(i, row)| {
+                bytes += row["size"].as_i64().unwrap_or(0);
+                *i == 0 || bytes <= THREAD_BYTES
+            })
+            .map(|(_, row)| row)
+            .collect();
+        let next = taken.last().filter(|_| taken.len() < sizes.len()).map_or(Value::Null, |r| json!({"at": r["sent_at"], "id": r["id"]}));
+        let ids: Vec<&Value> = taken.iter().map(|r| &r["id"]).collect();
+        let read = mailbox::read_marks(ctx, &box_, &ids)?;
+        let deliveries = pickup::deliveries(ctx, &ids)?;
+        let rows = query(ctx, "SELECT record, body FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([json!(ids).to_string()]))?;
+        let messages: Vec<Value> = rows
+            .iter()
+            .map(|row| {
+                let mut m = parsed(row, "record");
+                let id = to_js_string(&m["id"]);
+                m["body"] = row["body"].clone();
+                m["own"] = json!(party_key(&m["sender"]) == box_.author);
+                m["readAt"] = read.get(&id).cloned().unwrap_or(Value::Null);
+                m["deliveries"] = json!(deliveries.get(&id).cloned().unwrap_or_default());
+                if let Some(fields) = m.as_object_mut() {
+                    fields.remove("dedupeKey");
+                }
+                m
+            })
+            .collect();
+        let here = mailbox::read_here(ctx)?;
+        let row = query(ctx, &format!("{THREADS}SELECT thread_id, at, n, fresh, place FROM mine WHERE thread_id=?4"), json!([box_.account, box_.author, here, thread]))?;
+        // One that somebody else on the board has with their agent: readable, in no place of this person.
+        let row = if row.is_empty() { query(ctx, "SELECT thread_id, max(sent_at) AS at, count(*) AS n, 0 AS fresh, NULL AS place FROM messages WHERE thread_id=? GROUP BY thread_id", json!([thread]))? } else { row };
+        Ok(json!({"thread": shaped(ctx, &box_, row)?.pop(), "messages": with_reach(ctx, messages), "next": next, "account": box_.account}))
+    })?)
+}
+
+/// `reach` on each delivery that still waits, asked once per agent.
+fn with_reach(ctx: &Ctx, mut messages: Vec<Value>) -> Vec<Value> {
+    let mut known: HashMap<String, Value> = HashMap::new();
+    for delivery in messages.iter_mut().flat_map(|m| m["deliveries"].as_array_mut().into_iter().flatten()).filter(|d| d["pickedUpAt"].is_null()) {
+        let to = delivery["to"].clone();
+        delivery["reach"] = known.entry(party_key(&to)).or_insert_with(|| json!(pickup::reach(ctx, &to))).clone();
+    }
+    messages
+}
+
+/// Moves the reports of an older Task into `messages`, each a thread of its own to everyone. Two computers that do it at
+/// once write equal rows. Somebody who may not write to the board leaves it to the others.
+pub fn carry_reports(ctx: &Ctx) -> Res<()> {
+    let moved = vec![
+        stmt(
+            "INSERT OR IGNORE INTO messages(id,thread_id,sent_at,author,record,body) \
+             SELECT id, id, json_extract(record,'$.sentAt'), 'agent:'||coalesce(json_extract(record,'$.sender.agent.conversation'),json_extract(record,'$.sender.name'),'Agent'), \
+             json_set(record,'$.threadId',id,'$.replyTo',NULL,'$.to',json('[{\"kind\":\"everyone\"}]')), body FROM reports",
+            json!([]),
+        ),
+        stmt("DELETE FROM reports WHERE id IN (SELECT id FROM messages)", json!([])),
+    ];
+    match db::batch_in(ctx, db::BOARD_DB, moved) {
+        Err(error) if mailbox::read_only(&error) => Ok(()),
+        other => other,
+    }
+}
+
+/// The ids of `parties` without repeats, for a caller that needs each once.
+pub fn unique(ids: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    ids.filter(|id| seen.insert(id.clone())).collect()
+}

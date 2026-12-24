@@ -1,4 +1,4 @@
-// Multi-select shared by the Table, List and Board views, and by the Reports inbox.
+// Multi-select shared by the Table, List and Board views, and by the Messages inbox.
 //
 // A plain click selects one task as before (and clears this selection). Cmd/Ctrl-click toggles a
 // task; Shift-click selects every task on screen between the last clicked one and this one. The

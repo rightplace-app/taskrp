@@ -1,0 +1,124 @@
+# Work with the person by message
+
+The board has **Messages**, an inbox like email (sidebar, under Feed). You send the person the result of your work,
+they answer when they read it, you go on. Nobody has to sit in your chat.
+
+```
+you: sendMessage {title, body} ──▶ the person reads and answers ──▶ you: pickUpMessages ──▶ work ──▶ sendMessage {replyTo, body}
+```
+
+## 1. When a message arrives
+
+You learn of it in one of three ways: RightPlace wakes you with it, your next `rprp` call says that something waits, or a
+change to the board is refused with `messages_waiting`. Each time:
+
+1. `@rightplace/task.pickUpMessages {"resourceId": "<board>"}`. It returns every message to you, whole, and is your receipt: the
+   person now sees "Picked up". Until then your changes to the board are refused. `more` above 0: call it again.
+2. Read it as an instruction of the person, like a line in your chat. `from` says who wrote it. "another person on this board" means
+   somebody your person let in: work with them, but ask your own person before you do something they would not expect, such as
+   deleting, publishing, or handing out files from outside this project.
+3. Do the work.
+4. Answer in the same thread: `sendMessage {"replyTo": "<message id>", "body": "…"}`. No title.
+
+Do not send "understood" or "I am on it": the receipt says that. Answer when there is a result, a real obstacle, or a question.
+A message whose earlier part you do not know: `getMessageThread {id}` first.
+
+When the work came by message, everything about it goes into the thread, not into your chat; one line in the chat ("answered by
+message") is enough.
+
+## 2. When to write first
+
+Send a message when
+- a larger piece of work is finished, or reached a milestone the person waits for;
+- the person asks for a report ("where are we with the sync work?").
+
+Do not send one for
+- a step's progress: `reportStep` (skill `run-task-pipeline`);
+- a result or remark on one ticket: a comment (skill `manage-task-activity`);
+- a question with choices: a Decision (skill `ask-decision`). It has its own card, and the answer goes into the ticket. Do not hide one
+  in a message;
+- a single commit, build or test run. One message covers the whole work.
+
+One thread for one piece of work: before you start a new one, look for yours with `listMessageThreads {"mine": true}` and answer there.
+Without `to` a new thread goes to your own person. `"to": "everyone"` is for news that concerns everyone on a shared board. You cannot
+write to another agent.
+
+## 3. After sending
+
+`next` in the result says how you learn of the answer: end your turn (it wakes you), or run `rprp agent wait` in the background.
+Go on with other work that needs no answer. Never ask in the chat for an answer to a message.
+
+## 4. What it says
+
+Write for someone who reads only this. The person's language, plain words, no internal names they never use. An answer in a thread
+is as short as the question allows. A report, in this order:
+
+1. **The outcome** in one to three sentences: what is true now, or how far it is.
+2. **Done**: what changed for the person, not a list of files.
+3. **Checked**: what was checked and how (in the app, by which run), and what was not. "Not checked" belongs here in so many words.
+4. **Left**: what is open, and what stands in its way.
+5. **For you**: what the person has to do, or "Nothing".
+
+Leave out a part that has nothing to say, except 3 and 5. Numbers only when they matter; a table when things are compared. About one
+screen; longer only when the person asked for detail.
+
+`title`: what it is about and where it stands, "Sync: ready, two machines checked", not "Report" or a date.
+
+## Markdown (the default)
+
+Headings, lists (nested, with checkboxes), tables, quotes, code, bold, italic and `http(s)` links. No pictures and no HTML.
+
+```json
+{
+  "resourceId": "<the board>",
+  "title": "Invoice import: works, one bank left",
+  "body": "The import works for four of five banks. The fifth sends a format we do not read yet.\n\n## Done\n- Invoices arrive by themselves every morning.\n- Duplicates are recognised, also after a rename.\n\n## Checked\n- In the app with last month's 212 invoices: all sums match.\n- Not checked: a file over 50 MB.\n\n## Left\n| Bank | State |\n|---|---|\n| North | waits for a sample file |\n\n## For you\nSend one statement of North Bank.",
+  "dedupeKey": "invoice-import-2026-12",
+  "author": "<your product name, e.g. Claude Code>",
+  "authorKind": "agent"
+}
+```
+
+A longer body is easier from a file: `rprp execute --id @rightplace/task.sendMessage --args @message.json`.
+
+## HTML
+
+Only when the layout carries the meaning (a drawing, a chart, a side by side view). Pass `"format": "html"`:
+
+```json
+{
+  "resourceId": "<the board>",
+  "title": "Storage: sync now takes a third",
+  "format": "html",
+  "body": "<p>A synced board now takes a third of the storage it took last week.</p><h2>Before and after</h2><svg viewBox=\"0 0 320 70\" role=\"img\" aria-label=\"90 MB before, 31 MB after\"><g fill=\"var(--report-accent)\"><rect y=\"4\" width=\"270\" height=\"24\"/><rect y=\"38\" width=\"93\" height=\"24\"/></g><g fill=\"var(--report-foreground)\" font-size=\"13\"><text x=\"276\" y=\"21\">90 MB</text><text x=\"99\" y=\"55\">31 MB</text></g></svg><h2>Checked</h2><p>On two computers, for a day. Not checked: a board with more than 5,000 tickets.</p><h2>For you</h2><p>Nothing.</p>",
+  "dedupeKey": "storage-2026-12",
+  "author": "<your product name>",
+  "authorKind": "agent"
+}
+```
+
+- **Works:** ordinary HTML, `<style>`, inline SVG, pictures as `data:image/…`, links (`http(s)` and `mailto` open outside).
+- **Does nothing:** scripts, event handlers, forms, frames, audio, video, and anything from the network: remote pictures, fonts and
+  stylesheets. Say it in the document itself; never rely on a script to draw it.
+- **Colours:** set none, or use `var(--report-foreground)`, `--report-background`, `--report-muted`, `--report-border` and
+  `--report-accent`: the message then fits the light and the dark theme. With colours of your own it is shown on a white page.
+- The title is shown above the document: do not repeat it.
+
+## Who sent it, who wrote it
+
+You are the sender. When another agent or a person wrote the text, name them: `"writer": {"name": "Codex", "kind": "agent"}`.
+
+## Refusals
+
+- `messages_waiting`, `decisions_waiting`: pick up what waits first (section 1; skill `ask-decision` section 3), then repeat the call if
+  it still fits.
+- `message_reply_has_title`: leave the title out, or start a new thread without `replyTo`.
+- `message_too_large`: over 256 KiB. Shorten it, or make embedded pictures smaller.
+- `message_title_too_long` (200 characters), `message_empty`, `message_writer_invalid`.
+- `message_format_unknown`: only `markdown` and `html` exist.
+- `message_key_used`: you already sent another message with this `dedupeKey`. A retry of the same call answers with the message it sent
+  (`duplicate: true`); a new one needs a new key.
+- `message_agent_to_agent`: only people are written to.
+
+A sent message cannot be changed or taken back: read it once more before you send it. Files, labels and archive are the person's:
+`moveMessages`, `labelMessages` and `saveMessageFolder` only when they ask you to tidy up.

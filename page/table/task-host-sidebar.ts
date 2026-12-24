@@ -8,7 +8,7 @@ import { ARCHIVE } from "./archive";
 import { FEED } from "../feed/feedApi";
 import { DECISIONS } from "../decisions/decisionsApi";
 import { INSIGHTS } from "../insights/insightsApi";
-import { REPORTS } from "../reports/reportsApi";
+import { isFolder, isMessagesRow, MESSAGES, placeOfRow } from "../messages/messagesApi";
 import { groupStrings } from "./groupStrings";
 import { agoText } from "../graph/pipelineOverlay";
 
@@ -163,8 +163,8 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 }
 
 export interface GroupSidebarInput {
-  /** "Decisions", "Feed", "Reports", "Insights", "All tasks" and "Archive" first, then the default group and the user's groups. */
-  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean }[];
+  /** "Decisions", "Feed", "Messages" with the rows under it, "Insights", "All tasks" and "Archive" first, then the default group and the user's groups. */
+  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean; toggle?: "open" | "closed" }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
   /** Whether the store offers groups. */
@@ -173,6 +173,8 @@ export interface GroupSidebarInput {
   unreadDot?: boolean;
   /** The host draws `count` as the number that stands out (sidebarFeatures itemCount); else it is plain text. */
   countBadge?: boolean;
+  /** The host indents a row and draws a chevron (sidebarFeatures itemIndent, itemToggle); else the rows under Messages start with "↳". */
+  nested?: boolean;
   /** Lets groups and pipelines be dragged onto a chat (sidebarFeatures "itemContext"; older hosts ignore it). */
   contexts?: SidebarContexts;
   renamingId: string | null;
@@ -190,7 +192,7 @@ export interface GroupSidebarInput {
     /** Not read yet: skeleton rows, not the empty text. */ loading?: boolean };
 }
 
-const isView = (id: string) => id === DECISIONS || id === FEED || id === REPORTS || id === INSIGHTS || id === ALL_TASKS || id === ARCHIVE;
+const isView = (id: string) => id === DECISIONS || id === FEED || isMessagesRow(id) || id === INSIGHTS || id === ALL_TASKS || id === ARCHIVE;
 /** The group's ring: done (green), review (yellow) and in progress (blue) arcs clockwise from the
  *  top; `value` is the done count for a host that draws one arc. An empty group is an empty ring. */
 function ringOf(item: GroupSidebarInput["items"][number]) {
@@ -214,8 +216,12 @@ const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarCont
     // The Feed is a stream, not a set of tasks: no count.
     // The Core's unread dot (sidebarFeatures itemUnread); an older host ignores it.
     if (item.id === FEED) return { id: item.id, label: item.label, icon: "Activity", ...(item.fresh ? { unread: true } : {}) };
-    // Reports: the unread count, as an inbox has it.
-    if (item.id === REPORTS) return { id: item.id, label: item.label, icon: "FileText", ...(item.count > 0 ? { count: item.count } : {}) };
+    // Messages and its folders: the unread count, as an inbox has it.
+    if (item.id === MESSAGES) return { id: item.id, label: item.label, icon: "Mail", ...(item.count > 0 ? { count: item.count } : {}), ...(item.toggle ? { toggle: item.toggle } : {}) };
+    if (isMessagesRow(item.id)) {
+      const place = placeOfRow(item.id);
+      return { id: item.id, label: item.label, icon: isFolder(place) ? "Folder" : place === "sent" ? "Send" : "Archive", indent: 1, ...(item.count > 0 ? { trailing: String(item.count) } : {}) };
+    }
     // Insights: its numbers are on its page.
     if (item.id === INSIGHTS) return { id: item.id, label: item.label, icon: "ChartColumn" };
     // Decisions: the open count, none when nothing waits for an answer.
@@ -241,8 +247,13 @@ export function groupSidebarItems(items: GroupSidebarInput["items"], contexts?: 
   return items.filter((item) => !isView(item.id)).map((item) => toItem(item, contexts));
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, countBadge, contexts, search }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, countBadge, nested, contexts, search }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
+  /** The rows under Messages on a host that does not indent them. */
+  const flat = (row: SidebarItem): SidebarItem => {
+    const { indent, toggle: _toggle, ...plain } = row;
+    return indent ? { ...plain, label: `↳ ${row.label}` } : plain;
+  };
   const viewItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
     const shown = toItem(item);
     const { count, ...plain } = shown as SidebarItem & { count?: number };
@@ -264,7 +275,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
     ...(search ? { toolbar: { search: { placeholder: "Search tickets, pipelines, groups", ...search } } } : {}),
     ...(error ? { notice: { text: error, tone: "attention" } } : {}),
     body: [
-      { type: "list", id: VIEWS_BLOCK, items: views.map(viewItem), selected: isView(selected) ? [selected] : [] },
+      { type: "list", id: VIEWS_BLOCK, items: views.map(viewItem).map((row) => (nested ? row : flat(row))), selected: isView(selected) ? [selected] : [] },
       // Layout A: the views, then Pipelines and Groups as sections under thin dividers (a host
       // without "blockDivider" drops the lines and keeps the sections).
       { type: "divider", id: "task-divider-views" },

@@ -23,7 +23,7 @@
   "color": "#64748b",
   "category": "Operations",
   "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
-  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range. To answer what is left in a board or group, call @rightplace/task.groupStatus once (skill report-group-status) instead of reading the whole board. For what needs attention, what stands still and how the board moves, call @rightplace/task.insights once. When a larger piece of work is finished or reached a milestone, or the person asks for a report, send one with @rightplace/task.sendReport (skill send-report).",
+  "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range. To answer what is left in a board or group, call @rightplace/task.groupStatus once (skill report-group-status) instead of reading the whole board. For what needs attention, what stands still and how the board moves, call @rightplace/task.insights once. People and agents write to each other here like email (skill work-by-message): send the result of a larger piece of work, a milestone or a report with @rightplace/task.sendMessage, take what the person wrote to you with @rightplace/task.pickUpMessages, and answer in the same thread.",
   "maturity": "stable",
   "systemApplet": false,
   "resourceTypes": [
@@ -76,7 +76,7 @@
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
-      "@rightplace/task.relayDecisionAnswers",
+      "@rightplace/task.relayToAgents",
       "@rightplace/task.health",
       "@rightplace/task.update",
       "@rightplace/task.delete",
@@ -123,7 +123,7 @@
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
       "@rightplace/task.resourceCount",
-      "@rightplace/task.relayDecisionAnswers",
+      "@rightplace/task.relayToAgents",
     "@rightplace/task.answerDecision",
     "@rightplace/task.answerDecisions",
     "@rightplace/task.askDecision",
@@ -223,7 +223,7 @@
     { "id": "relations", "label": "Relations" },
     { "id": "pipelines", "label": "Pipelines" },
     { "id": "decisions", "label": "Decisions" },
-    { "id": "reports", "label": "Reports" }
+    { "id": "messages", "label": "Messages" }
   ],
   "methods": [
     {
@@ -1575,11 +1575,11 @@
       ]
     },
     {
-      "name": "@rightplace/task.relayDecisionAnswers",
+      "name": "@rightplace/task.relayToAgents",
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "What synced in from other devices, taken up on this one: answers, skips and cancels a person gave there are told once to the asking agents of this device, and this device's notification list is made to match the open questions. Core runs it every 10 seconds for each board, with no page open; the board page runs it at once on a synced change. Changes only this device's own marks and list, never the board.",
+      "description": "What waits for the agents of this device, told to them once: answers, skips and cancels of decisions and messages a person wrote, on another device or while the agent could not be reached. This device's notification list is made to match the open questions and unread messages. Core runs it every 10 seconds for each board, with no page open; the board page runs it at once on a synced change. Changes only this device's own marks and list, never the board.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -3984,7 +3984,11 @@
           "resourceId": { "type": "string", "minLength": 1 },
           "utcOffsetMinutes": { "type": "integer", "minimum": -840, "maximum": 840, "description": "The person's offset from UTC, for the days (default 0)." },
           "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Items per list (default 5)." },
-          "reports": { "type": "boolean", "description": "Also the last report of each pipeline's current step." }
+          "reports": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
+          "messages": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
+          "message_deliveries": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
+          "message_links": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
+          "message_mine": { "type": "boolean", "description": "Also the last report of each pipeline's current step." }
         },
         "required": [],
         "additionalProperties": false
@@ -4013,11 +4017,11 @@
       "tags": ["kind:getter", "safety:read-only"]
     },
     {
-      "name": "@rightplace/task.sendReport",
-      "category": "reports",
+      "name": "@rightplace/task.sendMessage",
+      "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Send the person a formal report, like an email: it arrives unread in the board's Reports inbox (skill send-report). For a finished larger piece of work, a milestone, or when the person asks for a report. A step's progress is reportStep, a remark on a ticket is addComment, a question is askDecision. body: markdown (default) or html, at most 256 KiB. A retry with the same dedupeKey and content sends nothing twice.",
+      "description": "Write to the person like an email, or answer in a thread (skill work-by-message). A new thread: title and body; an answer: replyTo (the id of the message or thread) and body, no title. Use it for the result of a larger piece of work, a milestone, a report the person asked for, and to answer a message. A remark on one ticket is addComment, a step's progress is reportStep, a question with choices is askDecision. Without `to` it goes to your own person, an answer to the people in the thread. A retry with the same dedupeKey and content sends nothing twice. next = how you learn of the answer.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4027,13 +4031,12 @@
           },
           "title": {
             "type": "string",
-            "minLength": 1,
-            "description": "What the report is about and where it stands, on one line; at most 200 characters."
+            "description": "Of a new thread: what it is about and where it stands, on one line; at most 200 characters."
           },
           "body": {
             "type": "string",
             "minLength": 1,
-            "description": "The report, outcome first. At most 256 KiB."
+            "description": "Outcome first. At most 256 KiB."
           },
           "format": {
             "type": "string",
@@ -4041,7 +4044,49 @@
               "markdown",
               "html"
             ],
-            "description": "Default markdown. html is shown without scripts and without anything loaded from the network (skill send-report)."
+            "description": "Default markdown. html is shown without scripts and without anything loaded from the network (skill work-by-message)."
+          },
+          "replyTo": {
+            "type": "string",
+            "description": "The message or thread you answer."
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "everyone"
+                ]
+              },
+              {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "agent",
+                        "everyone"
+                      ]
+                    },
+                    "accountId": {
+                      "type": "string"
+                    },
+                    "connectionId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ],
+            "description": "Usually left out. \"everyone\" = everyone on this board. An agent cannot write to another agent."
           },
           "writer": {
             "type": "object",
@@ -4067,7 +4112,7 @@
           "dedupeKey": {
             "type": "string",
             "maxLength": 100,
-            "description": "One per report: a retried call with it answers with the report already sent. A used key with other content is refused."
+            "description": "One per message: a retried call with it answers with the message already sent. A used key with other content is refused."
           },
           "author": {
             "type": "string",
@@ -4082,14 +4127,13 @@
           }
         },
         "required": [
-          "title",
           "body"
         ],
         "additionalProperties": false
       },
       "returnsSchema": {
         "type": "object",
-        "description": "The report: id, title, format, preview (its first line), sender {kind, name, agent}, writer {kind, name} or null when the sender wrote it, sentAt (ms), without its body; duplicate: true when it had been sent already."
+        "description": "The message without its body: id, threadId, replyTo, title, to, sentAt (ms); duplicate: true when it had been sent already; next: what to do until it is answered."
       },
       "tags": [
         "kind:action",
@@ -4097,11 +4141,11 @@
       ]
     },
     {
-      "name": "@rightplace/task.listReports",
-      "category": "reports",
-      "permission": "stage:read",
+      "name": "@rightplace/task.pickUpMessages",
+      "category": "messages",
+      "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "The board's reports without their bodies, newest first, with total and unread (of the whole board; not read on this device). query finds reports by title, text, sender and writer. Page with before = the previous result's next.",
+      "description": "Take the messages a person wrote to you (skill work-by-message), each whole: text in words, items as data. This call is your receipt: until it, the person sees the message as waiting and your changes to this board are refused with messages_waiting. Call it when a message says there is one, when a change was refused, and before you end your turn. Then answer in the thread with sendMessage {replyTo}. more = still waiting, call again. ids only for a message the person pasted that an earlier conversation was to get.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4109,10 +4153,99 @@
           "resourceId": {
             "type": "string"
           },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "author": {
+            "type": "string",
+            "description": "Your name, e.g. Claude Code."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "receipt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The number of this receipt, e.g. R-3F9A21C4."
+          },
+          "text": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "description": "id, threadId, title, from (who wrote it, in words), sender, sentAt (ms), format, body."
+          },
+          "more": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.listMessageThreads",
+      "category": "messages",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The person's threads, the one with the newest message first, without bodies, with their folders and the counts of every place. query finds threads by the words of title, text and names, wherever they are filed; hit says where. mine: only the threads you take part in, wherever they are.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "inbox",
+              "sent",
+              "archive",
+              "all"
+            ],
+            "description": "Default inbox."
+          },
+          "folderId": {
+            "type": "string",
+            "description": "One folder instead of a view."
+          },
+          "label": {
+            "type": "string",
+            "description": "Only threads with this label id."
+          },
+          "unread": {
+            "type": "boolean"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "For an agent: its own threads."
+          },
           "query": {
             "type": "string",
             "maxLength": 200,
-            "description": "Words that must all be in the report (at most 8). Each result has excerpt: where the word is, when its first line does not show it."
+            "description": "Words that must all be in one message of the thread (at most 8)."
           },
           "before": {
             "type": "object",
@@ -4135,7 +4268,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 200,
-            "description": "Reports per page (default 50)."
+            "description": "Threads per page (default 50)."
           }
         },
         "additionalProperties": false
@@ -4145,20 +4278,22 @@
         "properties": {
           "items": {
             "type": "array",
-            "description": "The report: id, title, format, preview (its first line), sender {kind, name, agent}, writer {kind, name} or null when the sender wrote it, sentAt (ms), readAt (ms, on this device; null = unread)."
+            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive or a folder's id), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}; in a search hit {id, sentAt, excerpt}."
           },
           "next": {},
-          "total": {
-            "type": "integer"
+          "folders": {
+            "type": "array",
+            "description": "The person's folders: id, name."
           },
-          "unread": {
-            "type": "integer"
+          "counts": {
+            "type": "object",
+            "description": "{inbox, archive, <folderId>: {threads, unread}}."
           }
         },
         "required": [
           "items",
-          "total",
-          "unread"
+          "folders",
+          "counts"
         ]
       },
       "tags": [
@@ -4167,11 +4302,269 @@
       ]
     },
     {
-      "name": "@rightplace/task.getReport",
-      "category": "reports",
+      "name": "@rightplace/task.getMessageThread",
+      "category": "messages",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "One report with its body. Reading it does not mark it read for the person.",
+      "description": "One thread with its messages and their bodies, oldest first; id of the thread or of any message in it. The newest 50, or fewer when they are long: earlier ones with before = next. Reading marks nothing as read for the person and is no receipt (pickUpMessages is).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "before": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "id"
+            ],
+            "additionalProperties": false,
+            "description": "The previous page's next."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive or a folder's id), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}."
+          },
+          "messages": {
+            "type": "array",
+            "description": "id, replyTo, format, body, sender, writer, to, sentAt (ms), own (by this person), readAt (ms or null), deliveries [{to, pickedUpAt, receipt, reach}]: one per agent it went to."
+          },
+          "next": {}
+        },
+        "required": [
+          "messages"
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.listMessageContacts",
+      "category": "messages",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Whom a message on this board can go to: the agents that worked here in the last 30 days, each with reach (listening: gets it at once, contact: at its next call, none: not connected, null: runs on another computer), and the people that wrote here.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array"
+          },
+          "people": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents",
+          "people"
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.moveMessages",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "File threads for the person: to one of their folders (its id), \"archive\" or \"inbox\". Only when the person asks to have their messages tidied. An archived thread comes back with its next message.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "threadIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Thread ids. One that is gone is passed over."
+          },
+          "to": {
+            "type": "string",
+            "description": "inbox, archive or a folder's id."
+          }
+        },
+        "required": [
+          "threadIds",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "moved": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "moved"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.labelMessages",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Put the board's labels on threads, or take them off. Everyone on the board sees them.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "threadIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Thread ids. One that is gone is passed over."
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Label ids (listLabels)."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "threadIds"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.saveMessageFolder",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Make a folder for the person's messages, or rename one (id). Only when the person asks.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.deleteMessageFolder",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Delete a folder of the person; its threads go back to the inbox. For the board's page.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4189,20 +4582,19 @@
         "additionalProperties": false
       },
       "returnsSchema": {
-        "type": "object",
-        "description": "The report: id, title, format, preview (its first line), sender {kind, name, agent}, writer {kind, name} or null when the sender wrote it, sentAt (ms), readAt (ms, on this device; null = unread), body."
+        "type": "null"
       },
       "tags": [
-        "kind:getter",
-        "safety:read-only"
+        "kind:action",
+        "safety:write"
       ]
     },
     {
-      "name": "@rightplace/task.markReports",
-      "category": "reports",
+      "name": "@rightplace/task.markMessages",
+      "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Mark reports as read by the person on this device, or as unread again (read: false). For the board's page; an agent does not mark the person's reports.",
+      "description": "Mark messages as read by the person, or a thread as unread again (read: false). For the board's page; an agent does not mark the person's messages.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4210,41 +4602,40 @@
           "resourceId": {
             "type": "string"
           },
-          "ids": {
+          "threadIds": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "minItems": 1,
             "maxItems": 1000,
-            "description": "Report ids. One that is gone is passed over."
+            "description": "Whole threads."
+          },
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Just these messages."
           },
           "read": {
             "type": "boolean",
             "description": "Default true."
           }
         },
-        "required": [
-          "ids"
-        ],
         "additionalProperties": false
       },
       "returnsSchema": {
         "type": "object",
         "properties": {
-          "readAt": {
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "unread": {
+          "changed": {
             "type": "integer"
           }
         },
         "required": [
-          "readAt",
-          "unread"
+          "changed"
         ]
       },
       "tags": [
@@ -4253,11 +4644,11 @@
       ]
     },
     {
-      "name": "@rightplace/task.deleteReports",
-      "category": "reports",
+      "name": "@rightplace/task.deleteMessages",
+      "category": "messages",
       "permission": "stage:delete",
       "defaultEnabled": false,
-      "description": "Delete reports from the board, for everyone it is shared with and on every device. It cannot be undone. For the board's page; an agent deletes one only when the person asks for it.",
+      "description": "Delete whole threads from the board, for everyone it is shared with and on every device. It cannot be undone. For the board's page; an agent deletes one only when the person asks for it.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4265,18 +4656,18 @@
           "resourceId": {
             "type": "string"
           },
-          "ids": {
+          "threadIds": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "minItems": 1,
             "maxItems": 1000,
-            "description": "Report ids. One that is gone is passed over."
+            "description": "Thread ids. One that is gone is passed over."
           }
         },
         "required": [
-          "ids"
+          "threadIds"
         ],
         "additionalProperties": false
       },
@@ -4286,18 +4677,10 @@
           "deleted": {
             "type": "integer",
             "description": "How many there were."
-          },
-          "total": {
-            "type": "integer"
-          },
-          "unread": {
-            "type": "integer"
           }
         },
         "required": [
-          "deleted",
-          "total",
-          "unread"
+          "deleted"
         ]
       },
       "tags": [
@@ -5274,9 +5657,14 @@
     "@rightplace/task.groupStatus",
     "@rightplace/task.insights",
     "@rightplace/task.insightsHistory",
-    "@rightplace/task.sendReport",
-    "@rightplace/task.listReports",
-    "@rightplace/task.getReport",
+    "@rightplace/task.sendMessage",
+    "@rightplace/task.pickUpMessages",
+    "@rightplace/task.listMessageThreads",
+    "@rightplace/task.getMessageThread",
+    "@rightplace/task.listMessageContacts",
+    "@rightplace/task.moveMessages",
+    "@rightplace/task.labelMessages",
+    "@rightplace/task.saveMessageFolder",
     "@rightplace/task.setOutcomeOptions",
     "@rightplace/task.createPipeline",
     "@rightplace/task.createSubPipeline",
@@ -5311,7 +5699,7 @@
     {
       "kind": "method",
       "id": "synced-decisions",
-      "handler": "@rightplace/task.relayDecisionAnswers",
+      "handler": "@rightplace/task.relayToAgents",
       "resourceTypes": [
         "rightplace.task.item"
       ],
@@ -5471,19 +5859,22 @@
       ]
     },
     {
-      "id": "send-report",
-      "title": "Send the Person a Report",
-      "description": "Use when a larger piece of work is finished or reached a milestone, or when the person asks for a report (\"write me a report\", \"where are we with X\"): send a formal report into the board's Reports inbox with sendReport, in markdown or HTML. Says what a report contains, when to use a comment, reportStep or a Decision instead, and what HTML may contain.",
-      "path": "skills/send-report.md",
+      "id": "work-by-message",
+      "title": "Work with the Person by Message",
+      "description": "Use when a person's message arrives or a change is refused with messages_waiting; when the person says to work by message instead of in chat; when a larger piece of work is finished or reached a milestone; and when the person asks for a report (\"write me a report\", \"where are we with X\"). Picking a message up, answering in its thread, what a report says, when to use a comment, reportStep or a Decision instead, and what HTML may contain.",
+      "path": "skills/work-by-message.md",
       "requires": [
         {
-          "method": "@rightplace/task.sendReport"
+          "method": "@rightplace/task.sendMessage"
         },
         {
-          "method": "@rightplace/task.listReports"
+          "method": "@rightplace/task.pickUpMessages"
         },
         {
-          "method": "@rightplace/task.getReport"
+          "method": "@rightplace/task.listMessageThreads"
+        },
+        {
+          "method": "@rightplace/task.getMessageThread"
         }
       ]
     },
@@ -5642,7 +6033,11 @@
             "pipeline_steps",
             "pipeline_events",
             "decisions",
-            "reports"
+            "reports",
+            "messages",
+            "message_deliveries",
+            "message_links",
+            "message_mine"
           ],
           "exclude": [
             "read_marks"

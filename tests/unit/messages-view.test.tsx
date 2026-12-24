@@ -1,0 +1,538 @@
+// @vitest-environment jsdom
+// The Messages view: an inbox of threads that shows what arrives, marks what is seen, files and labels, and the place to
+// answer or to write a new message.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ConfirmProvider } from "@rightplace/ui";
+import { AppletCtxProvider } from "../../page/compat/appletCtx";
+import { MessagesView } from "../../page/messages/MessagesView";
+import { folded } from "../../page/messages/ThreadView";
+import type { Message, Party } from "../../page/messages/messagesApi";
+import { deliveryText, pasteText, toWhom } from "../../page/messages/messageText";
+import { buildGroupSidebarModel, VIEWS_BLOCK } from "../../page/table/task-host-sidebar";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const RYAN: Party = { kind: "user", accountId: "ryan", name: "Ryan" };
+const AGENT: Party = { kind: "agent", name: "Release work", agent: { product: "claude-code", conversation: "c1", connectionId: "conn-1" } };
+const OTHER: Party = { kind: "agent", name: "Sync tests", agent: { product: "codex", conversation: "c2", connectionId: "conn-2" } };
+const START = Date.now() - 3_600_000;
+
+interface Thread { id: string; title: string; place: string; labels: string[]; messages: Message[] }
+const message = (id: string, more: Partial<Message> = {}): Message => ({
+  id, threadId: id, replyTo: null, format: "markdown", body: `## Done\n\n[link](https://ok.example/${id})`, sender: AGENT as Message["sender"], writer: null, to: [RYAN], sentAt: START, own: false, readAt: null, deliveries: [], ...more,
+});
+const own = (id: string, more: Partial<Message> = {}) => message(id, { sender: RYAN as Message["sender"], own: true, to: [AGENT], body: `Mine ${id}`, ...more });
+const make = (id: string, more: Partial<Message> = {}): Thread => ({ id, title: `Thread ${id}`, place: "inbox", labels: [], messages: [message(id, more)] });
+
+let board: Thread[], folders: { id: string; name: string }[], changed: () => void, root: Root, host: HTMLDivElement, width: number, resized: () => void, ctx: ReturnType<typeof makeCtx>, sent: number;
+const openExternal = vi.fn();
+const unreadOf = (t: Thread) => t.messages.filter((m) => !m.own && m.readAt === null).length;
+const item = (t: Thread) => {
+  const last = t.messages.at(-1)!;
+  return {
+    id: t.id, title: t.title, count: t.messages.length, unread: unreadOf(t), place: t.place, labels: t.labels,
+    delivery: last.own && last.deliveries.length > 0 ? (last.deliveries.every((d) => d.pickedUpAt) ? "picked-up" : "waiting") : null,
+    last: { id: last.id, preview: `First line of ${last.id}`, format: last.format, sender: last.sender, writer: last.writer, sentAt: last.sentAt },
+  };
+};
+const listMessageThreads = vi.fn(async ({ limit, before, query, view, folderId, label, unread }: { limit: number; before?: { id: string }; query?: string; view?: string; folderId?: string; label?: string; unread?: boolean }) => {
+  const found = board.filter((t) => (query ? `${t.title} ${t.messages.map((m) => m.body).join(" ")}`.toLowerCase().includes(query.toLowerCase())
+    : (folderId ? t.place === folderId : view === "sent" ? t.messages.some((m) => m.own) : t.place === view) && (!label || t.labels.includes(label)) && (!unread || unreadOf(t) > 0)));
+  const from = before ? found.findIndex((t) => t.id === before.id) + 1 : 0;
+  const items = found.slice(from, from + limit).map((t) => ({ ...item(t), ...(query ? { hit: { id: t.id, sentAt: 0, excerpt: t.title.includes(query) ? null : t.messages[0].body } } : {}) }));
+  const last = items.at(-1);
+  return { items, next: last && from + limit < found.length ? { at: last.last.sentAt, id: last.id } : null, folders, counts: {}, account: "ryan" };
+});
+const getMessageThread = vi.fn(async ({ id }: { id: string }) => {
+  const t = board.find((one) => one.id === id);
+  if (!t) throw new Error("message_not_found");
+  return { thread: item(t), messages: t.messages, next: null, account: "ryan" };
+});
+const edit = (ids: string[], change: (t: Thread) => Thread) => { board = board.map((t) => (ids.includes(t.id) ? change(t) : t)); return {}; };
+const markOn = async ({ threadIds, messageIds, read = true }: { threadIds?: string[]; messageIds?: string[]; read?: boolean }) => {
+  board = board.map((t) => ({ ...t, messages: t.messages.map((m) => (threadIds?.includes(t.id) || messageIds?.includes(m.id) ? { ...m, readAt: read ? 1 : null } : m)) }));
+  return {};
+};
+const markMessages = vi.fn(markOn);
+const moveMessages = vi.fn(async ({ threadIds, to }: { threadIds: string[]; to: string }) => edit(threadIds, (t) => ({ ...t, place: to })));
+const labelMessages = vi.fn(async ({ threadIds, add = [], remove = [] }: { threadIds: string[]; add?: string[]; remove?: string[] }) => edit(threadIds, (t) => ({ ...t, labels: [...t.labels.filter((l) => !remove.includes(l)), ...add] })));
+const deleteMessages = vi.fn(async ({ threadIds }: { threadIds: string[] }) => { board = board.filter((t) => !threadIds.includes(t.id)); return {}; });
+const saveMessageFolder = vi.fn(async ({ name }: { name: string }) => { folders = [...folders, { id: "F9", name }]; return { id: "F9", name }; });
+const sendMessage = vi.fn(async ({ title, replyTo, body, to }: { title?: string; replyTo?: string; body: string; to: { connectionId?: string }[]; dedupeKey: string }) => {
+  const id = `S${++sent}`;
+  const mine = own(id, { body, sentAt: Date.now(), deliveries: to.filter((p) => p.connectionId).map(() => ({ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const })) });
+  const thread = board.find((t) => t.messages.some((m) => m.id === replyTo));
+  if (thread) edit([thread.id], (t) => ({ ...t, messages: [...t.messages, mine] }));
+  else board = [{ ...make(id), title: title!, messages: [mine] }, ...board];
+  return { id, threadId: thread?.id ?? id };
+});
+const copied: string[] = [];
+const createContext = vi.fn(async (_input: { title: string; refs: { id: string }[] }) => ({ rpid: "rpid:k3f9x2a7" }));
+const makeCtx = () => ({
+  resourceId: "r1",
+  resource: undefined as { access: string } | undefined,
+  methods: Object.fromEntries(Object.entries({
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage,
+    listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
+  }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
+  sdk: { openExternal, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
+});
+const LABELS = [{ id: "L1", name: "Billing", color: "#8b5cf6" }];
+let props: { place: string; focus: { id: string } | null; compose: number };
+const view = () => (
+  <ConfirmProvider><AppletCtxProvider value={ctx as never}>
+    <MessagesView ctx={ctx} resourceId="r1" labels={LABELS} onFocused={() => {}} {...props} />
+  </AppletCtxProvider></ConfirmProvider>
+);
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+const render = async (more: Partial<typeof props> = {}) => { props = { ...props, ...more }; await act(async () => { root.render(view()); }); await settle(); };
+const remount = async () => { await act(async () => { root.unmount(); }); root = createRoot(host); await render(); };
+const again = async () => { await act(async () => { await new Promise((done) => setTimeout(done, 260)); changed(); }); await settle(); };
+
+const rows = () => [...host.querySelectorAll<HTMLButtonElement>("button.comp-task-messages__row")];
+const shown = () => rows().map((r) => r.dataset.rpId);
+const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await settle(); };
+const button = (text: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find((b) => b.textContent === text);
+const unread = () => host.querySelectorAll(".comp-task-messages__dot").length;
+const opened = () => host.querySelector(".comp-task-messages__heading")?.textContent ?? null;
+const chosen = () => rows().filter((r) => r.querySelector('[aria-label="Selected"]')).map((r) => r.dataset.rpId);
+const mouse = async (el: Element, type: string, more: MouseEventInit = {}) => { await act(async () => { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...more })); }); await settle(); };
+const menu = () => [...document.querySelectorAll<HTMLButtonElement>(".comp-context-menu__item")];
+/** An item of the menu, or of the one that opened beside it. */
+const pick = (label: string) => click([...document.querySelectorAll("button")].find((b) => !host.contains(b) && b.textContent === label)!);
+const answer = (label: string) => click([...document.querySelectorAll(".comp-confirm-dialog button")].find((b) => b.textContent === label)!);
+const bar = (label: string) => host.querySelector(`.comp-task-messages__selection [aria-label="${label}"]`)!;
+const field = (label: string) => host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`:is(input,textarea)[aria-label="${label}"]`)!;
+const type = async (label: string, value: string, within: ParentNode = host) => {
+  const el = within.querySelector<HTMLInputElement | HTMLTextAreaElement>(`:is(input,textarea)[aria-label="${label}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const chips = () => [...host.querySelectorAll(".comp-task-messages__chip")].map((c) => c.textContent);
+
+beforeEach(async () => {
+  width = 1000;
+  sent = 0;
+  vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
+  for (const mock of [openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  copied.length = 0;
+  folders = [{ id: "F1", name: "Releases" }];
+  board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
+  props = { place: "inbox", focus: null, compose: 0 };
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  ctx = makeCtx();
+  await render();
+  // What an earlier test left open is remembered per board.
+  if (opened()) { await mouse(rows()[2] ?? rows()[0], "contextmenu"); await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); }
+});
+afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth; });
+
+it("lists who wrote what and marks the messages of a thread read when it is opened", async () => {
+  expect(rows().map((r) => [r.dataset.rpId, r.dataset.rpType, r.dataset.rpLabel, !!r.querySelector(".comp-task-messages__dot")])).toEqual([
+    ["C", "task.message", "Thread C", true], ["B", "task.message", "Thread B", true], ["A", "task.message", "Thread A", false]]);
+  expect(rows()[0].querySelector(".comp-task-messages__from")!.textContent).toBe("Release work · by Codex");
+  expect(rows()[0].textContent).toContain("First line of C");
+  await click(rows()[0]);
+  expect(markMessages).toHaveBeenCalledWith({ messageIds: ["C"], read: true });
+  // Nothing stands over the thread.
+  expect(host.querySelector(".comp-task-messages__reader header")).toBeNull();
+  expect([unread(), opened()]).toEqual([1, "Thread C"]);
+  const meta = host.querySelector(".comp-task-messages__meta")!.textContent!;
+  expect(meta).toContain("Release work");
+  expect(meta).toContain("written by Codex");
+  expect(meta).toContain("to you");
+  expect(host.querySelector(".comp-task-messages__body .rp-md-h2")!.textContent).toBe("Done");
+  await click(host.querySelector(".comp-task-messages__body a")!);
+  expect(openExternal).toHaveBeenCalledWith("https://ok.example/C");
+  // A read one is not marked again.
+  markMessages.mockClear();
+  await click(rows()[2]);
+  expect(markMessages).not.toHaveBeenCalled();
+});
+
+it("answers in the thread, to the agent that wrote, and shows how far the answer got", async () => {
+  await click(rows()[0]);
+  expect(chips()).toEqual(["Release work"]);
+  expect(host.querySelector(".comp-task-messages__note")!.textContent).toBe("Listening now · Everyone on this board can read this");
+  expect(button("Send")!.disabled).toBe(true);
+  await type("Reply", "  Do the fifth bank too.  ");
+  await click(button("Send")!);
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ replyTo: "C", body: "Do the fifth bank too.", to: [{ kind: "agent", connectionId: "conn-1" }] });
+  expect(field("Reply").value).toBe("");
+  await again();
+  expect(host.querySelectorAll(".comp-task-messages__message").length).toBe(2);
+  expect(host.querySelector(".comp-task-messages__delivery")!.textContent).toBe("Waiting · gets it at its next step");
+  expect(rows()[0].textContent).toContain("You · 2");
+  expect(rows()[0].textContent).toContain("Waiting");
+  // Still to the same agent under one's own message; without a chip only the people get it.
+  expect(chips()).toEqual(["Release work"]);
+  await click(host.querySelector('[aria-label="Remove Release work"]')!);
+  await type("Reply", "Note");
+  await act(async () => { field("Reply").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true })); });
+  await settle();
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ replyTo: "S1", body: "Note", to: [] });
+});
+
+it("a refused answer keeps the text and is tried again under the same key", async () => {
+  await click(rows()[0]);
+  await type("Reply", "Go");
+  sendMessage.mockRejectedValueOnce(new Error("no"));
+  await click(button("Send")!);
+  expect([field("Reply").value, host.querySelector('.comp-task-messages__composer [role="alert"]')!.textContent]).toEqual(["Go", "The message could not be sent. Your text is kept."]);
+  await click(button("Send")!);
+  const keys = sendMessage.mock.calls.map(([p]) => p.dedupeKey);
+  expect(keys[0]).toBe(keys[1]);
+  await type("Reply", "Go");
+  await click(button("Send")!);
+  expect(sendMessage.mock.lastCall![0].dedupeKey).not.toBe(keys[0]);
+});
+
+it("a draft stays with its thread", async () => {
+  await click(rows()[0]);
+  await type("Reply", "Half a");
+  await click(rows()[2]);
+  expect(field("Reply").value).toBe("");
+  await click(rows()[0]);
+  expect(field("Reply").value).toBe("Half a");
+  await type("Reply", "");
+  await act(async () => { await new Promise((done) => setTimeout(done, 420)); });
+});
+
+it("a new message goes to who is chosen, the ones that can be reached first", async () => {
+  await render({ compose: 1 });
+  expect(host.querySelector(".comp-task-messages__heading")).toBeNull();
+  const to = field("To") as HTMLInputElement;
+  const key = (name: string) => act(async () => { to.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
+  await act(async () => { to.focus(); });
+  await settle();
+  const offered = () => [...host.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+  expect(offered().map((text) => text!.replace(/^[A-Z](?=[A-Z])/, ""))).toEqual(["Release workListening now", "Sync testsNot connected", "Jay", "Everyone on this board"]);
+  await type("To", "sync");
+  expect(offered().length).toBe(1);
+  await key("Enter");
+  await key("Escape");
+  expect(chips()).toEqual(["Sync tests"]);
+  expect(host.querySelector(".comp-task-messages__note")!.textContent).toContain("Not connected: it gets this when its conversation is opened again");
+  await key("Backspace");
+  expect(chips()).toEqual([]);
+  await type("To", "release");
+  await key("Enter");
+  await type("Message", "Run it on the office computer.");
+  expect(button("Send")!.disabled).toBe(true);
+  await type("Subject", "Second computer");
+  await click(button("Send")!);
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ title: "Second computer", body: "Run it on the office computer.", to: [{ kind: "agent", connectionId: "conn-1" }] });
+  await again();
+  expect([opened(), shown()[0]]).toEqual(["Second computer", "S1"]);
+});
+
+it("what arrives in the open thread is unread until the person does something here", async () => {
+  await click(rows()[0]);
+  markMessages.mockClear();
+  edit(["C"], (t) => ({ ...t, messages: [...t.messages, message("C2", { sentAt: Date.now() })] }));
+  await again();
+  expect([host.querySelectorAll(".comp-task-messages__message").length, unread(), markMessages.mock.calls.length]).toEqual([2, 2, 0]);
+  await act(async () => { host.querySelector(".comp-task-messages__scroll")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
+  await settle();
+  expect(markMessages.mock.calls).toEqual([[{ messageIds: ["C2"], read: true }]]);
+  expect(unread()).toBe(1);
+});
+
+it("the thread the page opens with is marked read without a click, once also when that is refused", async () => {
+  await click(rows()[0]);
+  await markOn({ threadIds: ["A", "B", "C"], read: false });
+  markMessages.mockClear();
+  await remount();
+  expect([opened(), markMessages.mock.calls]).toEqual(["Thread C", [[{ messageIds: ["C"], read: true }]]]);
+  await markOn({ threadIds: ["A", "B", "C"], read: false });
+  markMessages.mockClear();
+  markMessages.mockRejectedValue(new Error("no"));
+  await remount();
+  await settle();
+  expect([markMessages.mock.calls.length, unread()]).toEqual([1, 3]);
+  expect(host.querySelector('.comp-task-messages__list [role="alert"]')!.textContent).toBe("The change could not be saved.");
+  markMessages.mockImplementation(markOn);
+});
+
+it("a link opens its thread", async () => {
+  await render({ focus: { id: "A" } });
+  expect(opened()).toBe("Thread A");
+});
+
+it("a row's menu marks, files, labels, copies and deletes the thread", async () => {
+  await click(rows()[2]);
+  await mouse(rows()[0], "contextmenu");
+  expect(menu().map((b) => b.textContent)).toEqual(["Mark as read", "Archive", "Move to", "Labels", "Copy context", "Delete"]);
+  await pick("Mark as read");
+  expect([markMessages.mock.lastCall, unread(), opened()]).toEqual([[{ threadIds: ["C"], read: true }], 1, "Thread A"]);
+
+  await mouse(rows()[0], "contextmenu");
+  await mouse(menu().find((b) => b.textContent === "Labels")!, "mouseover");
+  await pick("Billing");
+  expect(labelMessages.mock.lastCall).toEqual([{ threadIds: ["C"], add: ["L1"] }]);
+  expect(rows()[0].querySelector<HTMLElement>(".comp-task-messages__label")!.title).toBe("Billing");
+
+  await mouse(rows()[0], "contextmenu");
+  await pick("Copy context");
+  expect(createContext.mock.lastCall![0]).toMatchObject({ kind: "task.message", title: "Thread C", refs: [{ type: "task.message", id: "C" }, { type: "resource", id: "r1" }] });
+  expect(copied).toEqual(["“Thread C” (rpid:k3f9x2a7, read it with `rprp context rpid:k3f9x2a7`)"]);
+
+  await mouse(rows()[0], "contextmenu");
+  await mouse(menu().find((b) => b.textContent === "Move to")!, "mouseover");
+  await pick("Releases");
+  expect([moveMessages.mock.lastCall, shown()]).toEqual([[{ threadIds: ["C"], to: "F1" }], ["B", "A"]]);
+  await mouse(rows()[1], "contextmenu");
+  await pick("Archive");
+  expect([moveMessages.mock.lastCall, shown(), opened()]).toEqual([[{ threadIds: ["A"], to: "archive" }], ["B"], null]);
+
+  await mouse(rows()[0], "contextmenu");
+  await pick("Delete");
+  await answer("Cancel");
+  expect(deleteMessages).not.toHaveBeenCalled();
+  await mouse(rows()[0], "contextmenu");
+  await pick("Delete");
+  await answer("Delete");
+  expect([deleteMessages.mock.calls, shown()]).toEqual([[[{ threadIds: ["B"] }]], []]);
+  expect(host.querySelector(".comp-task-messages__empty")!.textContent).toContain("No messages");
+});
+
+it("the places of the sidebar show their own threads, and a new folder takes what it was made for", async () => {
+  edit(["C"], (t) => ({ ...t, place: "F1" }));
+  await render({ place: "F1" });
+  expect(shown()).toEqual(["C"]);
+  await click(rows()[0]);
+  expect(host.querySelector(".comp-task-messages__tags")!.textContent).toBe("Releases");
+  await render({ place: "archive" });
+  expect(host.querySelector(".comp-task-messages__empty-title")!.textContent).toBe("Nothing in the archive");
+  await render({ place: "inbox" });
+  await mouse(rows()[0], "contextmenu");
+  await mouse(menu().find((b) => b.textContent === "Move to")!, "mouseover");
+  await pick("New folder…");
+  await type("Folder name", " Banks ", document);
+  await click(button("Create", document)!);
+  expect([saveMessageFolder.mock.lastCall, moveMessages.mock.lastCall]).toEqual([[{ name: "Banks" }], [{ threadIds: ["B"], to: "F9" }]]);
+});
+
+it("the filter shows unread threads or one label", async () => {
+  edit(["A"], (t) => ({ ...t, labels: ["L1"] }));
+  await click(host.querySelector('[aria-label="Filter"]')!);
+  expect(menu().map((b) => b.textContent)).toEqual(["All", "Unread", "Billing"]);
+  await pick("Unread");
+  expect(shown()).toEqual(["C", "B"]);
+  await click(host.querySelector('[aria-label="Filter"]')!);
+  await pick("All");
+  await click(host.querySelector('[aria-label="Filter"]')!);
+  await pick("Billing");
+  expect(shown()).toEqual(["A"]);
+});
+
+it("an opened thread marked unread is closed and stays unread; a deleted one is closed", async () => {
+  await click(rows()[0]);
+  await click(host.querySelector('[aria-label="More"]')!);
+  await pick("Mark as unread");
+  expect([markMessages.mock.calls.at(-1), opened(), unread()]).toEqual([[{ threadIds: ["C"], read: false }], null, 2]);
+  // Marked unread in another window while it is open here: it stays so.
+  await click(rows()[0]);
+  markMessages.mockClear();
+  await markOn({ threadIds: ["A", "B", "C"], read: false });
+  await again();
+  expect([markMessages.mock.calls.length, opened(), unread()]).toEqual([0, "Thread C", 3]);
+  await mouse(rows()[0], "contextmenu");
+  await pick("Delete");
+  await answer("Delete");
+  expect([opened(), shown()]).toEqual([null, ["B", "A"]]);
+});
+
+it("several are selected with the keys or the box, and handled together", async () => {
+  await click(rows()[2]);
+  await mouse(rows()[0], "click", { metaKey: true });
+  expect([chosen(), opened()]).toEqual([["C", "A"], "Thread A"]);
+  await mouse(rows()[1], "click", { shiftKey: true });
+  expect(chosen()).toEqual(["C", "B"]);
+  await click(rows()[2]);
+  expect([chosen(), host.querySelector(".comp-task-messages__selection")]).toEqual([[], null]);
+  await click(rows()[0].querySelector(".comp-task-messages__pick")!);
+  await click(rows()[1].querySelector(".comp-task-messages__pick")!);
+  expect([chosen(), opened(), host.querySelector(".comp-task-selection-bar__count")!.textContent]).toEqual([["C", "B"], "Thread A", "2 selected"]);
+  await click(bar("Mark as read"));
+  expect([markMessages.mock.lastCall, unread(), chosen()]).toEqual([[{ threadIds: ["C", "B"], read: true }], 0, ["C", "B"]]);
+  await click(bar("Copy context"));
+  expect(createContext.mock.lastCall![0].refs.map((r) => r.id)).toEqual(["C", "B", "r1"]);
+  await click(bar("Move to"));
+  expect(menu().map((b) => b.textContent)).toEqual(["Releases", "New folder…"]);
+  await pick("Releases");
+  expect([moveMessages.mock.lastCall, shown(), host.querySelector(".comp-task-messages__selection")]).toEqual([[{ threadIds: ["C", "B"], to: "F1" }], ["A"], null]);
+});
+
+it("a refused delete brings the thread back and says so", async () => {
+  deleteMessages.mockRejectedValueOnce(new Error("no"));
+  await mouse(rows()[0], "contextmenu");
+  await pick("Delete");
+  await answer("Delete");
+  expect(shown()).toEqual(["C", "B", "A"]);
+  expect(host.querySelector('[role="alert"]')!.textContent).toBe("The messages could not be deleted.");
+});
+
+it("a thread that arrives shows without a reload and leaves the opened one alone", async () => {
+  await click(rows()[2]);
+  getMessageThread.mockClear();
+  board = [make("D"), ...board];
+  await again();
+  expect([shown(), opened(), getMessageThread.mock.calls.length]).toEqual([["D", "C", "B", "A"], "Thread A", 0]);
+});
+
+it("reads a page at a time as the person scrolls, and on a change only the first page unless it differs", async () => {
+  board = Array.from({ length: 100 }, (_, i) => make(`R${String(i).padStart(3, "0")}`));
+  // A list of 30 rows is 3000 px high in a column of 600.
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.querySelectorAll("button.comp-task-messages__row").length * 100; } });
+  try {
+    await again();
+    expect(rows().length).toBe(30);
+    expect(host.querySelector('[aria-label="Loading more"]')).not.toBeNull();
+    const list = host.querySelector(".comp-task-messages__list")!;
+    list.scrollTop = 2100;
+    await act(async () => { list.dispatchEvent(new Event("scroll")); });
+    await settle();
+    expect(rows().length).toBe(60);
+    listMessageThreads.mockClear();
+    // Agents write to the board all the time.
+    await again();
+    expect(listMessageThreads.mock.calls.map(([p]) => p.limit)).toEqual([30]);
+    expect(rows().length).toBe(60);
+    board = [make("NEW"), ...board];
+    await again();
+    expect([rows()[0].dataset.rpId, rows().length]).toEqual(["NEW", 60]);
+  } finally {
+    for (const name of ["clientHeight", "scrollHeight"]) delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+  }
+});
+
+it("searches once the typing rests, marks what was found, and Escape shows the list again", async () => {
+  listMessageThreads.mockClear();
+  await type("Search messages", "O");
+  await type("Search messages", "ok.example/A");
+  await act(async () => { await new Promise((done) => setTimeout(done, 230)); });
+  await settle();
+  expect(listMessageThreads.mock.calls.map(([p]) => p.query)).toEqual(["ok.example/A"]);
+  expect([shown(), rows()[0].querySelector("mark")!.textContent]).toEqual([["A"], "ok.example/A"]);
+  await type("Search messages", "nothing like it");
+  await act(async () => { await new Promise((done) => setTimeout(done, 230)); });
+  await settle();
+  expect(host.querySelector(".comp-task-messages__empty")!.textContent).toBe("Nothing found");
+  await act(async () => { field("Search messages").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await settle(); await settle();
+  expect([field("Search messages").value, rows().length]).toEqual(["", 3]);
+});
+
+it("the list column is resized by keys and by dragging, within its limits, and reset by a double click", async () => {
+  const inbox = () => host.querySelector<HTMLElement>(".comp-task-messages__inbox")!.style.width;
+  const divider = () => document.querySelector<HTMLElement>('[role="separator"][aria-label="List width"]')!;
+  const key = (name: string) => act(async () => { divider().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })); });
+  const move = (target: EventTarget, kind: string, clientX: number) => act(async () => { target.dispatchEvent(new MouseEvent(kind, { clientX, buttons: kind === "mouseup" ? 0 : 1, bubbles: true })); });
+  expect(inbox()).toBe("320px");
+  await key("ArrowRight");
+  expect(inbox()).toBe("328px");
+  await move(divider(), "mousedown", 328);
+  await move(window, "mousemove", 428);
+  expect(host.querySelector(".comp-task-messages--resizing")).not.toBeNull();
+  await move(window, "mouseup", 428);
+  expect(inbox()).toBe("428px");
+  await key("End");
+  expect(inbox()).toBe("680px");
+  await key("Home");
+  expect(inbox()).toBe("200px");
+  await act(async () => { divider().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  expect(inbox()).toBe("320px");
+});
+
+it("puts an HTML message into a frame without scripts of its own, as high as it says, and opens its links outside", async () => {
+  await click(rows()[1]);
+  const frame = host.querySelector("iframe")!;
+  expect([frame.getAttribute("sandbox"), frame.getAttribute("src"), frame.hasAttribute("srcdoc")]).toEqual(["allow-scripts", "/_rp-html-preview.html", false]);
+  expect(host.querySelector("#x")).toBeNull();
+  const post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  const say = (data: unknown, source: unknown = frame.contentWindow) => act(async () => { window.dispatchEvent(new MessageEvent("message", { data, source: source as Window })); });
+  await say({ type: "rp-html-preview:ready" });
+  const written = post.mock.calls[0][0] as { type: string; html: string };
+  expect(written.type).toBe("rp-html-preview:render");
+  expect(written.html).toContain('<p id="x">Hi</p>');
+  expect(written.html).not.toContain("window.ran");
+  const from = { source: "rp-task-message" };
+  await say({ ...from, type: "height", height: 640.4 });
+  expect(frame.style.height).toBe("641px");
+  await say({ ...from, type: "height", height: 1e9 });
+  expect(frame.style.height).toBe("20000px");
+  await say({ ...from, type: "height", height: 50 }, window);
+  await say({ ...from, type: "height", height: "50" });
+  expect(frame.style.height).toBe("20000px");
+  await say({ ...from, type: "link", href: "https://ok.example/" });
+  await say({ ...from, type: "link", href: "javascript:alert(1)" });
+  await say({ ...from, type: "link", href: "https://other.example/" }, window);
+  expect(openExternal.mock.calls).toEqual([["https://ok.example/"]]);
+  // The theme is passed on; the message has no colours of its own.
+  await act(async () => { document.documentElement.classList.add("dark"); await new Promise((done) => setTimeout(done, 0)); });
+  expect(post.mock.lastCall![0]).toMatchObject({ ...from, type: "theme", variables: { "color-scheme": "dark" } });
+  document.documentElement.classList.remove("dark");
+});
+
+it("a narrow pane shows the list or the thread, with a way back", async () => {
+  width = 400;
+  await act(async () => { resized(); });
+  if (button("Messages")) await click(button("Messages")!);
+  expect(host.querySelector(".comp-task-messages__reader")).toBeNull();
+  await click(rows()[0]);
+  expect([host.querySelector(".comp-task-messages__inbox"), opened()]).toEqual([null, "Thread C"]);
+  await click(button("Messages")!);
+  expect(rows().length).toBe(3);
+  await click(host.querySelector('[aria-label="New message"]')!);
+  expect(field("Subject")).not.toBeNull();
+  await click(button("Messages")!);
+  expect(rows().length).toBe(3);
+});
+
+it("a Viewer of a shared board reads and marks, and nothing else", async () => {
+  ctx = { ...makeCtx(), resource: { access: "read" } };
+  await render();
+  await click(rows()[0]);
+  expect([field("Reply"), host.querySelector('[aria-label="New message"]')]).toEqual([null, null]);
+  await mouse(rows()[1], "contextmenu");
+  expect(menu().map((b) => b.textContent)).toEqual(["Mark as read", "Copy context"]);
+});
+
+it("the read messages in the middle of a long thread are one line", () => {
+  const read = { own: false, readAt: 1 }, fresh = { own: false, readAt: null }, mine = { own: true, readAt: null };
+  expect([
+    folded([read, mine, read]), folded([read, mine, read, read]), folded([read, mine, read, mine, fresh]),
+    folded([read, mine, fresh, mine, fresh]), folded([read, mine, read, fresh, fresh, fresh]), folded([fresh, mine, read, read]),
+  ]).toEqual([0, 2, 3, 0, 2, 0]);
+});
+
+it("says to whom a message went, and how far it got", () => {
+  const names = new Map([["user:jay", "Jay"]]);
+  expect(toWhom({ to: [RYAN, { kind: "user", accountId: "jay", name: null }, AGENT, { kind: "everyone" }] }, "ryan", names)).toBe("to you, Jay, Release work, everyone");
+  expect(toWhom({ to: [{ kind: "user", accountId: "kim", name: null }] }, "ryan", names)).toBe("to someone else");
+  const at = (reach: "listening" | "contact" | "none" | null) => deliveryText({ to: AGENT, pickedUpAt: null, receipt: null, reach }, false);
+  expect([at("listening"), at("contact"), at("none"), at(null)]).toEqual(["Waiting", "Waiting · gets it at its next step", "Waiting · not connected", "Waiting · runs on another computer"]);
+  expect(deliveryText({ to: AGENT, pickedUpAt: Date.now(), receipt: "R-1" }, true)).toMatch(/^Release work: Picked up /);
+  expect(pasteText({ id: "M1", body: "Go on" }, "Import", "r1")).toContain('@rightplace/task.pickUpMessages {"resourceId":"r1","ids":["M1"]}');
+});
+
+it("the sidebar has the inbox with its unread number and the folders under it", () => {
+  const model = (nested: boolean) => {
+    const built = buildGroupSidebarModel({ items: [
+      { id: "messages", label: "Messages", count: 2, toggle: "open" }, { id: "messages:F1", label: "Releases", count: 1 }, { id: "messages:sent", label: "Sent", count: 0 }, { id: "messages:archive", label: "Archive", count: 0 },
+    ], selected: "messages:F1", canAdd: false, renamingId: null, error: null, countBadge: true, nested });
+    return built.body.find((block) => block.type === "list" && block.id === VIEWS_BLOCK) as unknown as { items: Record<string, unknown>[]; selected: string[] };
+  };
+  expect(model(true)).toMatchObject({ selected: ["messages:F1"], items: [
+    { icon: "Mail", count: 2, toggle: "open" }, { icon: "Folder", label: "Releases", indent: 1, trailing: "1" }, { icon: "Send", label: "Sent", indent: 1 }, { icon: "Archive", indent: 1 }] });
+  expect(model(false).items.map((row) => [row.label, row.indent, row.toggle])).toEqual([["Messages", undefined, undefined], ["↳ Releases", undefined, undefined], ["↳ Sent", undefined, undefined], ["↳ Archive", undefined, undefined]]);
+});

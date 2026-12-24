@@ -10,13 +10,13 @@ vi.mock("@rightplace/applet-sdk/v2", async (original) => ({
   getAppletUiState: async (_ctx: unknown, key: string, initial: unknown) => saved.get(key) ?? initial,
   setAppletUiState: async (_ctx: unknown, key: string, value: unknown) => { saved.set(key, value); },
 }));
-import { useLinkedDecision } from "../../page/decisions/decisionsApi";
+import { useLinkedItem } from "../../page/decisions/decisionsApi";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root;
 const open = vi.fn();
 function Page({ tabPath }: { tabPath: string }) {
-  useLinkedDecision({ tabPath }, "r1", true, open);
+  useLinkedItem({ tabPath }, "decision", "r1", true, open);
   return null;
 }
 const show = (tabPath: string) => act(async () => { root.render(<Page tabPath={tabPath} />); });

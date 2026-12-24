@@ -326,30 +326,30 @@ export function answerPrompt(d: Decision, ticket: string, resourceId: string | n
 /** Open, or answered and not picked up. */
 export const isPending = (d: Decision) => d.state === "open" || !!d.waitsForPickup;
 
-/** The decision a link names (`/resource/<id>?decision=<id>`, from a notification), or null. */
-export function linkedDecision(tabPath: string | null | undefined): string | null {
+/** What a link names (`/resource/<id>?decision=<id>` or `?message=<id>`, from a notification), or null. */
+export function linkedItem(tabPath: string | null | undefined, kind: "decision" | "message"): string | null {
   const at = tabPath?.indexOf("?") ?? -1;
-  return at < 0 ? null : new URLSearchParams(tabPath!.slice(at + 1)).get("decision") || null;
+  return at < 0 ? null : new URLSearchParams(tabPath!.slice(at + 1)).get(kind) || null;
 }
 
-/** Opens the linked decision once per link: the tab keeps its link, so a reload must not jump back.
- *  Core marks each click on a notification in the link, so the same decision opens again. */
-export function useLinkedDecision(ctx: unknown, resourceId: string | null | undefined, ready: boolean, open: (id: string) => void) {
+/** Opens the linked decision or message once per link: the tab keeps its link, so a reload must not jump back.
+ *  Core marks each click on a notification in the link, so the same one opens again. */
+export function useLinkedItem(ctx: unknown, kind: "decision" | "message", resourceId: string | null | undefined, ready: boolean, open: (id: string) => void) {
   const link = (ctx as { tabPath?: string }).tabPath ?? "";
-  const id = linkedDecision(link);
+  const id = linkedItem(link, kind);
   const latest = useRef(open);
   latest.current = open;
   useEffect(() => {
     if (!id || !ready) return;
     let current = true;
-    const key = `rp:decisionLink:${resourceId ?? ""}`;
+    const key = `rp:${kind}Link:${resourceId ?? ""}`;
     void getAppletUiState<string>(ctx as AppletCtx, key, "").catch(() => "").then((opened) => {
       if (!current || opened === link) return;
       void setAppletUiState(ctx as AppletCtx, key, link).catch(() => {});
       latest.current(id);
     });
     return () => { current = false; };
-  }, [ctx, resourceId, id, link, ready]);
+  }, [ctx, kind, resourceId, id, link, ready]);
 }
 
 /** Answers given on another device go to the agent waiting on this one: at once while the page is open;
@@ -361,7 +361,7 @@ export function useAnswerRelay(ctx: unknown, resourceId: string | null | undefin
       const ids = page.items.filter(answeredElsewhere).map((d) => d.id).filter((id) => !relayed.current.has(id));
       if (ids.length === 0) return;
       ids.forEach((id) => relayed.current.add(id));
-      await call(ctx, "relayDecisionAnswers", {});
+      await call(ctx, "relayToAgents", {});
     }).catch(() => {});
   }, [ctx]);
   useEffect(() => { relay(); }, [relay, resourceId]);

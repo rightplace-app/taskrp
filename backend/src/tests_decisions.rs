@@ -676,10 +676,10 @@ fn an_answer_from_another_device_is_told_once_on_the_askers_device() {
     on("pc-2", ryan());
     POSTED.with(|p| p.borrow_mut().clear());
     // Not the asker's device: nothing to pass on.
-    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
+    assert_eq!(call("relayToAgents", json!({})).unwrap()["sent"], 0);
     on("mac-1", ryan());
-    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 1);
-    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
+    assert_eq!(call("relayToAgents", json!({})).unwrap()["sent"], 1);
+    assert_eq!(call("relayToAgents", json!({})).unwrap()["sent"], 0);
     let posted = POSTED.with(|p| p.borrow().clone());
     assert_eq!(posted.len(), 1);
     assert!(posted[0]["text"].as_str().unwrap().contains("→ Redis."));
@@ -690,7 +690,7 @@ fn an_answer_from_another_device_is_told_once_on_the_askers_device() {
     ask(json!({"dedupeKey": "two"})).unwrap();
     on("mac-1", ryan());
     answer("D2", 1, json!({"optionIds": ["o1"]})).unwrap();
-    assert_eq!(call("relayDecisionAnswers", json!({})).unwrap()["sent"], 0);
+    assert_eq!(call("relayToAgents", json!({})).unwrap()["sent"], 0);
 }
 
 fn schedule() -> Caller {
@@ -714,7 +714,7 @@ fn ryan() -> Caller {
 /// One run of the schedule on `device`: `(sent, announced)`.
 fn tick(device: &str) -> (i64, i64) {
     on(device, schedule());
-    let out = call("relayDecisionAnswers", json!({"scheduleRef": "s", "scheduledAt": 1})).unwrap();
+    let out = call("relayToAgents", json!({"scheduleRef": "s", "scheduledAt": 1})).unwrap();
     (out["sent"].as_i64().unwrap(), out["announced"].as_i64().unwrap())
 }
 
@@ -1003,7 +1003,7 @@ fn the_boards_changes_are_refused_while_an_answer_waits() {
 /// Every method that changes the board checks, but these.
 #[test]
 fn every_change_of_the_manifest_is_checked() {
-    let free = ["create", "bootstrap", "answerDecision", "answerDecisions", "cancelDecision", "pickUpDecisions"];
+    let free = ["create", "bootstrap", "answerDecision", "answerDecisions", "cancelDecision", "pickUpDecisions", "pickUpMessages"];
     let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
     board();
     agent("c1");

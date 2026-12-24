@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextLine, contextText, groupContext, reportsContext, taskContext } from "../../page/compat/copyContext";
+import { contextLine, contextText, groupContext, messagesContext, taskContext } from "../../page/compat/copyContext";
 
 const board = { resourceId: "r1", projectId: "p1" };
 
@@ -22,12 +22,12 @@ describe("copy context", () => {
     expect(groupContext(board, { id: "g1", title: "HQ" }).kind).toBe("task.group");
   });
 
-  it("hands over one report or many, within what one context may hold", () => {
+  it("hands over one thread of messages or many, within what one context may hold", () => {
     const many = Array.from({ length: 300 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, title: `Report ${i}` }));
-    const one = reportsContext(board, many.slice(0, 1));
-    expect([one.kind, one.title, one.refs.map((r) => r.id)]).toEqual(["task.report", "Report 0", [many[0].id, "r1"]]);
-    const all = reportsContext(board, many);
-    expect(all.title).toBe("300 reports");
+    const one = messagesContext(board, many.slice(0, 1));
+    expect([one.kind, one.title, one.refs.map((r) => r.id)]).toEqual(["task.message", "Report 0", [many[0].id, "r1"]]);
+    const all = messagesContext(board, many);
+    expect(all.title).toBe("300 messages");
     // Core: at most 50 references and 16 KiB of text.
     expect([all.refs.length, all.refs.at(-1)!.id, all.refs[48].label]).toEqual([50, "r1", "Report 48"]);
     expect(all.text.length).toBeLessThan(16 * 1024);
