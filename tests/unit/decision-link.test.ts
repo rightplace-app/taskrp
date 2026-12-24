@@ -6,6 +6,14 @@ describe("a link to one decision", () => {
     expect(linkedItem("/resource/r1?decision=d1", "decision")).toBe("d1");
     expect(linkedItem("/resource/r1?x=1&decision=d2", "decision")).toBe("d2");
   });
+  it("is read from a Resource link too, each kind only its own", () => {
+    const path = "/resource/r1?item=task:9f31&rpOpened=2";
+    expect(linkedItem(path, "task")).toBe("9f31");
+    for (const kind of ["group", "pipeline", "decision", "message"] as const) expect(linkedItem(path, kind)).toBeNull();
+    expect(linkedItem("/resource/r1?item=decision:d1", "decision")).toBe("d1");
+    expect(linkedItem("/resource/r1?item=group:a%3Ab", "group")).toBe("a:b");
+    expect(linkedItem("/resource/r1?item=task:", "task")).toBeNull();
+  });
   it("is absent on a plain tab", () => {
     for (const path of [undefined, null, "board", "/resource/r1", "/resource/r1?decision="]) expect(linkedItem(path, "decision")).toBeNull();
   });

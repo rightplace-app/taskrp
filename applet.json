@@ -124,6 +124,7 @@
       "@rightplace/task.listLog",
       "@rightplace/task.listFeed",
       "@rightplace/task.resourceCount",
+      "@rightplace/task.linkCard",
       "@rightplace/task.relayToAgents",
     "@rightplace/task.answerDecision",
     "@rightplace/task.answerDecisions",
@@ -2125,6 +2126,32 @@
         "kind:getter",
         "safety:read-only",
         "resource-count"
+      ]
+    },
+    {
+      "name": "@rightplace/task.linkCard",
+      "category": "tasks",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "What a link to one item of the board shows on hover: title, status and a few facts. item is as the link has it: task:<id>, group:<id>, pipeline:<id>, decision:<id> or message:<id>. Null when it is gone.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "item": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "link-card"
       ]
     },
     {

@@ -18,6 +18,7 @@ mod folders;
 mod groups;
 mod status;
 mod waiting;
+mod link_card;
 use db::{mutate_task_aux, query, stmt};
 use folders::{add_group_folder, delete_group_folder, move_group_to_folder, update_group_folder};
 use groups::{add_group, delete_group, list_groups, move_task_to_group, update_group};
@@ -45,6 +46,7 @@ use pipelines::{
 use dates::list_scheduled;
 use status::group_status;
 use waiting::resource_count;
+use link_card::link_card;
 use relations::{add_relation, list_relations, remove_relation, set_outcome_options, set_relation_condition};
 
 use bound::{
@@ -200,6 +202,7 @@ rp_applet_guest::methods! {
     insights => insights,
     insightsHistory => insights_history,
     resourceCount => resource_count,
+    linkCard => link_card,
     setOutcomeOptions => checked_set_outcome_options,
     createPipeline => checked_create_pipeline,
     createSubPipeline => checked_create_sub_pipeline,
@@ -1404,6 +1407,8 @@ mod tests_relations;
 mod tests_dates;
 #[cfg(test)]
 mod tests_status;
+#[cfg(test)]
+mod tests_link_card;
 #[cfg(test)]
 mod tests_feed;
 #[cfg(test)]

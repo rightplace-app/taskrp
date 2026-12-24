@@ -88,6 +88,15 @@ fn label<'a>(table: &[(&str, &'a str)], id: &'a str) -> &'a str {
     table.iter().find(|(k, _)| *k == id).map_or(id, |(_, v)| v)
 }
 
+/// "In Progress" for `in-progress`.
+pub fn status_label(id: &str) -> &str {
+    label(&STATUS, id)
+}
+
+pub fn priority_label(id: &str) -> &str {
+    label(&PRIORITY, id)
+}
+
 /// What changed between two states of one task, as log lines `(action, message)`.
 /// `labels` are the board's `(id, name)`; `options` the task's outcome options.
 pub fn changes(old: &Value, new: &Value, labels: &[(String, String)], options: &[(String, String)]) -> Vec<(&'static str, String)> {

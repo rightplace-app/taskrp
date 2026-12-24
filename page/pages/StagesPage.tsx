@@ -2508,6 +2508,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     setPopupOpen(true);
   }, [selectTask, setFocusedTaskId]);
   openTaskRef.current = openTask;
+  // A link to one item of the board (`item=<kind>:<id>`). A ticket opens over whatever is shown, as from the search.
+  const linksReady = !!stage && pipelines.loaded;
+  useLinkedItem(ctx, "task", ctx.resourceId, linksReady, openTask);
+  useLinkedItem(ctx, "group", ctx.resourceId, linksReady, taskGroups.select);
+  useLinkedItem(ctx, "pipeline", ctx.resourceId, linksReady, pipelines.select);
   const openComments = useCallback((id: string) => {
     openTask(id);
     setDetailTab("comment");
