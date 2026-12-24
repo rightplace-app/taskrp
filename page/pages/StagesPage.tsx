@@ -2554,11 +2554,14 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const shownSeqRef = useRef(0);
   /** The board as last read, and the List view's changes not in it yet. */
   const readStageRef = useRef<Stage | null>(null);
+  /** When the last read of the board began; 0 when it failed. */
+  const readBeganRef = useRef(0);
   const [unsaved] = useState(() => new PendingChanges<Stage>());
   const readStage = useCallback(async (of: { projectId: string; stageId: string }) => {
     const seq = ++loadSeqRef.current;
     const landed = unsaved.readBegins();
-    const value = await loadStageUnified(of.projectId, of.stageId);
+    readBeganRef.current = Date.now();
+    const value = await loadStageUnified(of.projectId, of.stageId).catch((cause) => { readBeganRef.current = 0; throw cause; });
     if (seq < shownSeqRef.current) return;
     shownSeqRef.current = seq;
     landed();
@@ -2948,16 +2951,18 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   // The board changed, here or on another device: the tickets and what is drawn on them. One re-read at
   // a time; the views with data of their own (groups, pipelines, Feed, Decisions) re-read themselves.
+  const changedAt = useRef(0);
   const rereadBoard = useRef<() => Promise<void>>(async () => {});
   rereadBoard.current = async () => {
     setLogVersion((v) => v + 1);
     await Promise.all([
-      reload().then(() => setLoadError(null)).catch((cause) => setLoadError(String(cause))),
+      // An edit made here has read the board itself, after it was stored.
+      readBeganRef.current > changedAt.current ? undefined : reload().then(() => setLoadError(null)).catch((cause) => setLoadError(String(cause))),
       reloadLabels(), refreshCommentSummary(), refreshAttachmentCounts(),
     ]);
   };
   const [boardChanged] = useState(() => oneAtATime(() => rereadBoard.current()));
-  useBoardChanges(ctx, () => void boardChanged());
+  useBoardChanges(ctx, (at) => { changedAt.current = at; void boardChanged(); });
 
   // Labels edited in the Task settings (another frame) reach the board here.
   useEffect(() => {

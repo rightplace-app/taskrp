@@ -103,7 +103,7 @@ const view = () => (
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 10)); });
 const render = async (more: Partial<typeof props> = {}) => { props = { ...props, ...more }; await act(async () => { root.render(view()); }); await settle(); };
 const remount = async () => { await act(async () => { root.unmount(); }); root = createRoot(host); await render(); };
-const again = async () => { await act(async () => { await new Promise((done) => setTimeout(done, 260)); changed(); }); await settle(); };
+const again = async () => { await act(async () => { await new Promise((done) => setTimeout(done, 130)); changed(); await new Promise((done) => setTimeout(done, 270)); }); await settle(); };
 
 const rows = () => [...host.querySelectorAll<HTMLButtonElement>("button.comp-task-messages__row")];
 const shown = () => rows().map((r) => r.dataset.rpId);

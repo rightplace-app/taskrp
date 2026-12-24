@@ -4,7 +4,8 @@
 //   - the board's own saves (`@rightplace/task.updated`, sent by every commit of the backend);
 //   - writes of other callers (`ctx.sdk.dataChanges`: `rprp execute`, MCP, another window);
 //   - another device's changes, once sync has written them here (`ctx.sdk.resourceSync.onChanged`).
-// They share one subscription per page, and a burst of them is one re-read at once and one after it.
+// They share one subscription per page. One write says it twice, when it is saved and when its call ends, so the first word
+// waits a moment for the second and both are one re-read (2026-12-24: a large board is about 1 MB to read).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { oneAtATime } from "./pendingChanges";
 
@@ -20,25 +21,29 @@ interface HostCtx {
 
 /** Changes closer together than this are one re-read. */
 const GAP_MS = 250;
+/** How long a change waits for the other word of the same write. */
+const SETTLE_MS = 120;
 
-interface Hub { listeners: Set<() => void>; close: Off }
+type Listener = (changedAt: number) => void;
+interface Hub { listeners: Set<Listener>; close: Off }
 const hubs = new WeakMap<object, Hub>();
 
 function open(ctx: HostCtx): Hub {
-  const listeners = new Set<() => void>();
+  const listeners = new Set<Listener>();
+  let changedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = -Infinity;
   let closed = false;
   const tell = () => {
     timer = undefined;
     last = Date.now();
-    for (const listener of [...listeners]) listener();
+    for (const listener of [...listeners]) listener(changedAt);
   };
-  // The first change is shown at once; the ones right after it wait and are shown together.
+  // The first change is shown almost at once; the ones right after it wait and are shown together.
   const changed = () => {
-    if (closed || timer !== undefined) return;
-    const wait = last + GAP_MS - Date.now();
-    if (wait <= 0) tell(); else timer = setTimeout(tell, wait);
+    if (closed) return;
+    changedAt = Date.now();
+    timer ??= setTimeout(tell, Math.max(SETTLE_MS, last + GAP_MS - changedAt));
   };
   const offs: Off[] = [];
   const keep = (subscribed: Promise<Off> | undefined) => {
@@ -55,12 +60,12 @@ function open(ctx: HostCtx): Hub {
   return { listeners, close: () => { closed = true; clearTimeout(timer); for (const stop of offs) stop(); } };
 }
 
-/** Calls `listener` after every change to the mounted board. */
-export function onBoardChange(ctx: object, listener: () => void): Off {
+/** Calls `listener` after every change to the mounted board, with the time of the last one: what was read after it has it. */
+export function onBoardChange(ctx: object, listener: Listener): Off {
   let hub = hubs.get(ctx);
   if (!hub) hubs.set(ctx, hub = open(ctx as HostCtx));
   const mine = hub;
-  const own = () => listener();
+  const own: Listener = (at) => listener(at);
   mine.listeners.add(own);
   return () => {
     mine.listeners.delete(own);
@@ -71,10 +76,10 @@ export function onBoardChange(ctx: object, listener: () => void): Off {
 }
 
 /** Re-reads with `refresh` after every change to the mounted board, from this device or another. */
-export function useBoardChanges(ctx: unknown, refresh: () => void): void {
+export function useBoardChanges(ctx: unknown, refresh: Listener): void {
   const latest = useRef(refresh);
   latest.current = refresh;
-  useEffect(() => ctx && typeof ctx === "object" ? onBoardChange(ctx, () => latest.current()) : undefined, [ctx]);
+  useEffect(() => ctx && typeof ctx === "object" ? onBoardChange(ctx, (at) => latest.current(at)) : undefined, [ctx]);
 }
 
 /** What `read` says about the mounted board: `first` until it was read, then read again after every change. One read at a
@@ -99,6 +104,6 @@ export function useBoardValue<T>(ctx: unknown, resourceId: string | null | undef
     void reload();
     return () => { live.current = null; };
   }, [reload]);
-  useBoardChanges(ctx, reload);
+  useBoardChanges(ctx, () => void reload());
   return [value, reload];
 }

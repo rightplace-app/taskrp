@@ -79,7 +79,7 @@ it("groups without a change stay folded; a group row opens the group", async () 
 
 it("another writer's change shows without a reload", async () => {
   data = board(3);
-  await act(async () => { changed(); await new Promise((done) => setTimeout(done, 20)); });
+  await act(async () => { changed(); await new Promise((done) => setTimeout(done, 150)); });
   expect(host.querySelector(".comp-task-insights__value")!.textContent).toBe("3");
   expect(read.mock.calls[0][0]).toMatchObject({ limit: 200, reports: true });
   // Agents that keep writing: the changes right after it are one read, not one each.
