@@ -1,0 +1,274 @@
+# Messages: working with agents and people by mail
+
+Status, 2026-12-23: **design only, nothing built.** Ordered by the owner the same day: Reports becomes Messages. A person answers
+a message, the agent picks the answer up as it picks up a decision, and the two go back and forth in a thread, as in email,
+instead of in chat windows. A person can write first, and another person can answer. Rules that put an agent's messages into a
+folder by themselves come later (owner).
+
+Mockup: [`mockups/messages-mockup.html`](mockups/messages-mockup.html). Replaces [reports-design](reports-design.md) when built;
+that file stays true until then. Its parts on showing HTML, limits and the look of the inbox go on unchanged.
+
+Screens and methods here are proposed unless the text says "today". The code was read at `45c2378`.
+
+## 1. What the person gets
+
+| | Today (Reports) | Messages |
+|---|---|---|
+| Who writes | agents | agents and people |
+| Answer | none | Reply; it reaches the agent in the same thread |
+| Start something | in the agent's chat | New message, to an agent that works on this board, or to people |
+| Order | one list | Inbox, folders, labels, Sent, Archive, search |
+| Read marks | per computer | the same on all computers of the person |
+
+**A day with it.** An agent finishes a piece of work, sends a message and ends its turn. The person reads it in the inbox and
+writes "do the fourth bank too, but leave the archive alone". The agent wakes, picks the message up, works, and answers in the same
+thread. The person never opens its chat.
+
+### What it cannot do
+- **A closed conversation is not woken.** A message reaches an agent whose program is open and connected. If it is closed, the
+  message waits and the page says so; opening that conversation again delivers it. Starting an agent that is not running is the
+  separate design [agents called from outside](../../../rightplace-project/docs/proposals/2026-12-23-agents-called-from-outside-design.md);
+  when that is built, a saved agent becomes one more entry in To (section 9).
+- **How fast** depends on the program, as for decisions today:
+
+| Agent | Gets the message |
+|---|---|
+| Claude Code, waiting after its turn | within seconds: RightPlace's hook wakes it |
+| Claude Code in the middle of a turn | at its next `rprp` call, else when the turn ends |
+| Codex and others | at their next `rprp` call, or at once while `rprp agent wait` runs |
+| An agent on another computer of the person | the same, up to 10 seconds later |
+
+- **A message is not private.** The board is shared as a whole, so everyone on it can read every message, whoever it is addressed
+  to. To says whom it concerns. On a shared board the composer says so: "Everyone on this board can read this."
+
+## 2. Words
+
+| Word | Meaning |
+|---|---|
+| Message | One text by one writer. Written once, never changed |
+| Thread | A message and its answers. Its title is the first message's; its id is the first message's id |
+| To | Whom a message concerns: people, agents, or everyone on the board |
+| Agent | One conversation of an agent program, under the title it has there, as in Decisions |
+| Report | A message with a formal text. The word stays in the skill, not in the screen |
+
+## 3. Screen
+
+### Sidebar
+`Messages` (icon `Mail`) takes the place of `Reports`, directly under Feed, with the number of unread messages in the inbox. The row
+itself is the inbox. Its chevron opens the rows under it: the folders by name, each with its unread number, then `Sent` and
+`Archive`. They are indented rows of `VIEWS_BLOCK` (`indent`, `toggle`, as the pipelines use). A host without those features
+gets them as plain rows that start with "↳".
+
+Menu of `Messages`: New message, New folder. Menu of a folder: Rename, Delete (its threads go back to the inbox). A folder's name is
+typed in a small modal: the sidebar offers inline input only in a tree block. No folder inside a folder.
+
+The board's row in the project's list keeps counting open decisions only.
+
+### List
+The column of today, one row per thread: who wrote last, time, title, two lines of the last message, the number of messages when
+there is more than one, label dots, the unread dot. When the person's own last message still waits for an agent, the row says
+`Waiting`; once picked up `Picked up`. Toolbar: search, a filter (Unread, one label), New message.
+
+Search goes through all threads of the person, archived and filed ones too. Every word must be in one message of the thread.
+
+Row menu and selection bar, as today and for several threads at once: Reply, Mark as read or unread, Move to (Inbox, the folders, New
+folder), Labels, Archive, Copy context, Delete. Threads cannot be dragged onto a sidebar folder: the sidebar is the app's, and
+a page's drag ends at its own edge.
+
+### Thread
+- Title, labels and folder, and a `⋯` with the row's menu beside the title. **No bar above it** (owner, 2026-12-23): the head
+  scrolls with the text.
+- Messages from old to new. With more than three, the read ones between the first and the last are one line, "5 earlier messages".
+  The page opens at the first unread message.
+- Each message: icon, writer, "to …", time, text. HTML is shown as today, in its frame. The frame's own script now also reports its
+  height, so that the thread scrolls as one (section 8).
+- Under a message to an agent, one line: `Waiting · Invoice import gets it at its next step`, `Waiting · not connected` with
+  **Copy message**, or `Picked up 14:06`. The receipt number is the tooltip. The words are those of the decision card (`reach`).
+- Showing a thread marks its messages read. One that arrives while the thread is open is marked read when it comes into view.
+
+### Reply and New message
+- Reply stands under the last message: To as chips, a text field that grows, Send (also ⌘/Ctrl+Enter). Markdown.
+- **Who gets a reply.** People in the thread always do. An agent gets it only when it stands in To, because a woken turn costs the
+  person's plan. To is filled with the agent whose message is answered; another one can be added, so a thread can be handed over.
+- New message: To, Subject, text. To offers Agents (with how they can be reached), People, Everyone on this board.
+- What is typed is kept per thread on this computer until it is sent.
+- For a Viewer of a shared board: no Reply, New message, folders, labels, archive or delete.
+
+### Notification
+Each thread with an unread message to the person is one entry in RightPlace's notification list: the writer and title, then the first
+line. A click opens the thread (`?message=<threadId>`); reading it on any computer ends the entry. This replaces the activity toast
+of today.
+
+## 4. Who may write to whom
+
+| From | To | |
+|---|---|---|
+| Agent | its own person (when it names nobody), everyone, or in a thread the people in it | arrives |
+| Agent | an agent | refused (`message_agent_to_agent`): two agents that wake each other never stop |
+| Person | an agent of their own account | arrives |
+| Person | another person's agent | **waits for that person** (below; decision D-2) |
+| Person | people | arrives |
+
+**Another person's text and my agent.** An agent works with my files and my plan. On a shared board, somebody else's message to it
+would be an order to my computer. So it waits, and I see it in the thread with **Pass to Invoice import** and **Ignore**. Passed on, it
+arrives with the writer's name and "passed on by Ryan". Boards are not shared between people yet, so today nobody meets this; it is
+settled now because it is stored with the message.
+
+Who somebody is comes from Core (`caller()`), never from a parameter. A call by an agent that drives the page counts as the agent's
+(`decisions::is_person`). In a local profile without an account the person is `local`.
+
+## 5. The agent's side
+
+### Methods
+| Method | Kind | Params → result |
+|---|---|---|
+| `sendMessage` | `stage:write` | `{title, body, format?, to?, writer?, dedupeKey?}` for a new thread, `{replyTo, body, …}` for an answer → `{id, threadId, sentAt, duplicate, next}` |
+| `pickUpMessages` | `stage:write` | `{ids?}` → `{receipt, text, items, more}`; agents only |
+| `listMessageThreads` | `stage:read` | `{view?, folderId?, label?, unread?, mine?, query?, before?, limit?}` → `{items, next, counts}` |
+| `getMessageThread` | `stage:read` | `{id, before?}` → `{thread, messages, next}`; `id` of the thread or any of its messages |
+| `moveMessages` | `stage:write` | `{threadIds, to: "inbox" \| "archive" \| <folderId>}` |
+| `labelMessages` | `stage:write` | `{threadIds, add?, remove?}` |
+| `listMessageContacts` | `stage:read` | → `{people, agents}`; an agent has `reach` |
+| `markMessages`, `deleteMessages`, `saveMessageFolder`, `deleteMessageFolder`, `releaseMessage` | `stage:write`, delete ones `stage:delete` | page only, not tools |
+
+- `sendReport`, `listReports`, `getReport`, `markReports` and `deleteReports` go away with no second name (rule 27). Skills ship in the
+  same package, so an agent that reads the skill finds the new names.
+- `view`: `inbox` (default), `sent`, `archive`, `all`. An agent may use the list, move and label for its person ("tidy my inbox"). The
+  view is always that of the calling account.
+- `to`: `"everyone"` or a list of `{kind: "user", accountId}` / `{kind: "agent", connectionId}`.
+- `replyTo` with a `title` is refused (`message_reply_has_title`): a new subject is a new thread.
+- `next` tells the agent what decisions tell it today: end the turn if a wait listens, else `rprp agent wait` in the background.
+- `dedupeKey`, the limits and the refusals of Reports stay, as `message_*`.
+
+### Pickup
+The same as decisions (`decisions.rs`), so an agent learns one way of working:
+
+1. **Saved first.** The message and one *delivery* per agent in To are one write.
+2. **Told.** Core gets a short text for the agent's connection (`agentConnections.post`, at most 1,900 of its 2,000 characters): who, the title,
+   the beginning of the text, the pick-up call and the reply call. If Core does not take it, or the agent runs on another
+   computer, the 10-second run there tells it. `told` is marked after Core took it: a crash in between tells twice, never not at all.
+3. **Refused until picked up.** While a delivery waits, a change to the board by that agent is refused with the text of the message
+   (`messages_waiting`). It is the check that answered decisions have. When both wait, one refusal names both calls.
+4. **Picked up.** `pickUpMessages` returns the whole messages, marks the deliveries with a receipt number and takes the text back from
+   Core if it still waits there. At most 512 KiB a call; the rest keeps waiting and `more` says how many.
+5. **Answered** with `sendMessage {replyTo}`.
+
+`ids` picks up messages addressed to an earlier conversation: the person pasted what Copy message gave, which names them.
+A delivery is the caller's when the connection is equal, else when product and conversation are; never by name.
+
+### Skill
+`skills/send-report.md` becomes `skills/work-by-message.md`:
+- when to write a message, a comment, a decision; what a report says (kept as it is);
+- one thread for one piece of work; answer in the thread, not in the chat, when the work came by message;
+- after sending, end the turn; picking up is the receipt, so no message that only says "understood";
+- a question with a choice stays a decision (`askDecision`): it has its own card and changes the ticket.
+
+## 6. Storage (new stored formats: the owner's decision, D-1)
+
+Board database, synced, migration `013`. Additive: an older Task ignores the tables. Merge policy as for all others (`natural-key`,
+`field-lww-preserve-loser`).
+
+```sql
+CREATE TABLE messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, sent_at INTEGER NOT NULL, author TEXT NOT NULL,
+  record TEXT NOT NULL, body TEXT NOT NULL);
+CREATE INDEX message_thread ON messages(thread_id, sent_at, author, id);
+CREATE TABLE message_deliveries (reader TEXT NOT NULL, message_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(reader, message_id));
+CREATE TABLE message_links (thread_id TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY(thread_id, kind, ref));
+CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(account, kind, id));
+```
+
+| Table | Holds | Changes |
+|---|---|---|
+| `messages` | `author` is `user:<accountId>` or `agent:<connectionId>`. `record`: `{id, threadId, replyTo, title, format, preview, sender, writer, to, sentAt, dedupeKey}`; `title` in the first message only | never |
+| `message_deliveries` | One row per agent in To. `reader` is its connection. `record`: `{to, held, releasedBy, ignoredAt, pickedUpAt, pickedUpBy, receipt}` | held, passed on, picked up |
+| `message_links` | Labels of a thread: `kind` `label`, `ref` the label's id. **The board's own labels**, so tickets and messages share one set. `kind` leaves room for a linked ticket | labels |
+| `message_mine` | What belongs to one person: `read` (id of a message), `place` (id of a thread: `{folderId, archivedAt}`), `folder` (`{name}`). Rules come here later | reading, filing |
+
+- **Folders and read marks are the person's, labels are everybody's.** They are in the synced board, under the person's account, so
+  that they follow the person to every computer. The page and the methods show only one's own.
+- **The price:** on a shared board the other people's copies hold them too, though nothing shows them. RightPlace has no synced
+  database per person inside a shared Resource. If it gets one, `message_mine` moves there whole.
+- **Unread** is a row per message that was read, not a time: two computers' clocks differ, and a message that arrives late would
+  count as read by a time.
+- **Archive** ends when a newer message arrives: `archivedAt` is older than the thread's last message. A thread in a folder stays there
+  and counts as unread there.
+- **Inbox** of a person: threads they are part of (wrote in, or stand in the To of a message, or that went to everyone) that somebody
+  else wrote in, without a folder and not archived.
+- A Viewer cannot write to the board. Their read marks go to the device database (`report_reads`, which exists), and `readAt` is
+  taken from either.
+- **Deleting** a thread deletes it for everyone, as a report today, with its deliveries and links and the caller's own marks. A text that
+  still waits in Core is taken back.
+
+**Reports become messages.** At the first opening, `reports` is copied into `messages` (same id, own thread, to everyone), `report_reads` into
+`message_mine`, then the copied reports are removed, all under the board's lock as `carry_read_marks` does. Two computers doing it
+at once write equal rows. A stop in between repeats harmlessly. A computer that still runs an older Task shows an empty Reports page
+until it is updated; nothing is lost. The table stays declared: an older Task may still send into it, and the next opening here
+carries that over too.
+
+**Measured** (SQLite on this Mac, 40,000 messages in 8,128 threads, about a year at 100 a day): one page of the inbox 48 ms, the unread number
+37 ms, "does something wait for this agent" under 0.1 ms by connection and 18 ms with the conversation fallback. Without the `author`
+column and the delivery table the last two took 290 ms and 200 ms; that is why both exist.
+
+## 7. When something fails
+
+| Case | What happens |
+|---|---|
+| RightPlace quits after the message was saved, before the agent was told | The next 10-second run tells it |
+| The same send is repeated | Same `dedupeKey` and text: the first one, `duplicate: true`. The page makes a key per draft |
+| The agent's conversation restarted | Its connection stays the same (Core's `continue`), else the conversation matches |
+| The agent never comes back | The message stays `Waiting`; Copy message, or a reply with another agent in To |
+| Two of the person's computers file one thread differently | The later one counts |
+| The folder was deleted on another computer | A `place` with an unknown folder counts as the inbox |
+| A thread was deleted while its agent held the text | `pickUpMessages` answers "No new messages." |
+| A message arrives before the first one of its thread (sync order) | The thread shows with the oldest message it has; the title follows |
+| Core without `agentConnections` or `notifications` | Messages work; the agent finds them by the refusal or by asking, nothing is announced |
+
+## 8. Work, in order
+
+Task Applet only. No change to Core or Core UI.
+
+| Part | Files | Contents |
+|---|---|---|
+| M1 Store and threads | new `backend/src/messages.rs` (from `reports.rs`), `report_text.rs` → `message_text.rs`, `db.rs` (013, carry), `lib.rs` (registration, `delete_stage`, `change_label`: a deleted label's links go too), `applet.json` (methods, sync tables and policies) | Everything in 5 and 6 except pickup |
+| M2 Pickup | new `backend/src/pickup.rs`: the telling, refusal, receipt and relay code of `decisions.rs`, moved and used by both; `actor.rs` (`with_agent` also keeps `connectionId`, `conversation` and the caller's name) | `relayDecisionAnswers` becomes `relayToAgents` (cron and page) |
+| M3 Page | `page/reports/` → `page/messages/`: list, thread, `MessageComposer`, `ContactPicker`; `reportHtml.ts` sends `{type: "height"}` from its own script (`ResizeObserver`), the page takes it only from that frame and limits it to 20,000 px | |
+| M4 Sidebar | `task-host-sidebar.ts`, `useTaskGroups.tsx`, `TaskGroupRail.tsx`, `StagesPage.tsx`, `copyContext.ts` | Rows, menus, folder modal |
+| M5 Notification | `notices.rs` | `message:<threadId>`, kind `read`, `at` = newest unread message to the person; only messages under 7 days old. Decisions take Core's 100 places first |
+| M6 Skill and guidance | `skills/work-by-message.md`, the pointer in `run-task-pipeline.md`, `agent_instruction` | |
+
+`listMessageContacts` takes agents from what they left on the board in the last 30 days (messages, decisions, ticket log) and asks Core for the
+reach of those of this computer. An agent that never changed anything here is not offered; Core would refuse a text to it as well unless it
+works on this board. People come from the same records. RightPlace has no list of the people a Resource is shared with that an
+Applet can read; until then somebody who never wrote here is reached through Everyone.
+
+**Backend tests** (`tests_messages.rs`, real SQLite as today): reply joins the thread; people in the thread and only the agents in To get
+it; an agent cannot address an agent; another account's text to my agent is held, passed on, ignored; a waiting delivery refuses each
+`checked!` method with its text and lets go after pickup; both kinds waiting give one refusal; pickup by connection, by conversation,
+by `ids`, never by name; a second pickup is empty; the 512 KiB rest keeps waiting; read, folder and archive are per account; a newer
+message brings an archived thread back, not a filed one; a Viewer's marks go to the device; carrying reports over twice changes nothing;
+deleting a label and a board leaves no rows. **Page tests:** collapsing, composer (draft, key, failed send keeps the text), To defaults.
+
+**Seen in the app before it counts as done:** an agent sends, the person replies, an idle Claude Code answers in the thread with nobody
+touching its chat; the same with the agent busy; a reply given on a second computer; a new message to an agent; a closed conversation
+that is opened later; folder, label, archive and read marks on two computers; the old reports are there.
+
+## 9. Later
+- Rules: "messages of this agent go to this folder" (owner: later).
+- To a saved agent that is not running (after "agents called from outside").
+- Pictures and files in a message. Between two people they need file sharing in RightPlace first.
+- A ticket made from a message, and a ticket linked to a thread (`message_links` has room).
+- Private messages between people: that is the Chat Applet's.
+
+## 10. Readiness
+
+| Part | Ready to build | Missing |
+|---|---|---|
+| M1, M4 | after D-1 | D-1 (storage) |
+| M2 | after D-1, D-2 | D-2 decides the default of `held`; the code is the same |
+| M3, M5, M6 | yes, after M1 | none |
+| Two people on one board | the data, yes; not testable | project sharing has not run in the app yet |
+
+## 11. Decisions
+- **D-1 Storage:** the four tables of section 6, read marks and folders synced with the board. *Open.*
+- **D-2 Another person's text to my agent:** waits until I pass it on (recommended), or arrives at once. *Open.*
+- Decided here: labels are the board's own; folders have one level; agents do not write to agents; delete is for everyone.

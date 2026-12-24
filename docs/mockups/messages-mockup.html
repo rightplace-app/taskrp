@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task Messages — mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Mockup of the Task Applet's Messages view (docs/messages-design.md). Static data, no backend. The list
+     and the reader keep the look of today's Reports page (page/reports/reports.css). */
+  :root {
+    --background: #fbfaf6; --side: #f4f2eb; --foreground: #26241f; --muted: rgba(38,36,31,.72); --line: rgba(38,36,31,.13);
+    --primary: #2f6fdb; --hover: rgba(38,36,31,.045); --on: rgba(38,36,31,.09); --field: #fff; --wait: #a15c00; --ok: #2c7a4b;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--foreground);
+  }
+  :root.dark { --background:#1c1c1f; --side:#19191b; --foreground:#ececef; --muted:rgba(236,236,239,.72); --line:rgba(255,255,255,.12);
+    --primary:#6b9bf4; --hover:rgba(255,255,255,.05); --on:rgba(255,255,255,.1); --field:#242428; --wait:#e0a458; --ok:#6cc192; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--background); }
+  button, textarea, input { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  .app { display: grid; grid-template-columns: 224px 340px minmax(0, 1fr); height: 100vh; }
+  .muted { color: var(--muted); }
+
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 8px; overflow: auto; }
+  .side button { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; }
+  .side button:hover { background: var(--hover); }
+  .side button.on { background: var(--on); font-weight: 600; }
+  .side .in { padding-left: 32px; }
+  .side svg, .icon svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .side .n { margin-left: auto; font-weight: 400; color: var(--muted); }
+  .side .n.hot { background: var(--primary); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 12px; line-height: 18px; }
+  .side hr { border: 0; border-top: 1px solid var(--line); margin: 8px; }
+  .side .sec { padding: 4px 8px; color: var(--muted); font-weight: 600; }
+  .chev { transform: rotate(90deg); }
+
+  .list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .bar { display: flex; align-items: center; gap: 4px; height: 32px; flex: none; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); }
+  .bar input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; }
+  .icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; }
+  .icon:hover { background: var(--hover); }
+  .rows { overflow: auto; padding: 6px; }
+  .row { position: relative; display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 1px 10px; width: 100%; padding: 9px 10px 10px 16px; border-radius: 8px; margin-bottom: 2px; }
+  .row:hover { background: var(--hover); }
+  .row.on { background: var(--on); }
+  .row .av { grid-row: 1 / span 3; }
+  .row .t, .row .p { grid-column: 2 / -1; }
+  .row .f, .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .row.new .t { font-weight: 600; }
+  .row.new::before { content: ""; position: absolute; left: 5px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 600; background: var(--on); font-size: 12px; }
+  .av svg { width: 18px; height: 18px; }
+  .av.prog { background: none; }
+  .state { color: var(--wait); } .state.ok { color: var(--ok); }
+
+  .read { overflow: auto; min-width: 0; }
+  .col { max-width: 760px; padding: 20px 24px 32px; }
+  .head { display: flex; align-items: flex-start; gap: 12px; }
+  .head h1 { margin: 0; font-size: 1.5em; line-height: 1.3; font-weight: 600; flex: 1; }
+  .chips { display: flex; gap: 12px; margin: 6px 0 14px; color: var(--muted); }
+  .msg { display: grid; grid-template-columns: 22px minmax(0,1fr); gap: 0 12px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .msg .who { display: flex; gap: 8px; align-items: baseline; }
+  .msg .who b { font-weight: 600; }
+  .msg .who .at { margin-left: auto; color: var(--muted); }
+  .msg .body { line-height: 1.6; }
+  .msg .body p { margin: .5em 0; } .msg .body ul { margin: .4em 0; padding-left: 1.2em; }
+  .msg .body h2 { font-size: 1.05em; margin: 1em 0 .2em; }
+  .msg .foot { margin-top: 6px; }
+  .more { width: 100%; padding: 8px 0 8px 34px; border-top: 1px solid var(--line); color: var(--muted); }
+  .link { color: var(--primary); }
+
+  .write { margin-top: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+  .write .to { display: flex; align-items: center; gap: 6px; padding: 8px 12px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 4px; border-radius: 20px; background: var(--on); }
+  .chip svg { width: 14px; height: 14px; }
+  .write input, .write textarea { display: block; width: 100%; border: 0; outline: 0; background: none; padding: 8px 12px; resize: none; }
+  .write .subject { border-bottom: 1px solid var(--line); font-weight: 600; }
+  .write .end { display: flex; align-items: center; gap: 10px; padding: 0 8px 8px 12px; }
+  .send { margin-left: auto; padding: 4px 14px; border-radius: 6px; background: var(--primary); color: #fff; }
+  .pick { margin: 4px 12px 0; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--background); }
+  .pick div { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; }
+  .pick div:hover { background: var(--hover); } .pick .muted { margin-left: auto; } .pick .sec { color: var(--muted); font-weight: 600; }
+  .theme { position: fixed; right: 12px; bottom: 10px; padding: 3px 10px; border-radius: 6px; background: var(--on); }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" id="side"></nav>
+  <section class="list">
+    <div class="bar"><input placeholder="Search messages" aria-label="Search messages">
+      <button class="icon" title="Filter"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></button>
+      <button class="icon" title="New message" id="new"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button></div>
+    <div class="rows" id="rows"></div>
+  </section>
+  <main class="read" id="read"></main>
+</div>
+<button class="theme" id="theme">Light / dark</button>
+<script>
+const CLAUDE = '<svg viewBox="0 0 24 24"><path fill="#D97757" fill-rule="evenodd" clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z"/></svg>';
+const I = { q: "M12 21a9 9 0 10-8-5l-1 5 5-1a9 9 0 004 1zM9.5 9.5a2.5 2.5 0 113.5 2.3c-.7.3-1 .8-1 1.7M12 16.5v.1", feed: "M3 12h4l3-8 4 16 3-8h4", mail: "M3 6h18v12H3zM3 7l9 6 9-6", folder: "M3 6h6l2 2h10v11H3z", sent: "M21 3L10 14M21 3l-7 18-4-7-7-4z", arch: "M3 5h18v4H3zM5 9v10h14V9M10 13h4", chart: "M5 20V10M12 20V4M19 20v-7", all: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5", chev: "M9 6l6 6-6 6" };
+const ico = (k, c = "") => `<svg class="${c}" viewBox="0 0 24 24"><path d="${I[k]}"/></svg>`;
+const agent = (name) => ({ name, av: `<span class="av prog">${CLAUDE}</span>`, agent: true });
+const ME = { name: "You", av: '<span class="av">R</span>' }, JAY = { name: "Jay", av: '<span class="av">J</span>' };
+const BANK = agent("Invoice import"), SYNC = agent("Sync tests"), SITE = agent("Website copy");
+const T = [
+  { id: 1, place: "inbox", title: "Invoice import: works, one bank left", at: "14:21", label: ["#8b5cf6", "Billing"], fresh: true, m: [
+    { by: BANK, to: "you", at: "13:40", html: "<p>The import works for four of five banks. The fifth sends a format we do not read yet.</p><h2>Checked</h2><ul><li>In the app with last month's 212 invoices: all sums match.</li><li>Not checked: a file over 50 MB.</li></ul><h2>For you</h2><p>Send one statement of North Bank.</p>" },
+    { by: ME, to: "Invoice import", at: "14:02", html: "<p>The statement is in Downloads, north-2026-11.csv. Do the fifth bank too, but leave the archive alone.</p>", foot: '<span class="state ok">Picked up 14:02</span>' },
+    { by: BANK, to: "you", at: "14:21", html: "<p>Done, all five banks work. The archive is untouched.</p><p>North Bank writes amounts with a comma, so 1.234,50 is now read as 1234.50. One line of the statement has no date: I left it out and listed it on the import page.</p>" } ] },
+  { id: 2, place: "inbox", title: "Try the sync on the second computer", at: "13:55", m: [
+    { by: ME, to: "Sync tests", at: "13:55", html: "<p>Before you go on: run the same test on the office computer and tell me how long the first sync takes.</p>", foot: '<span class="state">Waiting</span> <span class="muted">· Sync tests gets it at its next step</span>' } ], state: "Waiting" },
+  { id: 3, place: "inbox", title: "Prices on the website", at: "11:30", label: ["#f59e0b", "Website"], m: [
+    { by: SITE, to: "you, Jay", at: "10:58", html: "<p>The pricing page has the new prices. Two questions are open as decisions on the ticket.</p>" },
+    { by: JAY, to: "you, Website copy", at: "11:30", html: "<p>Looks right to me. The yearly price should stand first.</p>", foot: '<span class="muted">Not sent to Website copy.</span> <button class="link">Pass to Website copy</button> <span class="muted">·</span> <button class="link">Ignore</button>' } ] },
+  { id: 4, place: "Releases", title: "Version 0.53.0 is out", at: "Mon", m: [ { by: agent("Release"), to: "you", at: "Mon 17:20", html: "<p>Installed and read back. Nothing for you to do.</p>" } ] },
+];
+let open = 1, view = "inbox", writing = false;
+const names = { inbox: "Messages", sent: "Sent", archive: "Archive" };
+const inView = (t) => view === "sent" ? t.m.some((x) => x.by === ME) : t.place === view;
+function side() {
+  const row = (k, label, id, n = "", cls = "") => `<button class="${cls} ${id === view ? "on" : ""}" data-view="${id ?? ""}">${ico(k)}${label}${n}</button>`;
+  document.getElementById("side").innerHTML = row("q", "Decisions", null, '<span class="n hot">2</span>') + row("feed", "Feed", null)
+    + `<button class="${view === "inbox" ? "on" : ""}" data-view="inbox">${ico("mail")}Messages<span class="n hot">1</span>${ico("chev", "chev")}</button>`
+    + row("folder", "Billing", "Billing", "", "in") + row("folder", "Releases", "Releases", "", "in") + row("sent", "Sent", "sent", "", "in") + row("arch", "Archive", "archive", "", "in")
+    + row("chart", "Insights", null) + row("all", "All tasks", null, '<span class="n">148</span>') + '<hr><div class="sec">Groups</div>' + row("folder", "Billing", null, '<span class="n">8/12</span>') + row("folder", "Website", null, '<span class="n">3/9</span>');
+}
+const text = (html) => html.replace(/<[^>]+>/g, " ");
+function rows() {
+  const shown = T.filter(inView);
+  document.getElementById("rows").innerHTML = shown.map((t) => { const x = t.m.at(-1); return `<button class="row ${t.fresh ? "new" : ""} ${t.id === open && !writing ? "on" : ""}" data-id="${t.id}">${x.by.av}<span class="f muted">${x.by.name}${t.m.length > 1 ? ` · ${t.m.length}` : ""}</span><span class="muted">${t.state ? `<span class="state">${t.state}</span> · ` : ""}${t.at}</span><span class="t">${t.title}</span><span class="p muted">${t.label ? `<i class="dot" style="background:${t.label[0]}"></i>` : ""}${text(x.html)}</span></button>`; }).join("") || `<p class="muted" style="text-align:center;padding:40px 16px">Nothing in ${names[view] ?? view}</p>`;
+}
+const chip = (a) => `<span class="chip">${a.agent ? CLAUDE : ""}${a.name}</span>`;
+function reader() {
+  const el = document.getElementById("read"), t = T.find((x) => x.id === open);
+  if (writing) {
+    el.innerHTML = `<div class="col"><div class="write"><div class="to"><span class="muted">To</span><input placeholder="An agent or a person" style="padding:0"></div><div class="pick"><div class="sec">Agents on this board</div><div>${CLAUDE.replace("<svg", '<svg width="16"')}Invoice import<span class="muted">Listening now</span></div><div>${CLAUDE.replace("<svg", '<svg width="16"')}Sync tests<span class="muted">Gets it at its next step</span></div><div>${CLAUDE.replace("<svg", '<svg width="16"')}Website copy<span class="muted">Not connected</span></div><div class="sec">People</div><div>Jay</div><div>Everyone on this board</div></div><input class="subject" placeholder="Subject"><textarea rows="8" placeholder="Message"></textarea><div class="end"><span class="muted">Everyone on this board can read this.</span><button class="send">Send</button></div></div></div>`;
+    return;
+  }
+  if (!t) { el.innerHTML = ""; return; }
+  const to = [...t.m].reverse().find((x) => x.by.agent)?.by ?? agent("Sync tests");
+  el.innerHTML = `<div class="col"><div class="head"><h1>${t.title}</h1><button class="icon" title="Reply, Mark unread, Move to, Labels, Archive, Copy context, Delete">⋯</button></div><div class="chips">${t.label ? `<span><i class="dot" style="background:${t.label[0]}"></i>${t.label[1]}</span>` : ""}${t.place !== "inbox" ? `<span>${t.place}</span>` : ""}</div>`
+    + t.m.map((x) => `<article class="msg">${x.by.av}<div><div class="who"><b>${x.by.name}</b><span class="muted">to ${x.to}</span><span class="at">${x.at}</span></div><div class="body">${x.html}</div>${x.foot ? `<div class="foot">${x.foot}</div>` : ""}</div></article>`).join("")
+    + `<div class="write"><div class="to"><span class="muted">To</span>${chip(to)}<button class="muted" title="Add">+</button></div><textarea rows="3" placeholder="Reply"></textarea><div class="end"><span class="muted">${to.name === "Invoice import" ? "Listening now" : "Gets it at its next step"}</span><button class="send">Send</button></div></div></div>`;
+}
+const draw = () => { side(); rows(); reader(); };
+document.addEventListener("click", (e) => {
+  const v = e.target.closest("[data-view]"), r = e.target.closest("[data-id]");
+  if (v?.dataset.view) { view = v.dataset.view; writing = false; open = T.find(inView)?.id ?? 0; draw(); }
+  if (r) { open = Number(r.dataset.id); writing = false; T.find((t) => t.id === open).fresh = false; draw(); }
+  if (e.target.closest("#new")) { writing = true; draw(); }
+  if (e.target.closest("#theme")) document.documentElement.classList.toggle("dark");
+});
+draw();
+</script>
+</body>
+</html>

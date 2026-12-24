@@ -1,5 +1,7 @@
 # Reports: an inbox of formal reports
 
+To be replaced by [Messages](messages-design.md) (designed 2026-12-23, not built).
+
 Owner, 2026-12-23: a view directly under Feed where a person, or for now an agent, sends a formal report ("how far is this")
 like an email. This version is the inbox, the tool agents send with, and the skill.
 
