@@ -15,7 +15,7 @@ let root: Root, host: HTMLDivElement;
 const ui = new Map<string, unknown>();
 const settle = (ms = 80) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 const message = (id: string) => ({ id, body: `Body ${id}`, sentAt: 1, own: false, readAt: null, sender: { kind: "agent", name: "HQ" }, to: [], attachments: [], deliveries: [] });
-const thread = (id: string) => ({ id, title: `Thread ${id}`, count: 1, unread: 1, labels: [], place: "inbox", folders: [], last: { ...message(id), preview: "" } });
+const thread = (id: string) => ({ id, title: `Thread ${id}`, count: 1, unread: 1, labels: [], place: "inbox", folders: [], important: false, last: { ...message(id), preview: "" } });
 const answers: Record<string, (p: any) => unknown> = {
   bootstrap: () => ({ id: "r1" }),
   getStage: () => ({ id: "r1", title: "Board", tasks: [], relations: [], labels: [], ticketPrefix: "T" }),

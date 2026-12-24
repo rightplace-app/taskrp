@@ -41,6 +41,8 @@ export interface ThreadItem {
   place: string | null;
   /** All the person's folders it is in. */
   folders: string[];
+  /** To the person: their own word or a filter's, else that of an agent that wrote in it. */
+  important: boolean;
   labels: string[];
   /** When a message in it was changed last. */
   edited?: number | null;
@@ -107,12 +109,14 @@ export const isOpen = (message: Message) => message.own && !message.sending && m
 /** Whom a filter means: one party, or everybody whose name has the text. An agent is one conversation. */
 export type PartyMatch = { text: string } | { party: Party };
 /** What goes into a folder by itself: every filled field fits, of one field any value. */
-export interface FolderFilter { from?: PartyMatch[]; to?: PartyMatch[]; /** Ids. */ labels?: string[]; subject?: string[]; body?: string[]; skipInbox?: boolean }
+export interface FolderFilter { from?: PartyMatch[]; to?: PartyMatch[]; /** Ids. */ labels?: string[]; subject?: string[]; body?: string[]; skipInbox?: boolean; /** Marks as important, or never; absent: neither. */ important?: boolean }
 export interface Folder { id: string; name: string; filter?: FolderFilter }
 /** `waiting` (Sent): the person's messages that no agent has picked up yet. `folders`: threads that are in folders only, each once. */
 export type Counts = Record<string, { threads?: number; unread?: number; waiting?: number } | undefined>;
 interface Cursor { at: number; id: string }
-interface Page { items: ThreadItem[]; next: Cursor | null; folders: Folder[]; counts: Counts; account?: string }
+/** Which messages RightPlace tells the person of. */
+export type Notify = "all" | "important" | "none";
+interface Page { items: ThreadItem[]; next: Cursor | null; folders: Folder[]; counts: Counts; account?: string; notify?: Notify }
 
 /** Tried again after so long when RightPlace had no runner free. */
 const FREE_MS = [300, 1000, 2500];
@@ -138,11 +142,11 @@ const PAGE = 30;
 const MOST = 200;
 
 /** What the list shows of all threads. */
-export interface ThreadFilter { place: string; query: string; unread: boolean; label: string | null }
+export interface ThreadFilter { place: string; query: string; unread: boolean; important: boolean; label: string | null }
 
-const params = ({ place, query, unread, label }: ThreadFilter) => ({
+const params = ({ place, query, unread, important, label }: ThreadFilter) => ({
   ...(query ? { query } : isFolder(place) ? { folderId: place } : { view: place }),
-  ...(!query && unread ? { unread } : {}), ...(!query && label ? { label } : {}),
+  ...(!query && unread ? { unread } : {}), ...(!query && important ? { important } : {}), ...(!query && label ? { label } : {}),
 });
 
 /** Nobody else has written in it. */
@@ -195,13 +199,14 @@ export interface ThreadsState extends Omit<Page, "next"> {
   mark(ids: readonly string[], read: boolean, messageIds?: readonly string[]): void;
   move(ids: readonly string[], filing: Filing): void;
   label(ids: readonly string[], label: string, on: boolean): void;
+  flag(ids: readonly string[], important: boolean): void;
   remove(ids: readonly string[]): void;
   refresh(): Promise<void>;
 }
 
 /** The list, the newest first, or what a search finds. It is read page by page as the person scrolls. The board changes
  *  all the time while agents work, so a change reads the first page only, and the rest again only when that one differs. */
-export function useThreads(ctx: unknown, resourceId: string | null | undefined, { place, query, unread, label: only }: ThreadFilter): ThreadsState {
+export function useThreads(ctx: unknown, resourceId: string | null | undefined, { place, query, unread, important: importantOnly, label: only }: ThreadFilter): ThreadsState {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [refused, setRefused] = useState<ThreadsState["refused"]>(null);
@@ -211,9 +216,9 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
   const live = useRef<unknown>(null);
   /** What each place showed last, so that going back to it does not start empty. */
   const seen = useRef(new Map<string, Page>());
-  const key = JSON.stringify([resourceId, place, unread, only]);
+  const key = JSON.stringify([resourceId, place, unread, importantOnly, only]);
   const refresh = useMemo(() => {
-    const filter = params({ place, query, unread, label: only });
+    const filter = params({ place, query, unread, important: importantOnly, label: only });
     const list = (limit: number, before: Cursor | null) => call<Page>(ctx, "listMessageThreads", { limit, ...filter, ...(before ? { before } : {}) });
     const run: () => Promise<void> = oneAtATime(async () => {
       const landed = changes.readBegins();
@@ -238,7 +243,7 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
       }
     });
     return run;
-  }, [ctx, resourceId, place, query, unread, only, key, changes]);
+  }, [ctx, resourceId, place, query, unread, importantOnly, only, key, changes]);
   const nothing = () => {};
   useChangeEffect(() => { seen.current.clear(); }, nothing, [ctx]);
   useChangeEffect(() => { setPage(null); setRefused(null); }, nothing, [ctx, resourceId, place]);
@@ -283,12 +288,16 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
     const set = new Set(ids);
     store("change", (state) => changed(state, set, (thread) => ({ ...thread, labels: on ? [...new Set([...thread.labels, id])] : thread.labels.filter((x) => x !== id) })), "labelMessages", { threadIds: ids, [on ? "add" : "remove"]: [id] });
   }, [store]);
+  const flag = useCallback((ids: readonly string[], important: boolean) => {
+    const set = new Set(ids);
+    store("change", (state) => changed(state, set, (thread) => (importantOnly && !query && !important ? null : { ...thread, important })), "flagMessages", { threadIds: ids, important });
+  }, [store, importantOnly, query]);
   const remove = useCallback((ids: readonly string[]) => {
     const set = new Set(ids);
     store("delete", (state) => changed(state, set, () => null), "deleteMessages", { threadIds: ids });
   }, [store]);
   const { items, folders, counts, account } = page ?? EMPTY;
-  return { items, folders, counts, account, loading: page === null && error === null, error, refused, hasMore: next !== null, loadMore, mark, move, label, remove, refresh };
+  return { items, folders, counts, account, loading: page === null && error === null, error, refused, hasMore: next !== null, loadMore, mark, move, label, flag, remove, refresh };
 }
 
 interface ThreadPage { thread: ThreadItem | null; messages: Message[]; next: Cursor | null; account?: string }
@@ -444,6 +453,9 @@ export async function applyFilter(ctx: unknown, folderId: string, { isLive = () 
   }
   return all;
 }
+
+export const readNotify = (ctx: unknown) => call<Page>(ctx, "listMessageThreads", { limit: 1 }).then(({ notify }): Notify => notify ?? "all");
+export const saveNotify = (ctx: unknown, notify: Notify) => call<{ notify: Notify }>(ctx, "saveMessageSettings", { notify });
 
 /** Where the thread of a message is, for a link that opens it. */
 export const placeOfMessage = (ctx: unknown, id: string): Promise<string> =>

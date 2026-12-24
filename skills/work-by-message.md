@@ -73,6 +73,10 @@ Do not send one for
   in a message;
 - a single commit, build or test run. One message covers the whole work.
 
+`"important": true` only when your work **stops** until the person answers, or something they must know at once went wrong. The person can
+choose to be told of important messages only; a finished report is not important in this sense. They can also mark a thread themselves, and
+their word stands over yours.
+
 One thread for one piece of work: before you start a new one, look for yours with `listMessageThreads {"mine": true}` and answer there.
 Without `to` a new thread goes to your own person. `"to": "everyone"` is for news that concerns everyone on a shared board. You cannot
 write to another agent.

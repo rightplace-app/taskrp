@@ -82,6 +82,7 @@ import { FeedView } from "../feed/FeedView";
 import { DecisionsView } from "../decisions/DecisionsView";
 import { InsightsView } from "../insights/InsightsView";
 import { MessagesView } from "../messages/MessagesView";
+import { MessageNotifySetting } from "../messages/MessageNotifySetting";
 import { placeOfMessage, placeRow } from "../messages/messagesApi";
 import { PeopleProvider } from "../lib/people";
 import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
@@ -3768,6 +3769,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const settingsCtx = useAppletCtx();
   const titleRef = useRef(stage.title);
   const descRef = useRef(stage.description || "");
   const confirm = useConfirm();
@@ -3901,6 +3903,11 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
       <section className="comp-stage-settings__section comp-stage-settings__labels">
         <h3 className="comp-stage-settings__heading">Labels</h3>
         <LabelsSettings projectId={projectId} onChanged={onLabelsChanged} />
+      </section>
+
+      <section className="comp-stage-settings__section comp-stage-settings__messages">
+        <h3 className="comp-stage-settings__heading">Messages</h3>
+        <MessageNotifySetting ctx={settingsCtx} readOnly={readOnly} />
       </section>
 
       <section className="comp-stage-settings__section comp-stage-settings__display">

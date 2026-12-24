@@ -1,0 +1,3 @@
+/* The mark of an important message, as the email programs draw it: a bookmark lying on its side. */
+.comp-task-messages__important { display: inline-flex; margin-right: 5px; vertical-align: -2px; color: #d99a00; }
+.comp-task-messages__important svg { width: 13px; height: 13px; fill: currentColor; transform: rotate(-90deg); }

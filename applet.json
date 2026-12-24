@@ -4236,6 +4236,10 @@
               "user",
               "agent"
             ]
+          },
+          "important": {
+            "type": "boolean",
+            "description": "Agents: only when your work stops until the person answers. They can choose to be told of important messages only."
           }
         },
         "required": [
@@ -4739,6 +4743,10 @@
             "minimum": 1,
             "maximum": 200,
             "description": "Threads per page (default 50)."
+          },
+          "important": {
+            "type": "boolean",
+            "description": "Only threads that are important to the person."
           }
         },
         "additionalProperties": false
@@ -4748,7 +4756,7 @@
         "properties": {
           "items": {
             "type": "array",
-            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive, sent, or the id of a folder that takes it out of the inbox), folders (ids of all folders it is in), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}; in a search hit {id, sentAt, excerpt}."
+            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive, sent, or the id of a folder that takes it out of the inbox), folders (ids of all folders it is in), important, labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}; in a search hit {id, sentAt, excerpt}."
           },
           "next": {},
           "folders": {
@@ -4758,6 +4766,10 @@
           "counts": {
             "type": "object",
             "description": "{inbox, archive, <folderId>, folders: {threads, unread}}; folders: in folders and not in the inbox, each thread once."
+          },
+          "notify": {
+            "type": "string",
+            "description": "What the person wants to be told of: all (in the inbox), important, none."
           }
         },
         "required": [
@@ -4823,7 +4835,7 @@
               "object",
               "null"
             ],
-            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive, sent, or the id of a folder that takes it out of the inbox), folders (ids of all folders it is in), labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}."
+            "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive, sent, or the id of a folder that takes it out of the inbox), folders (ids of all folders it is in), important, labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}."
           },
           "messages": {
             "type": "array",
@@ -5141,6 +5153,10 @@
                 "type": "boolean",
                 "description": "Take it out of the inbox (default true)."
               },
+              "important": {
+                "type": "boolean",
+                "description": "Mark it as important (true) or never (false); absent: neither."
+              },
               "savedAt": {
                 "type": "number"
               },
@@ -5244,6 +5260,10 @@
                 "type": "boolean",
                 "description": "Take it out of the inbox (default true)."
               },
+              "important": {
+                "type": "boolean",
+                "description": "Mark it as important (true) or never (false); absent: neither."
+              },
               "savedAt": {
                 "type": "number"
               },
@@ -5275,6 +5295,97 @@
         },
         "required": [
           "matched"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.flagMessages",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Mark threads as important to the person, or as not. For the board's page.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "threadIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Thread ids. One that is gone is passed over."
+          },
+          "important": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "threadIds",
+          "important"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.saveMessageSettings",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Which messages the person is told of. For the board's page.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "notify": {
+            "type": "string",
+            "enum": [
+              "all",
+              "important",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "notify"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "notify": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notify"
         ]
       },
       "tags": [

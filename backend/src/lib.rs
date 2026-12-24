@@ -17,7 +17,7 @@ use messages::{cancel_message, edit_message, get_message_thread, list_message_co
 mod filters;
 use filters::{apply_message_filter, save_message_filter};
 mod mailbox;
-use mailbox::{delete_message_folder, delete_messages, label_messages, mark_messages, move_messages, save_message_folder};
+use mailbox::{delete_message_folder, delete_messages, flag_messages, label_messages, mark_messages, move_messages, save_message_folder, save_message_settings};
 mod pickup;
 use pickup::{pick_up_messages, relay_to_agents};
 use feed::list_feed;
@@ -105,6 +105,8 @@ checked! {
     checked_save_message_folder = save_message_folder,
     checked_delete_message_folder = delete_message_folder,
     checked_save_message_filter = save_message_filter,
+    checked_flag_messages = flag_messages,
+    checked_save_message_settings = save_message_settings,
     checked_apply_message_filter = apply_message_filter,
     checked_add_attachment = add_attachment,
     checked_remove_attachment = remove_attachment,
@@ -197,6 +199,8 @@ rp_applet_guest::methods! {
     saveMessageFolder => checked_save_message_folder,
     deleteMessageFolder => checked_delete_message_folder,
     saveMessageFilter => checked_save_message_filter,
+    flagMessages => checked_flag_messages,
+    saveMessageSettings => checked_save_message_settings,
     applyMessageFilter => checked_apply_message_filter,
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,

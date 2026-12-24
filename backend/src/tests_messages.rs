@@ -908,7 +908,7 @@ fn folders_archive_and_read_marks_are_each_persons_own() {
     assert_eq!(list(json!({"unread": true}))["items"][0]["unread"], 1);
     call("markMessages", json!({"threadIds": ["B", "C"]})).unwrap();
     assert_eq!(ids(&list(json!({"unread": true}))), Vec::<&str>::new());
-    assert_eq!(waiting_notices(), ["Work c1: Thread A"], "the thread in the folder is still unread");
+    assert_eq!(waiting_notices(), Vec::<String>::new(), "what is in a folder only calls nobody, though it is unread");
     call("markMessages", json!({"threadIds": ["B"], "read": false})).unwrap();
     assert_eq!((ids(&list(json!({"unread": true}))), list(json!({"unread": true}))["items"][0]["unread"].as_i64()), (vec!["B"], Some(1)));
 
@@ -1752,4 +1752,96 @@ fn an_edit_brings_nothing_back_and_one_reading_serves_all_filters() {
     call("editMessage", to(true)).unwrap();
     jay();
     assert_eq!((within("J11"), inbox()), (vec![], vec!["A".to_owned()]));
+}
+
+#[test]
+fn only_the_inbox_calls_and_the_person_chooses_what_does() {
+    board();
+    folder("F1", json!({"subject": ["filed"]}));
+    agent(1);
+    send("A", json!({})).unwrap();
+    send("B", json!({"important": true})).unwrap();
+    send("C", json!({"title": "Filed", "important": true})).unwrap();
+    ryan();
+    assert_eq!(list(json!({}))["notify"], "all");
+    let told = || {
+        let mut all = waiting_notices();
+        all.sort();
+        all
+    };
+    assert_eq!(told(), ["Work c1: Thread A", "Work c1: Thread B"]);
+    let choose = |notify: &str| call("saveMessageSettings", json!({ "notify": notify })).unwrap();
+    choose("important");
+    assert_eq!((told(), list(json!({}))["notify"].clone()), (vec!["Work c1: Thread B".to_owned()], json!("important")));
+    // The person's own word stands over the sender's.
+    call("flagMessages", json!({"threadIds": ["A"], "important": true})).unwrap();
+    call("flagMessages", json!({"threadIds": ["B", "gone"], "important": false})).unwrap();
+    // What has left RightPlace's list does not come back to it, only what is new.
+    assert_eq!(told(), Vec::<String>::new());
+    assert_eq!(ids(&list(json!({"important": true}))), ["A"]);
+    let marks: Vec<bool> = list(json!({"view": "all"}))["items"].as_array().unwrap().iter().map(|i| i["important"].as_bool().unwrap()).collect();
+    assert_eq!(marks, [true, false, true]);
+    // In a thread that a sender called important only the message that was.
+    at(1);
+    agent(1);
+    send("D", json!({"important": true})).unwrap();
+    ryan();
+    call("markMessages", json!({"threadIds": ["D"]})).unwrap();
+    at(2);
+    agent(1);
+    for id in ["A", "B", "C", "D"] {
+        reply(&format!("{id}2"), id);
+    }
+    assert_eq!(told(), ["Work c1: Thread A"]);
+    ryan();
+    choose("none");
+    at(3);
+    agent(1);
+    reply("A3", "A");
+    assert_eq!(told(), Vec::<String>::new());
+    ryan();
+    choose("all");
+    assert_eq!(told(), Vec::<String>::new(), "nothing after the fact");
+    at(4);
+    agent(1);
+    for id in ["B", "C"] {
+        reply(&format!("{id}3"), id);
+    }
+    assert_eq!(told(), ["Work c1: Thread B"], "what is new since, but not what is filed");
+    ryan();
+    choose("important");
+    choose("all");
+    assert_eq!(told(), Vec::<String>::new());
+    assert!(call("saveMessageSettings", json!({"notify": "some"})).is_err());
+    jay();
+    assert_eq!(list(json!({}))["notify"], "all", "each person for themselves");
+}
+
+#[test]
+fn a_filter_marks_as_important_or_never_and_the_hand_wins() {
+    board();
+    folder("Y", json!({"subject": ["yes"], "skipInbox": false, "important": true}));
+    folder("N", json!({"from": [{"text": "work"}], "skipInbox": false, "important": false}));
+    call("saveMessageSettings", json!({"notify": "important"})).unwrap();
+    at(1);
+    agent(1);
+    send("A", json!({"title": "Yes"})).unwrap();
+    send("B", json!({"important": true})).unwrap();
+    ryan();
+    assert_eq!((ids(&list(json!({"important": true}))), waiting_notices()), (vec!["A"], vec!["Work c1: Yes".to_owned()]));
+    call("flagMessages", json!({"threadIds": ["A"], "important": false})).unwrap();
+    at(2);
+    agent(1);
+    reply("A2", "A");
+    ryan();
+    assert_eq!((ids(&list(json!({"important": true}))), waiting_notices()), (vec![], vec![]));
+    // Changed and used on what is there: the filter's own marks follow it.
+    call("saveMessageFilter", json!({"folderId": "N", "filter": {"from": [{"text": "work"}], "skipInbox": false, "important": true}})).unwrap();
+    call("applyMessageFilter", json!({"folderId": "N"})).unwrap();
+    assert_eq!(ids(&list(json!({"important": true}))), ["B"]);
+    // A person's own message is never one that calls.
+    let sent = send("M", json!({"important": true, "to": [{"kind": "agent", "connectionId": "conn-1"}]})).unwrap();
+    assert!(sent.get("important").is_none());
+    call("deleteMessages", json!({"threadIds": ["A", "B"]})).unwrap();
+    assert!(board_rows("SELECT id FROM message_mine WHERE kind='important' AND id IN ('A','B')").is_empty());
 }

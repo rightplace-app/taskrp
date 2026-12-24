@@ -229,6 +229,49 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
+/// What the person wants to be told of: `all` that arrives in the inbox, only what is `important`, or `none`.
+const NOTIFY: [&str; 3] = ["all", "important", "none"];
+
+pub fn notify(ctx: &Ctx, box_: &Mailbox) -> Res<Value> {
+    let rows = query(ctx, "SELECT json_extract(record,'$.notify') AS notify FROM message_mine WHERE account=? AND kind='setting' AND id='messages'", json!([box_.account]))?;
+    Ok(rows.first().map(|r| r["notify"].clone()).filter(|v| v.as_str().is_some_and(|v| NOTIFY.contains(&v))).unwrap_or_else(|| json!(NOTIFY[0])))
+}
+
+/// `saveMessageSettings {notify}` → `{notify}`: which messages RightPlace tells the person of, on all their computers. It holds
+/// from now on (`since`): what came earlier and is not in RightPlace's list does not call after the fact.
+pub fn save_message_settings(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let notify = opt_enum(&o, "notify", &NOTIFY)?.ok_or_else(params_invalid)?;
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        if self::notify(ctx, &box_)? != notify.as_str() {
+            db::commit_with(ctx, entry, vec![put(&box_, "setting", "messages", json!({"notify": notify, "since": now()}))], None)?;
+        }
+        notices::sync(ctx, &rid);
+        Ok(json!({"notify": notify}))
+    })?)
+}
+
+/// `flagMessages {threadIds, important}` → `{changed}`: whole threads important to the person, or not. Their own word
+/// stands over what a filter or the sender says, also for what follows.
+pub fn flag_messages(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let ids = json!(chosen(&o, "threadIds")?).to_string();
+    let on = opt_bool(&o, "important")?.ok_or_else(params_invalid)?;
+    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let threads = query(ctx, "SELECT DISTINCT thread_id FROM messages WHERE thread_id IN (SELECT value FROM json_each(?))", json!([ids]))?;
+        let writes = threads.iter().map(|t| put(&box_, "important", &to_js_string(&t["thread_id"]), json!({"on": on, "hand": true}))).collect();
+        db::commit_with(ctx, entry, writes, None)?;
+        notices::sync(ctx, &rid);
+        Ok(json!({"changed": threads.len()}))
+    })?)
+}
+
 /// `labelMessages {threadIds, add?, remove?}` → `{changed}`: labels of the board, seen by everyone.
 pub fn label_messages(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -273,7 +316,7 @@ pub fn erase(ctx: &Ctx, entry: &Bound, ids: &[&Value], threads: &[&str], more: V
         stmt("DELETE FROM message_attachments WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
         stmt("DELETE FROM message_reactions WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
         stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
-        stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2))) OR (kind='in' AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
+        stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind IN ('place','important') AND id IN (SELECT value FROM json_each(?2))) OR (kind='in' AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
         stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
         // Where an older Task sent it, or it would be copied again.
         stmt("DELETE FROM reports WHERE id IN (SELECT value FROM json_each(?))", json!([all])),

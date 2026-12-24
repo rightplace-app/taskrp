@@ -23,7 +23,7 @@ const AGENT: Party = { kind: "agent", name: "Release work", agent: { product: "c
 const OTHER: Party = { kind: "agent", name: "Sync tests", agent: { product: "codex", conversation: "c2", connectionId: "conn-2" } };
 const START = Date.now() - 3_600_000;
 
-interface Thread { id: string; title: string; place: string; labels: string[]; messages: Message[] }
+interface Thread { id: string; title: string; place: string; labels: string[]; important?: boolean; messages: Message[] }
 const message = (id: string, more: Partial<Message> = {}): Message => ({
   id, threadId: id, replyTo: null, format: "markdown", body: `## Done\n\n[link](https://ok.example/${id})`, sender: AGENT as Message["sender"], writer: null, to: [RYAN], sentAt: START, own: false, readAt: null, deliveries: [], ...more,
 });
@@ -41,15 +41,15 @@ const item = (t: Thread, sent = false) => {
   const last = (!sent && theirs) || mine || newest;
   const waits = sent || newest.own ? mine : undefined;
   return {
-    id: t.id, title: t.title, count: t.messages.length, others: t.messages.filter((m) => !m.own).length, unread: unreadOf(t), place: t.place, folders: folders.some((f) => f.id === t.place) ? [t.place] : [], labels: t.labels,
+    id: t.id, title: t.title, count: t.messages.length, others: t.messages.filter((m) => !m.own).length, unread: unreadOf(t), place: t.place, folders: folders.some((f) => f.id === t.place) ? [t.place] : [], labels: t.labels, important: t.important ?? false,
     delivery: waits && waits.deliveries.length > 0 ? (waits.deliveries.every((d) => d.pickedUpAt) ? "picked-up" : "waiting") : null,
     deliverySince: waits?.sentAt ?? null,
     last: { id: last.id, preview: `First line of ${last.id}`, format: last.format, sender: last.sender, writer: last.writer, to: last.to, sentAt: last.sentAt },
   };
 };
-const listMessageThreads = vi.fn(async ({ limit, before, query, view, folderId, label, unread }: { limit: number; before?: { id: string }; query?: string; view?: string; folderId?: string; label?: string; unread?: boolean }) => {
+const listMessageThreads = vi.fn(async ({ limit, before, query, view, folderId, label, unread, important }: { limit: number; before?: { id: string }; query?: string; view?: string; folderId?: string; label?: string; unread?: boolean; important?: boolean }) => {
   const found = board.filter((t) => (query ? `${t.title} ${t.messages.map((m) => m.body).join(" ")}`.toLowerCase().includes(query.toLowerCase())
-    : (folderId ? t.place === folderId : view === "sent" ? t.messages.some((m) => m.own) : t.place === view) && (!label || t.labels.includes(label)) && (!unread || unreadOf(t) > 0)));
+    : (folderId ? t.place === folderId : view === "sent" ? t.messages.some((m) => m.own) : t.place === view) && (!label || t.labels.includes(label)) && (!unread || unreadOf(t) > 0) && (!important || t.important)));
   const from = before ? found.findIndex((t) => t.id === before.id) + 1 : 0;
   const items = found.slice(from, from + limit).map((t) => ({ ...item(t, view === "sent"), ...(query ? { hit: { id: t.id, sentAt: 0, excerpt: t.title.includes(query) ? null : t.messages[0].body } } : {}) }));
   const last = items.at(-1);
@@ -67,6 +67,7 @@ const markOn = async ({ threadIds, messageIds, read = true }: { threadIds?: stri
 };
 const markMessages = vi.fn(markOn);
 const moveMessages = vi.fn(async ({ threadIds, to }: { threadIds: string[]; to: string }) => edit(threadIds, (t) => ({ ...t, place: to })));
+const flagMessages = vi.fn(async ({ threadIds, important }: { threadIds: string[]; important: boolean }) => edit(threadIds, (t) => ({ ...t, important })));
 const labelMessages = vi.fn(async ({ threadIds, add = [], remove = [] }: { threadIds: string[]; add?: string[]; remove?: string[] }) => edit(threadIds, (t) => ({ ...t, labels: [...t.labels.filter((l) => !remove.includes(l)), ...add] })));
 const deleteMessages = vi.fn(async ({ threadIds }: { threadIds: string[] }) => { board = board.filter((t) => !threadIds.includes(t.id)); return {}; });
 const saveMessageFolder = vi.fn(async ({ name }: { name: string }) => { folders = [...folders, { id: "F9", name }]; return { id: "F9", name }; });
@@ -98,7 +99,7 @@ const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
   sdk: { openExternal, resources: { list: (project: string) => resourceList(project) }, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
@@ -145,7 +146,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [cancelMessage, reactMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [cancelMessage, reactMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -773,7 +774,7 @@ it("a link opens its thread", async () => {
 it("a row's menu marks, files, labels, copies and deletes the thread", async () => {
   await click(rows()[2]);
   await mouse(rows()[0], "contextmenu");
-  expect(menu().map((b) => b.textContent)).toEqual(["Mark as read", "Archive", "Move to", "Folders", "Labels", "Copy context", "Delete"]);
+  expect(menu().map((b) => b.textContent)).toEqual(["Mark as read", "Mark as important", "Archive", "Move to", "Folders", "Labels", "Copy context", "Delete"]);
   await pick("Mark as read");
   expect([markMessages.mock.lastCall, unread(), opened()]).toEqual([[{ threadIds: ["C"], read: true }], 1, "Thread A"]);
 
@@ -832,10 +833,22 @@ it("the places of the sidebar show their own threads, and a new folder takes wha
   expect([saveMessageFolder.mock.lastCall, moveMessages.mock.lastCall]).toEqual([[{ name: "Banks" }], [{ threadIds: ["B"], to: "F9" }]]);
 });
 
+it("an important thread is marked, and the filter shows only those", async () => {
+  await mouse(rows()[1], "contextmenu");
+  await pick("Mark as important");
+  expect([flagMessages.mock.lastCall, rows().map((row) => row.querySelector(".comp-task-messages__important") !== null)]).toEqual([[{ threadIds: ["B"], important: true }], [false, true, false]]);
+  await click(host.querySelector('[aria-label="Filter"]')!);
+  await pick("Important");
+  expect(shown()).toEqual(["B"]);
+  await mouse(rows()[0], "contextmenu");
+  await pick("Mark as not important");
+  expect([flagMessages.mock.lastCall, shown()]).toEqual([[{ threadIds: ["B"], important: false }], []]);
+});
+
 it("the filter shows unread threads or one label", async () => {
   edit(["A"], (t) => ({ ...t, labels: ["L1"] }));
   await click(host.querySelector('[aria-label="Filter"]')!);
-  expect(menu().map((b) => b.textContent)).toEqual(["All", "Unread", "Billing"]);
+  expect(menu().map((b) => b.textContent)).toEqual(["All", "Unread", "Important", "Billing"]);
   await pick("Unread");
   expect(shown()).toEqual(["C", "B"]);
   await click(host.querySelector('[aria-label="Filter"]')!);

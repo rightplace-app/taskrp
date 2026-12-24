@@ -25,7 +25,7 @@ const TEXTS_BYTES: usize = 16 * 1024 * 1024;
 const LATE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const LATE_MOST: i64 = 200;
 
-/// A filter that runs: `{from?, to?, labels?, subject?, body?, skipInbox, savedAt, since}`. From and to hold `{text}` or
+/// A filter that runs: `{from?, to?, labels?, subject?, body?, skipInbox, important?, savedAt, since}`. From and to hold `{text}` or
 /// `{party}`. `since`: when the folder got its first filter, `savedAt` this one.
 struct Filter {
     account: String,
@@ -39,7 +39,7 @@ impl Filter {
         let rec = parsed(row, "filter");
         let fields = rec.as_object()?;
         let known = fields.iter().all(|(key, value)| match key.as_str() {
-            "skipInbox" => value.is_boolean(),
+            "skipInbox" | "important" => value.is_boolean(),
             "savedAt" | "since" => value.is_number(),
             "from" | "to" => value.as_array().is_some_and(|list| list.iter().all(|v| v["text"].is_string() || v["party"].is_object())),
             _ => FIELDS.contains(&key.as_str()) && value.as_array().is_some_and(|list| list.iter().all(Value::is_string)),
@@ -166,6 +166,19 @@ fn file(account: &str, thread: &str, folder: &str, keep_inbox: bool, by: &Value,
     stmt(&format!("INSERT INTO message_mine(account,kind,id,record) VALUES(?,'in',?,?) ON CONFLICT(account,kind,id) DO {conflict}"), json!([account, in_id(thread, folder), record.to_string()]))
 }
 
+/// What a filter does with a thread it fits: into its folder, and marked as important or as not (section 14). Of two filters
+/// the one that says important wins, and over both what the person chose by hand.
+fn filed(filter: &Filter, thread: &str, keep_inbox: bool, by: &Value, there: There) -> Vec<Value> {
+    let over = if matches!(there, There::Asked) { "" } else { " AND json_extract(excluded.record,'$.on')" };
+    let mark = filter.rec["important"].as_bool().map(|on| {
+        stmt(
+            &format!("INSERT INTO message_mine(account,kind,id,record) VALUES(?,'important',?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record WHERE json_extract(record,'$.hand') IS NULL{over}"),
+            json!([filter.account, thread, json!({"on": on}).to_string()]),
+        )
+    });
+    std::iter::once(file(&filter.account, thread, &filter.folder, keep_inbox, by, there)).chain(mark).collect()
+}
+
 /// The labels of `threads`, by thread.
 fn labels(ctx: &Ctx, threads: &[String]) -> Res<HashMap<String, HashSet<String>>> {
     let mut out: HashMap<String, HashSet<String>> = HashMap::new();
@@ -257,7 +270,7 @@ pub fn arriving(ctx: &Ctx, title: &str, earlier: &[Value], rec: &Value, body: &s
         if (filter.head(rec, &thread, &names) && filter.text(&plain)) || (!before && first_match(ctx, filter, &thread, &names, &mut texts)?.is_some()) {
             // Only a new message of somebody else brings back what was taken out by hand.
             let own = party_key(&rec["sender"]) == format!("user:{}", filter.account);
-            writes.push(file(&filter.account, &id, &filter.folder, filter.keeps_inbox(), &rec["id"], if own || edited { There::Keep } else { There::Arrived }));
+            writes.extend(filed(filter, &id, filter.keeps_inbox(), &rec["id"], if own || edited { There::Keep } else { There::Arrived }));
         } else if texts.cut {
             continue;
         }
@@ -309,7 +322,7 @@ pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Ve
             let fresh = filter.values("labels").iter().any(|v| v.as_str().is_some_and(|l| new.contains(l)));
             if fresh && takes_part(&thread.messages, &filter.account) {
                 if let Some(found) = first_match(ctx, filter, &thread, &names, &mut texts)? {
-                    writes.push(file(&filter.account, &id, &filter.folder, filter.keeps_inbox() || filter.account != by, &found["id"], There::Keep));
+                    writes.extend(filed(filter, &id, filter.keeps_inbox() || filter.account != by, &found["id"], There::Keep));
                 }
             }
         }
@@ -404,6 +417,9 @@ fn given(o: &Obj) -> Result<Option<Value>, MethodError> {
     if out.is_empty() {
         return Ok(None);
     }
+    if let Some(important) = opt_bool(asked, "important")? {
+        out.insert("important".into(), json!(important));
+    }
     out.insert("skipInbox".into(), json!(opt_bool(asked, "skipInbox")?.unwrap_or(true)));
     out.insert("savedAt".into(), json!(now()));
     Ok(Some(Value::Object(out)))
@@ -444,7 +460,7 @@ pub fn apply_message_filter(ctx: &Ctx, params: Value) -> R {
             if !out.contains(&in_id(&id, &folder)) {
                 if let Some(found) = first_match(ctx, &filter, &thread, &names, &mut texts)? {
                     matched += 1;
-                    writes.push(file(&box_.account, &id, &folder, filter.keeps_inbox(), &found["id"], There::Asked));
+                    writes.extend(filed(&filter, &id, filter.keeps_inbox(), &found["id"], There::Asked));
                 }
             }
             last = Some(id);
@@ -497,7 +513,7 @@ pub fn file_late(ctx: &Ctx, rid: &str, found: &[Value]) -> Res<usize> {
     }
     let names = names(ctx, by_folder.values().map(|(filter, _)| filter))?;
     let all = threads(ctx, &messages::unique(by_folder.values().flat_map(|(_, late)| late.iter().map(|(thread, _, _)| thread.clone()))))?;
-    let (mut writes, mut texts) = (Vec::new(), Texts::new(Some(TEXTS_MOST)));
+    let (mut writes, mut texts, mut filed_now) = (Vec::new(), Texts::new(Some(TEXTS_MOST)), 0);
     for (filter, late) in by_folder.values() {
         // Their texts together, not a read for each thread.
         if !filter.values("body").is_empty() {
@@ -516,7 +532,8 @@ pub fn file_late(ctx: &Ctx, rid: &str, found: &[Value]) -> Res<usize> {
                 let messages = if takes_part(&earlier, &filter.account) { new.iter().map(|(_, m, _)| m.clone()).collect() } else { whole.messages.clone() };
                 let thread = Thread { title: whole.title.clone(), labels: whole.labels.clone(), messages };
                 if let Some(found) = first_match(ctx, filter, &thread, &names, &mut texts)? {
-                    writes.push(file(&filter.account, id, &filter.folder, filter.keeps_inbox(), &found["id"], There::Keep));
+                    writes.extend(filed(filter, id, filter.keeps_inbox(), &found["id"], There::Keep));
+                    filed_now += 1;
                 }
             }
             if !texts.cut {
@@ -524,8 +541,7 @@ pub fn file_late(ctx: &Ctx, rid: &str, found: &[Value]) -> Res<usize> {
             }
         }
     }
-    let filed = writes.len();
-    if filed > 0 {
+    if filed_now > 0 {
         db::locked(ctx, rid, |entry| db::commit_with(ctx, entry, writes, None))?;
     }
     if !marks.is_empty() {
@@ -539,5 +555,5 @@ pub fn file_late(ctx: &Ctx, rid: &str, found: &[Value]) -> Res<usize> {
             ],
         )?;
     }
-    Ok(filed)
+    Ok(filed_now)
 }

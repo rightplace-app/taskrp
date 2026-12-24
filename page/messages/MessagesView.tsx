@@ -2,7 +2,7 @@
 // this page), the opened thread on the right; a narrow pane shows one of them. Folders, Sent and Archive are rows of the
 // board's sidebar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { Archive, ArrowLeft, Check, FolderInput, Folders, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, Bookmark, Check, FolderInput, Folders, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
 import { Button, ContextMenu, ResizeHandle, SearchInput, useConfirm, useResize, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import type { Label } from "../compat/stageAtoms";
@@ -30,6 +30,7 @@ import { ThreadView } from "./ThreadView";
 import { isFolder, isOwn, partyKey, refusal, saveFolder, ticketFrom, useThreads, type Folder, type Message, type ThreadItem, type ThreadsState } from "./messagesApi";
 import { toWhom } from "./messageText";
 import "./messages.css";
+import "./message-importance.css";
 
 export interface MessagesViewProps {
   ctx: unknown;
@@ -67,8 +68,9 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     return () => clearTimeout(timer);
   }, [typed]);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [importantOnly, setImportantOnly] = useState(false);
   const [labelId, setLabelId] = useState<string | null>(null);
-  const threads = useThreads(ctx, resourceId, { place, query, unread: unreadOnly, label: labelId });
+  const threads = useThreads(ctx, resourceId, { place, query, unread: unreadOnly, important: importantOnly, label: labelId });
   const readOnly = isReadOnly(ctx);
   const [openId, setOpenId] = useAppletUiState<string | null>(ctx as never, `rp:taskMessageOpen:${resourceId ?? ""}`, null);
   const [newMessage, setNewMessage] = useState(false);
@@ -106,7 +108,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     event.preventDefault();
     saveWidth(Math.min(max, Math.max(LIST_MIN_PX, next)));
   };
-  const { items, folders, mark, move, label, remove } = threads;
+  const { items, folders, mark, move, label, flag, remove } = threads;
   const { ids: selectedIds, rootRef: listRef, click: clickSelect, replace: replaceSelection, clear: clearSelection, keepOnly } = useTaskSelection(openId, ITEM_TYPE);
   // Only what the list still shows stays selected (a search, a delete here or on another device).
   useEffect(() => { keepOnly(new Set(items.map((thread) => thread.id))); }, [items, keepOnly]);
@@ -117,7 +119,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   const { copyMessages } = useCopyContext();
   /** The threads a new folder is made for. */
   const [folderFor, setFolderFor] = useState<readonly string[] | null>(null);
-  const actions = useMemo<ThreadActions & { label(threads: readonly ThreadItem[], id: string, on: boolean): void; newFolder(threads: readonly ThreadItem[]): void }>(() => {
+  const actions = useMemo<ThreadActions & { label(threads: readonly ThreadItem[], id: string, on: boolean): void; newFolder(threads: readonly ThreadItem[]): void; flag(threads: readonly ThreadItem[], important: boolean): void }>(() => {
     const ids = (some: readonly ThreadItem[]) => some.map((thread) => thread.id);
     // An opened thread counts as read, so one that is to stay unread is closed; so is one that leaves the list.
     const close = (some: readonly ThreadItem[]) => { if (openId && ids(some).includes(openId)) setOpenId(null); };
@@ -125,6 +127,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
       mark: (some, read) => { if (!read) close(some); mark(ids(some), read); },
       move: (some, filing) => { if ("to" in filing && filing.to === "archive") close(some); move(ids(some), filing); },
       label: (some, id, on) => label(ids(some), id, on),
+      flag: (some, important) => flag(ids(some), important),
       newFolder: (some) => setFolderFor(ids(some)),
       copy: (some) => void copyMessages(some.map(({ id, title }) => ({ id, title: title ?? "Message" }))),
       remove: async (some) => {
@@ -133,7 +136,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         remove(ids(some));
       },
     };
-  }, [openId, setOpenId, mark, move, label, remove, copyMessages, confirm]);
+  }, [openId, setOpenId, mark, move, label, flag, remove, copyMessages, confirm]);
   const who = useWho();
   const forward = useCallback((message: Message, title: string) => {
     clearSelection();
@@ -179,17 +182,18 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     if (!next.delete(thread.id)) next.add(thread.id);
     replaceSelection(next);
   };
+  const filtered = unreadOnly || importantOnly || labelId !== null;
   const filterMenu = (event: MouseEvent) => {
     const item = (text: string, checked: boolean, onAction: () => void): ContextMenuItem => ({ label: text, checked, onAction });
     const at = event.currentTarget.getBoundingClientRect();
     setMenu({ x: at.left, y: at.bottom + 4, items: [
-      item("All", !unreadOnly && !labelId, () => { setUnreadOnly(false); setLabelId(null); }),
+      item("All", !filtered, () => { setUnreadOnly(false); setImportantOnly(false); setLabelId(null); }),
       item("Unread", unreadOnly, () => setUnreadOnly(!unreadOnly)),
+      item("Important", importantOnly, () => setImportantOnly(!importantOnly)),
       ...(labels.length > 0 ? [separator] : []),
       ...labels.map((one) => item(one.name, labelId === one.id, () => setLabelId(labelId === one.id ? null : one.id))),
     ] });
   };
-  const filtered = unreadOnly || labelId !== null;
   const showList = !(narrow && (openId || writing));
   const openItem = items.find((thread) => thread.id === openId);
   // One clock for the list and the thread: they never say different things about one message.
@@ -239,7 +243,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
 interface MenuContext {
-  actions: ThreadActions & { label(threads: readonly ThreadItem[], id: string, on: boolean): void; newFolder(threads: readonly ThreadItem[]): void };
+  actions: ThreadActions & { label(threads: readonly ThreadItem[], id: string, on: boolean): void; newFolder(threads: readonly ThreadItem[]): void; flag(threads: readonly ThreadItem[], important: boolean): void };
   folders: readonly Folder[];
   labels: readonly Label[];
   readOnly: boolean;
@@ -254,6 +258,8 @@ function menuItems(threads: readonly ThreadItem[], { actions, folders, labels, r
   return [
     ...(threads.some((thread) => thread.unread > 0) ? [item("Mark as read", MailOpen, () => actions.mark(threads, true))] : []),
     ...(others.some((thread) => thread.unread === 0) ? [item("Mark as unread", Mail, () => actions.mark(threads, false))] : []),
+    ...(readOnly || others.length === 0 ? [] : [others.every((thread) => thread.important)
+      ? item("Mark as not important", Bookmark, () => actions.flag(others, false)) : item("Mark as important", Bookmark, () => actions.flag(others, true))]),
     ...(readOnly ? [] : [
       ...(allIn("archive") ? [item("Unarchive", InboxIcon, () => actions.move(threads, { to: "unarchive" }))] : [item("Archive", Archive, () => actions.move(threads, { to: "archive" }))]),
       item("Move to", FolderInput, () => {}, { children: [
@@ -408,7 +414,7 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
         {delivery === "waiting" ? <Waiting since={thread.deliverySince ?? last.sentAt} now={now} /> : delivery && <span className="comp-task-messages__state">Picked up</span>}
         <Ago at={last.sentAt} now={now} />
       </span>
-      <span className="comp-task-messages__title"><Marked text={title} words={words} /></span>
+      <span className="comp-task-messages__title">{thread.important && <span className="comp-task-messages__important" role="img" aria-label="Important" title="Important"><Bookmark aria-hidden /></span>}<Marked text={title} words={words} /></span>
       <span className="comp-task-messages__preview">
         {labels.filter((label) => thread.labels.includes(label.id)).map((label) => <i key={label.id} className="comp-task-messages__label" style={{ background: label.color }} title={label.name} />)}
         <Marked text={thread.hit?.excerpt ?? last.preview} words={words} />

@@ -142,7 +142,7 @@ a page's drag ends at its own edge.
 - For a Viewer of a shared board: no Reply, New message, folders, labels, archive or delete.
 
 ### Notification
-Each thread with an unread message to the person is one entry in RightPlace's notification list: the writer and title, then the first
+Each thread in the inbox with an unread message to the person, as they chose in the settings (section 14), is one entry in RightPlace's notification list: the writer and title, then the first
 line. A click opens the thread (`?message=<threadId>`); reading it on any computer ends the entry. This replaces the activity toast
 of today.
 
@@ -347,7 +347,6 @@ on a second computer; a new message to an agent; a closed conversation that is o
 agent that drives the page counts as an agent, so the first ones need the person.
 
 ## 10. Later
-- Notifications by importance, as an email program has them, chosen in the board's settings (owner, 2026-12-24).
 - To a saved agent that is not running (after "agents called from outside").
 - A ticket made from a message, and a ticket linked to a thread (`message_links` has room).
 - Private messages between people: that is the Chat Applet's.
@@ -422,3 +421,19 @@ folder, shows in the inbox. The texts of a filter are in everybody's copy of a s
 
 **Measured** (SQLite on this Mac, 40,000 messages in 8,128 threads, 6,000 filed): inbox 91 ms, a folder 94 ms, the numbers 100 ms, the relay's
 look for what came past 21 ms.
+
+## 14. Importance, and what notifies
+Owner, 2026-12-24 (Decisions c5915ef7 and 3425239a): messages have an importance, and the settings say which ones notify, as Gmail has it.
+
+**Important** is one mark, per thread and person. Whose word counts, in this order: the person's own (the menu of a thread), a filter's ("Mark
+them as important", "Never mark them as important"; of two filters the one that says important), and that of the agent that wrote:
+`sendMessage {important: true}`, meant for when its work stops until the person answers. Nothing is guessed from behaviour, unlike Gmail.
+A mark by the person or a filter stands for the whole thread and what follows; an agent's is about that message when it comes to notifying.
+
+**Settings > Board > Messages > Notify me of**: New messages (at first), Important messages only, Off. Per person, on all their computers.
+It holds from the moment it is chosen: what came earlier without a call does not call afterwards.
+Only what arrives in the **inbox** notifies: not what is in the archive or in a folder that takes it out, by a filter or by hand. Its unread number
+shows at the folder. Decisions and texts that name the person always notify.
+
+**Storage**: rows of `message_mine`, no table and no migration: `important` (id of the thread, `{on}`, with `hand` when the person chose), `setting`
+(id `messages`, `{notify, since}`); a filter's `important`; `important` in the record of a message. A Task before 0.58 passes them over and notifies of all.

@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 
-const thread = (more: Partial<ThreadItem>): ThreadItem => ({ id: "A", title: "A", count: 1, others: 1, unread: 0, place: "inbox", folders: [], labels: [], delivery: null, last: {} as ThreadItem["last"], ...more });
+const thread = (more: Partial<ThreadItem>): ThreadItem => ({ id: "A", title: "A", count: 1, others: 1, unread: 0, place: "inbox", folders: [], important: false, labels: [], delivery: null, last: {} as ThreadItem["last"], ...more });
 const where = ({ place, folders }: ThreadItem) => [place, folders];
 
 it("a thread goes into and out of folders as the board does it", () => {
@@ -95,9 +95,9 @@ it("a filter is shown again, counts what is here already, and is taken away", as
   await show({ id: "F1", name: "Releases", filter });
   expect([...document.querySelectorAll(".comp-task-folder-filter__chip")].map((c) => c.textContent)).toEqual(["Deleted label", "x"]);
   const boxes = [...document.querySelectorAll('[role="checkbox"]')];
-  expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "false"]);
+  expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
   applied.mockResolvedValueOnce({ matched: 200, next: "t9" });
-  await press(boxes[1]);
+  await press(boxes[3]);
   await wait(500);
   expect(document.querySelector(".comp-task-folder-filter__count")!.textContent).toBe("202 threads");
   expect(applied.mock.calls.map(([p]) => [p.count, p.before])).toEqual([[true, undefined], [true, "t9"]]);

@@ -145,6 +145,8 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     let files = message_files::given(&o)?;
     let who = decisions::who(&o)?;
     let person = decisions::is_person(&who);
+    // An agent says so when its work stops without an answer (owner, 2026-12-24); a person writes to agents.
+    let important = opt_bool(&o, "important")?.unwrap_or(false) && !person;
     // A person's title may be the whole message (owner, 2026-12-24).
     let empty = trim(&body).is_empty() && files.is_empty() && !(person && title.is_some());
     if empty || (reply_to.is_none() && title.is_none()) {
@@ -205,6 +207,9 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         let (filed, seen) = filters::arriving(ctx, &subject, &messages, &rec, &body, false).unwrap_or_default();
         if !seen.is_null() {
             rec["filters"] = seen;
+        }
+        if important {
+            rec["important"] = json!(true);
         }
         let mut writes = vec![stmt("INSERT INTO messages(id,thread_id,sent_at,author,record,body) VALUES(?,?,?,?,?,?)", json!([rec["id"], rec["threadId"], rec["sentAt"], author, rec.to_string(), body]))];
         let agents: Vec<Value> = to.iter().filter(|p| p["kind"] == "agent").cloned().collect();
@@ -546,16 +551,33 @@ const COUNTS: &str = "SELECT place, count(*) AS threads, sum(fresh>0) AS unread 
  UNION ALL SELECT folder, count(*), sum(fresh>0) FROM (SELECT mine.thread_id, w.folder, mine.fresh FROM within w JOIN mine ON mine.thread_id=w.thread_id WHERE w.tier<2 OR mine.heard IS NOT NULL GROUP BY mine.thread_id, w.folder) GROUP BY folder \
  UNION ALL SELECT 'folders', count(*), sum(fresh>0) FROM mine WHERE place NOT IN ('inbox','archive','sent') HAVING count(*)>0";
 
-/// `?4`, `?5` the cursor; `?6` the view; `?7` a label; `?8` unread only; `?9` an agent's own threads; `?10` how many. The one
+/// Whether the thread `{thread}` is important to the person ?1: their own word or a filter's, else that of a sender.
+macro_rules! important {
+    ($thread:literal) => {
+        concat!(
+            "coalesce((SELECT json_extract(record,'$.on') FROM message_mine WHERE account=?1 AND kind='important' AND id=",
+            $thread,
+            "),EXISTS(SELECT 1 FROM messages i WHERE i.thread_id=",
+            $thread,
+            " AND i.author<>?2 AND json_extract(i.record,'$.important')=1))"
+        )
+    };
+}
+
+/// `?4`, `?5` the cursor; `?6` the view; `?7` a label; `?8` unread only; `?9` an agent's own threads; `?10` how many; `?11` important only. The one
 /// somebody else wrote in last is first: an answer of the person's own does not move a thread up. Sent goes by their own.
-const LIST: &str = "SELECT * FROM (SELECT thread_id, n, fresh, place, said, heard, CASE WHEN ?6='sent' THEN said ELSE coalesce(heard,said) END AS at FROM mine) listed \
+const LIST: &str = concat!(
+    "SELECT * FROM (SELECT thread_id, n, fresh, place, said, heard, CASE WHEN ?6='sent' THEN said ELSE coalesce(heard,said) END AS at FROM mine) listed \
    WHERE (?4 IS NULL OR at<?4 OR (at=?4 AND thread_id<?5)) \
    AND (?6='all' OR (?6='sent' AND said IS NOT NULL) OR (?6<>'sent' AND place=?6) \
      OR thread_id IN (SELECT thread_id FROM within WHERE folder=?6 AND tier<2) OR (heard IS NOT NULL AND thread_id IN (SELECT thread_id FROM within WHERE folder=?6))) \
    AND (?7 IS NULL OR EXISTS(SELECT 1 FROM message_links l WHERE l.thread_id=listed.thread_id AND l.kind='label' AND l.ref=?7)) \
-   AND (?8=0 OR fresh>0) \
+   AND (?8=0 OR fresh>0) AND (?11=0 OR ",
+    important!("listed.thread_id"),
+    ") \
    AND (?9 IS NULL OR EXISTS(SELECT 1 FROM messages a WHERE a.thread_id=listed.thread_id AND (a.author=?9 OR EXISTS(SELECT 1 FROM message_deliveries d WHERE 'agent:'||d.reader=?9 AND d.message_id=a.id)))) \
- ORDER BY at DESC, thread_id DESC LIMIT ?10";
+ ORDER BY at DESC, thread_id DESC LIMIT ?10"
+);
 
 /// The person's own messages that an agent has not picked up, outside the archive: what is put away waits for nobody.
 const UNPICKED: &str = "SELECT count(DISTINCT d.message_id) AS n FROM message_deliveries d JOIN messages m ON m.id=d.message_id JOIN mine ON mine.thread_id=m.thread_id \
@@ -612,6 +634,7 @@ pub fn list_message_threads(ctx: &Ctx, params: Value) -> R {
     let view = opt_enum(&o, "view", &["inbox", "sent", "archive", "all"])?.unwrap_or_else(|| "inbox".into());
     let label = opt_str(&o, "label")?;
     let unread = opt_bool(&o, "unread")?.unwrap_or(false);
+    let important = opt_bool(&o, "important")?.unwrap_or(false);
     let who = decisions::who(&o)?;
     let box_ = Mailbox::of(&who);
     let agent = (opt_bool(&o, "mine")?.unwrap_or(false) && !decisions::is_person(&who)).then(|| format!("agent:{}", agent_key(&who)));
@@ -624,7 +647,7 @@ pub fn list_message_threads(ctx: &Ctx, params: Value) -> R {
         let (items, next) = if words.is_empty() {
             // Another view than its own for an agent that asks for its threads: they may be filed anywhere.
             let place: String = folder.unwrap_or(if agent.is_some() { "all".into() } else { view });
-            let mut rows = query(ctx, &format!("{THREADS}{LIST}"), json!([box_.account, box_.author, here, before.0, before.1, place.clone(), label, unread, agent, limit + 1]))?;
+            let mut rows = query(ctx, &format!("{THREADS}{LIST}"), json!([box_.account, box_.author, here, before.0, before.1, place.clone(), label, unread, agent, limit + 1, important]))?;
             let more = rows.len() as i64 > limit;
             rows.truncate(limit as usize);
             let next = rows.last().filter(|_| more).map_or(Value::Null, |r| json!({"at": r["at"], "id": r["thread_id"]}));
@@ -638,7 +661,7 @@ pub fn list_message_threads(ctx: &Ctx, params: Value) -> R {
             .collect();
         let waiting = query(ctx, &format!("{THREADS}{UNPICKED}"), json!([box_.account, box_.author, here]))?;
         counts.entry("sent").or_insert(json!({}))["waiting"] = waiting.first().map_or(json!(0), |r| r["n"].clone());
-        Ok(json!({"items": items, "next": next, "folders": mailbox::folders(ctx, &box_)?, "counts": counts, "account": box_.account}))
+        Ok(json!({"items": items, "next": next, "folders": mailbox::folders(ctx, &box_)?, "counts": counts, "account": box_.account, "notify": mailbox::notify(ctx, &box_)?}))
     })?)
 }
 
@@ -655,6 +678,8 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         others: i64,
         /// The person wrote last.
         answered: bool,
+        /// Somebody else said so of a message.
+        important: bool,
         /// When a message in it was changed last: it has the same messages, and what shows them reads them again.
         edited: Option<i64>,
     }
@@ -669,6 +694,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         thread.answered = row["author"] == box_.author.as_str();
         thread.others += i64::from(!thread.answered);
         thread.edited = thread.edited.max(rec["editedAt"].as_i64());
+        thread.important |= !thread.answered && rec["important"] == true;
         *(if thread.answered { &mut thread.mine } else { &mut thread.theirs }) = rec;
     }
     let mut labels: HashMap<String, Vec<Value>> = HashMap::new();
@@ -679,6 +705,10 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
     for row in query(ctx, concat!("SELECT thread_id, folder, min(tier) AS tier FROM (", within!(), ") WHERE thread_id IN (SELECT value FROM json_each(?2)) GROUP BY thread_id, folder ORDER BY tier, folder"), json!([box_.account, ids[0]]))? {
         folders.entry(to_js_string(&row["thread_id"])).or_default().push((row["folder"].clone(), row["tier"].as_i64() < Some(2)));
     }
+    let said: HashMap<String, bool> = query(ctx, "SELECT id, json_extract(record,'$.on') AS said FROM message_mine WHERE account=?1 AND kind='important' AND id IN (SELECT value FROM json_each(?2))", json!([box_.account, ids[0]]))?
+        .iter()
+        .map(|row| (to_js_string(&row["id"]), row["said"].as_i64() == Some(1)))
+        .collect();
     // Another value for every reaction given, changed or taken back.
     let mut reacted: HashMap<String, Value> = query(
         ctx,
@@ -699,7 +729,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
             let last = if thread.theirs.is_null() || (own && !thread.mine.is_null()) { &thread.mine } else { &thread.theirs };
             json!({
                 "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"],
-                "folders": folders.remove(&id).unwrap_or_default().into_iter().filter(|(_, by_hand)| *by_hand || thread.others > 0).map(|(folder, _)| folder).collect::<Vec<_>>(), "labels": labels.remove(&id).unwrap_or_default(), "edited": thread.edited, "reacted": reacted.remove(&id),
+                "folders": folders.remove(&id).unwrap_or_default().into_iter().filter(|(_, by_hand)| *by_hand || thread.others > 0).map(|(folder, _)| folder).collect::<Vec<_>>(), "labels": labels.remove(&id).unwrap_or_default(), "important": said.get(&id).copied().unwrap_or(thread.important), "edited": thread.edited, "reacted": reacted.remove(&id),
                 // Since when it waits: changed, it starts again.
                 "deliverySince": got.map(|_| thread.mine["editedAt"].as_i64().or(thread.mine["sentAt"].as_i64())),
                 "delivery": got.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),

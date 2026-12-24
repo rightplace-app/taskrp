@@ -10,6 +10,9 @@ use std::collections::HashMap;
 
 const PREFIX: &str = "decision:";
 const MESSAGE: &str = "message:";
+/// Of an entry: its message came before the person chose what notifies. It stays when it is in the list, and does not come into
+/// it after the fact. Not for Core.
+const EARLY: &str = "early";
 /// An unread message older than this calls for nobody any more.
 const MESSAGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Core's limit of waiting entries per board.
@@ -61,6 +64,10 @@ pub fn apply(ctx: &Ctx, rid: &str, found: Vec<Res<Vec<Value>>>) -> Res<i64> {
     let mut open = newest_first(rows(0).iter().filter_map(|row| entry(rid, row)).collect());
     open.extend(newest_first(unread(rid, rows(1))));
     open.extend(newest_first(mentions::notices(rid, rows(2))));
+    open.retain_mut(|entry| {
+        let early = entry.as_object_mut().and_then(|fields| fields.remove(EARLY)) == Some(json!(true));
+        !early || entry["key"].as_str().and_then(|key| known.get(key)).is_some_and(|seen| seen["waiting"] == true)
+    });
     let keys: std::collections::HashSet<&str> = open.iter().filter_map(|e| e["key"].as_str()).collect();
     // Ended ones first: they make room under the limit.
     for (key, seen) in &known {
@@ -81,36 +88,40 @@ pub fn apply(ctx: &Ctx, rid: &str, found: Vec<Res<Vec<Value>>>) -> Res<i64> {
     Ok(new)
 }
 
-/// The entries of the threads with a message of the last days that the person of this device has not read.
+/// The entries of the threads in the inbox with a message of the last days that the person of this device has not read, as
+/// they want to be told (`mailbox::notify`): of all, of what is important, or of none. As the email programs do it (owner,
+/// 2026-12-24): what is taken out of the inbox calls nobody; its number shows at the folder.
 fn unread_read(box_: &mailbox::Mailbox, read_here: &Value) -> Read {
     Read {
         sql: format!(
-            "{}SELECT mine.thread_id AS thread, m.record, {} AS title \
-             FROM mine JOIN messages m ON m.thread_id=mine.thread_id \
+            "{}SELECT mine.thread_id AS thread, m.record, {} AS title, m.sent_at<=json_extract(s.record,'$.since') AS early \
+             FROM mine JOIN messages m ON m.thread_id=mine.thread_id LEFT JOIN message_mine s ON s.account=?1 AND s.kind='setting' AND s.id='messages' \
              WHERE mine.fresh>0 AND m.author<>?2 AND m.sent_at>?4 AND m.id NOT IN (SELECT value FROM json_each(?3)) \
-             AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read')",
+             AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND mine.place='inbox' \
+             AND CASE json_extract(s.record,'$.notify') WHEN 'none' THEN 0 WHEN 'important' \
+             THEN coalesce((SELECT json_extract(record,'$.on') FROM message_mine WHERE account=?1 AND kind='important' AND id=mine.thread_id),json_extract(m.record,'$.important'),0) ELSE 1 END",
             messages::THREADS,
             messages::SUBJECT
         ),
-        columns: &["thread", "record", "title"],
+        columns: &["thread", "record", "title", "early"],
         params: vec![json!(box_.account), json!(box_.author), read_here.clone(), json!(now() - MESSAGE_MS)],
     }
 }
 
 /// One entry for each thread of what `unread_read` found, from its newest message.
 fn unread(rid: &str, rows: &[Value]) -> Vec<Value> {
-    let mut rows: Vec<(String, Value, &Value)> = rows.iter().map(|row| (to_js_string(&row["thread"]), messages::parsed(row, "record"), &row["title"])).collect();
+    let mut rows: Vec<(String, Value, &Value)> = rows.iter().map(|row| (to_js_string(&row["thread"]), messages::parsed(row, "record"), row)).collect();
     rows.sort_by_key(|(_, message, _)| std::cmp::Reverse((message["sentAt"].as_i64(), to_js_string(&message["id"]))));
     let mut seen = std::collections::HashSet::new();
     let cut = |text: String, most: usize| if text.chars().count() > most { text.chars().take(most - 1).chain(['…']).collect() } else { text };
     rows.iter()
         .filter(|(thread, _, _)| seen.insert(thread.clone()))
-        .map(|(thread, message, title)| {
+        .map(|(thread, message, row)| {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
             json!({
                 "key": format!("{MESSAGE}{thread}"), "at": message["sentAt"], "kind": "read",
-                "title": cut(format!("{}: {}", text(&message["sender"]["name"]), text(title)), TITLE_MAX), "body": text(&message["preview"]),
-                "openUrl": format!("rightplace://app/resource/{rid}?message={thread}"),
+                "title": cut(format!("{}: {}", text(&message["sender"]["name"]), text(&row["title"])), TITLE_MAX), "body": text(&message["preview"]),
+                "openUrl": format!("rightplace://app/resource/{rid}?message={thread}"), EARLY: row["early"] == 1,
             })
         })
         .collect()
