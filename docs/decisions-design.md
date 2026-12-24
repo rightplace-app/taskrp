@@ -361,6 +361,11 @@ would be general, for any Applet with a synced database. Not built; the owner de
   canceled, expired) flies out to the right, then the cards below close up. The first load, another tab
   and the next page do not move, nor does anything under reduced motion. Scrolled down, the person's place
   stays: a question that arrives above does not push what is being read.
+- The card being answered stays put (owner, 2026-12-24), also at the top of the list: the card with the
+  cursor, or the last one touched whose answer is not sent. The list scrolls by what came in above it (a
+  short list is made longer for that until the card is gone). A pill `↑ 2 new` says how many came in above
+  the view and leads there; the number keys do not answer a question that was not seen yet. With nobody
+  answering, a new question shows at the top as before.
 
 - Toolbar: segmented `Open (3)` · `Waiting for pickup (1)` · `Picked up (20)`.
 - Open: one **card** per decision, newest first (owner, 2026-12-21). Card: asker ("Claude Code · agent"), "asked 12
