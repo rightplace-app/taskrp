@@ -38,6 +38,15 @@ export function sizeLabel(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** Opens a file of the board's folder on this computer in the system's default app. */
+export async function openFile(ctx: unknown, file: string): Promise<void> {
+  const base = await sdkOf(ctx).fileUrls?.base();
+  if (base) await sdkOf(ctx).localFiles?.openPath?.(inFolder(base.folder, file));
+}
+function inFolder(folder: string, file: string): string {
+  return [folder.replace(/[\\/]+$/, ""), ...file.split("/")].join(folder.includes("\\") ? "\\" : "/");
+}
+
 /** An address an `<img>` can load for a file in the board's folder on this computer; null where RightPlace gives none. */
 export async function urlOf(ctx: unknown, file: string): Promise<string | null> {
   const base = await Promise.resolve(sdkOf(ctx).fileUrls?.base()).catch(() => null);
@@ -99,9 +108,7 @@ export async function stagePaths(ctx: unknown, paths: readonly string[], problem
   const { localFiles, fileUrls } = sdkOf(ctx);
   if (paths.length === 0 || !localFiles?.copyInto || !fileUrls) return { files: [], problems };
   await call(ctx, "addMessageFile", {});
-  const { folder } = await fileUrls.base();
-  const sep = folder.includes("\\") ? "\\" : "/";
-  const copies = await localFiles.copyInto([...paths], [folder.replace(/[\\/]+$/, ""), ...FOLDER.split("/")].join(sep));
+  const copies = await localFiles.copyInto([...paths], inFolder((await fileUrls.base()).folder, FOLDER));
   const files = await Promise.all(copies.map(async (copy, i) => {
     const name = baseName(paths[i] ?? copy), mime = typeOf(name);
     const added = await call<Added>(ctx, "addMessageFile", { file: `${FOLDER}/${baseName(copy)}`, name });
@@ -146,7 +153,7 @@ export function useStagedFiles(ctx: unknown, key: string) {
   return { files, set, add, remove, adding: adding > 0, problem };
 }
 
-export interface Original { state: "here" | "asked" | "failed"; path?: string | null; reason?: string }
+export interface Original { state: "here" | "asked" | "failed"; reason?: string }
 
 /** The original of a file on this computer. `get` asks for it; where another computer has it, it is looked for until it came. */
 export function useOriginal(ctx: unknown, id: string): { original: Original | null; get(): Promise<Original | null> } {

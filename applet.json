@@ -4135,7 +4135,7 @@
           "attachments": {
             "type": "array",
             "maxItems": 10,
-            "description": "Files to go with it. Agents: copy the file into files/ of the board's folder first (resolveFilePath {\"relativePath\":\"files/x.png\"} gives the place in the project folder), then name it here.",
+            "description": "Files to go with it. Agents: copy the file into the folder addMessageFile {} answers with, then name it here.",
             "items": {
               "type": "object",
               "properties": {
@@ -4239,7 +4239,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "A file for a message, before it is sent: its bytes as base64 (name, data; at most 8 MB), or one already copied into files/messages/ of the board's folder (file). sendMessage then takes the file it answers with. Agents need no call: name a file under files/ in sendMessage's attachments.",
+      "description": "A file for a message, before it is sent: its bytes as base64 (name, data; at most 8 MB), or one already copied into files/messages/ of the board's folder (file). sendMessage then takes the file it answers with. Agents: call it with {} for the folder (inside the project folder: folderPath of `rprp project get <projectId>`), copy your file there, and name it in sendMessage's attachments.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4322,7 +4322,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "The file of a message (id from attachments in pickUpMessages or getMessageThread) with its path on this computer. When only another computer has the original, that one is asked for it: state asked, path null, small = a small picture you can open now. Call it again after about 30 seconds until path is there. state failed says why it cannot come.",
+      "description": "The file of a message (id from attachments in pickUpMessages or getMessageThread) with its path on this computer, inside the project folder (folderPath of `rprp project get <projectId>`). When only another computer has the original, that one is asked for it: state asked, path null, small = a small picture you can open now. Call it again after about 30 seconds until path is there. state failed says why it cannot come.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -5904,6 +5904,7 @@
     "@rightplace/task.sendMessage",
     "@rightplace/task.pickUpMessages",
     "@rightplace/task.getMessageFile",
+    "@rightplace/task.addMessageFile",
     "@rightplace/task.listMessageThreads",
     "@rightplace/task.getMessageThread",
     "@rightplace/task.listMessageContacts",

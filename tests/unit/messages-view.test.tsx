@@ -77,7 +77,7 @@ const editMessage = vi.fn(async ({ id, body }: { id: string; body: string }) => 
 const SMALL = "data:image/jpeg;base64,c21hbGw=";
 const addMessageFile = vi.fn(async ({ name, file }: { name?: string; data?: string; file?: string }) => ({ file: `files/messages/${name ?? file}`, name: name ?? file, size: 2048 }));
 const discardMessageFile = vi.fn(async () => ({ ok: true }));
-const getMessageFile = vi.fn(async (_p: { id: string }): Promise<{ state: string; path?: string | null; reason?: string }> => ({ state: "here", path: "/board/files/messages/a.png" }));
+const getMessageFile = vi.fn(async (_p: { id: string }): Promise<{ state: string; path?: string | null; reason?: string }> => ({ state: "here" }));
 const openPath = vi.fn(async () => {}), claimDrop = vi.fn(async () => ({ files: ["/Users/ryan/Plan.pdf"] })), copyInto = vi.fn(async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
 let dropped: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void;
 const copied: string[] = [];
@@ -288,7 +288,7 @@ it("files are pasted, dropped, taken back, and sent with an answer or alone", as
   expect(staged()).toEqual([]);
   const file = host.querySelector<HTMLElement>('[data-message="S1"] .comp-task-messages__file')!;
   await click(file);
-  expect(openPath.mock.calls).toEqual([["/board/files/messages/a.png"]]);
+  expect(openPath.mock.calls).toEqual([["/board/files/messages/Plan.pdf"]]);
 });
 
 it("a picture shows from this computer; of one on another the small one shows, and the original comes when it is opened", async () => {
@@ -313,6 +313,14 @@ it("a picture shows from this computer; of one on another the small one shows, a
   await click(document.querySelector('[aria-label="Open in the default app"]')!);
   expect(openPath.mock.calls).toEqual([["/board/files/messages/a.png"]]);
   await click(document.querySelector('.comp-task-messages-picture__bar [aria-label="Close"]')!);
+  // One an agent sent, without a size or a small picture: from here as large as it is, from elsewhere by its name.
+  edit(["T1"], (t) => ({ ...t, messages: [message("T1", { readAt: 1, attachments: [{ id: "G", file: "files/messages/g.png", name: "g.png", mime: "image/png", size: 10 }] }), message("T2", { readAt: 1 })] }));
+  await again();
+  Object.defineProperty(picture(), "naturalWidth", { value: 840 }); Object.defineProperty(picture(), "naturalHeight", { value: 420 });
+  await act(async () => { picture().dispatchEvent(new Event("load")); });
+  expect(host.querySelector<HTMLElement>(".comp-task-messages__picture")!.style.width).toBe("420px");
+  await broken(picture());
+  expect([host.querySelector(".comp-task-messages__picture"), host.querySelector(".comp-task-messages__file-name")!.textContent]).toEqual([null, "g.png"]);
 });
 
 it("a draft stays with its thread", async () => {

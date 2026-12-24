@@ -15,7 +15,8 @@ change to the board is refused with `messages_waiting`. Each time:
 1. `@rightplace/task.pickUpMessages {"resourceId": "<board>"}`. It returns every message to you, whole, and is your receipt: the
    person now sees "Picked up". Until then your changes to the board are refused. `more` above 0: call it again.
    Work from what this call returns, not from the text you were woken with: the person can change a message until you pick it up.
-   **Files with it** are listed with their place on this computer: open them, a picture is often the point of the message. When the
+   **Files with it** are listed with their place inside the project folder (`folderPath` of `rprp project get <projectId>`): open them, a
+   picture is often the point of the message. When the
    original is on another computer you get a small picture; if you cannot read it, call
    `@rightplace/task.getMessageFile {"resourceId": "<board>", "id": "<file id>"}` and again after about 30 seconds, until `path` is there.
 2. Read it as an instruction of the person, like a line in your chat. `from` says who wrote it. "another person on this board" means
@@ -110,9 +111,9 @@ Only when the layout carries the meaning (a drawing, a chart, a side by side vie
 
 ## Who sent it, who wrote it
 
-To send a file (a screenshot of the result, a table), copy it into `files/` of the board's folder
-(`resolveFilePath {"relativePath": "files/result.png"}` gives the place in the project folder) and name it:
-`"attachments": [{"file": "files/result.png"}]`. At most 10. Pictures show in the message.
+To send a file (a screenshot of the result, a table), ask `@rightplace/task.addMessageFile {"resourceId": "<board>"}` for the
+folder (inside the project folder, as above), copy the file there, and name it: `"attachments": [{"file": "files/messages/result.png"}]`. At most 10. Pictures show in
+the message.
 
 You are the sender. When another agent or a person wrote the text, name them: `"writer": {"name": "Codex", "kind": "agent"}`.
 

@@ -37,7 +37,7 @@ fn checked(rel: &str) -> Result<&str, MethodError> {
     if inside && !rel.contains(['\\', '\0']) && rel.len() <= 512 {
         return Ok(rel);
     }
-    Err(refuse("message_file_invalid", "A file goes with a message from files/ of the board's folder. Copy it there first (resolveFilePath gives the place).".into(), json!({ "file": rel })))
+    Err(refuse("message_file_invalid", "A file goes with a message from files/ of the board's folder. Copy it there first (addMessageFile {} gives the folder).".into(), json!({ "file": rel })))
 }
 
 fn path_of(ctx: &Ctx, entry: &Bound, rel: &str) -> Res<String> {
@@ -75,7 +75,8 @@ fn folder(ctx: &Ctx, entry: &Bound) -> Res<()> {
 }
 
 /// `addMessageFile {name, data}` or `{file}` → `{file, name, size}`: a file for `sendMessage`, from its bytes (base64), or one
-/// RightPlace copied into `files/messages/`, which gets a place of its own. `{}` only makes the folder.
+/// RightPlace copied into `files/messages/`, which gets a place of its own. `{}` answers with that folder,
+/// made when missing: an agent copies its file there and names it in `sendMessage`.
 pub fn add_message_file(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let (name, data, file) = (opt_str(&o, "name")?, opt_str(&o, "data")?, opt_str(&o, "file")?);
@@ -100,7 +101,7 @@ pub fn add_message_file(ctx: &Ctx, params: Value) -> R {
             }
             ctx.op("project.move", json!({ "from": from, "to": path }))?;
         }
-        (None, None) => return Ok(json!({ "folder": FOLDER })),
+        (None, None) => return Ok(json!({ "folder": path_of(ctx, &entry, FOLDER)?, "inside": project_folder(&entry), "file": format!("{FOLDER}/<name>") })),
         _ => return Err(params_invalid()),
     }
     Ok(json!({ "file": rel, "name": name, "size": size_of(ctx, &path)? }))
@@ -175,7 +176,8 @@ fn mime_of(name: &str) -> &'static str {
     }
 }
 
-/// The rows of `files` for the message `id`. One that an agent named elsewhere in `files/` is copied to a place of its own.
+/// The rows of `files` for the message `id`. One that an agent put into `files/messages/` moves to a place of its own; one from
+/// elsewhere in `files/` is copied there.
 pub fn attach(ctx: &Ctx, entry: &Bound, id: &str, files: &[Given]) -> Res<Vec<Value>> {
     let mut writes = Vec::new();
     for (file, picture) in files {
@@ -186,7 +188,8 @@ pub fn attach(ctx: &Ctx, entry: &Bound, id: &str, files: &[Given]) -> Res<Vec<Va
         if !is_placed(rel) {
             let own = new_place(rel);
             folder(ctx, entry)?;
-            ctx.op("project.copy", json!({ "from": path, "to": path_of(ctx, entry, &own)? }))?;
+            let how = if rel.starts_with(&format!("{FOLDER}/")) { "project.move" } else { "project.copy" };
+            ctx.op(how, json!({ "from": path, "to": path_of(ctx, entry, &own)? }))?;
             record["file"] = json!(own);
         }
         record["size"] = json!(size);
@@ -229,29 +232,21 @@ pub fn of(ctx: &Ctx, messages: &[&Value], pictures: bool) -> Res<HashMap<String,
     Ok(out)
 }
 
-/// The project's folder in front of `path`, as this computer writes it: an agent opens files by it.
-fn absolute(ctx: &Ctx, entry: &Bound, path: &str) -> String {
-    if path.starts_with('/') || path.get(1..2) == Some(":") {
-        return path.to_owned();
-    }
-    let projects = ctx.op("projects.list", json!({})).unwrap_or_default();
-    let folder = projects.as_array().into_iter().flatten().find(|p| p["id"] == entry.resource["projectId"]).and_then(|p| p["folderPath"].as_str()).unwrap_or_default().trim_end_matches(['/', '\\']).to_owned();
-    match (folder.is_empty(), folder.contains('\\')) {
-        (true, _) => path.to_owned(),
-        (_, true) => format!("{folder}\\{}", path.replace('/', "\\")),
-        _ => format!("{folder}/{path}"),
-    }
+/// Core tells an Applet only where a file is inside its project's folder. An agent joins the two: how it learns the first.
+fn project_folder(entry: &Bound) -> String {
+    let project = entry.resource["projectId"].as_str().unwrap_or("default");
+    format!("the project folder (folderPath of `rprp project get {project}`)")
 }
 
 fn small(id: &str) -> String {
     format!("{FOLDER}/small-{id}.jpg")
 }
 
-/// `file` with `path`, null where only another computer has it. An agent there gets the small picture as a file (`small`).
+/// `file` with `path` inside the project folder, null where only another computer has it. An agent there gets the small picture as a file (`small`).
 fn placed(ctx: &Ctx, entry: &Bound, mut file: Value) -> Res<Value> {
     let original = path_of(ctx, entry, file["file"].as_str().unwrap_or_default())?;
     let here = exists(ctx, &original)?;
-    file["path"] = if here { json!(absolute(ctx, entry, &original)) } else { Value::Null };
+    file["path"] = if here { json!(original) } else { Value::Null };
     if here || !decisions::core_caller().is_some_and(|c| c["kind"] == "agent") {
         return Ok(file);
     }
@@ -263,7 +258,7 @@ fn placed(ctx: &Ctx, entry: &Bound, mut file: Value) -> Res<Value> {
             folder(ctx, entry)?;
             ctx.op("project.writeFileBase64", json!({ "path": copy, "content": data }))?;
         }
-        file["small"] = json!(absolute(ctx, entry, &copy));
+        file["small"] = json!(copy);
     }
     Ok(file)
 }
@@ -291,7 +286,7 @@ pub fn handed_over(ctx: &Ctx, entry: &Bound, files: Vec<Value>) -> Res<(Vec<Valu
             format!("- {} ({}, {} bytes): {place}", f["name"].as_str().unwrap_or_default(), f["mime"].as_str().unwrap_or_default(), f["size"])
         })
         .collect();
-    let text = if lines.is_empty() { String::new() } else { format!("\nFiles with it, open them:\n{}", lines.join("\n")) };
+    let text = if lines.is_empty() { String::new() } else { format!("\nFiles with it, open them. Places are inside {}:\n{}", project_folder(entry), lines.join("\n")) };
     Ok((files, text))
 }
 
@@ -337,7 +332,7 @@ fn cleared(id: &str) -> Vec<Value> {
     vec![stmt("DELETE FROM message_attachments WHERE id=? AND part>0", json!([id])), stmt("UPDATE message_attachments SET asked=NULL WHERE id=? AND part=0", json!([id]))]
 }
 
-/// `getMessageFile {id}` → the file with `path` on this computer. Where only another one has it, that one is asked for it:
+/// `getMessageFile {id}` → the file with `path` on this computer, inside the project folder (`inside` says how to find that). Where only another one has it, that one is asked for it:
 /// `state` `asked`, `path` null, call again later. `state` `failed` with `reason` when it cannot send it.
 pub fn get_message_file(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -354,6 +349,7 @@ pub fn get_message_file(ctx: &Ctx, params: Value) -> R {
         let mut file = placed(ctx, entry, row.file.clone())?;
         if file["path"].is_string() {
             file["state"] = json!("here");
+            file["inside"] = json!(project_folder(entry));
             return Ok(file);
         }
         let on = device_of(&file);

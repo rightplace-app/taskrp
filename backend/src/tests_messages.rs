@@ -795,6 +795,7 @@ fn an_agent_on_this_computer_opens_the_file_that_came_with_a_message() {
     assert!(thread("A")["messages"][1]["attachments"][0]["picture"].is_null());
     let got = pickup();
     let path = "/stage/files/messages/00000000-0000-4000-8000-000000000001.png";
+    assert!(got["text"].as_str().unwrap().contains("inside the project folder (folderPath of `rprp project get default`)"), "{}", got["text"]);
     assert_eq!(got["items"][0]["attachments"][0]["path"], path);
     assert!(got["text"].as_str().unwrap().contains(&format!("- Bild 1.PNG (image/png, 8 bytes): {path}")), "{}", got["text"]);
     assert_eq!(call("getMessageFile", json!({"id": id})).unwrap()["state"], "here");
@@ -888,6 +889,7 @@ fn a_file_that_cannot_go_with_a_message_is_refused_in_words() {
     // One that RightPlace copied in under its own name gets its place; one not sent can go again, one that was sent cannot.
     DISK.with(|d| d.borrow_mut().insert(("mac".into(), "/stage/files/messages/Screenshot.png".into()), "YQ==".into()));
     TEST_UUID.with(|x| *x.borrow_mut() = "00000000-0000-4000-8000-000000000002".into());
+    assert_eq!(call("addMessageFile", json!({})).unwrap()["folder"], "/stage/files/messages");
     let file = call("addMessageFile", json!({"file": "files/messages/Screenshot.png"})).unwrap();
     assert_eq!((&file["name"], on_disk("mac")), (&json!("Screenshot.png"), vec!["/stage/files/messages/00000000-0000-4000-8000-000000000002.png".to_owned()]));
     send("Y", json!({"to": "everyone", "body": "", "attachments": [{"file": file["file"]}]})).unwrap();
@@ -895,4 +897,9 @@ fn a_file_that_cannot_go_with_a_message_is_refused_in_words() {
     assert_eq!(on_disk("mac").len(), 1);
     call("deleteMessages", json!({"threadIds": ["Y"]})).unwrap();
     assert!(on_disk("mac").is_empty());
+    // An agent's, put there for it, does not stay twice.
+    DISK.with(|d| d.borrow_mut().insert(("mac".into(), "/stage/files/messages/result.png".into()), "YQ==".into()));
+    agent(1);
+    send("Z", json!({"attachments": [{"file": "files/messages/result.png"}]})).unwrap();
+    assert!(on_disk("mac").len() == 1 && !on_disk("mac")[0].ends_with("result.png"), "{:?}", on_disk("mac"));
 }

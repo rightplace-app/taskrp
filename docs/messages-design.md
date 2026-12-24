@@ -334,7 +334,7 @@ saves the file once all pieces are there and removes them. Pieces nobody took go
 the computer that has the file, and up to 9 MB: Core writes a file from at most 12 MiB of base64.
 
 **Adding.** Pasted (bytes, 8 MB), dropped or chosen (copied by RightPlace, any size), at most 10. What was added stays with its thread as
-long as the page is open. An agent copies a file into `files/` of the board's folder and names it in `attachments`; it is copied again to a
+long as the page is open. An agent copies a file into the folder that `addMessageFile {}` names and lists it in `attachments`; it moves to a
 place of its own. A message can be files only. Its text can still be changed until it is picked up, its files cannot.
 
 **Deleting** a thread removes the rows and the files on the computer where it is deleted. A copy that another computer fetched stays there.
