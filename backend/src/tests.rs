@@ -119,6 +119,12 @@ fn board_survives_reopen_and_group_rollback() {
     assert!(call("moveTaskToGroup", json!({"taskId":"child","groupId":"tasks"})).is_err());
     assert!(call("updateGroup", json!({"groupId":"tasks","input":{"title":"Mine"}})).is_err());
     assert!(call("addTask", json!({"input":{"title":"Invalid","groupId":"missing"}})).is_err());
+    // The page names a new task before it is stored: once, and only as we name them.
+    let named = "0b7c1de2-1111-4222-8333-444455556666";
+    assert_eq!(call("addTask", json!({"input":{"id":named,"title":"","parentId":"root"}})).unwrap()["id"], named);
+    assert!(call("addTask", json!({"input":{"id":named,"title":"","parentId":"root"}})).is_err());
+    assert!(call("addTask", json!({"input":{"id":"root2","title":""}})).is_err());
+    call("deleteTask", json!({"resourceId":"R1","taskId":named})).unwrap();
     uuid("label");
     call("createLabel", json!({"name":"Due","color":"red"})).unwrap();
     call(

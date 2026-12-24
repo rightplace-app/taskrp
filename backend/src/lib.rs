@@ -595,6 +595,11 @@ fn get_stage(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
+/// As `new_uuid` makes them: lower-case hex in groups of 8-4-4-4-12.
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36 && id.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { matches!(c, '0'..='9' | 'a'..='f') })
+}
+
 fn add_task(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -602,6 +607,10 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
     let title = req_str(&input, "title")?;
     let parent_id = opt_str(&input, "parentId")?;
     let after_id = opt_str(&input, "afterId")?;
+    let own_id = opt_str(&input, "id")?;
+    if own_id.as_deref().is_some_and(|id| !is_uuid(id)) {
+        return Err(params_invalid());
+    }
     let priority = priority_param(&input)?;
     let assignee = actor::assignee_param(&input)?.filter(|a| !a.is_null());
     let who = actor::of(&o)?;
@@ -622,7 +631,7 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
             None => groups::home_group(ctx, None)?,
         };
         let task = json!({
-            "id": new_uuid(), "groupId":group, "title": title, "status": "todo", "labels": [], "resources": [], "places": [], "tabs": [],
+            "id": own_id.clone().unwrap_or_else(new_uuid), "groupId":group, "title": title, "status": "todo", "labels": [], "resources": [], "places": [], "tabs": [],
             "createdAt": now, "updatedAt": now, "children": [],
         });
         let mut task = task;
@@ -636,6 +645,9 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
             task["assignee"] = assignee.clone();
         }
         let mut tasks = take_tasks(&mut stage);
+        if own_id.is_some() && find_task(&mut tasks, &id).is_some() {
+            return fail_with("task_exists", json!({ "taskId": id }));
+        }
         match parent_id.as_deref().filter(|p| !p.is_empty()) {
             Some(parent) => {
                 if !insert_child(&mut tasks, parent, after_id.as_deref(), None, task.clone()) {

@@ -18,6 +18,7 @@ export function useBoundStageApi() {
       if (!resourceId) return Promise.reject(new Error("stage_resource_required"));
       return ctx.methods[`@rightplace/task.${name}`]({ resourceId, ...args }) as Promise<T>;
     };
+    let lastRead: Stage | null = null;
     const findTask = (tasks: Task[], id: string): Task | undefined => {
       for (const task of tasks) {
         if (task.id === id) return task;
@@ -33,13 +34,15 @@ export function useBoundStageApi() {
     const you = { author: "You", authorKind: "user" };
     /** The task's log changed with the change: open Log panels read it again. */
     const logged = () => { window.dispatchEvent(new CustomEvent("stage-activity-written", { detail: { resourceId } })); };
-    const taskInput = (input: CreateTaskInput) => ({ title: input.title, ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
+    const taskInput = (input: CreateTaskInput) => ({ ...(input.id ? { id: input.id } : {}), title: input.title, ...(input.groupId ? { groupId: input.groupId } : {}), ...(input.parentId ? { parentId: input.parentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}) });
     const moveInput = (input: MoveTaskInput) => ({ taskId: input.taskId, ...(input.newParentId ? { newParentId: input.newParentId } : {}), ...(input.afterId ? { afterId: input.afterId } : {}), ...(input.beforeId ? { beforeId: input.beforeId } : {}) });
     /** Every task below `task`, depth first. */
     const descendantsOf = (task: Task): Task[] => (task.children ?? []).flatMap((child) => [child, ...descendantsOf(child)]);
     const updateTask = async (projectId: string, stageId: string, taskId: string, input: UpdateTaskInput, remember: boolean): Promise<void> => {
       const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined || input.assignee !== undefined || DATE_KEYS.some((key) => input[key] !== undefined);
-      const old = tracked ? findTask((await call<Stage>("getStage")).tasks, taskId) : undefined;
+      // A title's undo needs the old one only: the board as last read has it, without a read of the whole board.
+      const known = input.title !== undefined && Object.keys(input).length === 1 && lastRead ? findTask(lastRead.tasks, taskId) : undefined;
+      const old = known ?? (tracked ? findTask((await call<Stage>("getStage")).tasks, taskId) : undefined);
       if (tracked && !old) throw new Error("task_not_found");
       // A decision ticket is finished with its outcome; closing the picker changes nothing.
       if (old && input.status === "done" && old.status !== "done" && input.outcome === undefined && (old.outcomeOptions?.length ?? 0) > 0) {
@@ -130,7 +133,7 @@ export function useBoundStageApi() {
       });
     };
     return {
-      loadStageUnified: (_projectId: string, _stageId: string) => call<Stage>("getStage"),
+      loadStageUnified: async (_projectId: string, _stageId: string) => (lastRead = await call<Stage>("getStage")),
       updateStageUnified: (_projectId: string, _stageId: string, input: UpdateStageInput) => call<void>("update", { input }),
       deleteStageUnified: (_projectId: string, _stageId: string) => call<void>("delete"),
       addTaskUnified: async (_projectId: string, _stageId: string, input: CreateTaskInput) => {

@@ -162,6 +162,8 @@ export interface CreateStageInput {
 }
 
 export interface CreateTaskInput {
+  /** Made by the page, so that the new row is shown before it is stored. */
+  id?: string;
   groupId?: string;
   title: string;
   parentId?: string | null;

@@ -55,6 +55,8 @@ export interface TaskGroups {
   inGroup(tasks: Task[]): Task[];
   /** The group a new root task joins: the group of the task it is added after, else the selected group. */
   groupFor(afterId: string | null): string | undefined;
+  /** A new ticket shows in its group while it is stored. */
+  placeNew(taskId: string, groupId: string, stored: Promise<unknown>): void;
   /** Puts a root task in a group: shown at once, then stored. */
   moveTask(taskId: string, groupId: string): void;
   setGroupError(error: string | null): void;
@@ -145,6 +147,10 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       .then(() => { move.stored = true; return refreshGroups(); })
       .catch((error) => { moves.drop(move); setGroupsState(moves.over(readGroups.current)); setGroupError(String(error)); });
   }, [moves, refreshGroups]);
+  /** A ticket that is being stored shows in its group already. */
+  const placeNew = useCallback((taskId: string, groupId: string, stored: Promise<unknown>) => {
+    showThenStore((state) => ({ ...state, assignment: { ...state.assignment, [taskId]: groupId } }), () => stored);
+  }, [showThenStore]);
   useEffect(() => {
     void refreshGroups();
   }, [refreshGroups, allTasks]);
@@ -466,5 +472,5 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       onSave={async (name) => { await saveFolder(ctx, name, namedFolder?.id); mailbox.reload(); }} />
   );
 
-  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, messages: isMessagesRow(group) ? placeOfRow(group) : null, composeMessage, account: mailbox.account, dialogs, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, moveTask, setGroupError, rail, select: selectGroup };
+  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, messages: isMessagesRow(group) ? placeOfRow(group) : null, composeMessage, account: mailbox.account, dialogs, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, placeNew, moveTask, setGroupError, rail, select: selectGroup };
 }

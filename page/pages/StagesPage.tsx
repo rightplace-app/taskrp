@@ -1,5 +1,6 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { useSetAtom } from "jotai";
 import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Network, GanttChartSquare, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
 import { CopyContextIcon, SidebarCopyContextIcon } from "../compat/CopyContextIcon";
@@ -72,7 +73,8 @@ import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
 import { TaskGraphView } from "../graph/TaskGraphView";
 import { useBoardChanges } from "../lib/boardChanges";
 import { KeptViews } from "../lib/KeptViews";
-import { oneAtATime } from "../lib/pendingChanges";
+import { oneAtATime, PendingChanges } from "../lib/pendingChanges";
+import { mapTask, withoutTask, withTask } from "../lib/taskTree";
 import { usePipelines } from "../pipelines/usePipelines";
 import { pipelineTasks } from "../pipelines/pipelineTasks";
 import { PipelinePanel } from "../pipelines/PipelinePanel";
@@ -724,9 +726,12 @@ interface TodoItemProps {
   onOpen: (id: string) => void;
   liveTitle?: string;
   onNewLabel?: () => void;
+  /** Shows and stores a new title. */
+  onRename: (taskId: string, title: string) => void;
 }
 
-function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix, isFocused, isHighlighted, labelsMap, labels, onFocus, onContextMenu, onTitleChange, onKeyDown, onHighlight, highlightIds, projectId, stageId, onReload, hideBreadcrumb, labelDisplayMode = "dots", onOpen, liveTitle, onNewLabel }: TodoItemProps) {
+/** Memoized: a key in one row, or the caret going to the next, must not draw every row of the board. */
+const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix, isFocused, isHighlighted, labelsMap, labels, onFocus, onContextMenu, onTitleChange, onKeyDown, onHighlight, highlightIds, projectId, stageId, onReload, hideBreadcrumb, labelDisplayMode = "dots", onOpen, liveTitle, onNewLabel, onRename }: TodoItemProps) {
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
   const { copyTask } = useCopyContext();
@@ -768,10 +773,8 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
 
   const handleBlur = useCallback(() => {
     const trimmed = localTitle.trim();
-    if (trimmed !== task.title) {
-      updateTaskUnified(projectId, stageId, task.id, { title: trimmed });
-    }
-  }, [localTitle, task.title, task.id, projectId, stageId]);
+    if (trimmed !== task.title) onRename(task.id, trimmed);
+  }, [localTitle, task.title, task.id, onRename]);
 
   const handleKeyDownLocal = useCallback((e: React.KeyboardEvent) => {
     onKeyDown?.(e, task.id);
@@ -1037,7 +1040,7 @@ function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix,
       </div>
     </div>
   );
-}
+});
 const TODO_STATUS_LABEL: Record<string, string> = {
   review: "Review",
   "in-progress": "In Progress",
@@ -1080,7 +1083,16 @@ function flattenWithParent(tasks: Task[], parentId: string | null = null, parent
   return result;
 }
 
+/** Changes of the List view: shown at once, stored behind it (owner, 2026-12-24). */
+interface RowEdits {
+  /** A new empty ticket; answers with its id before it is stored. */
+  add(place: { parentId: string | null; afterId: string | null; groupId?: string }): string;
+  rename(taskId: string, title: string): void;
+  remove(taskId: string): void;
+}
+
 interface TodoListViewProps {
+  edits: RowEdits;
   /** The group a new root task joins (the selected group, or that of the task it follows). */
   newTaskGroup?: (afterId: string | null) => string | undefined;
   tasks: Task[];
@@ -1105,8 +1117,8 @@ interface TodoListViewProps {
 /** The List's single section when every status shows together. */
 const ALL_STATUSES_SECTION = "all";
 
-function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, splitByStatus = true }: TodoListViewProps) {
-  const { updateTaskUnified, addTaskUnified, deleteTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
+function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, splitByStatus = true, edits }: TodoListViewProps) {
+  const { updateTaskUnified, addTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
   const todoCtx = useAppletCtx();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
   const sections: string[] = splitByStatus ? TODO_STATUS_ORDER : [ALL_STATUSES_SECTION];
@@ -1144,6 +1156,11 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   }, [grouped, collapsed, splitByStatus]);
 
   const handleItemKeyDown = useCallback(async (e: React.KeyboardEvent, taskId: string) => {
+    // The Enter that ends a composed syllable (Korean, Japanese, Chinese) is not a new row.
+    if (e.nativeEvent.isComposing) return;
+    /** The caret goes there in the same key press; leaving the row stores its title. */
+    const goTo = (id: string) => flushSync(() => onFocus(id));
+
     if (e.key === "Escape") {
       e.preventDefault();
       (e.target as HTMLElement).blur();
@@ -1154,41 +1171,15 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
     // Enter → new sibling after current task (Shift+Enter is natural newline)
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      const entry = flat.find((f) => f.task.id === taskId);
-      // Persist the current row's text BEFORE the reload. Otherwise the reload
-      // resets this row to the stale server title and any text typed since the
-      // last blur is lost from the list (it only survived in the editor panel).
-      const ta = e.target as HTMLTextAreaElement;
-      if (entry && ta.value !== entry.task.title) {
-        await updateTaskUnified(projectId, stageId, taskId, { title: ta.value });
-      }
-      const rootGroup = entry?.parentId ? undefined : newTaskGroup?.(taskId);
-      const newTask = await addTaskUnified(projectId, stageId, {
-        title: "",
-        parentId: entry?.parentId ?? null,
-        afterId: taskId,
-        ...(rootGroup ? { groupId: rootGroup } : {}),
-      });
-      await onReload();
-      onFocus(newTask.id);
+      const parentId = flat.find((f) => f.task.id === taskId)?.parentId ?? null;
+      flushSync(() => onFocus(edits.add({ parentId, afterId: taskId, groupId: parentId ? undefined : newTaskGroup?.(taskId) })));
       return;
     }
 
     // Tab → create child task under current task
     if (e.key === "Tab" && !e.shiftKey) {
       e.preventDefault();
-      const entry = flat.find((f) => f.task.id === taskId);
-      const ta = e.target as HTMLTextAreaElement;
-      if (entry && ta.value !== entry.task.title) {
-        await updateTaskUnified(projectId, stageId, taskId, { title: ta.value });
-      }
-      const newChild = await addTaskUnified(projectId, stageId, {
-        title: "",
-        parentId: taskId,
-        afterId: null,
-      });
-      await onReload();
-      onFocus(newChild.id);
+      flushSync(() => onFocus(edits.add({ parentId: taskId, afterId: null })));
       return;
     }
 
@@ -1215,48 +1206,28 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
         e.preventDefault();
         const idx = visibleOrder.indexOf(taskId);
         const prevId = idx > 0 ? visibleOrder[idx - 1] : null;
-        await deleteTaskUnified(projectId, stageId, taskId);
-        onReload();
-        if (prevId) onFocus(prevId);
+        flushSync(() => { edits.remove(taskId); if (prevId) onFocus(prevId); });
       }
       return;
     }
 
-    if (e.key === "ArrowUp") {
+    // Up and Down go to the row above and below. A title of several lines first goes through its own.
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return;
       const ta = e.target as HTMLTextAreaElement;
-      const noSelection = ta.selectionStart === ta.selectionEnd;
-      const onFirstLine = ta.value.lastIndexOf("\n", ta.selectionStart - 1) === -1;
-      if (noSelection && onFirstLine) {
-        const idx = visibleOrder.indexOf(taskId);
-        if (ta.selectionStart === 0 && idx > 0) {
-          e.preventDefault();
-          onFocus(visibleOrder[idx - 1]);
-        } else {
-          e.preventDefault();
-          ta.setSelectionRange(0, 0);
-        }
-      }
-      return;
+      if (ta.selectionStart !== ta.selectionEnd) return;
+      const up = e.key === "ArrowUp";
+      const edge = up ? 0 : ta.value.length;
+      const onEdgeLine = up ? ta.value.lastIndexOf("\n", ta.selectionStart - 1) === -1 || ta.selectionStart === 0 : ta.value.indexOf("\n", ta.selectionStart) === -1;
+      if (!onEdgeLine) return;
+      // Wrapped: which line the caret is on is not known, so the browser moves it until it is at the edge.
+      const wrapped = ta.scrollHeight > 1.8 * (parseFloat(getComputedStyle(ta).lineHeight) || Infinity);
+      if (wrapped && ta.selectionStart !== edge) return;
+      e.preventDefault();
+      const next = visibleOrder[visibleOrder.indexOf(taskId) + (up ? -1 : 1)];
+      if (next && visibleOrder.includes(taskId)) goTo(next); else ta.setSelectionRange(edge, edge);
     }
-
-    if (e.key === "ArrowDown") {
-      const ta = e.target as HTMLTextAreaElement;
-      const noSelection = ta.selectionStart === ta.selectionEnd;
-      const onLastLine = ta.value.indexOf("\n", ta.selectionStart) === -1;
-      if (noSelection && onLastLine) {
-        const end = ta.value.length;
-        const idx = visibleOrder.indexOf(taskId);
-        if (ta.selectionStart === end && idx < visibleOrder.length - 1) {
-          e.preventDefault();
-          onFocus(visibleOrder[idx + 1]);
-        } else {
-          e.preventDefault();
-          ta.setSelectionRange(end, end);
-        }
-      }
-      return;
-    }
-  }, [visibleOrder, onFocus, flat, projectId, stageId, tasks, onReload]);
+  }, [visibleOrder, onFocus, flat, projectId, stageId, tasks, onReload, edits, newTaskGroup]);
 
   const listDndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const handleListDragEnd = useCallback(async (event: import("@dnd-kit/core").DragEndEvent) => {
@@ -1376,6 +1347,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
                     onOpen={onOpen}
                     liveTitle={liveTitleMap?.[task.id]}
                     onNewLabel={onNewLabel}
+                    onRename={edits.rename}
                   />
                     </div>
                   );
@@ -2105,7 +2077,7 @@ export default function StagesPage({ stageId }: { stageId: string }) {
 }
 
 function StagesPageContent({ stageId }: { stageId: string }) {
-  const { loadStageUnified, updateTaskUnified, historyGroup, listLabelsUnified, createLabelUnified, updateLabelUnified, deleteLabelUnified, resolveStageFilePathUnified, saveFileToStageUnified, deleteStageUnified } = useBoundStageApi();
+  const { loadStageUnified, addTaskUnified, deleteTaskUnified, updateTaskUnified, historyGroup, listLabelsUnified, createLabelUnified, updateLabelUnified, deleteLabelUnified, resolveStageFilePathUnified, saveFileToStageUnified, deleteStageUnified } = useBoundStageApi();
   const ctx = useAppletCtx();
   const isTab = true;
   const [activeRef, setActiveRef] = useState<{ projectId: string; stageId: string } | null>(() => ({ projectId: ctx.projectId ?? "", stageId }));
@@ -2558,16 +2530,31 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   }, []);
 
   // The mounted resource determines the board; never restore a global selection.
+  // Reads can end while a newer one runs: each is shown unless a newer one already was. On a busy board one that gave
+  // way to the next would show nothing for seconds.
   const loadSeqRef = useRef(0);
+  const shownSeqRef = useRef(0);
+  /** The board as last read, and the List view's changes not in it yet. */
+  const readStageRef = useRef<Stage | null>(null);
+  const [unsaved] = useState(() => new PendingChanges<Stage>());
+  const readStage = useCallback(async (of: { projectId: string; stageId: string }) => {
+    const seq = ++loadSeqRef.current;
+    const landed = unsaved.readBegins();
+    const value = await loadStageUnified(of.projectId, of.stageId);
+    if (seq < shownSeqRef.current) return;
+    shownSeqRef.current = seq;
+    landed();
+    readStageRef.current = value;
+    setStage(unsaved.over(value));
+  }, [loadStageUnified, unsaved]);
   useEffect(() => {
     if (!activeRef) return;
-    const seq = ++loadSeqRef.current;
+    let left = false;
     setLoadError(null);
-    loadStageUnified(activeRef.projectId, activeRef.stageId)
-      .then((value) => { if (seq === loadSeqRef.current) setStage(value); })
-      .catch((cause) => { if (seq === loadSeqRef.current) setLoadError(String(cause)); });
-    return () => { loadSeqRef.current++; };
-  }, [activeRef?.projectId, activeRef?.stageId, loadStageUnified]);
+    readStage(activeRef).catch((cause) => { if (!left) setLoadError(String(cause)); });
+    // What still runs is of another board.
+    return () => { left = true; shownSeqRef.current = ++loadSeqRef.current; };
+  }, [activeRef?.projectId, activeRef?.stageId, readStage]);
 
   useEffect(() => flushContentSave, [stage?.id, flushContentSave]);
 
@@ -2577,12 +2564,43 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   // Reload the current stage
   const reload = useCallback(async () => {
-    if (!activeRef) return;
-    const seq = ++loadSeqRef.current;
-    const s = await loadStageUnified(activeRef.projectId, activeRef.stageId);
-    // Drop the result if a newer load/switch superseded this reload.
-    if (seq === loadSeqRef.current) setStage(s);
-  }, [activeRef]);
+    if (activeRef) await readStage(activeRef);
+  }, [activeRef, readStage]);
+  // The List view's changes: on screen at once, stored one after the other behind it.
+  const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const placeInGroup = taskGroups.placeNew;
+  const rowEdits = useMemo<RowEdits>(() => {
+    const show = (apply: (tasks: Task[]) => Task[], store: () => Promise<unknown>): Promise<unknown> => {
+      const change = unsaved.add((state) => ({ ...state, tasks: apply(state.tasks) }));
+      const draw = () => { if (readStageRef.current) setStage(unsaved.over(readStageRef.current)); };
+      draw();
+      const stored = writes.current.then(store);
+      const mine: Promise<unknown> = stored.then(() => {
+        change.stored = true;
+        // One read after the last of several.
+        if (writes.current === mine) void reload().catch(() => {});
+      }, (error) => {
+        unsaved.drop(change);
+        draw();
+        setDropError(`Not saved: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      writes.current = mine;
+      return stored;
+    };
+    const { projectId = "", stageId: board = "" } = activeRef ?? {};
+    return {
+      add: ({ parentId, afterId, groupId }) => {
+        const id = crypto.randomUUID();
+        const now = Math.floor(Date.now() / 1000);
+        const made: Task = { id, title: "", status: "todo", labels: [], resources: [], places: [], tabs: [], createdAt: now, updatedAt: now, children: [] };
+        const stored = show((tasks) => withTask(tasks, made, parentId, afterId), () => addTaskUnified(projectId, board, { id, title: "", parentId, afterId, ...(groupId ? { groupId } : {}) }));
+        if (groupId) placeInGroup(id, groupId, stored);
+        return id;
+      },
+      rename: (taskId, title) => { void show((tasks) => mapTask(tasks, taskId, (task) => ({ ...task, title })), () => updateTaskUnified(projectId, board, taskId, { title })).catch(() => {}); },
+      remove: (taskId) => { void show((tasks) => withoutTask(tasks, taskId), () => deleteTaskUnified(projectId, board, taskId)).catch(() => {}); },
+    };
+  }, [activeRef, unsaved, reload, placeInGroup, addTaskUnified, updateTaskUnified, deleteTaskUnified]);
   // Calendar and Gantt: a drag or a drop sets dates; a refused change (a due before the start) keeps the old ones.
   const changeDates = useCallback(async (taskId: string, input: UpdateTaskInput) => {
     if (!activeRef) return;
@@ -3239,6 +3257,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       liveTitleMap={liveTitleMap}
                       onNewLabel={openNewLabelModal}
                       splitByStatus={splitByStatus}
+                      edits={rowEdits}
                     />
                   ) : (
                     <TaskTableView

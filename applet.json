@@ -560,6 +560,10 @@
                 "type": "string",
                 "enum": ["urgent", "high", "medium", "low", "none"]
               },
+              "id": {
+                "type": "string",
+                "description": "A new UUID for the task, when the caller must know it before the answer. Default: one is made."
+              },
               "title": {
                 "type": "string"
               },
