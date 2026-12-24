@@ -1,7 +1,8 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Activity, Archive, ChartColumn, Copy, FileText, Folder, Layers, MessageCircleQuestion, Play, Rows3 } from "lucide-react";
+import { Activity, Archive, ChartColumn, FileText, Folder, Layers, MessageCircleQuestion, Play, Rows3 } from "lucide-react";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
@@ -227,7 +228,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   }, [groupStore, groupItems, groupsState, confirm, savedGroup, setSavedGroup, showThenStore]);
 
   const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
-    { label: groupStrings.copyContext, icon: Copy, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
+    { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
     ...(pipelines ? [{ label: "Start pipeline", icon: Play, onAction: () => pipelines.startFromGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "Pipeline") }] : []),
     ...(groupId !== DEFAULT_GROUP.id || deletionTarget(groupsState, groupId) ? [separator] : []),
     ...(groupId !== DEFAULT_GROUP.id ? [{ label: groupStrings.rename, onAction: () => setRenamingId(groupId) }] : []),
@@ -339,7 +340,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
           return;
         }
         const label = search?.results?.find((item) => item.id === action.id)?.label ?? "";
-        if (found.kind === "ticket") host.presentMenu(action.token, [{ label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask({ id: found.id, title: label }) }]);
+        if (found.kind === "ticket") host.presentMenu(action.token, [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask({ id: found.id, title: label }) }]);
         else if (found.kind === "pipeline" && pipelines) host.presentMenu(action.token, pipelines.menuItems(found.id));
         else if (found.kind === "group" && groupStore) host.presentMenu(action.token, groupMenuItems(found.id));
         return;

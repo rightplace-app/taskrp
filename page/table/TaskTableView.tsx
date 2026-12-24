@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
-import { Archive, ArchiveRestore, ChevronRight, Copy, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronRight, Plus } from "lucide-react";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
@@ -168,7 +169,7 @@ export function TaskTableView(props: Props) {
     onContextMenu({
       x, y,
       items: [
-        { label: groupStrings.copyContext, icon: Copy, onAction: () => copyTask(task) },
+        { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
         ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
         separator,
         {

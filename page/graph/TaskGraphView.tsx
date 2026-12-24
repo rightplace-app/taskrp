@@ -8,7 +8,8 @@ import {
   EdgeLabelRenderer, type Connection, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { Check, ChevronRight, Circle, Copy, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, Workflow, X } from "lucide-react";
+import { Check, ChevronRight, Circle, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, Workflow, X } from "lucide-react";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { SegmentedToggle, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
@@ -452,7 +453,7 @@ function Graph(props: TaskGraphViewProps) {
           { label: "Open", onAction: () => onOpen(raw) },
           ...subPipelineItems(raw),
           ...(pipeline ? [] : [{ label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ taskIds: [raw] }) }]),
-          ...(onCopyTask ? [{ label: "Copy context", icon: Copy, onAction: () => onCopyTask(raw) }] : []),
+          ...(onCopyTask ? [{ label: "Copy context", icon: CopyContextIcon, onAction: () => onCopyTask(raw) }] : []),
         ];
     onContextMenu({ x: event.clientX, y: event.clientY, items });
   }, [onContextMenu, onOpen, onStartPipeline, onCopyTask, pipeline, subPipelineItems]);
