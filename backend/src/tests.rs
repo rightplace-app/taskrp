@@ -435,3 +435,32 @@ fn a_copied_board_opens_under_its_new_resource_id() {
         let _ = std::fs::remove_file(file);
     }
 }
+
+/// Core refuses to turn sync on for a board holding a table `applet.json` neither syncs nor excludes
+/// (`resource_db_undeclared_tables`), so a migration that adds a table must declare it.
+#[test]
+fn every_table_of_a_board_is_declared_for_sync() {
+    let path = std::env::temp_dir().join(format!("task-declared-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let file = path.clone();
+    set_op_handler(move |op, p| match op {
+        "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        _ if op.starts_with("resourceDb.") => {
+            let file = if p["database"] == "device" { file.with_extension("device.db") } else { file.clone() };
+            sql(&mut Connection::open(file).unwrap(), op, &p, false).map_err(|e| ("failed".into(), e.to_string()))
+        }
+        _ => Ok(Value::Null),
+    });
+    call("listGroups", json!({})).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    let mut found = conn.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").unwrap();
+    let tables: Vec<String> = found.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert!(!tables.is_empty());
+    let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
+    let declared = &manifest["sync"]["databases"].as_array().unwrap().iter().find(|d| d["id"] == "tasks").unwrap()["tables"];
+    let listed = |key: &str, name: &str| declared[key].as_array().unwrap().iter().any(|t| t == name);
+    let missing: Vec<&String> = tables.iter().filter(|t| !listed("include", t) && !listed("exclude", t)).collect();
+    assert!(missing.is_empty(), "not declared in applet.json sync.databases: {missing:?}");
+}

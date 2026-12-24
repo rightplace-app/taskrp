@@ -5576,6 +5576,7 @@
             "group_folders",
             "group_placement",
             "task_links",
+            "task_number_aliases",
             "labels",
             "comments",
             "activity",
@@ -5641,6 +5642,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "task_links": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "task_number_aliases": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },
