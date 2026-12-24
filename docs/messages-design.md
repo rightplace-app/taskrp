@@ -94,10 +94,11 @@ a page's drag ends at its own edge.
   `editMessage {id, body}`: only the person who wrote it, and refused (`message_picked_up`) once one agent has it, or when it went to
   people only, who may have read it. What the agent was told is taken back and told again; what it picks up is the text as it is then.
   An agent of another computer was told by that one: it may have seen the old text, and picks up the new one.
-- Each message: icon, writer, "to …", time, text. HTML is shown as today, in its frame. The frame's own script now also reports its
+- Each message: icon, writer, "to …", when, text. When is said as in the list ("5m ago", one clock for both), with the date in our own
+  tooltip (owner, 2026-12-23), not the system's. HTML is shown as today, in its frame. The frame's own script now also reports its
   height, so that the thread scrolls as one (section 7).
 - Under a message to an agent, one line: `Waiting · Invoice import gets it at its next step`, `Waiting · not connected` with
-  **Copy message**, or `Picked up 14:06`. The receipt number is the tooltip. The words are those of the decision card (`reach`).
+  **Copy message**, or `Picked up 5m ago`, with the date and the receipt number in the tooltip. The words are those of the decision card (`reach`).
 - Showing a thread marks its messages read. One that arrives while the thread is open is marked read when the person does
   something here with it in view.
 

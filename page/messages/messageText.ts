@@ -1,4 +1,5 @@
 // The words of the Messages view: who, to whom, how far.
+import { agoLabel } from "../feed/feedText";
 import { actorLabel, type TaskActor } from "../lib/taskActivity";
 import { partyKey, type Delivery, type Message, type Party, type Reach } from "./messagesApi";
 
@@ -6,13 +7,6 @@ export const nameOf = (actor: TaskActor) => actorLabel({ author: actor.name, act
 
 export function fullTime(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
-/** The time of a message in an open thread: today only the clock. */
-export function shortTime(at: number, now: number = Date.now()): string {
-  const date = new Date(at);
-  if (date.toDateString() === new Date(now).toDateString()) return date.toLocaleTimeString(undefined, { timeStyle: "short" });
-  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** "to you, Release work". `account`: the person who reads. */
@@ -31,9 +25,9 @@ export const REACH: Record<string, string> = { listening: "Listening now", conta
 
 const LATER: Record<string, string> = { listening: "", contact: "gets it at its next step", none: "not connected", null: "runs on another computer" };
 
-/** Under one's own message: "Waiting · gets it at its next step", "Picked up 14:06". `named`: several agents have it. */
-export function deliveryText(delivery: Delivery, named: boolean): string {
-  const state = delivery.pickedUpAt !== null ? `Picked up ${shortTime(delivery.pickedUpAt)}` : ["Waiting", LATER[String(delivery.reach ?? null)]].filter(Boolean).join(" · ");
+/** Under one's own message: "Waiting · gets it at its next step", "Picked up 5m ago". `named`: several agents have it. */
+export function deliveryText(delivery: Delivery, named: boolean, now?: number): string {
+  const state = delivery.pickedUpAt !== null ? `Picked up ${agoLabel(delivery.pickedUpAt, now)}` : ["Waiting", LATER[String(delivery.reach ?? null)]].filter(Boolean).join(" · ");
   return named ? `${delivery.to.name}: ${state}` : state;
 }
 

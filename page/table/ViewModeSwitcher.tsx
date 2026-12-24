@@ -1,20 +1,14 @@
 // The task views' switcher in the header: one icon button per view; the current view also shows its name.
-// Hovering another view's button shows its name below it in the header tooltip the RightPlace window uses
-// (HeaderTooltip from @rightplace/ui). A Core UI without that export has no tooltip here; each button still
-// carries its name as aria-label.
-import type { ComponentType, ReactNode } from "react";
-import * as RPUI from "@rightplace/ui";
+// Hovering another view's button shows its name below it in the header tooltip the RightPlace window uses.
+// Where there is none, each button still carries its name as aria-label.
+import type { ComponentType } from "react";
+import { Tip } from "../lib/Tip";
 
 export interface ViewModeOption<Mode extends string> {
   mode: Mode;
   label: string;
   Icon: ComponentType<{ size?: number; className?: string }>;
 }
-
-type TooltipComponent = ComponentType<{ label: string; children: ReactNode }>;
-
-// Namespace read: on an older Core UI the export is missing and the buttons show no tooltip.
-const HeaderTooltip = Reflect.get(RPUI, "HeaderTooltip") as TooltipComponent | undefined;
 
 export function ViewModeSwitcher<Mode extends string>({ options, value, onChange, className }: {
   options: readonly ViewModeOption<Mode>[];
@@ -42,9 +36,7 @@ export function ViewModeSwitcher<Mode extends string>({ options, value, onChange
           </button>
         );
         // The current view shows its name already; the others name themselves in the tooltip.
-        return HeaderTooltip && !active
-          ? <HeaderTooltip key={mode} label={label}>{button}</HeaderTooltip>
-          : <span key={mode} className="inline-flex">{button}</span>;
+        return active ? <span key={mode} className="inline-flex">{button}</span> : <Tip key={mode} label={label} className="inline-flex">{button}</Tip>;
       })}
     </div>
   );

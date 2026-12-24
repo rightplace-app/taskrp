@@ -10,17 +10,17 @@ import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import { confirmMessagesDelete } from "../table/confirmDelete";
 import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
-import { agoLabel } from "../feed/feedText";
 import { useNow } from "../feed/FeedRow";
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { ActorIcon } from "./ActorIcon";
+import { Ago } from "./Ago";
 import { FolderNameModal } from "./FolderNameModal";
 import { MessageComposer } from "./MessageComposer";
 import { MessageSelectionBar, type ThreadActions } from "./MessageSelectionBar";
 import { MessagesSkeleton } from "./MessagesSkeleton";
 import { ThreadView } from "./ThreadView";
 import { isFolder, isOwn, saveFolder, useThreads, type Folder, type ThreadItem, type ThreadsState } from "./messagesApi";
-import { fullTime, nameOf, toWhom } from "./messageText";
+import { nameOf, toWhom } from "./messageText";
 import "./messages.css";
 
 export interface MessagesViewProps {
@@ -153,6 +153,8 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   const filtered = unreadOnly || labelId !== null;
   const showList = !(narrow && (openId || writing));
   const openItem = items.find((thread) => thread.id === openId);
+  // One clock for the list and the thread: they never say different things about one message.
+  const now = useNow();
 
   return (
     <div ref={root} className={`comp-task-messages${narrow ? " comp-task-messages--narrow" : ""}${isResizing ? " comp-task-messages--resizing" : ""}`} data-rp-type="task.messages">
@@ -165,7 +167,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
             <button type="button" className={`comp-task-messages__tool${filtered ? " comp-task-messages__tool--on" : ""}`} title="Filter" aria-label="Filter" aria-pressed={filtered} onClick={filterMenu}><ListFilter size={15} aria-hidden /></button>
             {!readOnly && <button type="button" className="comp-task-messages__tool" title="New message" aria-label="New message" onClick={() => setWriting(true)}><SquarePen size={15} aria-hidden /></button>}
           </header>
-          <Inbox key={`${place}:${query}`} threads={threads} place={place} query={query} filtered={filtered} labels={labels} openId={writing ? null : openId} source={resourceId} listRef={listRef} selectedIds={selectedIds} onOpen={open} onSelect={select} onMenu={openMenu} />
+          <Inbox key={`${place}:${query}`} threads={threads} place={place} query={query} filtered={filtered} labels={labels} openId={writing ? null : openId} source={resourceId} now={now} listRef={listRef} selectedIds={selectedIds} onOpen={open} onSelect={select} onMenu={openMenu} />
           {selected.length > 0 && <MessageSelectionBar selected={selected} actions={actions} readOnly={readOnly} onMove={(event) => showMenu(selected, event, "move")} onClear={clearSelection} />}
           {!narrow && (
             <ResizeHandle edge="right" {...handleProps} className="comp-task-messages__divider" title="Drag to resize, double-click to reset" onDoubleClick={() => saveWidth(LIST_PX)}
@@ -183,7 +185,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
           </div>
         </section>
       ) : (!narrow || openId) && (
-        <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} labels={labels} folder={folders.find((folder) => folder.id === openItem?.place)?.name} readOnly={readOnly} hint={items.length > 0}
+        <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={folders.find((folder) => folder.id === openItem?.place)?.name} readOnly={readOnly} hint={items.length > 0}
           onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
@@ -244,6 +246,7 @@ interface InboxProps extends RowActions {
   labels: readonly Label[];
   openId: string | null;
   source?: string | null;
+  now: number;
   listRef: RefObject<HTMLDivElement | null>;
   selectedIds: ReadonlySet<string>;
 }
@@ -257,8 +260,7 @@ function emptyText(place: string, narrowed: boolean): [string, string?] {
   return ["No messages", "What your agents send you shows here. Answer it, and they go on."];
 }
 
-function Inbox({ threads, place, query, filtered, labels, openId, source, listRef: scroller, selectedIds, ...actions }: InboxProps) {
-  const now = useNow();
+function Inbox({ threads, place, query, filtered, labels, openId, source, now, listRef: scroller, selectedIds, ...actions }: InboxProps) {
   const recipes = useContextRecipes();
   const { items, loading, error, refused, hasMore, loadMore } = threads;
   const words = useMemo(() => query.split(/\s+/).filter(Boolean), [query]);
@@ -357,7 +359,7 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
       </span>
       <span className="comp-task-messages__time">
         {delivery && <span className={`comp-task-messages__state${delivery === "waiting" ? " comp-task-messages__state--waiting" : ""}`}>{delivery === "waiting" ? "Waiting" : "Picked up"}</span>}
-        <time dateTime={new Date(last.sentAt).toISOString()} title={fullTime(last.sentAt)}>{agoLabel(last.sentAt, now)}</time>
+        <Ago at={last.sentAt} now={now} />
       </span>
       <span className="comp-task-messages__title"><Marked text={title} words={words} /></span>
       <span className="comp-task-messages__preview">

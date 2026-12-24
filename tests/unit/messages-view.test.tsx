@@ -328,6 +328,20 @@ it("the thread the page opens with is marked read without a click, once also whe
   markMessages.mockImplementation(markOn);
 });
 
+it("the list and the thread say when in the same words, with the date in our own tooltip", async () => {
+  const at = Date.now() - 7.5 * 60_000;
+  board = [{ ...make("T1"), messages: [message("T1", { sentAt: at, readAt: 1 }), own("M1", { sentAt: at, deliveries: [{ to: AGENT, pickedUpAt: at, receipt: "R-1", reach: null }] })] }];
+  await again();
+  await click(rows()[0]);
+  const times = [rows()[0].querySelector("time")!, host.querySelector('[data-message="T1"] time')!];
+  expect(times.map((time) => [time.textContent, time.closest("[title]")])).toEqual([["7m ago", null], ["7m ago", null]]);
+  const over = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); }); const text = document.querySelector('[role="tooltip"]')?.textContent; await act(async () => { el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })); }); return text; };
+  const date = new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  expect([await over(times[0]), await over(times[1])]).toEqual([date, date]);
+  const got = [...host.querySelectorAll('[data-message="M1"] .comp-task-messages__delivery span')].find((el) => el.textContent === "Picked up 7m ago")!;
+  expect(await over(got)).toBe(`${date}Receipt R-1`);
+});
+
 it("the opened thread has the newest message on top, the older ones under it, and the place to answer first", async () => {
   board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 }), own("T2"), message("T3")] }];
   await again();

@@ -8,13 +8,15 @@ import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { useSmoothMoves } from "../lib/smoothMoves";
+import { Tip } from "../lib/Tip";
 import { ActorIcon } from "./ActorIcon";
+import { Ago } from "./Ago";
 import { MessageComposer } from "./MessageComposer";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { isWebAddress } from "./messageHtml";
 import { isOpen, partyKey, refusal, useThread, type Delivery, type Message, type Party, type ThreadItem } from "./messagesApi";
-import { deliveryText, fullTime, nameOf, pasteText, shortTime, toWhom } from "./messageText";
+import { deliveryText, fullTime, nameOf, pasteText, toWhom } from "./messageText";
 
 /** More messages than this and the read ones in the middle are one line. */
 const SHOWN = 3;
@@ -25,6 +27,7 @@ export interface ThreadViewProps {
   id: string | null;
   /** Its row, when the list has it: shown while the messages are read, and what tells that there is a new one. */
   item: ThreadItem | undefined;
+  now: number;
   labels: readonly Label[];
   /** The folder it is in, by name. */
   folder: string | undefined;
@@ -39,7 +42,7 @@ export interface ThreadViewProps {
   onBack?: () => void;
 }
 
-export function ThreadView({ ctx, resourceId, id, item, labels, folder, readOnly, hint, onShown, onMenu, onSent, onBack }: ThreadViewProps) {
+export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onBack }: ThreadViewProps) {
   const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited]) : null;
   const { page, error, loadEarlier, send, change } = useThread(ctx, resourceId, id, version);
   const thread = item ?? page?.thread ?? null;
@@ -75,7 +78,7 @@ export function ThreadView({ ctx, resourceId, id, item, labels, folder, readOnly
                   <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages, send }} onSent={onSent} />
                 </div>
               )}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onEarlier={page.next ? loadEarlier : undefined} />
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
             </article>
@@ -144,6 +147,7 @@ interface MessagesProps {
   resourceId: string | null | undefined;
   title: string;
   messages: readonly Message[];
+  now: number;
   account: string | undefined;
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
@@ -160,7 +164,7 @@ export function folded(messages: readonly Pick<Message, "own" | "readAt">[]): nu
   return Math.max(0, end - 1) >= 2 ? end - 1 : 0;
 }
 
-function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenLink, onChange, onEarlier }: MessagesProps) {
+function Messages({ ctx, resourceId, title, messages, now, account, scroller, onOpenLink, onChange, onEarlier }: MessagesProps) {
   // Decided when the thread opens: what is read while it is open does not fold under the person's eyes.
   const [fold, setFold] = useState(() => {
     const count = folded(messages);
@@ -215,7 +219,7 @@ function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenL
       {shown.map((message, i) => (
         fold?.has(message.id)
           ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} to={toWhom(message, account, names)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} smooth={!first.has(message.id)} />
+          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} smooth={!first.has(message.id)} />
       ))}
       {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
@@ -227,6 +231,7 @@ interface MessageItemProps {
   resourceId: string | null | undefined;
   title: string;
   message: Message;
+  now: number;
   to: string;
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
@@ -235,7 +240,7 @@ interface MessageItemProps {
   smooth: boolean;
 }
 
-function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink, onChange, smooth }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpenLink, onChange, smooth }: MessageItemProps) {
   /** The text that is changed, and why it was not stored. */
   const [editing, setEditing] = useState<{ body: string; error?: string } | null>(null);
   const save = async () => {
@@ -254,12 +259,12 @@ function MessageItem({ ctx, resourceId, title, message, to, scroller, onOpenLink
           {message.writer && <span>written by {message.writer.name}</span>}
           <span className="comp-task-messages__whom" title={to}>{to}</span>
           {message.editedAt && <span>edited</span>}
-          <time className="comp-task-messages__sent" dateTime={new Date(message.sentAt).toISOString()} title={fullTime(message.sentAt)}>{shortTime(message.sentAt)}</time>
+          <Ago className="comp-task-messages__sent" at={message.sentAt} now={now} />
         </div>
         {editing ? <Editor {...editing} onChange={(body) => setEditing({ body })} onSave={() => void save()} onCancel={() => setEditing(null)} />
           : <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
         {message.deliveries.map((delivery, i) => (
-          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
+          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
             onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body }) : undefined} />
         ))}
       </div>
@@ -290,15 +295,17 @@ function Editor({ body, error, onChange, onSave, onCancel }: EditorProps) {
   );
 }
 
-interface DeliveryLineProps { ctx: unknown; delivery: Delivery; sending?: boolean; named: boolean; paste(): string; onEdit?: () => void }
+interface DeliveryLineProps { ctx: unknown; delivery: Delivery; now: number; sending?: boolean; named: boolean; paste(): string; onEdit?: () => void }
 
-function DeliveryLine({ ctx, delivery, sending, named, paste, onEdit }: DeliveryLineProps) {
+function DeliveryLine({ ctx, delivery, now, sending, named, paste, onEdit }: DeliveryLineProps) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const waiting = delivery.pickedUpAt === null && !sending;
   const copy = () => { void copyText(ctx, paste()).then(() => setCopied("yes"), () => setCopied("no")); };
   return (
-    <div className={`comp-task-messages__delivery${waiting ? " comp-task-messages__delivery--waiting" : ""}`} title={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>
-      <span>{sending ? "Sending…" : deliveryText(delivery, named)}</span>
+    <div className={`comp-task-messages__delivery${waiting ? " comp-task-messages__delivery--waiting" : ""}`}>
+      {delivery.pickedUpAt !== null
+        ? <Tip label={fullTime(delivery.pickedUpAt)} description={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>{deliveryText(delivery, named, now)}</Tip>
+        : <span>{sending ? "Sending…" : deliveryText(delivery, named, now)}</span>}
       {/* The person takes it to an agent RightPlace cannot reach. It still waits until it is picked up. */}
       {waiting && delivery.reach === "none" && (
         <button type="button" className="comp-task-messages__copy" onClick={copy}><Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy message"}</button>
