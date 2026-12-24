@@ -31,6 +31,17 @@ export function confirmMessagesDelete(confirm: Confirm, titles: readonly string[
   });
 }
 
+/** Asks before a message that `who` has not picked up is taken back. */
+export function confirmMessageCancel(confirm: Confirm, who: string): Promise<boolean> {
+  return confirm({
+    title: "Cancel this message?",
+    description: `${who} has not picked it up. It will be removed from this board. This can't be undone.`,
+    confirmLabel: "Cancel message",
+    cancelLabel: "Keep it",
+    variant: "danger",
+  });
+}
+
 /** Asks before several selected tasks are deleted at once. */
 export function confirmTasksDelete(confirm: Confirm, count: number): Promise<boolean> {
   return confirm({

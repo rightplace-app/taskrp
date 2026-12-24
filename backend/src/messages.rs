@@ -1,6 +1,6 @@
 //! Messages (docs/messages-design.md): threads between agents and people, read like email. A message is one row
 //! of the synced `messages` table (migration 013). A person may change their own until an agent has picked it up
-//! (`edit_message`). Whom it waits for is in `pickup.rs`; what belongs to one person (read, folders, archive) in `mailbox.rs`.
+//! (`edit_message`, `cancel_message`). Whom it waits for is in `pickup.rs`; what belongs to one person (read, folders, archive) in `mailbox.rs`.
 use super::*;
 use mailbox::Mailbox;
 use message_text::{excerpt, plain_text, preview};
@@ -19,6 +19,15 @@ CREATE INDEX message_thread ON messages(thread_id, sent_at, author, id);\
 CREATE TABLE message_deliveries (reader TEXT NOT NULL, message_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(reader, message_id));\
 CREATE TABLE message_links (thread_id TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY(thread_id, kind, ref));\
 CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(account, kind, id));";
+
+/// The title of the thread of the message `m`. Its first message carries it, or, when that one was cancelled, the next.
+macro_rules! subject {
+    () => {
+        "(SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.thread_id=m.thread_id AND json_extract(r.record,'$.title') IS NOT NULL ORDER BY r.sent_at, r.id LIMIT 1)"
+    };
+}
+pub(crate) use subject;
+pub const SUBJECT: &str = subject!();
 
 const FORMATS: [&str; 2] = ["markdown", "html"];
 const TITLE_MAX: usize = 200;
@@ -213,6 +222,45 @@ fn fits(body: &str) -> Result<(), MethodError> {
     Err(refuse("message_too_large", message, json!({ "bytes": body.len(), "maxBytes": BODY_MAX })))
 }
 
+/// The message `id` that `author` wrote (`record`, `body`, `subject`) and its deliveries, while no agent has picked it up.
+fn still_open(ctx: &Ctx, id: &str, author: &str) -> Res<(Value, Vec<Value>)> {
+    let mut rows = query(ctx, &format!("SELECT record, body, {SUBJECT} AS subject FROM messages m WHERE id=? AND author=?"), json!([id, author]))?;
+    let Some(row) = rows.pop() else { return fail_with("message_not_found", json!({ "id": id })) };
+    let deliveries = pickup::deliveries(ctx, &[&json!(id)])?.remove(id).unwrap_or_default();
+    if deliveries.is_empty() || deliveries.iter().any(|d| !d["pickedUpAt"].is_null()) {
+        return Err(E::Method(refuse("message_picked_up", "It was picked up already, so it stays as it is. Send another message.".into(), json!({ "id": id }))));
+    }
+    Ok((row, deliveries))
+}
+
+/// `cancelMessage {id}` → `{threadGone}`: a person takes back what they wrote, while no agent has picked it up (owner,
+/// 2026-12-24). It leaves the board with its files, and the agents are not told of it any more. A thread it was alone in goes too;
+/// where it was the first of several, the next one carries the title.
+pub fn cancel_message(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let who = decisions::who(&o)?;
+    if !decisions::is_person(&who) {
+        return Err(refuse("message_person_only", "Only a person cancels a message they sent.".into(), Value::Null));
+    }
+    let author = Mailbox::of(&who).author;
+    let rid = bound_resource(ctx, &o)?;
+    Ok(db::locked(ctx, &rid, |entry| {
+        let (row, _) = still_open(ctx, &id, &author)?;
+        let rec = parsed(&row, "record");
+        let thread = to_js_string(&rec["threadId"]);
+        let next = query(ctx, "SELECT id FROM messages WHERE thread_id=? AND id<>? ORDER BY sent_at, id LIMIT 1", json!([thread, id]))?;
+        let title = match next.first() {
+            Some(next) if !rec["title"].is_null() => vec![stmt("UPDATE messages SET record=json_set(record,'$.title',?) WHERE id=?", json!([rec["title"], next["id"]]))],
+            _ => Vec::new(),
+        };
+        let gone: &[&str] = if next.is_empty() { &[&thread] } else { &[] };
+        mailbox::erase(ctx, entry, &[&json!(id)], gone, title, None)?;
+        Ok(json!({ "threadGone": next.is_empty() }))
+    })?)
+}
+
 /// `editMessage {id, body, to?}` → the message: a person changes what they wrote, and whom it goes to, while no agent has
 /// picked it up (owner, 2026-12-23 and 24). `to` as in `sendMessage`; left out, it stays. What an agent picks up is the text as it is then; what it was told is taken back and told again.
 pub fn edit_message(ctx: &Ctx, params: Value) -> R {
@@ -229,13 +277,8 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
     let asked = addressed(&o)?;
     let rid = bound_resource(ctx, &o)?;
     let (rec, told) = db::locked(ctx, &rid, |entry| {
-        let rows = query(ctx, "SELECT record, body, (SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id) AS subject FROM messages m WHERE id=? AND author=?", json!([id, author]))?;
-        let Some(row) = rows.first() else { return fail_with("message_not_found", json!({ "id": id })) };
-        let mut rec = parsed(row, "record");
-        let deliveries = pickup::deliveries(ctx, &[&rec["id"]])?.remove(&id).unwrap_or_default();
-        if deliveries.is_empty() || deliveries.iter().any(|d| !d["pickedUpAt"].is_null()) {
-            return Err(E::Method(refuse("message_picked_up", "It was picked up already, so it stays as it is. Send another message.".into(), json!({ "id": id }))));
-        }
+        let (row, deliveries) = still_open(ctx, &id, &author)?;
+        let mut rec = parsed(&row, "record");
         let to = match asked {
             None => rec["to"].as_array().cloned().unwrap_or_default(),
             Some(asked) => {
@@ -463,12 +506,16 @@ const UNPICKED: &str = "SELECT count(DISTINCT d.message_id) AS n FROM message_de
 
 /// The messages, newest first, that hold every word of `?6` (`[word, word as HTML writes it]`). SQL sees the stored
 /// text, tags included: `hit` decides on the plain one.
-const SEARCH: &str = "SELECT id, thread_id, sent_at, title, record, body FROM (SELECT m.id, m.thread_id, m.sent_at, m.record, m.body, \
-     coalesce((SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id),'') AS title \
+const SEARCH: &str = concat!(
+    "SELECT id, thread_id, sent_at, title, record, body FROM (SELECT m.id, m.thread_id, m.sent_at, m.record, m.body, \
+     coalesce(",
+    subject!(),
+    ",'') AS title \
      FROM messages m WHERE m.thread_id IN (SELECT thread_id FROM mine) AND (?4 IS NULL OR m.sent_at<?4 OR (m.sent_at=?4 AND m.id<?5))) \
    WHERE NOT EXISTS (SELECT 1 FROM json_each(?6) w WHERE instr(lower(title||' '||json_extract(record,'$.sender.name')||' '||coalesce(json_extract(record,'$.writer.name'),'')||' '||body), json_extract(w.value,'$[0]'))=0 \
      AND instr(lower(title||' '||body), json_extract(w.value,'$[1]'))=0) \
- ORDER BY sent_at DESC, id DESC LIMIT ?7";
+ ORDER BY sent_at DESC, id DESC LIMIT ?7"
+);
 
 /// `before: {at, id}` of a page.
 fn cursor(o: &Obj) -> Result<(Value, Value), MethodError> {

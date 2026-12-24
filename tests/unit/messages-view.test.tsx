@@ -83,13 +83,14 @@ const discardMessageFile = vi.fn(async () => ({ ok: true }));
 const getMessageFile = vi.fn(async (_p: { id: string }): Promise<{ state: string; path?: string | null; reason?: string }> => ({ state: "here" }));
 const openPath = vi.fn(async () => {}), claimDrop = vi.fn(async () => ({ files: ["/Users/ryan/Plan.pdf"] })), copyInto = vi.fn(async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
 let dropped: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void;
+const cancelMessage = vi.fn(async ({ id }: { id: string }) => { const before = board.length; board = board.map((t) => ({ ...t, messages: t.messages.filter((m) => m.id !== id) })).filter((t) => t.messages.length > 0); return { threadGone: board.length < before }; });
 const copied: string[] = [];
 const createContext = vi.fn(async (_input: { title: string; refs: { id: string }[] }) => ({ rpid: "rpid:k3f9x2a7" }));
 const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
   sdk: { openExternal, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
@@ -134,7 +135,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [cancelMessage, openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -376,6 +377,33 @@ it("a read or an answer that finds RightPlace too busy is tried again", async ()
   await act(async () => { await new Promise((done) => setTimeout(done, 340)); });
   expect([sendMessage.mock.calls.length, new Set(sendMessage.mock.calls.map(([p]) => p.dedupeKey)).size, host.querySelector('.comp-task-messages__composer [role="alert"]')]).toEqual([2, 1, null]);
   expect(host.querySelector('[data-message="S1"]')).not.toBeNull();
+});
+
+it("a message nobody picked up can be cancelled, after a question, and a thread goes with its only one", async () => {
+  const waiting = { deliveries: [{ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const }] };
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 }), own("M1", { deliveries: [{ to: AGENT, pickedUpAt: 5, receipt: "R", reach: null }] }), own("M2", waiting)] }, { ...make("N1"), place: "sent", messages: [own("N1", waiting)] }];
+  await again();
+  await click(rows()[0]);
+  const part = (id: string) => host.querySelector(`[data-message="${id}"]`);
+  const cancel = (id: string) => part(id)!.querySelector('[aria-label="Cancel message"]');
+  expect([cancel("T1"), cancel("M1")]).toEqual([null, null]);
+  await click(cancel("M2")!);
+  expect(document.querySelector(".comp-confirm-dialog")!.textContent).toContain("Release work has not picked it up.");
+  await answer("Keep it");
+  expect([cancelMessage.mock.calls.length, part("M2") !== null]).toEqual([0, true]);
+  // Picked up meanwhile: it comes back, with the reason.
+  cancelMessage.mockRejectedValueOnce(Object.assign(new Error("It was picked up already."), { code: "message_picked_up" }));
+  await click(cancel("M2")!);
+  await answer("Cancel message");
+  expect([part("M2") !== null, host.querySelector('.comp-task-messages__thread > [role="alert"]')!.textContent]).toEqual([true, "It was picked up already."]);
+  await click(cancel("M2")!);
+  await answer("Cancel message");
+  expect([cancelMessage.mock.lastCall, part("M2"), part("M1") !== null, host.querySelector('.comp-task-messages__thread > [role="alert"]')]).toEqual([[{ id: "M2" }], null, true, null]);
+  await render({ place: "sent" });
+  await click(rows().find((row) => row.dataset.rpId === "N1")!);
+  await click(cancel("N1")!);
+  await answer("Cancel message");
+  expect([opened(), shown().includes("N1")]).toEqual([null, false]);
 });
 
 it("a draft stays with its thread", async () => {

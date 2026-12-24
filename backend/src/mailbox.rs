@@ -2,6 +2,7 @@
 //! folders, and where a thread is. Kept in the synced `message_mine` under the person's account, so that it follows
 //! them to every computer. And the threads' labels, which are the board's and everybody's.
 use super::*;
+use bound::Bound;
 use messages::{one_line, parsed, refuse};
 use std::collections::HashMap;
 
@@ -167,6 +168,33 @@ pub fn label_messages(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
+/// Takes the messages `ids` off the board with all that hangs on them: what they wait for, their files, their marks; and of
+/// `threads`, of which nothing is left, the labels and places. `more` goes with it in the one write.
+pub fn erase(ctx: &Ctx, entry: &Bound, ids: &[&Value], threads: &[&str], more: Vec<Value>, notice: Option<&str>) -> Res<()> {
+    let (all, threads) = (json!(ids).to_string(), json!(threads).to_string());
+    let waiting: Vec<(String, Value)> = query(ctx, "SELECT message_id, record FROM message_deliveries WHERE json_extract(record,'$.pickedUpAt') IS NULL AND message_id IN (SELECT value FROM json_each(?))", json!([all]))?
+        .iter()
+        .map(|r| (to_js_string(&r["message_id"]), parsed(r, "record")["to"].clone()))
+        .collect();
+    let files = message_files::paths(ctx, entry, ids)?;
+    let mut writes = more;
+    writes.extend([
+        stmt("DELETE FROM message_deliveries WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
+        stmt("DELETE FROM message_attachments WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
+        stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
+        stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
+        stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
+        // Where an older Task sent it, or it would be copied again.
+        stmt("DELETE FROM reports WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
+    ]);
+    db::commit_with(ctx, entry, writes, notice.map(|text| db::Notice { text, item: None }))?;
+    db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", json!([all]))])?;
+    message_files::remove(ctx, &files);
+    pickup::withdraw(ctx, &waiting.iter().map(|(message, to)| (pickup::mark(message, to), to)).collect::<Vec<_>>());
+    notices::sync(ctx, entry.resource_id());
+    Ok(())
+}
+
 /// `deleteMessages {threadIds}` → `{deleted}`: whole threads, from the board, so for everyone it is shared with.
 pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -178,35 +206,14 @@ pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
         let messages = query(ctx, "SELECT id, thread_id, json_extract(record,'$.title') AS title FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([threads]))?;
         let found = messages::unique(messages.iter().map(|m| to_js_string(&m["thread_id"])));
         let Some(first) = messages.first() else { return Ok(json!({"deleted": 0})) };
-        let all = json!(messages.iter().map(|m| &m["id"]).collect::<Vec<_>>()).to_string();
-        let waiting: Vec<(String, Value)> = query(ctx, "SELECT message_id, record FROM message_deliveries WHERE json_extract(record,'$.pickedUpAt') IS NULL AND message_id IN (SELECT value FROM json_each(?))", json!([all]))?
-            .iter()
-            .map(|r| (to_js_string(&r["message_id"]), parsed(r, "record")["to"].clone()))
-            .collect();
-        let files = message_files::paths(ctx, entry, &messages.iter().map(|m| &m["id"]).collect::<Vec<_>>())?;
         let board = entry.resource["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Tasks");
         let what = match found.len() {
             1 => format!("message \"{}\" deleted", first["title"].as_str().unwrap_or_default().replace(['<', '>'], "")),
             n => format!("{n} messages deleted"),
         };
-        db::commit(
-            ctx,
-            entry,
-            vec![
-                stmt("DELETE FROM message_deliveries WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
-                stmt("DELETE FROM message_attachments WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
-                stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
-                stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
-                stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
-                // Where an older Task sent it, or it would be copied again.
-                stmt("DELETE FROM reports WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
-            ],
-            &format!("<applink id=\"rightplace://app/resource/{rid}\">{board}</applink>: {what}"),
-        )?;
-        db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", json!([all]))])?;
-        message_files::remove(ctx, &files);
-        pickup::withdraw(ctx, &waiting.iter().map(|(message, to)| (pickup::mark(message, to), to)).collect::<Vec<_>>());
-        notices::sync(ctx, &rid);
+        let notice = format!("<applink id=\"rightplace://app/resource/{rid}\">{board}</applink>: {what}");
+        let ids: Vec<&Value> = messages.iter().map(|m| &m["id"]).collect();
+        erase(ctx, entry, &ids, &found.iter().map(String::as_str).collect::<Vec<_>>(), Vec::new(), Some(&notice))?;
         Ok(json!({"deleted": found.len()}))
     })?)
 }

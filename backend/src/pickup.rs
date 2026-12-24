@@ -202,7 +202,7 @@ pub fn next_step(ctx: &Ctx, rid: &str, me: &Value) -> String {
 
 /// Waiting for the agent ?1 (connection), ?2 (conversation) of ?3 (product).
 const WAITING: &str = "json_extract(d.record,'$.pickedUpAt') IS NULL AND (d.reader=?1 OR (json_extract(d.record,'$.to.agent.conversation')=?2 AND json_extract(d.record,'$.to.agent.product')=?3))";
-const TITLE: &str = "(SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id) AS title";
+const TITLE: &str = concat!(messages::subject!(), " AS title");
 
 fn agent_params(me: &Value) -> [Value; 3] {
     ["connectionId", "conversation", "product"].map(|key| me["agent"][key].clone())
@@ -240,7 +240,7 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             .map(|(_, row)| row)
             .collect();
         if taken.is_empty() {
-            return Ok(json!({"receipt": null, "text": "No new messages.", "items": [], "more": 0}));
+            return Ok(json!({"receipt": null, "text": "No new messages. If you were just told of one, the person took it back: leave it.", "items": [], "more": 0}));
         }
         let receipt = receipt_number();
         let mut writes = Vec::new();

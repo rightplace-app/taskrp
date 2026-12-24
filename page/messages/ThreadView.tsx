@@ -2,11 +2,12 @@
 // 2026-12-23: a new message must not be somewhere to scroll to). No bar over it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { ArrowLeft, ArrowUp, Copy, MoreHorizontal } from "lucide-react";
-import { Button } from "@rightplace/ui";
+import { Button, useConfirm } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { useSmoothMoves } from "../lib/smoothMoves";
+import { confirmMessageCancel } from "../table/confirmDelete";
 import { Tip } from "../lib/Tip";
 import { usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
@@ -42,13 +43,23 @@ export interface ThreadViewProps {
   onShown(thread: ThreadItem, messageIds: string[]): void;
   onMenu(thread: ThreadItem, event: MouseEvent): void;
   onSent(threadId: string): void;
+  /** The thread is gone with the message the person cancelled. */
+  onGone(): void;
   /** In a narrow pane: to the list. */
   onBack?: () => void;
 }
 
-export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onBack }: ThreadViewProps) {
+export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onBack }: ThreadViewProps) {
   const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited]) : null;
-  const { page, error, loadEarlier, send, change } = useThread(ctx, resourceId, id, version);
+  const { page, error, loadEarlier, send, change, cancel } = useThread(ctx, resourceId, id, version);
+  const confirm = useConfirm();
+  /** Why a message could not be cancelled. */
+  const [problem, setProblem] = useState<string | null>(null);
+  const cancelOne = useCallback(async (message: Message) => {
+    if (!(await confirmMessageCancel(confirm, message.deliveries.map((delivery) => delivery.to.name || "The agent").join(", ")))) return;
+    setProblem(null);
+    await cancel(message.id).then((gone) => { if (gone) onGone(); }, (cause) => setProblem(refusal(cause, "The message could not be cancelled.")));
+  }, [confirm, cancel, onGone]);
   const thread = item ?? page?.thread ?? null;
   const messages = page?.messages;
   const scroller = useRef<HTMLDivElement>(null);
@@ -82,7 +93,8 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
                   <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages, send }} onSent={onSent} />
                 </div>
               )}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onEarlier={page.next ? loadEarlier : undefined} />
+              {problem && <div className="comp-task-messages__error" role="alert">{problem}</div>}
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
             </article>
@@ -157,6 +169,7 @@ interface MessagesProps {
   onOpenLink(url: string): void;
   /** Changes one of the person's messages. */
   onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
+  onCancel?: (message: Message) => Promise<void>;
   onEarlier?: () => Promise<void>;
 }
 
@@ -168,7 +181,7 @@ export function folded(messages: readonly Pick<Message, "own" | "readAt">[]): nu
   return end >= 2 ? end : 0;
 }
 
-function Messages({ ctx, resourceId, title, messages, now, account, scroller, onOpenLink, onChange, onEarlier }: MessagesProps) {
+function Messages({ ctx, resourceId, title, messages, now, account, scroller, onOpenLink, onChange, onCancel, onEarlier }: MessagesProps) {
   // Decided when the thread opens: what is read while it is open does not fold under the person's eyes.
   const [fold, setFold] = useState(() => {
     const count = folded(messages);
@@ -226,7 +239,7 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
       {shown.map((message, i) => (
         fold?.has(message.id)
           ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} smooth={!first.has(message.id)} />
+          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} smooth={!first.has(message.id)} />
       ))}
       {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
@@ -250,12 +263,13 @@ interface MessageItemProps {
   onOpenLink(url: string): void;
   /** While it can still be changed. */
   onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
+  onCancel?: (message: Message) => Promise<void>;
   /** Whom it goes to, without those who are in the thread anyway. */
   chosen: Party[];
   smooth: boolean;
 }
 
-function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, smooth }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, onCancel, smooth }: MessageItemProps) {
   const who = useWho();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
   const [editing, setEditing] = useState<{ body: string; to: Party[]; error?: string } | null>(null);
@@ -284,7 +298,8 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
         <Attachments ctx={ctx} files={message.attachments ?? []} />
         {message.deliveries.map((delivery, i) => (
           <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} since={message.editedAt ?? message.sentAt} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
-            onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body, to: chosen }) : undefined} />
+            onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body, to: chosen }) : undefined}
+            onCancel={onCancel && !editing && i === message.deliveries.length - 1 ? () => void onCancel(message) : undefined} />
         ))}
       </div>
     </div>
@@ -323,9 +338,9 @@ function Editor({ ctx, resourceId, body, to, error, mayBeEmpty, toNobody, onChan
   );
 }
 
-interface DeliveryLineProps { ctx: unknown; delivery: Delivery; /** When it was sent or changed last. */ since: number; now: number; sending?: boolean; named: boolean; paste(): string; onEdit?: () => void }
+interface DeliveryLineProps { ctx: unknown; delivery: Delivery; /** When it was sent or changed last. */ since: number; now: number; sending?: boolean; named: boolean; paste(): string; onEdit?: () => void; onCancel?: () => void }
 
-function DeliveryLine({ ctx, delivery, since, now, sending, named, paste, onEdit }: DeliveryLineProps) {
+function DeliveryLine({ ctx, delivery, since, now, sending, named, paste, onEdit, onCancel }: DeliveryLineProps) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const waiting = delivery.pickedUpAt === null && !sending;
   const copy = () => { void copyText(ctx, paste()).then(() => setCopied("yes"), () => setCopied("no")); };
@@ -340,6 +355,7 @@ function DeliveryLine({ ctx, delivery, since, now, sending, named, paste, onEdit
         <button type="button" className="comp-task-messages__copy" onClick={copy}><Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy message"}</button>
       )}
       {onEdit && <button type="button" className="comp-task-messages__edit" onClick={onEdit}>Edit</button>}
+      {onCancel && <button type="button" className="comp-task-messages__edit" aria-label="Cancel message" onClick={onCancel}>Cancel</button>}
     </div>
   );
 }

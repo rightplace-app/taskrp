@@ -125,7 +125,8 @@ function changed(page: Page, ids: ReadonlySet<string>, change: (thread: ThreadIt
 
 /** Whether `head`, the first page read just now, says nothing that `page` does not show. */
 const sameHead = (page: Page, head: Page) =>
-  page.items.length >= head.items.length && JSON.stringify(head.items) === JSON.stringify(page.items.slice(0, head.items.length))
+  // Without a next page the head is all there is: a row that is gone from the end counts too.
+  (head.next ? page.items.length >= head.items.length : page.items.length === head.items.length) && JSON.stringify(head.items) === JSON.stringify(page.items.slice(0, head.items.length))
   && JSON.stringify([head.counts, head.folders]) === JSON.stringify([page.counts, page.folders]);
 
 export interface ThreadsState extends Omit<Page, "next"> {
@@ -244,6 +245,8 @@ export interface ThreadState {
   /** Sends the person's answer and changes one of theirs. Both show at once; one that is refused goes back and rejects. */
   send(message: NewMessage): Promise<string>;
   change(id: string, body: string): Promise<void>;
+  /** Takes one of theirs off the board. True when the thread went with it. */
+  cancel(id: string): Promise<boolean>;
 }
 
 /** A computer's clock and the moment of storing are apart by less than this. */
@@ -280,10 +283,10 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
       if (live.current !== id) return;
       failed.current = false;
       landed();
-      // Earlier messages the person asked for stay above the newest ones.
+      // Earlier messages the person asked for stay above the newest ones, while the board still has earlier ones.
       const known = new Set(read.messages.map((m) => m.id));
       const before = stored.current;
-      const earlier = before?.messages.filter((m) => !known.has(m.id) && m.sentAt <= (read.messages[0]?.sentAt ?? 0)) ?? [];
+      const earlier = !read.next ? [] : before?.messages.filter((m) => !known.has(m.id) && m.sentAt <= (read.messages[0]?.sentAt ?? 0)) ?? [];
       show(earlier.length > 0 ? { ...read, messages: [...earlier, ...read.messages], next: before!.next } : read);
     } catch (error) {
       if (live.current !== id) return;
@@ -324,7 +327,19 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
     (page) => ({ ...page, messages: page.messages.map((m) => (m.id === message ? { ...m, body } : m)) }),
     async () => { await call(ctx, "editMessage", { id: message, body, ...(to ? { to: to.map(address) } : {}) }); },
   ), [ctx, store]);
-  return { ...state, loadEarlier, send, change };
+  const cancel = useCallback(async (message: string) => {
+    const run = async () => {
+      const { threadGone } = await call<{ threadGone: boolean }>(ctx, "cancelMessage", { id: message });
+      // Among the earlier ones, which are not read again.
+      if (stored.current) stored.current = { ...stored.current, messages: stored.current.messages.filter((m) => m.id !== message) };
+      return threadGone;
+    };
+    // The only one of a thread takes the page with it, so it stays until that is sure.
+    const page = stored.current;
+    if (page && page.messages.length <= 1 && !page.next) return run();
+    return store((now) => ({ ...now, messages: now.messages.filter((m) => m.id !== message) }), run);
+  }, [ctx, store]);
+  return { ...state, loadEarlier, send, change, cancel };
 }
 
 export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }

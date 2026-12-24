@@ -67,11 +67,12 @@ fn unread(ctx: &Ctx, rid: &str) -> Res<Vec<Value>> {
     let rows = query(
         ctx,
         &format!(
-            "{}SELECT mine.thread_id AS thread, m.record, (SELECT json_extract(r.record,'$.title') FROM messages r WHERE r.id=m.thread_id) AS title \
+            "{}SELECT mine.thread_id AS thread, m.record, {} AS title \
              FROM mine JOIN messages m ON m.thread_id=mine.thread_id \
              WHERE mine.fresh>0 AND m.author<>?2 AND m.sent_at>?4 AND m.id NOT IN (SELECT value FROM json_each(?3)) \
              AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') ORDER BY m.sent_at DESC, m.id DESC",
-            messages::THREADS
+            messages::THREADS,
+            messages::SUBJECT
         ),
         json!([box_.account, box_.author, mailbox::read_here(ctx)?, now() - MESSAGE_MS]),
     )?;

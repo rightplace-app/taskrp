@@ -14,7 +14,8 @@ change to the board is refused with `messages_waiting`. Each time:
 
 1. `@rightplace/task.pickUpMessages {"resourceId": "<board>"}`. It returns every message to you, whole, and is your receipt: the
    person now sees "Picked up". Until then your changes to the board are refused. `more` above 0: call it again.
-   Work from what this call returns, not from the text you were woken with: the person can change a message until you pick it up.
+   Work from what this call returns, not from the text you were woken with: the person can change a message until you pick it up,
+   or cancel it: then this call has nothing for you, and you do nothing with the text you were woken with.
    **Files with it** are listed with their place inside the project folder (`folderPath` of `rprp project get <projectId>`): open them, a
    picture is often the point of the message. When the
    original is on another computer you get a small picture; if you cannot read it, call

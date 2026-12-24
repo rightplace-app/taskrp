@@ -220,7 +220,7 @@ fn a_thread_goes_back_and_forth_between_a_person_and_an_agent() {
     assert_eq!(got["more"], 0);
     assert!(got["receipt"].as_str().unwrap().starts_with("R-"));
     assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
-    assert_eq!(pickup(), json!({"receipt": null, "text": "No new messages.", "items": [], "more": 0}));
+    assert_eq!(pickup(), json!({"receipt": null, "text": "No new messages. If you were just told of one, the person took it back: leave it.", "items": [], "more": 0}));
     call("addTask", json!({"input": {"title": "x"}})).unwrap();
 
     at(3);
@@ -371,6 +371,62 @@ fn a_message_nobody_picked_up_goes_to_another_agent_instead() {
     assert_eq!(pickup()["items"][0]["id"], "C");
     ryan();
     assert!(code(call("editMessage", json!({"id": "C", "body": "x", "to": to(1)}))).contains("message_picked_up"));
+}
+
+#[test]
+fn a_person_cancels_a_message_until_it_is_picked_up() {
+    board();
+    let id = with_a_picture("mac", "b3JpZ2luYWw=");
+    assert!(!id.is_empty() && on_disk("mac").len() == 1);
+    agent(2);
+    assert!(code(call("cancelMessage", json!({"id": "B"}))).contains("message_person_only"));
+    jay();
+    assert!(code(call("cancelMessage", json!({"id": "B"}))).contains("message_not_found"));
+    ryan();
+    assert_eq!(call("cancelMessage", json!({"id": "B"})).unwrap()["threadGone"], false);
+    // It and its file are gone, and the agent is not told of it any more.
+    assert_eq!((thread("A")["messages"].as_array().unwrap().len(), rows("message_deliveries"), rows("message_attachments"), on_disk("mac").len()), (1, 0, 0, 0));
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
+    regular_run("mac");
+    assert_eq!(posted().len(), 1);
+    agent(1);
+    let none = pickup();
+    assert!(none["items"].as_array().unwrap().is_empty() && none["text"].as_str().unwrap().contains("the person took it back"), "{none}");
+    // Picked up is picked up; one's own to people only may have been read.
+    ryan();
+    reply("C", "A");
+    agent(1);
+    pickup();
+    ryan();
+    assert!(code(call("cancelMessage", json!({"id": "C"}))).contains("message_picked_up"));
+    send("D", json!({"to": "everyone"})).unwrap();
+    assert!(code(call("cancelMessage", json!({"id": "D"}))).contains("message_picked_up"));
+}
+
+#[test]
+fn a_thread_keeps_its_title_without_its_first_message_and_goes_with_its_last() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    let to = json!([{"kind": "agent", "connectionId": "conn-1"}]);
+    at(1);
+    send("N", json!({"to": to})).unwrap();
+    call("moveMessages", json!({"threadIds": ["N"], "to": "archive"})).unwrap();
+    at(2);
+    send("O", json!({"replyTo": "N", "body": "One more thing."})).unwrap();
+    call("cancelMessage", json!({"id": "N"})).unwrap();
+    let open = thread("N");
+    assert_eq!((&open["thread"]["title"], &open["thread"]["count"], &open["messages"][0]["body"]), (&json!("Thread N"), &json!(1), &json!("One more thing.")));
+    assert_eq!(ids(&list(json!({"query": "thread n more"}))), ["N"]);
+    let told = posted().len();
+    call("editMessage", json!({"id": "O", "body": "Another thing."})).unwrap();
+    assert!(posted()[told].contains("in the thread \"Thread N\""), "{:?}", posted());
+    agent(1);
+    assert!(code(call("addComment", json!({"taskId": "x", "body": "y"}))).contains("messages_waiting"));
+    ryan();
+    assert_eq!(call("cancelMessage", json!({"id": "O"})).unwrap()["threadGone"], true);
+    assert_eq!((code(call("getMessageThread", json!({"id": "N"}))).contains("message_not_found"), rows("message_mine")), (true, 0));
 }
 
 #[test]

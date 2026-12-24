@@ -189,7 +189,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         </section>
       ) : (!narrow || openId) && (
         <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={folders.find((folder) => folder.id === openItem?.place)?.name} readOnly={readOnly} hint={items.length > 0}
-          onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onBack={narrow ? () => setOpenId(null) : undefined} />
+          onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
       <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name) => {

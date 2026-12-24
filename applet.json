@@ -4288,6 +4288,42 @@
       ]
     },
     {
+      "name": "@rightplace/task.cancelMessage",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "A person takes back a message they sent, while no agent has picked it up: it leaves the board. Agents cannot.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "threadGone": {
+            "type": "boolean",
+            "description": "It was the only message of its thread."
+          }
+        }
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.addMessageFile",
       "category": "messages",
       "permission": "stage:write",
