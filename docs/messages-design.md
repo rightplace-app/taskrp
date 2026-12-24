@@ -359,6 +359,12 @@ agent that drives the page counts as an agent, so the first ones need the person
 Not testable yet: two people on one board, until project sharing runs in the app.
 
 ## 12. Files with a message
+**Since 2026-12-24 (TASK-79, Decision d39808f5)** the original does not wait for the other computer: the computer that has a file stores a
+sealed copy by itself, and another one downloads it when somebody opens it, up to 512 MB (`backend/src/stored.rs`, rightplace-project
+`docs/proposals/2026-12-22-attachments-one-object-per-file-design.md`). It is one way for the files of tickets and of messages, by their
+place in the board's folder. `stored_files` (016) has one row per copy, so two computers never write the same one; of two copies the first by
+id stays. A copy goes an hour after nothing names its file. What follows below is the way for a computer with a Task of before that.
+
 Owner, 2026-12-23: files go with a message the way the Chat Applet does it. The small picture goes everywhere; whoever wants the
 original asks for it. Released together with 0.54.0 (his decision of the same day).
 
