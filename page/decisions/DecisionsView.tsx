@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Loader2 } from "lucide-react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
-import { DecisionCard, forgetDraft, type DecisionFailure } from "./DecisionCard";
+import { DecisionCard, forgetDraft, hasDraft, type DecisionFailure } from "./DecisionCard";
 import { DecisionCards } from "./DecisionCards";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
 import { answerDecisions, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
@@ -120,11 +120,14 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   const openItems = decisions.items.filter((d) => d.state === "open");
   const ready = openItems.filter((d) => answers.has(d.id)).length;
   const failed = openItems.filter((d) => failures.has(d.id)).length;
+  // New questions that came in above the view while the person was answering or reading: the pill
+  // says how many (as in the Feed), and the number keys do not answer one that was not seen.
+  const [unseen, setUnseen] = useState<ReadonlySet<string>>(new Set());
   // The number keys go to the first question without an answer; one that takes several keeps them until it is full.
   const [active, setActive] = useState<string | null>(null);
   const held = openItems.find((d) => d.id === active && d.kind === "multi"
     && (answers.get(d.id)?.answer.optionIds?.length ?? 0) < (d.max ?? d.options?.length ?? 0));
-  const keyboardId = (held ?? openItems.find((d) => !answers.has(d.id)))?.id;
+  const keyboardId = (held ?? openItems.find((d) => !answers.has(d.id) && !unseen.has(d.id)))?.id;
   useEffect(() => { if (keyboardId) setActive(keyboardId); }, [keyboardId]);
 
   // The next page when the end of the list comes near (also when a page does not fill the view).
@@ -167,11 +170,16 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
           </div>
         )}
       </div>
+      {unseen.size > 0 && (
+        <button type="button" className="comp-task-decisions__new-pill" onClick={() => scroller.current?.scrollTo({ top: 0 })}>
+          ↑ {unseen.size} new
+        </button>
+      )}
       <div ref={scroller} className="comp-task-decisions__scroll" onScroll={loadNear}>
         <div className="comp-task-decisions__list">
           {decisions.error != null && <div className="comp-task-decisions__error">Could not read the decisions: {String((decisions.error as Error)?.message ?? decisions.error)}</div>}
           {decisions.loading && decisions.items.length === 0 && <DecisionsSkeleton closed={shown !== "open"} />}
-          <DecisionCards list={`${resourceId ?? ""}:${shown}`} items={decisions.items} ready={!decisions.loading} hasMore={hasMore} empty={decisions.error == null && (
+          <DecisionCards list={`${resourceId ?? ""}:${shown}`} items={decisions.items} ready={!decisions.loading} hasMore={hasMore} started={hasDraft} onUnseen={setUnseen} empty={decisions.error == null && (
             <div className="comp-task-decisions__empty">
               <div className="comp-task-decisions__empty-title">{{ open: "No open decisions", waiting: "Nothing waits for pickup", closed: "No decisions yet" }[shown]}</div>
             </div>

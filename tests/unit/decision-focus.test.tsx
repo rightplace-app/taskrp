@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../page/decisions/DecisionCard", () => ({
   forgetDraft: () => {},
+  hasDraft: () => false,
   DecisionCard: ({ decision, highlighted }: { decision: { id: string }; highlighted: boolean }) => <article id={`decision-${decision.id}`} data-lit={highlighted} />,
 }));
 import { setAppletUiState } from "@rightplace/applet-sdk/v2";

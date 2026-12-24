@@ -75,8 +75,7 @@ it("Enter makes a row below with the caret in it, in the same key press, however
   open();
   await settle(); await settle();
   // One after the other: a title never overtakes its ticket.
-  expect(calls).toEqual(["add ", "add ", "title one", "title two"].sort((x, y) => calls.indexOf(x) - calls.indexOf(y)));
-  expect(calls[0]).toBe("add ");
+  expect(calls).toEqual(["add ", "title one", "add ", "title two"]);
   expect(tasks.map((t) => t.title)).toEqual(["a", "one", "two", "b", "c"]);
   expect(titles()).toEqual(["a", "one", "two", "b", "c"]);
 });
@@ -119,4 +118,22 @@ it("one press of Down or Up goes to the next row, wherever the caret is; at the 
   expect(at()).toBe("a");
   press("ArrowUp");
   expect(at()).toBe("a");
+});
+
+it("a title is stored once, also in a window that is not in front, where a row that is left gets no blur", async () => {
+  await start("b");
+  type("bee");
+  const silent = (event: Event) => event.stopImmediatePropagation();
+  window.addEventListener("focusout", silent, true);
+  press("Enter");
+  window.removeEventListener("focusout", silent, true);
+  await settle(); await settle();
+  expect(tasks.map((t) => t.title)).toEqual(["a", "bee", "", "c"]);
+  expect(calls).toEqual(["title bee", "add "]);
+  // With the blur it is still one change.
+  await start("a");
+  type("ay");
+  press("ArrowDown");
+  await settle();
+  expect(calls).toEqual(["title bee", "add ", "title ay"]);
 });

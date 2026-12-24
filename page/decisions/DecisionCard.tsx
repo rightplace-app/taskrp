@@ -51,6 +51,8 @@ export interface DecisionBatch {
 const kept = new Map<string, { revision: number; draft: Draft; touched: boolean }>();
 const keptFor = (d: Decision) => { const k = kept.get(d.id); return k && k.revision === d.revision ? k : null; };
 export const forgetDraft = (id: string) => { kept.delete(id); };
+/** An answer or a note was begun and not sent. */
+export const hasDraft = (id: string) => kept.has(id);
 
 
 const MESSAGES: Record<string, string> = {

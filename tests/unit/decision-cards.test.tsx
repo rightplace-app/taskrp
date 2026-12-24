@@ -76,3 +76,35 @@ it("without motion a card leaves at once", async () => {
   await show([b]);
   expect(ids()).toEqual(["b"]);
 });
+
+// Owner, 2026-12-24: at the top of the list a new question pushed the card being answered away.
+// jsdom has no layout: every card is 100 px high here.
+it("the card being answered stays in place when a question arrives above it; the new one is reported", async () => {
+  host.className = "comp-task-decisions__scroll";
+  Object.defineProperty(host, "clientHeight", { value: 300 });
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const top = this === host ? 0 : [...host.querySelectorAll("p")].indexOf(this as HTMLParagraphElement) * 100 - host.scrollTop;
+    return { top, bottom: top + (this === host ? 300 : 100) } as DOMRect;
+  });
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+  const top = (id: string) => host.querySelector(`#${id}`)!.getBoundingClientRect().top;
+  const unseen: string[][] = [];
+  const over = { started: (id: string) => id === "a", onUnseen: (ids: ReadonlySet<string>) => { unseen.push([...ids]); } };
+  try {
+    await show([a], over);
+    await show([b, a], over);
+    expect([host.scrollTop, unseen.length]).toEqual([0, 0]); // Nobody was answering: it is simply there.
+    host.scrollTop = 0;
+    host.querySelector("#b")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    await show([c, b, a], over); // Touched, nothing begun: as before.
+    expect(host.scrollTop).toBe(0);
+    host.querySelector("#a")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    const was = top("a");
+    await show([d("e", 4), c, b, a], over);
+    expect(top("a")).toBe(was);
+    expect(unseen).toEqual([["e"]]);
+    host.scrollTop = 0;
+    host.dispatchEvent(new Event("scroll"));
+    expect(unseen).toEqual([["e"], []]);
+  } finally { rect.mockRestore(); height.mockRestore(); }
+});

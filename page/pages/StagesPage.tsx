@@ -726,7 +726,7 @@ interface TodoItemProps {
   onOpen: (id: string) => void;
   liveTitle?: string;
   onNewLabel?: () => void;
-  /** Shows and stores a new title. */
+  /** Shows and stores a new title; the one it has already is no change. */
   onRename: (taskId: string, title: string) => void;
 }
 
@@ -1158,8 +1158,11 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   const handleItemKeyDown = useCallback(async (e: React.KeyboardEvent, taskId: string) => {
     // The Enter that ends a composed syllable (Korean, Japanese, Chinese) is not a new row.
     if (e.nativeEvent.isComposing) return;
-    /** The caret goes there in the same key press; leaving the row stores its title. */
-    const goTo = (id: string) => flushSync(() => onFocus(id));
+    /** The caret goes there in the same key press. The title is stored here: a window that is not in front gets no blur. */
+    const leaveFor = (next: () => string) => flushSync(() => {
+      edits.rename(taskId, (e.target as HTMLTextAreaElement).value.trim());
+      onFocus(next());
+    });
 
     if (e.key === "Escape") {
       e.preventDefault();
@@ -1172,14 +1175,14 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       const parentId = flat.find((f) => f.task.id === taskId)?.parentId ?? null;
-      flushSync(() => onFocus(edits.add({ parentId, afterId: taskId, groupId: parentId ? undefined : newTaskGroup?.(taskId) })));
+      leaveFor(() => edits.add({ parentId, afterId: taskId, groupId: parentId ? undefined : newTaskGroup?.(taskId) }));
       return;
     }
 
     // Tab → create child task under current task
     if (e.key === "Tab" && !e.shiftKey) {
       e.preventDefault();
-      flushSync(() => onFocus(edits.add({ parentId: taskId, afterId: null })));
+      leaveFor(() => edits.add({ parentId: taskId, afterId: null }));
       return;
     }
 
@@ -1225,7 +1228,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
       if (wrapped && ta.selectionStart !== edge) return;
       e.preventDefault();
       const next = visibleOrder[visibleOrder.indexOf(taskId) + (up ? -1 : 1)];
-      if (next && visibleOrder.includes(taskId)) goTo(next); else ta.setSelectionRange(edge, edge);
+      if (next && visibleOrder.includes(taskId)) leaveFor(() => next); else ta.setSelectionRange(edge, edge);
     }
   }, [visibleOrder, onFocus, flat, projectId, stageId, tasks, onReload, edits, newTaskGroup]);
 
@@ -2597,7 +2600,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         if (groupId) placeInGroup(id, groupId, stored);
         return id;
       },
-      rename: (taskId, title) => { void show((tasks) => mapTask(tasks, taskId, (task) => ({ ...task, title })), () => updateTaskUnified(projectId, board, taskId, { title })).catch(() => {}); },
+      rename: (taskId, title) => {
+        // The key that leaves a row and the blur after it both say the title.
+        if (readStageRef.current && findTaskById(unsaved.over(readStageRef.current).tasks, taskId)?.title === title) return;
+        void show((tasks) => mapTask(tasks, taskId, (task) => ({ ...task, title })), () => updateTaskUnified(projectId, board, taskId, { title })).catch(() => {});
+      },
       remove: (taskId) => { void show((tasks) => withoutTask(tasks, taskId), () => deleteTaskUnified(projectId, board, taskId)).catch(() => {}); },
     };
   }, [activeRef, unsaved, reload, placeInGroup, addTaskUnified, updateTaskUnified, deleteTaskUnified]);
