@@ -17,6 +17,8 @@ thread_local!(static NOTICES: RefCell<Vec<Value>> = const { RefCell::new(Vec::ne
 thread_local!(static CONNECTED: Cell<bool> = const { Cell::new(true) });
 // A Viewer of a shared board: Core refuses writes to the synced database.
 thread_local!(static VIEWER: Cell<bool> = const { Cell::new(false) });
+// The files of each computer, as base64.
+thread_local!(static DISK: RefCell<std::collections::BTreeMap<(String, String), String>> = const { RefCell::new(std::collections::BTreeMap::new()) });
 thread_local!(static FILE: RefCell<PathBuf> = RefCell::new(PathBuf::new()));
 
 fn board() {
@@ -32,7 +34,10 @@ fn board() {
     POSTED.with(|p| p.borrow_mut().clear());
     WITHDRAWN.with(|p| p.borrow_mut().clear());
     NOTICES.with(|p| p.borrow_mut().clear());
+    DISK.with(|d| d.borrow_mut().clear());
     set_op_handler(move |op, p| match op {
+        _ if op.starts_with("project.") => disk(op, &p),
+        "projects.list" => Ok(json!([])),
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
@@ -66,6 +71,40 @@ fn board() {
     at(0);
     ryan();
     call("bootstrap", json!({"resourceId":"R1"})).unwrap();
+}
+
+/// The project folder of the computer that calls.
+fn disk(op: &str, p: &Value) -> Result<Value, (String, String)> {
+    let device = decisions::this_device().unwrap_or_default();
+    let at = |key: &str| (device.clone(), p[key].as_str().unwrap_or_default().to_owned());
+    DISK.with(|disk| {
+        let mut disk = disk.borrow_mut();
+        let file = disk.get(&at("path")).cloned();
+        match op {
+            "project.resolvePath" => Ok(p["path"].clone()),
+            "project.mkdir" => Ok(Value::Null),
+            "project.exists" => Ok(json!(file.is_some())),
+            "project.stat" => Ok(json!({"size": file.unwrap().trim_end_matches('=').len() * 3 / 4})),
+            "project.readFileBase64" => Ok(json!(file.unwrap())),
+            "project.writeFileBase64" => {
+                disk.insert(at("path"), p["content"].as_str().unwrap().to_owned());
+                Ok(Value::Null)
+            }
+            "project.copy" | "project.move" => {
+                let data = if op == "project.move" { disk.remove(&at("from")) } else { disk.get(&at("from")).cloned() };
+                disk.insert(at("to"), data.unwrap());
+                Ok(Value::Null)
+            }
+            "project.delete" => {
+                disk.remove(&at("path"));
+                Ok(Value::Null)
+            }
+            _ => Err(("failed".into(), op.into())),
+        }
+    })
+}
+fn on_disk(device: &str) -> Vec<String> {
+    DISK.with(|d| d.borrow().keys().filter(|(on, _)| on == device).map(|(_, path)| path.clone()).collect())
 }
 
 fn at(minutes: i64) {
@@ -719,4 +758,141 @@ fn the_first_line_is_plain_text() {
     assert_eq!(html("<svg><text>90 MB</text></svg><table><tr><td>North</td><td>waits</td></tr><tr><td>South</td></tr></table>"), "North waits");
     assert_eq!(html("just text"), "just text");
     assert_eq!(html("<style>never closed"), "");
+}
+
+const SMALL: &str = "data:image/jpeg;base64,c21hbGw=";
+
+/// The computer `device`, on which nobody calls: Core's regular run.
+fn regular_run(device: &str) {
+    agent_of("ryan", device, "none", "none");
+    call("relayToAgents", json!({})).unwrap();
+}
+
+/// A thread of an agent on `device`, answered by Ryan on "mac" with a picture whose base64 is `data`. The attachment's id.
+fn with_a_picture(device: &str, data: &str) -> String {
+    agent_of("ryan", device, "c1", "conn-1");
+    send("A", json!({})).unwrap();
+    ryan();
+    TEST_UUID.with(|x| *x.borrow_mut() = "00000000-0000-4000-8000-000000000001".into());
+    let added = call("addMessageFile", json!({"name": "Bild 1.PNG", "data": data})).unwrap();
+    assert_eq!((&added["file"], &added["name"]), (&json!("files/messages/00000000-0000-4000-8000-000000000001.png"), &json!("Bild 1.PNG")));
+    at(1);
+    let sent = send("B", json!({"replyTo": "A", "body": "", "attachments": [{"file": added["file"], "name": added["name"], "mime": "image/png", "width": 1200, "height": 800, "picture": SMALL}]})).unwrap();
+    assert_eq!(sent["preview"], "Bild 1.PNG");
+    let open = thread("A");
+    let file = &open["messages"][1]["attachments"][0];
+    assert_eq!((&file["name"], &file["picture"], &file["width"], &file["deviceName"], &file["size"]), (&json!("Bild 1.PNG"), &json!(SMALL), &json!(1200), &json!("Studio Mac"), &json!(data.trim_end_matches('=').len() * 3 / 4)));
+    file["id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn an_agent_on_this_computer_opens_the_file_that_came_with_a_message() {
+    board();
+    let id = with_a_picture("mac", "b3JpZ2luYWw=");
+    assert!(posted()[0].contains("[with a file: Bild 1.PNG]"), "{:?}", posted());
+    agent(1);
+    // A picture in an answer is of no use to it, the file is.
+    assert!(thread("A")["messages"][1]["attachments"][0]["picture"].is_null());
+    let got = pickup();
+    let path = "/stage/files/messages/00000000-0000-4000-8000-000000000001.png";
+    assert_eq!(got["items"][0]["attachments"][0]["path"], path);
+    assert!(got["text"].as_str().unwrap().contains(&format!("- Bild 1.PNG (image/png, 8 bytes): {path}")), "{}", got["text"]);
+    assert_eq!(call("getMessageFile", json!({"id": id})).unwrap()["state"], "here");
+    // The agent sends one too: from anywhere in files/, copied to a place of its own.
+    DISK.with(|d| d.borrow_mut().insert(("mac".into(), "/stage/files/chart.csv".into()), "YSxi".into()));
+    let sent = send("C", json!({"replyTo": "A", "attachments": [{"file": "files/chart.csv"}]})).unwrap();
+    assert_eq!(sent["preview"], "Body of C.");
+    ryan();
+    let file = thread("A")["messages"][2]["attachments"][0].clone();
+    assert!(file["mime"] == "text/csv" && file["name"] == "chart.csv" && file["file"].as_str().unwrap().starts_with("files/messages/"), "{file}");
+    assert_eq!(on_disk("mac").len(), 3);
+    // The files go with the messages; the agent's own stays.
+    call("deleteMessages", json!({"threadIds": ["A"]})).unwrap();
+    assert_eq!((on_disk("mac"), rows("message_attachments")), (vec!["/stage/files/chart.csv".to_owned()], 0));
+}
+
+#[test]
+fn an_agent_on_another_computer_sees_the_small_picture_and_gets_the_original_when_it_asks() {
+    board();
+    // More than one piece.
+    let data = "QUJD".repeat(1_000_000);
+    let id = with_a_picture("office", &data);
+    let there = || agent_of("ryan", "office", "c1", "conn-1");
+    there();
+    let got = pickup();
+    let small = format!("/stage/files/messages/small-{id}.jpg");
+    assert_eq!((&got["items"][0]["attachments"][0]["path"], &got["items"][0]["attachments"][0]["small"]), (&Value::Null, &json!(small)));
+    let text = got["text"].as_str().unwrap();
+    assert!(text.contains(&small) && text.contains("the original is on \"Studio Mac\"") && text.contains(&format!("getMessageFile {{\"resourceId\":\"R1\",\"id\":\"{id}\"}}")), "{text}");
+    // Nothing is sent before somebody asks.
+    regular_run("mac");
+    assert_eq!(rows("message_attachments"), 1);
+    there();
+    assert_eq!(call("getMessageFile", json!({"id": id})).unwrap()["state"], "asked");
+    regular_run("mac");
+    assert_eq!(rows("message_attachments"), 3);
+    // Again changes nothing; the pieces do not show as files.
+    regular_run("mac");
+    ryan();
+    assert_eq!((rows("message_attachments"), thread("A")["messages"][1]["attachments"].as_array().unwrap().len()), (3, 1));
+    regular_run("office");
+    let path = "/stage/files/messages/00000000-0000-4000-8000-000000000001.png";
+    assert_eq!(DISK.with(|d| d.borrow().get(&("office".into(), path.into())).cloned()), Some(data));
+    assert_eq!(rows("message_attachments"), 1);
+    there();
+    let file = call("getMessageFile", json!({"id": id})).unwrap();
+    assert_eq!((&file["state"], &file["path"]), (&json!("here"), &json!(path)));
+}
+
+#[test]
+fn an_original_that_cannot_come_says_why() {
+    board();
+    let id = with_a_picture("office", "b3JpZ2luYWw=");
+    let ask = || {
+        agent_of("ryan", "office", "c1", "conn-1");
+        pickup();
+        call("getMessageFile", json!({"id": id})).unwrap()
+    };
+    // Some pieces are not here yet: it waits.
+    assert_eq!(ask()["state"], "asked");
+    regular_run("mac");
+    let mut db = Connection::open(FILE.with(|f| f.borrow().clone())).unwrap();
+    db.execute("UPDATE message_attachments SET data=NULL WHERE part=1", []).unwrap();
+    assert_eq!(ask()["state"], "asked");
+    // Nobody took them for a day: they go, and one can ask again.
+    at(25 * 60);
+    regular_run("mac");
+    assert_eq!(rows("message_attachments"), 1);
+    DISK.with(|d| d.borrow_mut().retain(|(on, _), _| on != "mac"));
+    assert_eq!(ask()["state"], "asked");
+    regular_run("mac");
+    let file = ask();
+    assert!(file["state"] == "failed" && file["reason"].as_str().unwrap().contains("no longer on \"Studio Mac\""), "{file}");
+    db.execute("UPDATE message_attachments SET record=json_set(record,'$.size',20000000)", []).unwrap();
+    assert!(ask()["reason"].as_str().unwrap().contains("Larger than 9 MB"));
+    let _ = &mut db;
+}
+
+#[test]
+fn a_file_that_cannot_go_with_a_message_is_refused_in_words() {
+    board();
+    let refused = |list: Value| code(send("X", json!({"to": "everyone", "attachments": list})));
+    for file in ["files/../secret", "/etc/hosts", "other/x.png", "files/", "files\\x"] {
+        assert!(refused(json!([{"file": file}])).contains("message_file_invalid"), "{file}");
+    }
+    assert!(refused(json!([{"file": "files/none.png"}])).contains("message_file_missing"));
+    assert!(refused(json!(vec![json!({"file": "files/a.png"}); 11])).contains("message_too_many_files"));
+    assert!(refused(json!([{"file": "files/a.png", "picture": "data:text/html,x"}])).contains("message_picture_invalid"));
+    assert!(code(call("addMessageFile", json!({"name": "a.png", "data": ""}))).contains("message_file_empty"));
+    assert_eq!((rows("messages"), rows("message_attachments")), (0, 0));
+    // One that RightPlace copied in under its own name gets its place; one not sent can go again, one that was sent cannot.
+    DISK.with(|d| d.borrow_mut().insert(("mac".into(), "/stage/files/messages/Screenshot.png".into()), "YQ==".into()));
+    TEST_UUID.with(|x| *x.borrow_mut() = "00000000-0000-4000-8000-000000000002".into());
+    let file = call("addMessageFile", json!({"file": "files/messages/Screenshot.png"})).unwrap();
+    assert_eq!((&file["name"], on_disk("mac")), (&json!("Screenshot.png"), vec!["/stage/files/messages/00000000-0000-4000-8000-000000000002.png".to_owned()]));
+    send("Y", json!({"to": "everyone", "body": "", "attachments": [{"file": file["file"]}]})).unwrap();
+    call("discardMessageFile", json!({"file": file["file"]})).unwrap();
+    assert_eq!(on_disk("mac").len(), 1);
+    call("deleteMessages", json!({"threadIds": ["Y"]})).unwrap();
+    assert!(on_disk("mac").is_empty());
 }

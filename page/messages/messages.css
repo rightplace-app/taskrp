@@ -123,6 +123,29 @@
 .comp-task-messages__note { flex: 1; min-width: 0; color: var(--muted-foreground); }
 .comp-task-messages__state { margin-right: 6px; }
 
+/* Files: with a message, and with the one that is being written. */
+.comp-task-messages__files { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.comp-task-messages__pictures { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.comp-task-messages__picture { display: flex; align-items: center; justify-content: center; max-width: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--foreground) 4%, transparent); color: var(--muted-foreground); }
+.comp-task-messages__picture-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.comp-task-messages__file { display: flex; align-items: center; gap: 10px; min-width: 220px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
+.comp-task-messages__file:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.comp-task-messages__file > svg, .comp-task-messages__staged-file > svg { flex: none; color: var(--muted-foreground); }
+.comp-task-messages__file-text { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.4; }
+.comp-task-messages__file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-messages__file-size { color: var(--muted-foreground); }
+.comp-task-messages__staged { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 10px; }
+.comp-task-messages__staged-file { display: flex; align-items: center; gap: 8px; max-width: 260px; min-height: 46px; padding: 4px 6px 4px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.comp-task-messages__staged-file img { flex: none; width: 36px; height: 36px; border-radius: 5px; object-fit: cover; }
+.comp-task-messages__attach { display: flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; margin-left: -4px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-messages__attach:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); }
+.comp-task-messages-picture__bar { display: flex; flex: none; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
+.comp-task-messages-picture__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.comp-task-messages-picture__size { flex: 1; color: var(--muted-foreground); white-space: nowrap; }
+.comp-task-messages-picture__note { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 12px; color: var(--muted-foreground); }
+.comp-task-messages-picture__body { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: 12px; }
+.comp-task-messages-picture__img { max-width: 100%; max-height: 78vh; object-fit: contain; }
+
 /* A message can be a report and reads as a document: more air than a comment has. */
 .comp-task-messages__body .rp-md-h { margin: 1.4em 0 0.5em; }
 .comp-task-messages__body .rp-md-h:first-child { margin-top: 0; }

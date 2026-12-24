@@ -48,6 +48,8 @@ export interface ThreadItem {
   hit?: { id: string; sentAt: number; excerpt: string | null };
 }
 
+/** A file with a message. The original is on the computer it was added on; `picture` is a small one of an image. */
+export interface Attachment { id: string; file: string; name: string; mime: string; size?: number | null; width?: number | null; height?: number | null; picture?: string; deviceName?: string | null }
 export interface Delivery { to: Party; pickedUpAt: number | null; receipt: string | null; reach?: Reach }
 export interface Message {
   id: string;
@@ -64,6 +66,7 @@ export interface Message {
   readAt: number | null;
   deliveries: Delivery[];
   editedAt?: number | null;
+  attachments?: Attachment[];
   /** Shown already and not stored yet. */
   sending?: boolean;
 }
@@ -76,7 +79,7 @@ export type Counts = Record<string, { threads?: number; unread?: number; waiting
 interface Cursor { at: number; id: string }
 interface Page { items: ThreadItem[]; next: Cursor | null; folders: Folder[]; counts: Counts; account?: string }
 
-const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> => {
+export const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> => {
   const method = (ctx as { methods?: Record<string, (p: unknown) => Promise<unknown>> } | null)?.methods?.[`@rightplace/task.${name}`];
   return method ? method(params) as Promise<T> : Promise.reject(new Error(`@rightplace/task.${name} is not available`));
 };
@@ -230,11 +233,11 @@ export interface ThreadState {
 const CLOCK_MS = 5000;
 
 /** `message` as the thread shows it until it is stored. */
-function shownNow({ body, to = [], dedupeKey, replyTo }: NewMessage, page: ThreadPage, thread: string): Message {
+function shownNow({ body, to = [], attachments = [], dedupeKey, replyTo }: NewMessage, page: ThreadPage, thread: string): Message {
   const name = page.messages.find((m) => m.own)?.sender.name ?? null;
   return {
     id: `sending:${dedupeKey}`, threadId: thread, replyTo: replyTo ?? null, format: "markdown", body, sender: { kind: "user", name: name ?? undefined, accountId: page.account } as TaskActor, writer: null,
-    to, sentAt: Date.now(), own: true, readAt: null, sending: true, deliveries: to.filter((party) => party.kind === "agent").map((party) => ({ to: party, pickedUpAt: null, receipt: null })),
+    to, sentAt: Date.now(), own: true, readAt: null, sending: true, attachments: attachments.map((file) => ({ ...file, id: file.file })), deliveries: to.filter((party) => party.kind === "agent").map((party) => ({ to: party, pickedUpAt: null, receipt: null })),
   };
 }
 
@@ -297,7 +300,7 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
   const send = useCallback((message: NewMessage) => {
     const mine = shownNow(message, stored.current ?? { thread: null, messages: [], next: null }, id ?? "");
     // A read can bring it before the answer to the call does.
-    const there = (page: ThreadPage) => page.messages.some((m) => m.own && !m.sending && m.body === mine.body && m.sentAt >= mine.sentAt - CLOCK_MS);
+    const there = (page: ThreadPage) => page.messages.some((m) => m.own && !m.sending && m.body === mine.body && (m.attachments?.length ?? 0) === mine.attachments!.length && m.sentAt >= mine.sentAt - CLOCK_MS);
     return store((page) => (there(page) ? page : { ...page, messages: [...page.messages, mine] }), async () => (await sendMessage(ctx, message)).threadId);
   }, [ctx, id, store]);
   const change = useCallback((message: string, body: string) => store(
@@ -307,12 +310,13 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
   return { ...state, loadEarlier, send, change };
 }
 
-export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; dedupeKey: string }
+export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }
 
 /** Sends as the person. The key makes a second try of the same text send nothing twice. */
-export function sendMessage(ctx: unknown, { to, ...message }: NewMessage): Promise<{ id: string; threadId: string }> {
+export function sendMessage(ctx: unknown, { to, attachments, ...message }: NewMessage): Promise<{ id: string; threadId: string }> {
   const address = ({ kind, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId } : { kind });
-  return call(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}) });
+  const files = attachments?.map(({ size: _size, ...file }) => file);
+  return call(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}), ...(files && files.length > 0 ? { attachments: files } : {}) });
 }
 
 export const saveFolder = (ctx: unknown, name: string, id?: string) => call<Folder>(ctx, "saveMessageFolder", { name, ...(id ? { id } : {}) });

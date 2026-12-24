@@ -183,6 +183,7 @@ pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
             .iter()
             .map(|r| (to_js_string(&r["message_id"]), parsed(r, "record")["to"].clone()))
             .collect();
+        let files = message_files::paths(ctx, entry, &messages.iter().map(|m| &m["id"]).collect::<Vec<_>>())?;
         let board = entry.resource["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Tasks");
         let what = match found.len() {
             1 => format!("message \"{}\" deleted", first["title"].as_str().unwrap_or_default().replace(['<', '>'], "")),
@@ -193,6 +194,7 @@ pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
             entry,
             vec![
                 stmt("DELETE FROM message_deliveries WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
+                stmt("DELETE FROM message_attachments WHERE message_id IN (SELECT value FROM json_each(?))", json!([all])),
                 stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
                 stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
                 stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
@@ -202,6 +204,7 @@ pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
             &format!("<applink id=\"rightplace://app/resource/{rid}\">{board}</applink>: {what}"),
         )?;
         db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", json!([all]))])?;
+        message_files::remove(ctx, &files);
         pickup::withdraw(ctx, &waiting.iter().map(|(message, to)| (pickup::mark(message, to), to)).collect::<Vec<_>>());
         notices::sync(ctx, &rid);
         Ok(json!({"deleted": found.len()}))

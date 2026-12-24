@@ -65,25 +65,31 @@ const moveMessages = vi.fn(async ({ threadIds, to }: { threadIds: string[]; to: 
 const labelMessages = vi.fn(async ({ threadIds, add = [], remove = [] }: { threadIds: string[]; add?: string[]; remove?: string[] }) => edit(threadIds, (t) => ({ ...t, labels: [...t.labels.filter((l) => !remove.includes(l)), ...add] })));
 const deleteMessages = vi.fn(async ({ threadIds }: { threadIds: string[] }) => { board = board.filter((t) => !threadIds.includes(t.id)); return {}; });
 const saveMessageFolder = vi.fn(async ({ name }: { name: string }) => { folders = [...folders, { id: "F9", name }]; return { id: "F9", name }; });
-const sendMessage = vi.fn(async ({ title, replyTo, body, to }: { title?: string; replyTo?: string; body: string; to: { connectionId?: string }[]; dedupeKey: string }) => {
+const sendMessage = vi.fn(async ({ title, replyTo, body, to, attachments = [] }: { title?: string; replyTo?: string; body: string; to: { connectionId?: string }[]; attachments?: { file: string; name: string; mime: string }[]; dedupeKey: string }) => {
   const id = `S${++sent}`;
-  const mine = own(id, { body, sentAt: Date.now(), deliveries: to.filter((p) => p.connectionId).map(() => ({ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const })) });
+  const mine = own(id, { body, attachments: attachments.map((file, i) => ({ ...file, id: `${id}-${i}`, deviceName: "Studio Mac" })), sentAt: Date.now(), deliveries: to.filter((p) => p.connectionId).map(() => ({ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const })) });
   const thread = board.find((t) => t.messages.some((m) => m.id === replyTo));
   if (thread) edit([thread.id], (t) => ({ ...t, messages: [...t.messages, mine] }));
   else board = [{ ...make(id), title: title!, place: "sent", messages: [mine] }, ...board];
   return { id, threadId: thread?.id ?? id };
 });
 const editMessage = vi.fn(async ({ id, body }: { id: string; body: string }) => { board = board.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, body, editedAt: 1 } : m)) })); return {}; });
+const SMALL = "data:image/jpeg;base64,c21hbGw=";
+const addMessageFile = vi.fn(async ({ name, file }: { name?: string; data?: string; file?: string }) => ({ file: `files/messages/${name ?? file}`, name: name ?? file, size: 2048 }));
+const discardMessageFile = vi.fn(async () => ({ ok: true }));
+const getMessageFile = vi.fn(async (_p: { id: string }): Promise<{ state: string; path?: string | null; reason?: string }> => ({ state: "here", path: "/board/files/messages/a.png" }));
+const openPath = vi.fn(async () => {}), claimDrop = vi.fn(async () => ({ files: ["/Users/ryan/Plan.pdf"] })), copyInto = vi.fn(async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
+let dropped: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void;
 const copied: string[] = [];
 const createContext = vi.fn(async (_input: { title: string; refs: { id: string }[] }) => ({ rpid: "rpid:k3f9x2a7" }));
 const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
-  sdk: { openExternal, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
+  sdk: { openExternal, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
 });
 const LABELS = [{ id: "L1", name: "Billing", color: "#8b5cf6" }];
 let props: { place: string; focus: { id: string } | null; compose: number };
@@ -125,7 +131,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [openExternal, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -251,6 +257,62 @@ it("a message can be changed until it is picked up", async () => {
   expect([field("Message text").value, part("M2").querySelector('[role="alert"]')!.textContent]).toEqual(["Too late", "It was picked up already."]);
   await act(async () => { field("Message text").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(part("M2").querySelector(".comp-task-messages__body")!.textContent).toBe("Mine, better");
+});
+
+it("files are pasted, dropped, taken back, and sent with an answer or alone", async () => {
+  await click(rows()[0]);
+  const paste = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: { files: [new File(["abc"], "Screen.png", { type: "image/png" }), new File([], "Empty.txt")] } });
+  await act(async () => { field("Reply").dispatchEvent(paste); await new Promise((done) => setTimeout(done, 40)); });
+  await settle();
+  const staged = () => [...host.querySelectorAll(".comp-task-messages__staged .comp-task-messages__file-name")].map((el) => el.textContent);
+  expect(addMessageFile.mock.calls).toEqual([[{ name: "Screen.png", data: btoa("abc") }]]);
+  expect([paste.defaultPrevented, staged(), host.querySelector('.comp-task-messages__composer [role="alert"]')!.textContent]).toEqual([true, ["Screen.png"], "Empty.txt is empty."]);
+  addMessageFile.mockClear();
+  await act(async () => { dropped({ receiptId: "d1", names: ["Plan.pdf", "Folder"], directoryNames: ["Folder"] }); dropped({ receiptId: "d1", names: [], directoryNames: [] }); await new Promise((done) => setTimeout(done, 30)); });
+  await settle();
+  expect(copyInto.mock.calls).toEqual([[["/Users/ryan/Plan.pdf"], "/board/files/messages"]]);
+  expect(addMessageFile.mock.calls).toEqual([[{}], [{ file: "files/messages/Plan.pdf", name: "Plan.pdf" }]]);
+  expect([staged(), host.querySelector('.comp-task-messages__composer [role="alert"]')!.textContent]).toEqual([["Screen.png", "Plan.pdf"], "Folder is a folder and was not added."]);
+  await click(host.querySelector('[aria-label="Remove Screen.png"]')!);
+  expect([staged(), discardMessageFile.mock.calls]).toEqual([["Plan.pdf"], [[{ file: "files/messages/Screen.png" }]]]);
+  // They stay with their thread, and come back when the message is refused.
+  await click(rows()[2]);
+  expect(staged()).toEqual([]);
+  await click(rows()[0]);
+  sendMessage.mockRejectedValueOnce(new Error("no"));
+  await click(button("Send")!);
+  expect(staged()).toEqual(["Plan.pdf"]);
+  await click(button("Send")!);
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ body: "", attachments: [{ file: "files/messages/Plan.pdf", name: "Plan.pdf", mime: "application/pdf" }] });
+  expect(staged()).toEqual([]);
+  const file = host.querySelector<HTMLElement>('[data-message="S1"] .comp-task-messages__file')!;
+  await click(file);
+  expect(openPath.mock.calls).toEqual([["/board/files/messages/a.png"]]);
+});
+
+it("a picture shows from this computer; of one on another the small one shows, and the original comes when it is opened", async () => {
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1, attachments: [{ id: "F", file: "files/messages/a.png", name: "a.png", mime: "image/png", size: 5_000_000, width: 1600, height: 900, picture: SMALL, deviceName: "Office Mac" }] })] }];
+  await again();
+  await click(rows()[0]);
+  const picture = () => host.querySelector<HTMLImageElement>(".comp-task-messages__picture img")!;
+  expect(picture().getAttribute("src")).toBe("rpfile://board/files/messages/a.png");
+  expect(getMessageFile).not.toHaveBeenCalled();
+  const broken = (img: Element) => act(async () => { img.dispatchEvent(new Event("error")); });
+  await broken(picture());
+  expect(picture().getAttribute("src")).toBe(SMALL);
+  getMessageFile.mockResolvedValueOnce({ state: "asked", path: null });
+  await click(host.querySelector('[aria-label="Open a.png"]')!);
+  const large = () => document.querySelector<HTMLImageElement>(".comp-task-messages-picture__img")!;
+  await broken(large());
+  await settle();
+  expect([large().getAttribute("src"), document.querySelector(".comp-task-messages-picture__note")!.textContent, getMessageFile.mock.calls.length]).toEqual([SMALL, "Getting the original from Office Mac. It comes while RightPlace runs there.", 1]);
+  // It came: the board changed.
+  await again();
+  expect([large().getAttribute("src"), document.querySelector(".comp-task-messages-picture__note")]).toEqual(["rpfile://board/files/messages/a.png", null]);
+  await click(document.querySelector('[aria-label="Open in the default app"]')!);
+  expect(openPath.mock.calls).toEqual([["/board/files/messages/a.png"]]);
+  await click(document.querySelector('.comp-task-messages-picture__bar [aria-label="Close"]')!);
 });
 
 it("a draft stays with its thread", async () => {

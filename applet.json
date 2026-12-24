@@ -4059,8 +4059,7 @@
           },
           "body": {
             "type": "string",
-            "minLength": 1,
-            "description": "Outcome first. At most 256 KiB."
+            "description": "Outcome first. At most 256 KiB. Empty only with attachments."
           },
           "format": {
             "type": "string",
@@ -4133,6 +4132,41 @@
             "additionalProperties": false,
             "description": "Who wrote it, only when that is not you."
           },
+          "attachments": {
+            "type": "array",
+            "maxItems": 10,
+            "description": "Files to go with it. Agents: copy the file into files/ of the board's folder first (resolveFilePath {\"relativePath\":\"files/x.png\"} gives the place in the project folder), then name it here.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": "files/… in the board's folder."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "As the person sees it; default: the file's own."
+                },
+                "mime": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                },
+                "picture": {
+                  "type": "string",
+                  "description": "A small JPEG as a data: address, at most 48 KB; the page makes it."
+                }
+              },
+              "required": [
+                "file"
+              ],
+              "additionalProperties": false
+            }
+          },
           "dedupeKey": {
             "type": "string",
             "maxLength": 100,
@@ -4182,7 +4216,6 @@
           },
           "body": {
             "type": "string",
-            "minLength": 1,
             "description": "The whole new text. At most 256 KiB."
           }
         },
@@ -4195,6 +4228,156 @@
       "returnsSchema": {
         "type": "object",
         "description": "The message without its body, with editedAt (ms)."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.addMessageFile",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "A file for a message, before it is sent: its bytes as base64 (name, data; at most 8 MB), or one already copied into files/messages/ of the board's folder (file). sendMessage then takes the file it answers with. Agents need no call: name a file under files/ in sendMessage's attachments.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "folder": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ],
+      "maxParamsBytes": 12582912
+    },
+    {
+      "name": "@rightplace/task.discardMessageFile",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Remove a file that was added for a message and not sent.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.getMessageFile",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "The file of a message (id from attachments in pickUpMessages or getMessageThread) with its path on this computer. When only another computer has the original, that one is asked for it: state asked, path null, small = a small picture you can open now. Call it again after about 30 seconds until path is there. state failed says why it cannot come.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "small": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "here",
+              "asked",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
       },
       "tags": [
         "kind:action",
@@ -5720,6 +5903,7 @@
     "@rightplace/task.insightsHistory",
     "@rightplace/task.sendMessage",
     "@rightplace/task.pickUpMessages",
+    "@rightplace/task.getMessageFile",
     "@rightplace/task.listMessageThreads",
     "@rightplace/task.getMessageThread",
     "@rightplace/task.listMessageContacts",
@@ -6098,7 +6282,8 @@
             "messages",
             "message_deliveries",
             "message_links",
-            "message_mine"
+            "message_mine",
+            "message_attachments"
           ],
           "exclude": [
             "read_marks"
@@ -6145,6 +6330,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "message_mine": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "message_attachments": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

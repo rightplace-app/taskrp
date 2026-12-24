@@ -132,8 +132,10 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     if reply_to.is_some() && title.is_some() {
         return Err(refuse("message_reply_has_title", "A reply has the title of its thread. Leave title out, or leave replyTo out to start a new thread.".into(), json!({ "field": "title" })));
     }
-    if trim(&body).is_empty() || (reply_to.is_none() && title.is_none()) {
-        let field = if trim(&body).is_empty() { "body" } else { "title" };
+    let files = message_files::given(&o)?;
+    let empty = trim(&body).is_empty() && files.is_empty();
+    if empty || (reply_to.is_none() && title.is_none()) {
+        let field = if empty { "body" } else { "title" };
         return Err(refuse("message_empty", "A new message needs a title and a body, a reply a body.".into(), json!({ "field": field })));
     }
     let length = title.as_ref().map_or(0, |t| t.chars().count());
@@ -178,19 +180,22 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         };
         let to = recipients(ctx, &sender, person, asked, &messages, reply_to.as_deref())?;
         let rec = json!({
-            "id": id, "threadId": thread.as_deref().unwrap_or(&id), "replyTo": reply_to, "title": title, "format": format, "preview": preview(&format, &body),
+            "id": id, "threadId": thread.as_deref().unwrap_or(&id), "replyTo": reply_to, "title": title, "format": format, "preview": if trim(&body).is_empty() { message_files::names(&files) } else { preview(&format, &body) },
             "sender": sender, "writer": writer, "to": to, "sentAt": now(), "dedupeKey": key,
         });
         let mut writes = vec![stmt("INSERT INTO messages(id,thread_id,sent_at,author,record,body) VALUES(?,?,?,?,?,?)", json!([rec["id"], rec["threadId"], rec["sentAt"], author, rec.to_string(), body]))];
         let agents: Vec<Value> = to.iter().filter(|p| p["kind"] == "agent").cloned().collect();
         writes.extend(agents.iter().map(|agent| pickup::delivery(&id, agent)));
+        // The message and its files are one write: never one without the other.
+        writes.extend(message_files::attach(ctx, entry, &id, &files)?);
         db::commit_with(ctx, entry, writes, None)?;
         let subject = title.clone().or_else(|| messages.iter().find_map(|m| m["title"].as_str().map(str::to_owned))).unwrap_or_default();
         Ok((answer(rec, false), agents.into_iter().map(|agent| (agent, subject.clone())).collect::<Vec<_>>()))
     })?;
     // After the message is safe. What Core does not take now, the relay tells (`pickup::relay`).
+    let told_body = message_files::said(&body, &files);
     for (agent, subject) in &told {
-        pickup::tell(ctx, &sent, subject, &body, agent);
+        pickup::tell(ctx, &sent, subject, &told_body, agent);
     }
     notices::sync(ctx, &rid);
     if !person {
@@ -214,9 +219,6 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "id")?;
     let body = req_str(&o, "body")?;
-    if trim(&body).is_empty() {
-        return Err(refuse("message_empty", "A message needs a body.".into(), json!({ "field": "body" })));
-    }
     fits(&body)?;
     let who = decisions::who(&o)?;
     if !decisions::is_person(&who) {
@@ -235,13 +237,18 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         if row["body"] == body.as_str() {
             return Ok((rec, None));
         }
-        rec["preview"] = json!(preview(rec["format"].as_str().unwrap_or(FORMATS[0]), &body));
+        let files: Vec<message_files::Given> = message_files::of(ctx, &[&rec["id"]], false)?.remove(&id).unwrap_or_default().into_iter().map(|file| (file, None)).collect();
+        if trim(&body).is_empty() && files.is_empty() {
+            return Err(E::Method(refuse("message_empty", "A message needs a body.".into(), json!({ "field": "body" }))));
+        }
+        rec["preview"] = json!(if trim(&body).is_empty() { message_files::names(&files) } else { preview(rec["format"].as_str().unwrap_or(FORMATS[0]), &body) });
         rec["editedAt"] = json!(now());
         db::commit_with(ctx, entry, vec![stmt("UPDATE messages SET record=?, body=? WHERE id=?", json!([rec.to_string(), body, id]))], None)?;
-        Ok((rec, Some((deliveries, to_js_string(&row["subject"])))))
+        let told = message_files::said(&body, &files);
+        Ok((rec, Some((deliveries, to_js_string(&row["subject"]), told))))
     })?;
-    if let Some((deliveries, subject)) = waiting {
-        pickup::tell_again(ctx, &rec, &subject, &body, &deliveries);
+    if let Some((deliveries, subject, told)) = waiting {
+        pickup::tell_again(ctx, &rec, &subject, &told, &deliveries);
     }
     Ok(answer(rec, false))
 }
@@ -618,7 +625,10 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
     let id = req_str(&o, "id")?;
     let before = cursor(&o)?;
     let limit = limit(&o, THREAD_LIMIT)?;
-    let box_ = Mailbox::of(&decisions::who(&o)?);
+    let who = decisions::who(&o)?;
+    // An agent has no use for a picture in its answer: it opens the file.
+    let person = decisions::is_person(&who);
+    let box_ = Mailbox::of(&who);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
         let thread = thread_of(ctx, &id)?;
@@ -642,6 +652,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
         let ids: Vec<&Value> = taken.iter().map(|r| &r["id"]).collect();
         let read = mailbox::read_marks(ctx, &box_, &ids)?;
         let deliveries = pickup::deliveries(ctx, &ids)?;
+        let files = message_files::of(ctx, &ids, person)?;
         let rows = query(ctx, "SELECT record, body FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([json!(ids).to_string()]))?;
         let messages: Vec<Value> = rows
             .iter()
@@ -652,6 +663,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
                 m["own"] = json!(party_key(&m["sender"]) == box_.author);
                 m["readAt"] = read.get(&id).cloned().unwrap_or(Value::Null);
                 m["deliveries"] = json!(deliveries.get(&id).cloned().unwrap_or_default());
+                m["attachments"] = json!(files.get(&id).cloned().unwrap_or_default());
                 if let Some(fields) = m.as_object_mut() {
                     fields.remove("dedupeKey");
                 }

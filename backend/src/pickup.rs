@@ -257,21 +257,23 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
         }
         db::commit_with(ctx, entry, writes, None)?;
         withdraw(ctx, &told.iter().map(|(id, to)| (id.clone(), to)).collect::<Vec<_>>());
-        let picked = json!(taken.iter().map(|r| &r["message_id"]).collect::<Vec<_>>()).to_string();
-        let items: Vec<Value> = query(ctx, &format!("SELECT m.record, m.body, {TITLE} FROM messages m WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.sent_at, m.id"), json!([picked]))?
-            .iter()
-            .map(|row| {
-                let m = parsed(row, "record");
-                json!({
-                    "id": m["id"], "threadId": m["threadId"], "title": row["title"], "from": writer_of(&m, &me), "sender": m["sender"],
-                    "sentAt": m["sentAt"], "format": m["format"], "body": row["body"],
-                })
-            })
-            .collect();
-        let text: Vec<String> = items
-            .iter()
-            .map(|m| format!("Message {} in \"{}\" from {}:\n{}", m["id"].as_str().unwrap_or_default(), m["title"].as_str().unwrap_or_default(), m["from"].as_str().unwrap_or_default(), m["body"].as_str().unwrap_or_default()))
-            .collect();
+        let ids: Vec<&Value> = taken.iter().map(|r| &r["message_id"]).collect();
+        let picked = json!(ids).to_string();
+        let mut files = message_files::of(ctx, &ids, false)?;
+        let rows_of = query(ctx, &format!("SELECT m.record, m.body, {TITLE} FROM messages m WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.sent_at, m.id"), json!([picked]))?;
+        let mut items = Vec::new();
+        let mut text = Vec::new();
+        for row in &rows_of {
+            let m = parsed(row, "record");
+            let from = writer_of(&m, &me);
+            let part = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+            let (attachments, places) = message_files::handed_over(ctx, entry, files.remove(&part(&m["id"])).unwrap_or_default())?;
+            text.push(format!("Message {} in \"{}\" from {from}:\n{}{places}", part(&m["id"]), part(&row["title"]), part(&row["body"])));
+            items.push(json!({
+                "id": m["id"], "threadId": m["threadId"], "title": row["title"], "from": from, "sender": m["sender"],
+                "sentAt": m["sentAt"], "format": m["format"], "body": row["body"], "attachments": attachments,
+            }));
+        }
         Ok(json!({"receipt": receipt, "text": text.join("\n\n"), "items": items, "more": rows.len() - taken.len()}))
     })?)
 }
@@ -334,11 +336,12 @@ fn mail_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<(String, Value)>> {
 
 /// `relayToAgents {}` → `{sent, announced}`: tells the agents of this device what they were not told yet: an answer or a
 /// message written on another device, whose Core does not know the agent's connection, and one written here that Core did
-/// not take then. The notification list follows what synced in (`notices`).
+/// not take then. It also hands files of messages over between computers (`message_files::hand_over`). The notification list
+/// follows what synced in (`notices`).
 ///
 /// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So a run with nothing to do
-/// only reads, and a board never opened on this device is left alone. Its permission is a read: it changes marks of this
-/// device only, never the board, and a write would make every open page read the board again on each run.
+/// only reads, and a board never opened on this device is left alone. Its permission is a read, or every open page would read
+/// the board again on each run: it changes marks of this device, and the board only while a file is on its way.
 pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -350,10 +353,13 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         return Ok(nothing);
     }
     // Opened before, but not since Task was updated: the new tables are made now, or nothing could sync into them.
-    if query(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='message_deliveries'", json!([]))?.is_empty() {
+    if query(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='message_attachments'", json!([]))?.is_empty() {
         db::locked(ctx, &rid, |_| Ok(()))?;
     }
     let announced = notices::sync(ctx, &rid);
+    if !query(ctx, "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1", json!([]))?.is_empty() {
+        db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
+    }
     if decisions::answers_to_tell(ctx, &here)?.is_empty() && mail_to_tell(ctx, &here)?.is_empty() {
         return Ok(json!({ "sent": 0, "announced": announced }));
     }

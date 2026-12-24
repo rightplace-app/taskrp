@@ -1,9 +1,12 @@
 // Writing: an answer over the messages of a thread, one line until the person writes there, or a new message. What is typed is kept on this computer until it is sent.
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { Loader2, Paperclip, X } from "lucide-react";
 import { Button } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { FileIcon } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
 import { GrowingText } from "./GrowingText";
+import { sdkOf, sizeLabel, stageBytes, stagePaths, useStagedFiles } from "./messageFiles";
 import { refusal, sameAgent, sendMessage, useContacts, type Message, type NewMessage, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
 
@@ -70,6 +73,8 @@ export interface MessageComposerProps {
 
 export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: MessageComposerProps) {
   const { draft, set, leave, done, back } = useDraft(ctx, resourceId, thread?.id ?? "new");
+  const attached = useStagedFiles(ctx, `${resourceId ?? ""}:${thread?.id ?? "new"}`);
+  const { files, add } = attached;
   const contacts = useContacts(ctx, resourceId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,27 +84,29 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   // An agent of an old message is written to under the connection it has now.
   const usual = useMemo(() => (thread ? answeredAgents(thread.messages).flatMap((party) => known(party) ?? (party.agent?.connectionId ? party : [])) : []), [thread, known]);
   const to = draft.to ?? usual;
-  const ready = draft.body.trim() !== "" && (thread !== undefined || (draft.title.trim() !== "" && to.length > 0));
+  const ready = !attached.adding && (draft.body.trim() !== "" || files.length > 0) && (thread !== undefined || (draft.title.trim() !== "" && to.length > 0));
   // One key for one text: a second try after an error sends nothing twice.
   const keys = useRef(new Map<string, string>());
   const send = async () => {
     if (!ready || sending) return;
-    const text = JSON.stringify([draft, to]);
+    const text = JSON.stringify([draft, to, files.map(({ file }) => file)]);
     const dedupeKey = keys.current.get(text) ?? crypto.randomUUID();
     keys.current.set(text, dedupeKey);
-    const message = { body: draft.body.trim(), to, dedupeKey };
+    const message = { body: draft.body.trim(), to, attachments: files, dedupeKey };
     const last = thread && [...thread.messages].reverse().find((m) => !m.sending);
     setError(null);
     const sent = thread ? thread.send({ ...message, replyTo: last?.id ?? thread.id }) : sendMessage(ctx, { ...message, title: draft.title.trim() }).then(({ threadId }) => threadId);
-    if (thread) { leave(); setOpen(false); } else setSending(true);
+    if (thread) { leave(); attached.set([]); setOpen(false); } else setSending(true);
     try {
       const threadId = await sent;
       // The same words again are a new message.
       keys.current.delete(text);
       done(draft);
+      if (!thread) attached.set([]);
       onSent(threadId);
     } catch (cause) {
       back(draft);
+      attached.set(files);
       setOpen(true);
       setError(refusal(cause, "The message could not be sent. Your text is kept."));
     } finally {
@@ -109,13 +116,43 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); }
   };
+  const picker = useRef<HTMLInputElement>(null);
+  const addBytes = (given: FileList | null) => { const list = [...given ?? []]; if (list.length > 0) void add(() => stageBytes(ctx, list)); };
+  const choose = async () => {
+    const { dialog, localFiles } = sdkOf(ctx);
+    // RightPlace's own file dialog copies at any size; a web browser has only the page's.
+    if (!dialog?.openFile || !localFiles?.copyInto) return picker.current?.click();
+    const picked = await dialog.openFile({ multiple: true }).catch(() => null);
+    if (picked) void add(() => stagePaths(ctx, [picked].flat()));
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    if (event.clipboardData.files.length === 0) return;
+    event.preventDefault();
+    addBytes(event.clipboardData.files);
+  };
+  // RightPlace's window takes a drop from the desktop before the page does, and tells the page under the pointer.
+  useEffect(() => {
+    let last = "";
+    return sdkOf(ctx).drops?.on((drop) => {
+      if (drop.receiptId === last) return;
+      last = drop.receiptId;
+      const problems = drop.directoryNames.map((name) => `${name} is a folder and was not added.`);
+      void add(async () => stagePaths(ctx, (await sdkOf(ctx).localFiles?.claimDrop?.(drop.receiptId))?.files ?? [], problems));
+    });
+  }, [ctx, add]);
+  const onDrop = (event: DragEvent) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    if (!sdkOf(ctx).drops) addBytes(event.dataTransfer.files);
+  };
   const agents = to.filter((party) => party.kind === "agent");
   const reach = agents.length === 1 ? known(agents[0])?.reach : undefined;
   const shared = contacts.people.length > 0 || (ctx as { resource?: { shared?: boolean } }).resource?.shared === true;
   const note = [reach === undefined ? null : reach === "none" ? "Not connected: it gets this when its conversation is opened again" : REACH[String(reach)], shared ? "Everyone on this board can read this" : null].filter(Boolean).join(" · ");
-  const whole = open || draft.body !== "" || draft.to !== null;
+  const whole = open || draft.body !== "" || draft.to !== null || files.length > 0 || attached.adding || attached.problem !== null;
   return (
-    <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}${whole ? "" : " comp-task-messages__composer--closed"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}>
+    <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}${whole ? "" : " comp-task-messages__composer--closed"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}
+      onPaste={onPaste} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={onDrop}>
       {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} autoFocus={!thread} />}
       {!thread && (
         <input className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
@@ -123,9 +160,23 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
       )}
       <GrowingText closed={!whole} minRows={thread ? 2 : 8} value={draft.body} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].name}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
         onChange={(event) => set({ ...draft, body: event.target.value })} />
-      {error && <div className="comp-task-messages__error" role="alert">{error}</div>}
+      {(files.length > 0 || attached.adding) && (
+        <div className="comp-task-messages__staged">
+          {files.map((file) => (
+            <span key={file.file} className="comp-task-messages__staged-file">
+              {file.picture ? <img src={file.picture} alt="" /> : <FileIcon mime={file.mime} />}
+              <span className="comp-task-messages__file-text"><span className="comp-task-messages__file-name">{file.name}</span><span className="comp-task-messages__file-size">{sizeLabel(file.size ?? 0)}</span></span>
+              <button type="button" className="comp-task-messages__chip-remove" aria-label={`Remove ${file.name}`} onClick={() => attached.remove(file)}><X size={12} aria-hidden /></button>
+            </span>
+          ))}
+          {attached.adding && <span className="comp-task-messages__staged-file"><Loader2 size={16} className="animate-spin" aria-hidden />Adding…</span>}
+        </div>
+      )}
+      {(error ?? attached.problem) && <div className="comp-task-messages__error" role="alert">{error ?? attached.problem}</div>}
       {whole && (
         <div className="comp-task-messages__send">
+          <button type="button" className="comp-task-messages__attach" aria-label="Attach files" onClick={() => void choose()}><Paperclip size={15} aria-hidden /></button>
+          <input ref={picker} type="file" multiple hidden onChange={(event) => { addBytes(event.target.files); event.target.value = ""; }} />
           <span className="comp-task-messages__note">{note}</span>
           {onClose && <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}
           <Button size="sm" onClick={() => void send()} disabled={!ready || sending} title="⌘ Enter">Send</Button>

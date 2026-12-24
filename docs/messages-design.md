@@ -306,7 +306,6 @@ agent that drives the page counts as an agent, so the first ones need the person
 ## 10. Later
 - Rules: "messages of this agent go to this folder" (owner: later).
 - To a saved agent that is not running (after "agents called from outside").
-- Pictures and files in a message. Between two people they need file sharing in RightPlace first.
 - A ticket made from a message, and a ticket linked to a thread (`message_links` has room).
 - Private messages between people: that is the Chat Applet's.
 
@@ -316,3 +315,31 @@ agent that drives the page counts as an agent, so the first ones need the person
 - Decided in the design: labels are the board's own; folders have one level; agents do not write to agents; delete is for everyone.
 
 Not testable yet: two people on one board, until project sharing runs in the app.
+
+## 12. Files with a message
+Owner, 2026-12-23: files go with a message the way the Chat Applet does it. The small picture goes everywhere; whoever wants the
+original asks for it. Released together with 0.54.0 (his decision of the same day).
+
+| | |
+|---|---|
+| Original | `files/messages/<uuid>.<ext>` in the board's folder, on the computer it was added on |
+| On the board | `message_attachments` (migration 014), part 0: name, type, size, computer, and of an image a JPEG of at most 640 px and 48 KB |
+| Agent on that computer | Gets the path of the original with the pickup |
+| Agent on another one | Gets the small picture as a file, and asks with `getMessageFile {id}` |
+| Person on another one | Sees the small picture; opening it asks for the original |
+
+**The original on request.** `getMessageFile` writes `asked` on the row. The computer that has the file sees it in its regular run (every
+10 s, no page needed), puts the original on the board in pieces (parts 1 and up, 3 MB of base64 each) and says how many. The other one
+saves the file once all pieces are there and removes them. Pieces nobody took go after a day. It works only while RightPlace runs on
+the computer that has the file, and up to 9 MB: Core writes a file from at most 12 MiB of base64.
+
+**Adding.** Pasted (bytes, 8 MB), dropped or chosen (copied by RightPlace, any size), at most 10. What was added stays with its thread as
+long as the page is open. An agent copies a file into `files/` of the board's folder and names it in `attachments`; it is copied again to a
+place of its own. A message can be files only. Its text can still be changed until it is picked up, its files cannot.
+
+**Deleting** a thread removes the rows and the files on the computer where it is deleted. A copy that another computer fetched stays there.
+
+**Not done:** a small picture of an image an agent sends (the page makes them, so on another computer only its name shows until it is
+opened), a search in names, films and PDF shown in place, and an original while its computer is off. The last one needs files on the
+server (rightplace-project `docs/proposals/2026-12-17-applet-data-and-files-sdk-design.md`, Part C).
+

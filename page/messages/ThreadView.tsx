@@ -10,6 +10,7 @@ import { useSmoothMoves } from "../lib/smoothMoves";
 import { Tip } from "../lib/Tip";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
+import { Attachments } from "./Attachments";
 import { GrowingText } from "./GrowingText";
 import { MessageComposer } from "./MessageComposer";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
@@ -244,14 +245,14 @@ function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpe
   /** The text that is changed, and why it was not stored. */
   const [editing, setEditing] = useState<{ body: string; error?: string } | null>(null);
   const save = async () => {
-    const body = editing?.body.trim();
-    if (!body || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
+    const body = editing?.body.trim() ?? "";
+    if ((!body && !message.attachments?.length) || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
     setEditing(null);
     if (body === message.body) return;
     await onChange(message.id, body).catch((cause) => setEditing({ body, error: refusal(cause, "The change could not be saved. Your text is kept.") }));
   };
   return (
-    <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80)}>
+    <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
       <ActorIcon actor={message.sender} />
       <div className="comp-task-messages__content">
         <div className="comp-task-messages__meta">
@@ -261,8 +262,9 @@ function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpe
           {message.editedAt && <span>edited</span>}
           <Ago className="comp-task-messages__sent" at={message.sentAt} now={now} />
         </div>
-        {editing ? <Editor {...editing} onChange={(body) => setEditing({ body })} onSave={() => void save()} onCancel={() => setEditing(null)} />
-          : <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
+        {editing ? <Editor {...editing} mayBeEmpty={(message.attachments?.length ?? 0) > 0} onChange={(body) => setEditing({ body })} onSave={() => void save()} onCancel={() => setEditing(null)} />
+          : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
+        <Attachments ctx={ctx} files={message.attachments ?? []} />
         {message.deliveries.map((delivery, i) => (
           <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} sending={message.sending} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")}
             onEdit={onChange && !editing && i === message.deliveries.length - 1 ? () => setEditing({ body: message.body }) : undefined} />
@@ -272,10 +274,10 @@ function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpe
   );
 }
 
-interface EditorProps { body: string; error?: string; onChange(body: string): void; onSave(): void; onCancel(): void }
+interface EditorProps { body: string; error?: string; /** Files stand for it. */ mayBeEmpty: boolean; onChange(body: string): void; onSave(): void; onCancel(): void }
 
 /** A message of the person's that nobody has picked up, being changed. */
-function Editor({ body, error, onChange, onSave, onCancel }: EditorProps) {
+function Editor({ body, error, mayBeEmpty, onChange, onSave, onCancel }: EditorProps) {
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); onCancel(); }
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSave(); }
@@ -288,7 +290,7 @@ function Editor({ body, error, onChange, onSave, onCancel }: EditorProps) {
       <div className="comp-task-messages__send">
         <span className="comp-task-messages__note" />
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" onClick={onSave} disabled={body.trim() === ""} title="⌘ Enter">Save</Button>
+        <Button size="sm" onClick={onSave} disabled={body.trim() === "" && !mayBeEmpty} title="⌘ Enter">Save</Button>
       </div>
     </div>
   );
