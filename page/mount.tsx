@@ -8,9 +8,14 @@ import StagesPage from "./pages/StagesPage";
 import { setTaskCtx } from "./host.js";
 import { setFrameCtx } from "./host-stubs/frame-ctx.js";
 import StageSettingsPage from "./pages/StageSettingsPage";
+import { TabLinkContext } from "./lib/tabLink";
 import { TaskSkeleton, useStoredViewMode } from "./pages/stages/TaskSkeleton";
 
-export interface MountReturn { unmount: () => void | Promise<void> }
+export interface MountReturn {
+  unmount: () => void | Promise<void>;
+  /** The tab has a new address (a click on a toast while the board is open). A RightPlace without this mounts the page again. */
+  update?: (next: { tabPath?: string }) => void;
+}
 interface MountCtxLike extends AppletCtx { tabPath?: string }
 
 function StageResource({ ctx }: { ctx: MountCtxLike }) {
@@ -40,6 +45,8 @@ export function mount(container: HTMLElement, ctx: MountCtxLike): MountReturn {
   if (ctx.tabPath === "agent" || ctx.tabPath === "automate") return { unmount: () => {} };
   const content = ctx.tabPath === "board" || ctx.tabPath === "settings" ? createElement(StageSettingsPage) : createElement(StageResource, { ctx });
   const root: Root = createRoot(container);
-  root.render(createElement(Provider, null, createElement(ConfirmProvider, null, createElement(AppletCtxProvider, { value: ctx, children: content }))));
-  return { unmount: async () => { root.unmount(); await flushAppletUiState(ctx); } };
+  const render = (tabPath: string | undefined) => root.render(createElement(TabLinkContext.Provider, { value: tabPath },
+    createElement(Provider, null, createElement(ConfirmProvider, null, createElement(AppletCtxProvider, { value: ctx, children: content })))));
+  render(ctx.tabPath);
+  return { update: (next) => render(next.tabPath), unmount: async () => { root.unmount(); await flushAppletUiState(ctx); } };
 }

@@ -7,6 +7,7 @@ import { ConfirmProvider } from "@rightplace/ui";
 vi.mock("../../page/table/TaskTableView", () => ({ TaskTableView: () => null }));
 vi.mock("../../page/gantt/TaskGanttView", () => ({ TaskGanttView: () => null }));
 import { AppletCtxProvider } from "../../page/compat/appletCtx";
+import { mount } from "../../page/mount";
 import StagesPage from "../../page/pages/StagesPage";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -16,6 +17,7 @@ const settle = (ms = 80) => act(async () => { await new Promise((done) => setTim
 const message = (id: string) => ({ id, body: `Body ${id}`, sentAt: 1, own: false, readAt: null, sender: { kind: "agent", name: "HQ" }, to: [], attachments: [], deliveries: [] });
 const thread = (id: string) => ({ id, title: `Thread ${id}`, count: 1, unread: 1, labels: [], place: "inbox", last: { ...message(id), preview: "" } });
 const answers: Record<string, (p: any) => unknown> = {
+  bootstrap: () => ({ id: "r1" }),
   getStage: () => ({ id: "r1", title: "Board", tasks: [], relations: [], labels: [], ticketPrefix: "T" }),
   listGroups: () => ({ groups: [{ id: "default", title: "Tasks" }], assignment: {}, folders: [] }),
   listMessageThreads: () => ({ items: [thread("A"), thread("B")], next: null, folders: [], counts: {}, account: "me" }),
@@ -54,3 +56,21 @@ for (const fresh of [false, true]) {
     expect(heading()).toBe("Thread A");
   });
 }
+
+it("the open board goes there without starting again", async () => {
+  let boots = 0;
+  answers.bootstrap = () => { boots++; return { id: "r1" }; };
+  let page!: ReturnType<typeof mount>;
+  const place = document.createElement("div");
+  host.append(place);
+  await act(async () => { page = mount(place, makeCtx() as never); });
+  await settle(); await settle();
+  for (const [at, id] of ["A", "B", "A"].entries()) {
+    await act(async () => { page.update!({ tabPath: `/resource/r1?message=${id}&rpOpened=${at}` }); });
+    await settle(); await settle();
+    expect(heading()).toBe(`Thread ${id}`);
+  }
+  expect(boots).toBe(1);
+  // The stand-in has no store to write to at the end.
+  await act(async () => { await Promise.resolve(page.unmount()).catch(() => {}); });
+});

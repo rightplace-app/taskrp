@@ -6,6 +6,7 @@ import { useBoardChanges, useBoardValue } from "../lib/boardChanges";
 import { oneAtATime } from "../lib/pendingChanges";
 import { useChangeEffect } from "../lib/useChangeEffect";
 import type { TaskActor } from "../lib/taskActivity";
+import { useTabLink } from "../lib/tabLink";
 
 /** The sidebar's Decisions row: shown above the Feed, with the open count. */
 export const DECISIONS = "decisions";
@@ -338,7 +339,8 @@ export function linkedItem(tabPath: string | null | undefined, kind: LinkKind): 
 /** Opens the linked item once per link: the tab keeps its link, so a reload must not jump back.
  *  Core marks each click on a notification in the link, so the same one opens again. */
 export function useLinkedItem(ctx: unknown, kind: LinkKind, resourceId: string | null | undefined, ready: boolean, open: (id: string) => void) {
-  const link = (ctx as { tabPath?: string }).tabPath ?? "";
+  const now = useTabLink();
+  const link = now ?? (ctx as { tabPath?: string }).tabPath ?? "";
   const id = linkedItem(link, kind);
   const latest = useRef(open);
   latest.current = open;
