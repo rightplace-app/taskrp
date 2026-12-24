@@ -120,7 +120,7 @@ const again = async () => { await act(async () => { await new Promise((done) => 
 const rows = () => [...host.querySelectorAll<HTMLButtonElement>("button.comp-task-messages__row")];
 const shown = () => rows().map((r) => r.dataset.rpId);
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await settle(); };
-const button = (text: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find((b) => b.textContent === text);
+const button = (text: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find((b) => b.textContent?.replace(/(⌘|Ctrl) Enter$/, "") === text);
 const unread = () => host.querySelectorAll(".comp-task-messages__dot").length;
 const opened = () => host.querySelector(".comp-task-messages__heading")?.textContent ?? null;
 const chosen = () => rows().filter((r) => r.querySelector('[aria-label="Selected"]')).map((r) => r.dataset.rpId);

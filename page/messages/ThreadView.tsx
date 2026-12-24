@@ -18,7 +18,7 @@ import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
 import { Attachments } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
-import { MessageComposer, useAddressees, withParty } from "./MessageComposer";
+import { MessageComposer, SEND_KEYS, SendKeys, useAddressees, withParty } from "./MessageComposer";
 import { Waiting } from "./Waiting";
 import { MessageActions, wordsOf, type MessageDeeds } from "./MessageActions";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
@@ -386,7 +386,7 @@ function Editor({ ctx, resourceId, body, mentions, to, error, mayBeEmpty, toNobo
       <div className="comp-task-messages__send">
         <span className="comp-task-messages__note" />
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" onClick={onSave} disabled={(body.trim() === "" && !mayBeEmpty) || (to.length === 0 && !toNobody)} title="⌘ Enter">Save</Button>
+        <Button size="sm" onClick={onSave} disabled={(body.trim() === "" && !mayBeEmpty) || (to.length === 0 && !toNobody)} aria-keyshortcuts={SEND_KEYS}>Save<SendKeys /></Button>
       </div>
     </div>
   );

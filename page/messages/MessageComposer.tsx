@@ -14,6 +14,11 @@ import { sdkOf, sizeLabel, stageBytes, stagePaths, useStagedFiles } from "./mess
 import { partyKey, refusal, sameAgent, sendMessage, useContacts, type Contact, type Message, type NewMessage, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
 
+const MAC = navigator.platform.startsWith("Mac");
+export const SEND_KEYS = MAC ? "Meta+Enter" : "Control+Enter";
+/** The keys that send, on the button itself. */
+export const SendKeys = () => <span className="comp-task-messages__keys" aria-hidden>{MAC ? "⌘ Enter" : "Ctrl Enter"}</span>;
+
 /** `mentions`: what words of the body stand for. */
 interface Draft { title: string; body: string; mentions?: Mention[]; to: Party[] | null }
 const EMPTY: Draft = { title: "", body: "", to: null };
@@ -257,7 +262,7 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
           <input ref={picker} type="file" multiple hidden onChange={(event) => { addBytes(event.target.files); event.target.value = ""; }} />
           <span className="comp-task-messages__note">{note}</span>
           {onClose && <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>}
-          <Button size="sm" onClick={() => void send()} disabled={!ready || sending} title="⌘ Enter">Send</Button>
+          <Button size="sm" onClick={() => void send()} disabled={!ready || sending} aria-keyshortcuts={SEND_KEYS}>Send<SendKeys /></Button>
         </div>
       )}
     </div>
