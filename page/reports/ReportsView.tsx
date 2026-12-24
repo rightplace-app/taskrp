@@ -1,12 +1,13 @@
 // The Reports view (docs/reports-design.md): an inbox. The list is a column of the page on the left
 // (the owner's choice for this page), the opened report on the right; a narrow pane shows one of them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { ArrowLeft, Check, Copy, Mail, MailOpen, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Mail, MailOpen, Trash2 } from "lucide-react";
 import { Button, ContextMenu, ResizeHandle, SearchInput, useConfirm, useResize, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { actorLabel, type TaskActor } from "../lib/taskActivity";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import { confirmReportsDelete } from "../table/confirmDelete";
 import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
@@ -138,7 +139,7 @@ function menuItems(reports: readonly ReportItem[], actions: ReportActions): Cont
   return [
     ...(reports.some((report) => report.readAt === null) ? [item("Mark as read", MailOpen, () => actions.mark(reports, true))] : []),
     ...(reports.some((report) => report.readAt !== null) ? [item("Mark as unread", Mail, () => actions.mark(reports, false))] : []),
-    item("Copy context", Copy, () => actions.copy(reports)),
+    item("Copy context", CopyContextIcon, () => actions.copy(reports)),
     item("", undefined, () => {}, { separator: true }),
     item(reports.length === 1 ? "Delete" : `Delete ${reports.length} reports`, Trash2, () => actions.remove(reports), { danger: true }),
   ];

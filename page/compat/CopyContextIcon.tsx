@@ -1,5 +1,5 @@
 import { forwardRef } from "react";
-import type { LucideIcon, LucideProps } from "lucide-react";
+import { Copy, type LucideIcon, type LucideProps } from "lucide-react";
 
 /** The "Copy context" icon: brackets around a target dot. RightPlace draws this action the same way
  *  everywhere, and nothing else uses it. A host sidebar menu gets it by its name, "CopyContext". */
@@ -17,3 +17,7 @@ export const CopyContextIcon: LucideIcon = forwardRef<SVGSVGElement, LucideProps
   },
 );
 CopyContextIcon.displayName = "CopyContext";
+
+/** The same action in a menu of the app's sidebar, which draws icons by their name. The installed Core UI
+ *  does not know "CopyContext" and would show no icon; this becomes `CopyContextIcon` once it does. */
+export const SidebarCopyContextIcon: LucideIcon = Copy;
