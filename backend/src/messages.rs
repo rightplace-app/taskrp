@@ -143,10 +143,13 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         return Err(refuse("message_reply_has_title", "A reply has the title of its thread. Leave title out, or leave replyTo out to start a new thread.".into(), json!({ "field": "title" })));
     }
     let files = message_files::given(&o)?;
-    let empty = trim(&body).is_empty() && files.is_empty();
+    let who = decisions::who(&o)?;
+    let person = decisions::is_person(&who);
+    // A person's title may be the whole message (owner, 2026-12-24).
+    let empty = trim(&body).is_empty() && files.is_empty() && !(person && title.is_some());
     if empty || (reply_to.is_none() && title.is_none()) {
         let field = if empty { "body" } else { "title" };
-        return Err(refuse("message_empty", "A new message needs a title and a body, a reply a body.".into(), json!({ "field": field })));
+        return Err(refuse("message_empty", "A new message needs a title, a reply a body, and an agent's message both.".into(), json!({ "field": field })));
     }
     let length = title.as_ref().map_or(0, |t| t.chars().count());
     if length > TITLE_MAX {
@@ -160,9 +163,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     if key.as_ref().is_some_and(|k| k.chars().count() > KEY_MAX) {
         return Err(params_invalid());
     }
-    let who = decisions::who(&o)?;
     let box_ = Mailbox::of(&who);
-    let person = decisions::is_person(&who);
     let asked = addressed(&o)?;
     if !person && asked.iter().flatten().any(|to| to["kind"] == "agent") {
         let message = "An agent cannot write to another agent here: two agents that wake each other would never stop. Leave `to` out to write to your person.";
@@ -299,7 +300,7 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
             return Ok((rec, None));
         }
         let files: Vec<message_files::Given> = message_files::of(ctx, &[&rec["id"]], false)?.remove(&id).unwrap_or_default().into_iter().map(|file| (file, None)).collect();
-        if trim(&body).is_empty() && files.is_empty() {
+        if trim(&body).is_empty() && files.is_empty() && rec["title"].is_null() {
             return Err(E::Method(refuse("message_empty", "A message needs a body.".into(), json!({ "field": "body" }))));
         }
         rec["preview"] = json!(if trim(&body).is_empty() { message_files::names(&files) } else { preview(rec["format"].as_str().unwrap_or(FORMATS[0]), &body) });

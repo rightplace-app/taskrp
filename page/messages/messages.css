@@ -166,7 +166,8 @@
 .comp-task-messages__write { overflow: hidden; }
 .comp-task-messages__write--full { overflow-y: auto; }
 .comp-task-messages__composer--closed .comp-task-messages__write::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comp-task-messages__subject { border-bottom: 0.5px solid var(--header-border, var(--border)); font-weight: 600; }
+/* The first line of the message, not a field of its own (owner, 2026-12-24): Enter goes on to the text. */
+.comp-task-messages__subject { padding-bottom: 0; font-size: 1.15em; font-weight: 600; }
 .comp-task-messages__send { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px 12px; }
 .comp-task-messages__note { flex: 1; min-width: 0; color: var(--muted-foreground); }
 .comp-task-messages__state { margin-right: 6px; }

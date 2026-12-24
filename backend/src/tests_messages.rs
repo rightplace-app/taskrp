@@ -475,6 +475,24 @@ fn people_and_agents_react_and_the_agent_reads_it_with_its_next_pickup() {
 }
 
 #[test]
+fn the_title_can_be_the_whole_message_of_a_person() {
+    board();
+    two_agents();
+    let to = json!([{"kind": "agent", "connectionId": "conn-1"}]);
+    let told = posted().len();
+    let sent = send("T", json!({"to": to, "body": ""})).unwrap();
+    assert_eq!((sent["title"].as_str(), sent["preview"].as_str()), (Some("Thread T"), Some("")));
+    assert!(posted()[told].contains("in the thread \"Thread T\" (message T): (the title is the whole message)"), "{}", posted()[told]);
+    // A text can be taken out again, a reply needs one, and so does an agent.
+    call("editMessage", json!({"id": "T", "body": "Now with text."})).unwrap();
+    call("editMessage", json!({"id": "T", "body": ""})).unwrap();
+    assert!(code(send("R", json!({"replyTo": "T", "body": " "}))).contains("message_empty"));
+    agent(1);
+    assert!(pickup()["text"].as_str().unwrap().contains("from Ryan:\n(the title is the whole message)"));
+    assert!(code(send("X", json!({"body": ""}))).contains("message_empty"));
+}
+
+#[test]
 fn an_agent_says_with_its_pickup_what_it_does_next() {
     board();
     two_agents();

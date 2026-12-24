@@ -185,7 +185,11 @@ pub fn tell(ctx: &Ctx, message: &Value, subject: &str, body: &str, to: &Value) -
     told(ctx, id, to, &head, body, &end)
 }
 
+/// In place of a text that is empty: the person wrote a title only.
+const TITLE_ONLY: &str = "(the title is the whole message)";
+
 fn told(ctx: &Ctx, id: &str, to: &Value, head: &str, body: &str, end: &str) -> bool {
+    let body = if body.trim().is_empty() { TITLE_ONLY } else { body };
     let room = TEXT_MAX.saturating_sub(head.chars().count() + end.chars().count() + 1);
     let seq = post(ctx, to, format!("{head}{}{end}", cut(body.trim(), room)));
     if let Some(seq) = seq {
@@ -308,7 +312,7 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             let part = |v: &Value| v.as_str().unwrap_or_default().to_owned();
             let (attachments, places) = message_files::handed_over(ctx, entry, files.remove(&part(&m["id"])).unwrap_or_default())?;
             let answers = answered(ctx, &m)?;
-            let body = part(&row["body"]);
+            let body = Some(part(&row["body"])).filter(|body| !body.trim().is_empty() || !attachments.is_empty()).unwrap_or_else(|| TITLE_ONLY.into());
             let ticket = m["source"]["taskId"].as_str();
             let named = mentions::explained(ctx, &rid, &body, ticket)?;
             text.push(match ticket {

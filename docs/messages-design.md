@@ -112,6 +112,9 @@ a page's drag ends at its own edge.
   every change, so that an open thread reads itself again.
 - The mark of a message that waits stands left of its time, in the list and in the thread (owner, 2026-12-24). That it was picked up stands
   under the text; under one that waits is only "Copy for the agent", for an agent RightPlace cannot reach.
+- **A new message is one sheet** (owner, 2026-12-24): the title is its first line. Enter goes from the recipients to the title and from the title to
+  the text; Backspace or the arrow up at the beginning of the text goes back. A person may send the title alone: its agent reads "(the title is the whole
+  message)". An answer needs a text or a file, and an agent's message both. The list of recipients closes after a choice.
 - **The row under a message** (owner, 2026-12-24: reactions belong under the text, together with copy, archive, forward and reply;
   `MessageActions.tsx`): the reactions given, then React, Reply, Forward, Copy, Edit and Cancel (while nobody has picked it up), Archive and More, with no line
   between them. The newest message always shows it; an earlier one under the pointer or the focus, in a place that is kept.

@@ -118,7 +118,7 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
   const usual = useMemo(() => (thread ? answered(answers ? [answers] : thread.messages).flatMap((party) => party.kind !== "agent" ? party : known(party) ?? (party.agent?.connectionId ? party : [])) : []), [thread, answers, known]);
   const to = draft.to ?? usual;
   const mentions = draft.mentions ?? NONE;
-  const ready = !attached.adding && (draft.body.trim() !== "" || files.length > 0 || forwarded !== undefined) && (thread !== undefined || (draft.title.trim() !== "" && to.length > 0));
+  const ready = !attached.adding && (thread ? draft.body.trim() !== "" || files.length > 0 : draft.title.trim() !== "" && to.length > 0);
   // One key for one text: a second try after an error sends nothing twice.
   const keys = useRef(new Map<string, string>());
   const send = async () => {
@@ -154,6 +154,7 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
   };
   // Reply was pressed under a message: the field is there to write, and it goes to who wrote that one.
   const field = useRef<HTMLTextAreaElement>(null);
+  const subject = useRef<HTMLInputElement>(null);
   const latest = useRef({ draft, set });
   latest.current = { draft, set };
   const answering = answers?.id;
@@ -201,10 +202,17 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
   return (
     <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}${whole ? "" : " comp-task-messages__composer--closed"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}
       onPaste={onPaste} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={onDrop}>
-      {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} autoFocus={!thread} />}
+      {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} onDone={() => (thread ? field : subject).current?.focus()} autoFocus={!thread} />}
       {!thread && (
-        <input className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
-          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, title: event.target.value })} />
+        <input ref={subject} className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
+          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, title: event.target.value })}
+          onKeyDown={(event) => {
+            // The title is the first line: Enter or the arrow goes on to the text.
+            if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || (event.key !== "Enter" && event.key !== "ArrowDown")) return;
+            event.preventDefault();
+            field.current?.focus();
+            field.current?.setSelectionRange(0, 0);
+          }} />
       )}
       {answers && (
         <div className="comp-task-messages__answering">
@@ -212,7 +220,16 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
           <button type="button" className="comp-task-messages__chip-remove" aria-label="Answer the thread instead" onClick={onAnswered}><X size={12} aria-hidden /></button>
         </div>
       )}
-      <MentionField ref={field} closed={!whole} minRows={thread ? 2 : 8} value={draft.body} mentions={mentions} placeholder={forwarded ? "Add a word (optional)" : !thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].kind === "user" ? personName(all, to[0]) : to[0].name ?? "everyone"}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
+      <MentionField ref={field} closed={!whole} minRows={thread ? 2 : 8} value={draft.body} mentions={mentions} placeholder={forwarded ? "Add a word (optional)" : !thread ? "Message (optional)" : !whole && to.length === 1 ? `Reply to ${to[0].kind === "user" ? personName(all, to[0]) : to[0].name ?? "everyone"}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
+        onKeyDown={(event) => {
+          // From the beginning of the text back to the title.
+          const { selectionStart, selectionEnd, value } = event.currentTarget;
+          if (thread || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.shiftKey || selectionStart !== 0 || selectionEnd !== 0) return;
+          if (event.key !== "ArrowUp" && !(event.key === "Backspace" && value === "")) return;
+          event.preventDefault();
+          subject.current?.focus();
+          subject.current?.setSelectionRange(draft.title.length, draft.title.length);
+        }}
         onChange={(body, all, added) => set({ ...draft, body, mentions: all, ...(added ? { to: withParty(to, added, contacts) } : {}) })} />
       {(files.length > 0 || attached.adding) && (
         <div className="comp-task-messages__staged">

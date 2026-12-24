@@ -14,10 +14,12 @@ export interface ContactPickerProps {
   onChange(to: Party[]): void;
   /** The field is opened: how the agents can be reached is read again. */
   onOpen(): void;
+  /** Enter in the empty field: the person has named everybody. */
+  onDone?(): void;
   autoFocus?: boolean;
 }
 
-export function ContactPicker({ to, contacts, onChange, onOpen, autoFocus }: ContactPickerProps) {
+export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocus }: ContactPickerProps) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
@@ -40,6 +42,8 @@ export function ContactPicker({ to, contacts, onChange, onOpen, autoFocus }: Con
     onChange([...to, party]);
     setText("");
     setAt(0);
+    // Closed, or it would stand over the title; typing opens it for another one.
+    setOpen(false);
     field.current?.focus();
   };
   const onKey = (event: KeyboardEvent) => {
@@ -47,6 +51,7 @@ export function ContactPicker({ to, contacts, onChange, onOpen, autoFocus }: Con
     if (event.key === "Backspace" && !text && to.length > 0) onChange(to.slice(0, -1));
     else if (event.key === "Escape" && open) setOpen(false);
     else if (event.key === "Enter" && open && flat[at] && !event.metaKey && !event.ctrlKey) add(flat[at]);
+    else if (event.key === "Enter" && !open && !text && to.length > 0 && onDone && !event.metaKey && !event.ctrlKey) onDone();
     else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       setOpen(true);
       setAt((now) => Math.max(0, Math.min(flat.length - 1, now + (event.key === "ArrowDown" ? 1 : -1))));

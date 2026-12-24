@@ -318,11 +318,13 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
   const who = useWho();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
   const [editing, setEditing] = useState<{ body: string; mentions: Mention[]; to: Party[]; error?: string } | null>(null);
+  // Files stand for the text, and so does the title of a thread's first message.
+  const mayBeEmpty = (message.attachments?.length ?? 0) > 0 || (message.replyTo === null && message.own);
   const waiting = message.deliveries.filter((delivery) => delivery.pickedUpAt === null);
   const startEdit = () => { const { text, mentions } = message.format === "markdown" ? withoutLinks(message.body) : { text: message.body, mentions: [] }; setEditing({ body: text, mentions, to: chosen }); };
   const save = async () => {
     const body = editing ? withLinks(editing.body.trim(), editing.mentions) : "";
-    if ((!body && !message.attachments?.length) || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
+    if ((!body && !mayBeEmpty) || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
     const { to, mentions } = editing!;
     const typed = editing!.body;
     const moved = [...to.map(partyKey)].sort().join() !== chosen.map(partyKey).sort().join();
@@ -346,7 +348,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
           </span>
         </div>
         {answered && <button type="button" className="comp-task-messages__quote" onClick={() => onJump(answered.id)}><Reply size={13} aria-hidden /><span>{answered.own ? "You" : who({ author: answered.sender.name, actor: answered.sender })}: {wordsOf(answered).slice(0, 160)}</span></button>}
-        {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={(message.attachments?.length ?? 0) > 0} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, mentions: editing.mentions, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
+        {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={mayBeEmpty} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, mentions: editing.mentions, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
           : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
         <Attachments ctx={ctx} files={message.attachments ?? []} />
         {!message.sending && message.deliveries.map((delivery) => (

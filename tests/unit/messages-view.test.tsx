@@ -586,6 +586,33 @@ it("a ticket is made from a message", async () => {
   expect([content.includes("<em>sample</em>"), content.includes('href="mention:'), content.includes("https://rightplace.app/open#/resource/r1?item=message:T1")]).toEqual([true, false, true]);
 });
 
+it("the title is the first line of a new message: Enter goes on to the text, and it can be sent alone", async () => {
+  await click(host.querySelector('[aria-label="New message"]')!);
+  await act(async () => { (host.querySelector('[aria-label="To"]') as HTMLElement).focus(); });
+  await click([...host.querySelectorAll(".comp-task-messages__contact")].find((el) => el.textContent!.includes("Sync tests"))!);
+  const press = (el: HTMLElement, key: string, more: KeyboardEventInit = {}) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })); });
+  const send = () => button("Send")!;
+  // The list is closed again and does not stand over the title. Enter goes there.
+  expect(host.querySelector(".comp-task-messages__contacts")).toBeNull();
+  await press(field("To"), "Enter");
+  expect([document.activeElement === field("Subject"), send().disabled]).toEqual([true, true]);
+  await type("Subject", "Call me when the build is ready");
+  expect(send().disabled).toBe(false);
+  // While Hangul is composed, Enter belongs to it.
+  await press(field("Subject"), "Enter", { isComposing: true });
+  expect(document.activeElement).toBe(field("Subject"));
+  await press(field("Subject"), "Enter");
+  expect([document.activeElement === field("Message"), sendMessage.mock.calls.length]).toEqual([true, 0]);
+  // And back from the empty text.
+  await press(field("Message"), "Backspace");
+  expect(document.activeElement).toBe(field("Subject"));
+  await press(field("Subject"), "ArrowDown");
+  await press(field("Message"), "Enter", { metaKey: true });
+  await settle();
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ title: "Call me when the build is ready", body: "" });
+  expect([opened(), host.querySelector(".comp-task-messages__body")]).toEqual(["Call me when the build is ready", null]);
+});
+
 it("a draft stays with its thread", async () => {
   await click(rows()[0]);
   await type("Reply", "Half a");
