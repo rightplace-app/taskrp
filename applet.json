@@ -6070,6 +6070,7 @@
     "@rightplace/task.delete",
     "@rightplace/task.listSummaries",
     "@rightplace/task.getStage",
+    "@rightplace/task.getTaskText",
     "@rightplace/task.addTask",
     "@rightplace/task.updateTask",
     "@rightplace/task.deleteTask",

@@ -43,6 +43,8 @@ Inspect what tasks live in a stage — titles, statuses, child tasks, attached t
 - `status` is open-ended (the applet doesn't enforce a fixed enum). Treat any unrecognised value as "other" rather than failing.
 - The applet does NOT expose an app-wide "all tasks across every stage" tool. To answer "all my tasks", iterate `@rightplace/task.listSummaries { projectId }` and call `getStage` per stage. Or use the global `@rightplace/core:list_tasks { projectId }` if you only need flat task records without their stage context.
 - Read-only: this skill never mutates. To change a task, use `@rightplace/task.updateTask` (see `add-content-block` for content edits) or `@rightplace/task.moveTask` for reordering.
+- A large board is mostly ticket texts. With `"texts": false` getStage leaves them out (a missing `content` is
+  "not read", never empty), and `@rightplace/task.getTaskText {"taskId": "<id>"}` reads one.
 - Fetch task content as raw JSON, NOT `--human`. The `--human` formatter collapses the `tasks[]` array to bare task ids (e.g. `b04d2061`) with no title or status, forcing a second call. Use `rprp call @rightplace/task.getStage --args '{...}'` (raw) or add `--jq '.tasks[]'` to project titles/statuses directly.
 
 <!-- pf-test: what tasks do I have -->
