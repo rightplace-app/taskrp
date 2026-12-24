@@ -426,14 +426,16 @@ look for what came past 21 ms.
 Owner, 2026-12-24 (Decisions c5915ef7 and 3425239a): messages have an importance, and the settings say which ones notify, as Gmail has it.
 
 **Important** is one mark, per thread and person. Whose word counts, in this order: the person's own (the menu of a thread), a filter's ("Mark
-them as important", "Never mark them as important"; of two filters the one that says important), and that of the agent that wrote:
+them as important", "Never mark them as important"; of two filters the one that says important; a label that somebody else puts on
+marks nothing), and that of the agent that wrote:
 `sendMessage {important: true}`, meant for when its work stops until the person answers. Nothing is guessed from behaviour, unlike Gmail.
 A mark by the person or a filter stands for the whole thread and what follows; an agent's is about that message when it comes to notifying.
 
 **Settings > Board > Messages > Notify me of**: New messages (at first), Important messages only, Off. Per person, on all their computers.
 It holds from the moment it is chosen: what came earlier without a call does not call afterwards.
 Only what arrives in the **inbox** notifies: not what is in the archive or in a folder that takes it out, by a filter or by hand. Its unread number
-shows at the folder. Decisions and texts that name the person always notify.
+shows at the folder. Decisions and texts that name the person, on a ticket or in a message, always notify. A thread that is taken back to the
+inbox, or marked, calls with its next message only.
 
-**Storage**: rows of `message_mine`, no table and no migration: `important` (id of the thread, `{on}`, with `hand` when the person chose), `setting`
+**Storage**: rows of `message_mine`, no table and no migration: `important` (id of the thread, `{on, by: <folder of the filter>}` or `{on, hand}`, `at` when asked for by hand), `setting`
 (id `messages`, `{notify, since}`); a filter's `important`; `important` in the record of a message. A Task before 0.58 passes them over and notifies of all.

@@ -3907,7 +3907,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
 
       <section className="comp-stage-settings__section comp-stage-settings__messages">
         <h3 className="comp-stage-settings__heading">Messages</h3>
-        <MessageNotifySetting ctx={settingsCtx} readOnly={readOnly} />
+        <MessageNotifySetting ctx={settingsCtx} resourceId={settingsCtx.resourceId} readOnly={readOnly} />
       </section>
 
       <section className="comp-stage-settings__section comp-stage-settings__display">

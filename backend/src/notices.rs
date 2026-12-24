@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 const PREFIX: &str = "decision:";
 const MESSAGE: &str = "message:";
-/// Of an entry: its message came before the person chose what notifies. It stays when it is in the list, and does not come into
+/// Of an entry: its message came before the person chose what notifies, or took the thread back to the inbox or marked it. It stays when it is in the list, and does not come into
 /// it after the fact. Not for Core.
 const EARLY: &str = "early";
 /// An unread message older than this calls for nobody any more.
@@ -78,6 +78,10 @@ pub fn apply(ctx: &Ctx, rid: &str, found: Vec<Res<Vec<Value>>>) -> Res<i64> {
     let mut new = 0;
     for entry in open.iter().take(MOST) {
         let seen = entry["key"].as_str().and_then(|key| known.get(key));
+        // Core passes over one that is older than what it has.
+        if seen.is_some_and(|seen| seen["at"].as_i64() > entry["at"].as_i64()) {
+            continue;
+        }
         if seen.is_some_and(|seen| ["at", "title", "body", "openUrl"].iter().all(|field| seen[*field] == entry[*field])) {
             continue;
         }
@@ -90,16 +94,19 @@ pub fn apply(ctx: &Ctx, rid: &str, found: Vec<Res<Vec<Value>>>) -> Res<i64> {
 
 /// The entries of the threads in the inbox with a message of the last days that the person of this device has not read, as
 /// they want to be told (`mailbox::notify`): of all, of what is important, or of none. As the email programs do it (owner,
-/// 2026-12-24): what is taken out of the inbox calls nobody; its number shows at the folder.
+/// 2026-12-24): what is taken out of the inbox calls nobody; its number shows at the folder. A text that names the person
+/// always calls.
 fn unread_read(box_: &mailbox::Mailbox, read_here: &Value) -> Read {
     Read {
         sql: format!(
-            "{}SELECT mine.thread_id AS thread, m.record, {} AS title, m.sent_at<=json_extract(s.record,'$.since') AS early \
+            "{}SELECT mine.thread_id AS thread, m.record, {} AS title, m.sent_at<=max(coalesce(json_extract(s.record,'$.since'),0),coalesce(json_extract(i.record,'$.at'),0), \
+               coalesce((SELECT max(json_extract(record,'$.at')) FROM message_mine WHERE account=?1 AND kind='in' AND id>mine.thread_id||':' AND id<mine.thread_id||';'),0)) AS early \
              FROM mine JOIN messages m ON m.thread_id=mine.thread_id LEFT JOIN message_mine s ON s.account=?1 AND s.kind='setting' AND s.id='messages' \
+               LEFT JOIN message_mine i ON i.account=?1 AND i.kind='important' AND i.id=mine.thread_id \
              WHERE mine.fresh>0 AND m.author<>?2 AND m.sent_at>?4 AND m.id NOT IN (SELECT value FROM json_each(?3)) \
-             AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') AND mine.place='inbox' \
-             AND CASE json_extract(s.record,'$.notify') WHEN 'none' THEN 0 WHEN 'important' \
-             THEN coalesce((SELECT json_extract(record,'$.on') FROM message_mine WHERE account=?1 AND kind='important' AND id=mine.thread_id),json_extract(m.record,'$.important'),0) ELSE 1 END",
+             AND m.id NOT IN (SELECT id FROM message_mine WHERE account=?1 AND kind='read') \
+             AND ((mine.place='inbox' AND CASE json_extract(s.record,'$.notify') WHEN 'none' THEN 0 WHEN 'important' THEN coalesce(json_extract(i.record,'$.on'),json_extract(m.record,'$.important'),0) ELSE 1 END) \
+               OR (json_extract(m.record,'$.format')='markdown' AND instr(m.body,'(mention:user/'||?1||')')>0))",
             messages::THREADS,
             messages::SUBJECT
         ),

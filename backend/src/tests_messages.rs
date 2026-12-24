@@ -1845,3 +1845,97 @@ fn a_filter_marks_as_important_or_never_and_the_hand_wins() {
     call("deleteMessages", json!({"threadIds": ["A", "B"]})).unwrap();
     assert!(board_rows("SELECT id FROM message_mine WHERE kind='important' AND id IN ('A','B')").is_empty());
 }
+
+#[test]
+fn told_of_less_keeps_what_both_choices_want() {
+    board();
+    ryan();
+    agent(1);
+    at(1);
+    send("A", json!({"important": true})).unwrap();
+    // This computer had not told of it yet.
+    NOTICES.with(|n| n.borrow_mut().clear());
+    ryan();
+    at(2);
+    call("saveMessageSettings", json!({"notify": "important"})).unwrap();
+    assert_eq!(waiting_notices(), ["Work c1: Thread A"]);
+}
+
+#[test]
+fn a_late_message_is_filed_before_it_is_announced() {
+    board();
+    folder("F1", json!({"subject": ["thread"]}));
+    at(1);
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    from_elsewhere("DELETE FROM message_mine WHERE kind='in'; UPDATE messages SET record=json_remove(record,'$.filters')");
+    assert_eq!(call("relayToAgents", json!({})).unwrap()["announced"], 0);
+    assert!(NOTICES.with(|n| n.borrow().is_empty()));
+    // Taken back by hand it does not call after the fact; its next message does.
+    at(2);
+    call("moveMessages", json!({"threadIds": ["A"], "to": "inbox"})).unwrap();
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(waiting_notices(), Vec::<String>::new());
+    call("saveMessageFilter", json!({"folderId": "F1", "filter": null})).unwrap();
+    at(3);
+    agent(1);
+    reply("A2", "A");
+    assert_eq!(waiting_notices(), ["Work c1: Thread A"]);
+}
+
+#[test]
+fn a_text_that_names_the_person_always_calls() {
+    board();
+    call("saveMessageSettings", json!({"notify": "none"})).unwrap();
+    at(1);
+    jay();
+    send("A", json!({"to": "everyone", "body": "Dear all"})).unwrap();
+    send("B", json!({"to": "everyone", "body": "[@Ryan](mention:user/ryan) before noon, please"})).unwrap();
+    send("C", json!({"to": "everyone", "body": "[@Ryan](mention:user/ryan2) is somebody else"})).unwrap();
+    ryan();
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(waiting_notices(), ["Jay: Thread B"]);
+}
+
+#[test]
+fn a_filter_changes_its_own_mark_and_not_that_of_another() {
+    board();
+    let marked = || ids(&list(json!({"important": true, "view": "all"}))).into_iter().map(str::to_owned).collect::<Vec<_>>();
+    folder("Y", json!({"subject": ["release"], "skipInbox": false, "important": true}));
+    folder("N", json!({"from": [{"text": "work"}], "skipInbox": false}));
+    agent(1);
+    send("A", json!({"title": "Release"})).unwrap();
+    ryan();
+    call("saveMessageFilter", json!({"folderId": "N", "filter": {"from": [{"text": "work"}], "skipInbox": false, "important": false}})).unwrap();
+    call("applyMessageFilter", json!({"folderId": "N"})).unwrap();
+    assert_eq!(marked(), ["A"], "never, said by another filter");
+    call("saveMessageFilter", json!({"folderId": "Y", "filter": {"subject": ["release"], "skipInbox": false, "important": false}})).unwrap();
+    at(1);
+    agent(1);
+    reply("A2", "A");
+    ryan();
+    assert_eq!(marked(), Vec::<String>::new());
+    // With the folder goes what its filter said.
+    at(2);
+    agent(1);
+    send("B", json!({"title": "Other", "important": true})).unwrap();
+    ryan();
+    assert_eq!(marked(), Vec::<String>::new());
+    call("deleteMessageFolder", json!({"id": "N"})).unwrap();
+    assert_eq!(marked(), ["B"]);
+}
+
+#[test]
+fn somebody_elses_label_says_nothing_about_importance() {
+    board();
+    TEST_UUID.with(|x| *x.borrow_mut() = "L1".into());
+    call("createLabel", json!({"name": "Billing", "color": "red"})).unwrap();
+    folder("F1", json!({"labels": ["L1"], "important": false}));
+    agent(1);
+    send("A", json!({"to": "everyone", "important": true})).unwrap();
+    jay();
+    call("labelMessages", json!({"threadIds": ["A"], "add": ["L1"]})).unwrap();
+    ryan();
+    assert_eq!((within("F1"), ids(&list(json!({"important": true})))), (vec!["A".to_owned()], vec!["A"]));
+}

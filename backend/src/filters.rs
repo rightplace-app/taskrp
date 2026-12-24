@@ -166,14 +166,16 @@ fn file(account: &str, thread: &str, folder: &str, keep_inbox: bool, by: &Value,
     stmt(&format!("INSERT INTO message_mine(account,kind,id,record) VALUES(?,'in',?,?) ON CONFLICT(account,kind,id) DO {conflict}"), json!([account, in_id(thread, folder), record.to_string()]))
 }
 
-/// What a filter does with a thread it fits: into its folder, and marked as important or as not (section 14). Of two filters
-/// the one that says important wins, and over both what the person chose by hand.
-fn filed(filter: &Filter, thread: &str, keep_inbox: bool, by: &Value, there: There) -> Vec<Value> {
-    let over = if matches!(there, There::Asked) { "" } else { " AND json_extract(excluded.record,'$.on')" };
-    let mark = filter.rec["important"].as_bool().map(|on| {
+/// What a filter does with a thread it fits: into its folder, and with `mark` marked as important or as not (section 14). A
+/// filter changes its own mark; over another one's it only says important, and over the person's own word nothing. `at` where
+/// the person asked for it: what came before does not call after the fact (`notices`).
+fn filed(filter: &Filter, thread: &str, keep_inbox: bool, by: &Value, there: There, mark: bool) -> Vec<Value> {
+    let at = if matches!(there, There::Asked) { json!(now()) } else { Value::Null };
+    let mark = filter.rec["important"].as_bool().filter(|_| mark).map(|on| {
         stmt(
-            &format!("INSERT INTO message_mine(account,kind,id,record) VALUES(?,'important',?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record WHERE json_extract(record,'$.hand') IS NULL{over}"),
-            json!([filter.account, thread, json!({"on": on}).to_string()]),
+            "INSERT INTO message_mine(account,kind,id,record) VALUES(?,'important',?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record \
+             WHERE json_extract(record,'$.hand') IS NULL AND (json_extract(excluded.record,'$.on') OR json_extract(record,'$.by')=json_extract(excluded.record,'$.by'))",
+            json!([filter.account, thread, json!({"on": on, "by": filter.folder, "at": at}).to_string()]),
         )
     });
     std::iter::once(file(&filter.account, thread, &filter.folder, keep_inbox, by, there)).chain(mark).collect()
@@ -270,7 +272,7 @@ pub fn arriving(ctx: &Ctx, title: &str, earlier: &[Value], rec: &Value, body: &s
         if (filter.head(rec, &thread, &names) && filter.text(&plain)) || (!before && first_match(ctx, filter, &thread, &names, &mut texts)?.is_some()) {
             // Only a new message of somebody else brings back what was taken out by hand.
             let own = party_key(&rec["sender"]) == format!("user:{}", filter.account);
-            writes.extend(filed(filter, &id, filter.keeps_inbox(), &rec["id"], if own || edited { There::Keep } else { There::Arrived }));
+            writes.extend(filed(filter, &id, filter.keeps_inbox(), &rec["id"], if own || edited { There::Keep } else { There::Arrived }, true));
         } else if texts.cut {
             continue;
         }
@@ -302,7 +304,8 @@ fn threads(ctx: &Ctx, ids: &[String]) -> Res<Vec<(String, Thread)>> {
 }
 
 /// What the filters that name one of the labels `added` make of the threads `ids`, which get them now. `by`: whose hand it
-/// was. Labels are everybody's, so one that somebody else puts on takes nothing out of a person's inbox.
+/// was. Labels are everybody's, so one that somebody else puts on takes nothing out of a person's inbox and
+/// says nothing about its importance.
 pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Vec<Value>> {
     let names_one = |f: &Filter| f.values("labels").iter().any(|v| v.as_str().is_some_and(|l| added.iter().any(|a| a == l)));
     let filters: Vec<Filter> = if added.is_empty() { Vec::new() } else { filters(ctx)?.into_iter().filter(names_one).collect() };
@@ -322,7 +325,8 @@ pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Ve
             let fresh = filter.values("labels").iter().any(|v| v.as_str().is_some_and(|l| new.contains(l)));
             if fresh && takes_part(&thread.messages, &filter.account) {
                 if let Some(found) = first_match(ctx, filter, &thread, &names, &mut texts)? {
-                    writes.extend(filed(filter, &id, filter.keeps_inbox() || filter.account != by, &found["id"], There::Keep));
+                    let own = filter.account == by;
+                    writes.extend(filed(filter, &id, filter.keeps_inbox() || !own, &found["id"], There::Keep, own));
                 }
             }
         }
@@ -460,7 +464,7 @@ pub fn apply_message_filter(ctx: &Ctx, params: Value) -> R {
             if !out.contains(&in_id(&id, &folder)) {
                 if let Some(found) = first_match(ctx, &filter, &thread, &names, &mut texts)? {
                     matched += 1;
-                    writes.extend(filed(&filter, &id, filter.keeps_inbox(), &found["id"], There::Asked));
+                    writes.extend(filed(&filter, &id, filter.keeps_inbox(), &found["id"], There::Asked, true));
                 }
             }
             last = Some(id);
@@ -532,7 +536,7 @@ pub fn file_late(ctx: &Ctx, rid: &str, found: &[Value]) -> Res<usize> {
                 let messages = if takes_part(&earlier, &filter.account) { new.iter().map(|(_, m, _)| m.clone()).collect() } else { whole.messages.clone() };
                 let thread = Thread { title: whole.title.clone(), labels: whole.labels.clone(), messages };
                 if let Some(found) = first_match(ctx, filter, &thread, &names, &mut texts)? {
-                    writes.extend(filed(filter, id, filter.keeps_inbox(), &found["id"], There::Keep));
+                    writes.extend(filed(filter, id, filter.keeps_inbox(), &found["id"], There::Keep, true));
                     filed_now += 1;
                 }
             }

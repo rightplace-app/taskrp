@@ -463,12 +463,14 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         found = ask(&read_here, &looked_at);
     }
     let [answers, mail, asked, late] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
-    // Never fails the run: the next one makes it good.
-    let announced = if read_here.is_ok() { notices::apply(ctx, &rid, found.collect()).unwrap_or(0) } else { 0 };
-    if let Ok(late) = late.as_ref().map(Vec::as_slice).map_err(|_| ()) {
-        // Never fails the run either: a Viewer cannot file, and the next run finds the same again.
-        let _ = if late.is_empty() { Ok(0) } else { filters::file_late(ctx, &rid, late) };
-    }
+    // Before anything is announced: a filter may take it out of the inbox. Neither fails the run: a Viewer cannot file, and the
+    // next run makes the rest good.
+    let filed = late.ok().filter(|late| !late.is_empty()).map_or(0, |late| filters::file_late(ctx, &rid, &late).unwrap_or(0));
+    let announced = match &read_here {
+        Err(_) => 0,
+        Ok(_) if filed > 0 => notices::sync(ctx, &rid),
+        Ok(_) => notices::apply(ctx, &rid, found.collect()).unwrap_or(0),
+    };
     if !asked?.is_empty() {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
     }

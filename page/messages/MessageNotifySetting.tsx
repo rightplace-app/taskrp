@@ -1,6 +1,7 @@
 // Which messages of the board RightPlace tells the person of (docs/messages-design.md section 14).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@rightplace/ui";
+import { useBoardValue } from "../lib/boardChanges";
 import { readNotify, refusal, saveNotify, type Notify } from "./messagesApi";
 
 const CHOICES: { value: Notify; label: string }[] = [
@@ -9,24 +10,23 @@ const CHOICES: { value: Notify; label: string }[] = [
   { value: "none", label: "Off" },
 ];
 
-export function MessageNotifySetting({ ctx, readOnly }: { ctx: unknown; readOnly: boolean }) {
-  const [notify, setNotify] = useState<Notify | null>(null);
+export function MessageNotifySetting({ ctx, resourceId, readOnly }: { ctx: unknown; resourceId: string | null | undefined; readOnly: boolean }) {
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    readNotify(ctx).then((now) => { if (live) setNotify(now); }, () => { if (live) setError("The setting could not be read."); });
-    return () => { live = false; };
-  }, [ctx]);
-  const choose = (next: Notify) => {
-    const before = notify;
-    setNotify(next);
+  // Read again when the board changes: it may have been chosen on another computer.
+  const [stored, reload] = useBoardValue<Notify | null>(ctx, resourceId, null, () => readNotify(ctx));
+  /** Being stored; one at a time, so that what shows is what the board has. */
+  const [saving, setSaving] = useState<Notify | null>(null);
+  const choose = async (next: Notify) => {
+    setSaving(next);
     setError(null);
-    saveNotify(ctx, next).catch((cause) => { setNotify(before); setError(refusal(cause, "The setting could not be saved.")); });
+    try { await saveNotify(ctx, next); } catch (cause) { setError(refusal(cause, "The setting could not be saved.")); }
+    await reload();
+    setSaving(null);
   };
   return (
     <div className="comp-stage-settings__field">
       <label className="comp-stage-settings__label">Notify me of</label>
-      <Select value={notify ?? ""} disabled={readOnly || notify === null} onValueChange={(value) => choose(value as Notify)}>
+      <Select value={saving ?? stored ?? ""} disabled={readOnly || stored === null || saving !== null} onValueChange={(value) => void choose(value as Notify)}>
         <SelectTrigger className="comp-stage-settings__select w-60" aria-label="Notify me of"><SelectValue /></SelectTrigger>
         <SelectContent>{CHOICES.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
       </Select>

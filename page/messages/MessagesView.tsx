@@ -255,11 +255,13 @@ function menuItems(threads: readonly ThreadItem[], { actions, folders, labels, r
   const allOnlyIn = (folder: string) => threads.every((thread) => thread.place === folder && thread.folders.length === 1);
   // What others wrote can be unread, and be in the inbox; a thread with only one's own messages cannot.
   const others = threads.filter((thread) => !isOwn(thread));
+  // One's own can have been marked by a filter.
+  const markable = threads.filter((thread) => !isOwn(thread) || thread.important);
   return [
     ...(threads.some((thread) => thread.unread > 0) ? [item("Mark as read", MailOpen, () => actions.mark(threads, true))] : []),
     ...(others.some((thread) => thread.unread === 0) ? [item("Mark as unread", Mail, () => actions.mark(threads, false))] : []),
-    ...(readOnly || others.length === 0 ? [] : [others.every((thread) => thread.important)
-      ? item("Mark as not important", Bookmark, () => actions.flag(others, false)) : item("Mark as important", Bookmark, () => actions.flag(others, true))]),
+    ...(readOnly || markable.length === 0 ? [] : [markable.every((thread) => thread.important)
+      ? item("Mark as not important", Bookmark, () => actions.flag(markable, false)) : item("Mark as important", Bookmark, () => actions.flag(markable, true))]),
     ...(readOnly ? [] : [
       ...(allIn("archive") ? [item("Unarchive", InboxIcon, () => actions.move(threads, { to: "unarchive" }))] : [item("Archive", Archive, () => actions.move(threads, { to: "archive" }))]),
       item("Move to", FolderInput, () => {}, { children: [

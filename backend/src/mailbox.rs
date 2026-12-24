@@ -183,6 +183,9 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
             let by_hand = |folder: &str, inside: bool| {
                 let mut record = json!({"threadId": id, "folderId": folder});
                 record[if inside { "hand" } else { "out" }] = json!(true);
+                if !inside {
+                    record["at"] = json!(now());
+                }
                 put(&box_, "in", &filters::in_id(&id, folder), record)
             };
             let out_of = |folder: &str| -> Vec<Value> {
@@ -238,7 +241,8 @@ pub fn notify(ctx: &Ctx, box_: &Mailbox) -> Res<Value> {
 }
 
 /// `saveMessageSettings {notify}` → `{notify}`: which messages RightPlace tells the person of, on all their computers. It holds
-/// from now on (`since`): what came earlier and is not in RightPlace's list does not call after the fact.
+/// from now on (`since`, `NOTIFY` goes from more to less): what came earlier and is not in RightPlace's list does not call after
+/// the fact.
 pub fn save_message_settings(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -246,8 +250,13 @@ pub fn save_message_settings(ctx: &Ctx, params: Value) -> R {
     let box_ = Mailbox::of(&decisions::who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
-        if self::notify(ctx, &box_)? != notify.as_str() {
-            db::commit_with(ctx, entry, vec![put(&box_, "setting", "messages", json!({"notify": notify, "since": now()}))], None)?;
+        let rank = |choice: &str| NOTIFY.iter().position(|n| *n == choice);
+        let before = self::notify(ctx, &box_)?;
+        if before != notify.as_str() {
+            let rows = query(ctx, "SELECT json_extract(record,'$.since') AS since FROM message_mine WHERE account=? AND kind='setting' AND id='messages'", json!([box_.account]))?;
+            // Told of less, nothing can call after the fact; told of more, only what comes from now on.
+            let since = if rank(&notify) < rank(before.as_str().unwrap_or_default()) { json!(now()) } else { rows.first().map_or(Value::Null, |r| r["since"].clone()) };
+            db::commit_with(ctx, entry, vec![put(&box_, "setting", "messages", json!({"notify": notify, "since": since}))], None)?;
         }
         notices::sync(ctx, &rid);
         Ok(json!({"notify": notify}))
@@ -265,7 +274,7 @@ pub fn flag_messages(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         let threads = query(ctx, "SELECT DISTINCT thread_id FROM messages WHERE thread_id IN (SELECT value FROM json_each(?))", json!([ids]))?;
-        let writes = threads.iter().map(|t| put(&box_, "important", &to_js_string(&t["thread_id"]), json!({"on": on, "hand": true}))).collect();
+        let writes = threads.iter().map(|t| put(&box_, "important", &to_js_string(&t["thread_id"]), json!({"on": on, "hand": true, "at": now()}))).collect();
         db::commit_with(ctx, entry, writes, None)?;
         notices::sync(ctx, &rid);
         Ok(json!({"changed": threads.len()}))
@@ -387,6 +396,8 @@ pub fn delete_message_folder(ctx: &Ctx, params: Value) -> R {
     Ok(db::locked(ctx, &rid, |entry| {
         let writes = vec![
             stmt("DELETE FROM message_mine WHERE account=?1 AND kind IN ('place','in') AND json_extract(record,'$.folderId')=?2", json!([box_.account, id])),
+            // What its filter said about importance goes with it.
+            stmt("DELETE FROM message_mine WHERE account=?1 AND kind='important' AND json_extract(record,'$.by')=?2 AND json_extract(record,'$.hand') IS NULL", json!([box_.account, id])),
             stmt("DELETE FROM message_mine WHERE account=? AND kind IN ('folder','filter') AND id=?", json!([box_.account, id])),
         ];
         db::commit_with(ctx, entry, writes, None)?;
