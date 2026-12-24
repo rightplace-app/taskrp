@@ -476,8 +476,10 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
     }
     // Never fails the run either. A lock of its own: what the server takes its time for holds up no edit of the board.
-    if !looks.begun {
-        let _ = resolve_bound_stage(ctx, &rid).and_then(|entry| stored::begin(ctx, &entry));
+    if read_here.is_err() {
+        // What this device knows could not be read: nothing is sent, and nothing taken for new.
+    } else if !looks.begun {
+        let _ = resolve_bound_stage(ctx, &rid).and_then(|entry| stored::begin(ctx, &entry, &here));
     } else if let Some(files) = files.ok().filter(|files| !looks.resting && !(files.is_empty() && looks.wanted.is_empty())) {
         let _ = bound::queued(ctx, &format!("task-files:{rid}"), || stored::carry(ctx, &resolve_bound_stage(ctx, &rid)?, &here, &files, &looks.wanted));
     }

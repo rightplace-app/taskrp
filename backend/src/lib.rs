@@ -1404,13 +1404,15 @@ fn remove_attachment(ctx: &Ctx, params: Value) -> R {
     let task_id = req_str(&o, "taskId")?;
     let hash = req_str(&o, "hash")?;
     let rid = bound_resource(ctx, &o)?;
-    Ok(mutate_task_aux(ctx, &rid, &task_id, |task| {
+    let removed = mutate_task_aux(ctx, &rid, &task_id, |task| {
         let list = task["attachments"].as_array().cloned().unwrap_or_default();
         let kept: Vec<Value> = list.iter().filter(|x| x["hash"] != hash.as_str()).cloned().collect();
         let changed = kept.len() != list.len();
         task["attachments"] = Value::Array(kept);
         Ok(json!({ "ok": changed }))
-    })?)
+    })?;
+    stored::revoke_unnamed(ctx)?;
+    Ok(removed)
 }
 
 fn attachment_counts(ctx: &Ctx, params: Value) -> R {

@@ -70,11 +70,29 @@ pub fn added_here(ctx: &Ctx, path: &str) -> Res<()> {
     batch_in(ctx, DEVICE_DB, vec![stmt("INSERT INTO files_here(path) VALUES(?) ON CONFLICT(path) DO NOTHING", json!([path])), forget(path)])
 }
 
-/// Once, when this table is new here: the files the board names already and this computer has. No row could make a computer send
-/// one before, so none was written for that.
-pub fn begin(ctx: &Ctx, entry: &Bound) -> Res<()> {
+/// A file that no ticket and no message names any more is not this computer's to send again, although it can still lie in the
+/// folder: a row that names it later is somebody else's. Under the board's lock, in which a message's file is noted before its row.
+pub fn revoke_unnamed(ctx: &Ctx) -> Res<()> {
+    let own = db::query_in(ctx, DEVICE_DB, "SELECT path FROM files_here WHERE path<>'*'", json!([]))?;
+    if own.is_empty() {
+        return Ok(());
+    }
+    let paths: Value = own.iter().map(|r| r["path"].clone()).collect();
+    let gone = query(ctx, &format!("SELECT value AS path FROM json_each(?) WHERE value NOT IN (SELECT path FROM ({NAMED}) WHERE path IS NOT NULL)"), json!([paths.to_string()]))?;
+    let writes: Vec<Value> = gone.iter().map(|r| stmt("DELETE FROM files_here WHERE path=?", json!([r["path"]]))).collect();
+    if writes.is_empty() { Ok(()) } else { batch_in(ctx, DEVICE_DB, writes) }
+}
+
+/// Once, when this table is new here: the files the board names already and this computer has (owner, 2026-12-24: files of before
+/// are stored too). No row could make a computer send one before, so none was written for that; a message says besides on which
+/// computer its file was added. Never a second time, whatever the caller took from a read that failed.
+pub fn begin(ctx: &Ctx, entry: &Bound, device: &str) -> Res<()> {
+    if !db::query_in(ctx, DEVICE_DB, "SELECT path FROM files_here WHERE path='*'", json!([]))?.is_empty() {
+        return Ok(());
+    }
     let mut writes = vec![stmt("INSERT INTO files_here(path) VALUES('*') ON CONFLICT(path) DO NOTHING", json!([]))];
-    for row in query(ctx, NAMED, json!([]))? {
+    let mine = "SELECT json_extract(record,'$.relPath') AS path FROM attachments UNION SELECT json_extract(record,'$.file') FROM message_attachments WHERE part=0 AND json_extract(record,'$.deviceId')=?";
+    for row in query(ctx, mine, json!([device]))? {
         let path = row["path"].as_str().unwrap_or_default();
         if storable(path) && here(ctx, entry, path)? {
             writes.push(stmt("INSERT INTO files_here(path) VALUES(?) ON CONFLICT(path) DO NOTHING", json!([path])));
@@ -84,13 +102,14 @@ pub fn begin(ctx: &Ctx, entry: &Bound) -> Res<()> {
 }
 
 /// What the regular run has to do on the board, as one read (`db::query_each`): `offer` a file of this computer nothing is
-/// stored of, go on with one (`carry`), or `drop` a stored copy.
+/// stored of, go on with one (`carry`), `revoke` one nothing names any more, or `drop` a stored copy.
 pub fn work_read(device: &str, Looks { own, skip, .. }: &Looks) -> db::Read {
     db::Read {
         sql: format!(
             "WITH named AS ({NAMED}) \
              SELECT 'offer' AS what, path AS id, path, NULL AS reference FROM named WHERE path IS NOT NULL AND path IN (SELECT value FROM json_each(?4)) AND path NOT IN (SELECT path FROM stored_files) AND path NOT IN (SELECT value FROM json_each(?1)) \
              UNION ALL SELECT 'carry', id, path, reference FROM stored_files WHERE uploaded=0 AND device=?2 AND path IN (SELECT path FROM named) AND path IN (SELECT value FROM json_each(?4)) AND path NOT IN (SELECT value FROM json_each(?1)) \
+             UNION ALL SELECT 'revoke', value, value, NULL FROM json_each(?4) WHERE value<>'*' AND value NOT IN (SELECT path FROM named WHERE path IS NOT NULL) \
              UNION ALL SELECT 'drop', id, path, reference FROM stored_files WHERE created_at<?3 AND path NOT IN (SELECT path FROM named WHERE path IS NOT NULL) \
              UNION ALL SELECT 'drop', s.id, s.path, s.reference FROM stored_files s WHERE s.uploaded=1 AND EXISTS(SELECT 1 FROM stored_files o WHERE o.path=s.path AND o.uploaded=1 AND o.id<s.id) \
              LIMIT {AT_ONCE}"
@@ -147,7 +166,10 @@ pub fn carry(ctx: &Ctx, entry: &Bound, device: &str, work: &[Value], wanted: &[S
     for path in wanted {
         fetch(ctx, entry, path)?;
     }
-    for row in work {
+    if work.iter().any(|row| row["what"] == "revoke") {
+        db::locked(ctx, entry.resource_id(), |_| revoke_unnamed(ctx))?;
+    }
+    for row in work.iter().filter(|row| row["what"] != "revoke") {
         let text = |key: &str| row[key].as_str().unwrap_or_default();
         let done = match text("what") {
             "offer" => offer(ctx, entry, device, text("path")),

@@ -335,6 +335,7 @@ pub fn erase(ctx: &Ctx, entry: &Bound, ids: &[&Value], threads: &[&str], more: V
     db::commit_with(ctx, entry, writes, notice.map(|text| db::Notice { text, item: None }))?;
     db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM report_reads WHERE id IN (SELECT value FROM json_each(?))", json!([all]))])?;
     message_files::remove(ctx, &files);
+    let _ = stored::revoke_unnamed(ctx);
     pickup::withdraw(ctx, &waiting.iter().map(|(message, to)| (pickup::mark(message, to), to)).collect::<Vec<_>>());
     notices::sync(ctx, entry.resource_id());
     Ok(())

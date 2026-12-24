@@ -118,7 +118,7 @@ fn run(ctx: &Ctx, device: &str) -> usize {
     on(device);
     let looks = stored::looks(ctx).ok().unwrap();
     if !looks.begun {
-        stored::begin(ctx, &bound::resolve_bound_stage(ctx, "R1").ok().unwrap()).ok().unwrap();
+        stored::begin(ctx, &bound::resolve_bound_stage(ctx, "R1").ok().unwrap(), device).ok().unwrap();
         return run(ctx, device);
     }
     if looks.resting {
@@ -179,6 +179,28 @@ fn a_row_alone_never_makes_a_computer_send_a_file() {
     db::batch_in(&ctx, db::BOARD_DB, vec![stmt("INSERT INTO stored_files VALUES('x',?,'theirs',0,'B',0)", json!([PNG]))]).ok().unwrap();
     assert_eq!(run(&ctx, "B"), 0);
     assert!(MOVES.with(|m| m.borrow().is_empty()));
+}
+
+#[test]
+fn a_file_taken_off_is_not_sent_again_when_somebody_else_names_it() {
+    let ctx = boards();
+    run(&ctx, "A");
+    put(PNG);
+    stored::added_here(&ctx, PNG).ok().unwrap();
+    name(&ctx, PNG);
+    run(&ctx, "A");
+    assert_eq!(rows(&ctx).len(), 1);
+    unname(&ctx, PNG);
+    run(&ctx, "A");
+    later(2 * 60 * 60 * 1000);
+    run(&ctx, "A");
+    assert!(rows(&ctx).is_empty());
+    name(&ctx, PNG);
+    assert_eq!((run(&ctx, "A"), rows(&ctx).len()), (0, 0));
+    // Nor by a second start: what is there now is not taken in again.
+    let entry = bound::resolve_bound_stage(&ctx, "R1").ok().unwrap();
+    stored::begin(&ctx, &entry, "A").ok().unwrap();
+    assert_eq!((run(&ctx, "A"), rows(&ctx).len()), (0, 0));
 }
 
 #[test]
