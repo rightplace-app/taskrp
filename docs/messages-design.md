@@ -107,6 +107,14 @@ a page's drag ends at its own edge.
   A reaction wakes no agent and holds none up: the author of the message gets it with its next `pickUpMessages`, once (`toldAt` in the
   record). It changes neither the order of the threads nor the unread number. A thread's row carries `reacted`, another value after
   every change, so that an open thread reads itself again.
+- **The row under a message** (owner, 2026-12-24: reactions belong under the text, together with copy, archive, forward and reply;
+  `MessageActions.tsx`): the reactions given, then React, Reply, Forward, Copy, Edit and Cancel (while nobody has picked it up), Archive and More, with no line
+  between them. The newest message always shows it; an earlier one under the pointer or the focus, in a place that is kept.
+  - **Reply** answers that very message (`replyTo` with `quote: true`) and goes to who wrote it. The answer shows it in one line, which jumps there; so does any
+    answer after which somebody else had written. The agent reads "an answer to …" in its pickup.
+  - **Forward** opens a new message with the text and the files; a document (HTML) stays one. Whom the forwarded text names is not called again.
+  - **Copy** takes the words. **Archive** puts the thread away, so only the newest message has it.
+  - **More**: Create ticket (the first line is the title; its text ends with a link to the message), Copy context, Mark as unread.
 - Each message: icon, writer, "to …", when, text. When is said as in the list ("5m ago", one clock for both), with the date in our own
   tooltip (owner, 2026-12-23), not the system's. HTML is shown as today, in its frame. The frame's own script now also reports its
   height, so that the thread scrolls as one (section 7).

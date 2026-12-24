@@ -11,7 +11,7 @@ import "../mentions/mentions.css";
 import type { TicketLook } from "../mentions/mentionBoard";
 import { headOf, isMention, placeOf, unescaped } from "../mentions/mentionText";
 
-const escapeHtml = (md: string) =>
+export const escapeHtml = (md: string) =>
   md
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

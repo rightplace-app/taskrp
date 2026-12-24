@@ -9,6 +9,7 @@ const OPEN = "https://rightplace.app/open#/resource/";
 const TITLE_MAX = 80;
 
 export const ticketAddress = (board: string, id: string) => `${OPEN}${board}?item=task:${id}`;
+export const messageAddress = (board: string, id: string) => `${OPEN}${board}?item=message:${id}`;
 export const resourceAddress = (id: string) => `${OPEN}${id}`;
 export const personAddress = (accountId: string) => `mention:user/${accountId}`;
 export const agentAddress = (connectionId: string) => `mention:agent/${connectionId}`;

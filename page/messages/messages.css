@@ -72,7 +72,7 @@
 .comp-task-messages__tag { display: inline-flex; align-items: center; gap: 6px; }
 .comp-task-messages__label { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 /* One thread: a line runs from the place to answer down from avatar to avatar, the newest first. */
-.comp-task-messages__message { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 0 0 26px; }
+.comp-task-messages__message { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 0 0 18px; }
 .comp-task-messages__message > .comp-task-messages__avatar:not(.comp-task-messages__avatar--person) { width: 28px; height: 28px; }
 .comp-task-messages__message > .comp-task-messages__avatar--app svg { width: 24px; height: 24px; }
 .comp-task-messages__message:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: 6px; left: 13px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 13%, transparent); }
@@ -102,7 +102,7 @@
 .comp-task-messages__copy { display: inline-flex; align-items: center; gap: 5px; color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
 
 /* Reactions: the emoji with their number, a text as a bubble, and the panel that gives them. */
-.comp-task-messages__reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.comp-task-messages__reactions { display: flex; flex-wrap: wrap; gap: 6px; }
 .comp-task-messages__reactions > * { display: inline-flex; }
 .comp-task-messages__reaction { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 13px; color: var(--foreground); }
 .comp-task-messages__reaction span { color: var(--muted-foreground); }
@@ -113,10 +113,27 @@
 .comp-task-messages__reaction--text > svg { color: var(--muted-foreground); }
 .comp-task-messages__said { max-width: 340px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover, var(--background)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 .comp-task-messages__said-by { margin-top: 4px; color: var(--muted-foreground); }
-.comp-task-messages__react { position: relative; display: inline-flex; flex: none; margin-left: 0; }
-.comp-task-messages__react-button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted-foreground); }
+/* The row under a message. Its place is kept, so that nothing moves when it shows. */
+.comp-task-messages__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 28px; margin-top: 6px; }
+.comp-task-messages__deeds { display: inline-flex; align-items: center; margin-left: -6px; color: var(--muted-foreground); opacity: 0; }
+.comp-task-messages__reactions + .comp-task-messages__deeds { margin-left: 0; }
+:is(.comp-task-messages__actions--shown, .comp-task-messages__message:hover, .comp-task-messages__message:focus-within) .comp-task-messages__deeds { opacity: 1; }
+@media (hover: none) { .comp-task-messages__deeds { opacity: 1; } }
+.comp-task-messages__deed { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; }
+.comp-task-messages__deed:hover { background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--foreground); }
+/* Which message is answered: over the answer, and over the field while it is written. */
+.comp-task-messages__quote, .comp-task-messages__answering { display: flex; align-items: center; gap: 6px; max-width: 100%; color: var(--muted-foreground); text-align: left; }
+.comp-task-messages__quote { margin: 2px 0 4px; padding-left: 8px; border-left: 2px solid var(--border); }
+.comp-task-messages__quote:hover { color: var(--foreground); }
+.comp-task-messages__answering { padding: 8px 12px 0; }
+:is(.comp-task-messages__quote, .comp-task-messages__answering) > svg { flex: none; }
+:is(.comp-task-messages__quote, .comp-task-messages__answering) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-messages__message--found > .comp-task-messages__content { border-radius: 6px; background: color-mix(in srgb, #3b82f6 10%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, #3b82f6 10%, transparent); }
+.comp-task-messages__forwarded { max-height: 180px; margin: 0 12px 10px; padding: 8px 12px; overflow: auto; border-left: 2px solid var(--border); color: var(--muted-foreground); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.comp-task-messages__react { position: relative; display: inline-flex; flex: none; }
+.comp-task-messages__react-button { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-messages__react-button:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--foreground); }
-.comp-task-messages__react-panel { position: absolute; z-index: 20; top: 100%; right: 0; width: 328px; margin-top: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover, var(--background)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); white-space: normal; }
+.comp-task-messages__react-panel { position: absolute; z-index: 20; top: 100%; left: 0; width: 328px; margin-top: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover, var(--background)); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); white-space: normal; }
 .comp-task-messages__react-say { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: left; }
 .comp-task-messages__react-say > span:first-of-type { flex: 1; }
 .comp-task-messages__react-say > span:not(:first-of-type) { color: var(--muted-foreground); }

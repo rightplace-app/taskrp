@@ -4115,6 +4115,10 @@
             ],
             "description": "Default markdown. html is shown without scripts and without anything loaded from the network (skill work-by-message)."
           },
+          "quote": {
+            "type": "boolean",
+            "description": "With replyTo: show over the answer which message it answers, also when it stands right under it. Shown anyway when somebody else wrote in between."
+          },
           "replyTo": {
             "type": "string",
             "description": "The message or thread you answer."

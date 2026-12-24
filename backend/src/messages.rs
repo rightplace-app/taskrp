@@ -154,6 +154,8 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         return Err(refuse("message_title_too_long", message, json!({ "length": length, "max": TITLE_MAX })));
     }
     fits(&body)?;
+    // The sender chose this very message to answer: the page shows which one.
+    let quote = opt_bool(&o, "quote")?.unwrap_or(false) && reply_to.is_some();
     let key = opt_str(&o, "dedupeKey")?.map(|k| trim(&k).to_owned()).filter(|k| !k.is_empty());
     if key.as_ref().is_some_and(|k| k.chars().count() > KEY_MAX) {
         return Err(params_invalid());
@@ -195,7 +197,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         let to = with_named(ctx, recipients(ctx, &sender, person, asked, &messages, reply_to.as_deref())?, &format, &body, &sender)?;
         let rec = json!({
             "id": id, "threadId": thread.as_deref().unwrap_or(&id), "replyTo": reply_to, "title": title, "format": format, "preview": if trim(&body).is_empty() { message_files::names(&files) } else { preview(&format, &body) },
-            "sender": sender, "writer": writer, "to": to, "sentAt": now(), "dedupeKey": key,
+            "sender": sender, "writer": writer, "to": to, "sentAt": now(), "dedupeKey": key, "quote": quote,
         });
         let mut writes = vec![stmt("INSERT INTO messages(id,thread_id,sent_at,author,record,body) VALUES(?,?,?,?,?,?)", json!([rec["id"], rec["threadId"], rec["sentAt"], author, rec.to_string(), body]))];
         let agents: Vec<Value> = to.iter().filter(|p| p["kind"] == "agent").cloned().collect();

@@ -75,6 +75,8 @@ export interface Message {
   readAt: number | null;
   deliveries: Delivery[];
   editedAt?: number | null;
+  /** It answers one message in particular (Reply under it), wherever that one stands. */
+  quote?: boolean;
   attachments?: Attachment[];
   reactions?: Reaction[];
   /** Shown already and not stored yet. */
@@ -278,12 +280,26 @@ export interface ThreadState {
 const CLOCK_MS = 5000;
 
 /** `message` as the thread shows it until it is stored. */
-function shownNow({ body, to = [], attachments = [], dedupeKey, replyTo }: NewMessage, page: ThreadPage, thread: string): Message {
+function shownNow({ body, to = [], attachments = [], dedupeKey, replyTo, quote }: NewMessage, page: ThreadPage, thread: string): Message {
   const name = page.messages.find((m) => m.own)?.sender.name ?? null;
   return {
-    id: `sending:${dedupeKey}`, threadId: thread, replyTo: replyTo ?? null, format: "markdown", body, sender: { kind: "user", name: name ?? undefined, accountId: page.account } as TaskActor, writer: null,
+    id: `sending:${dedupeKey}`, threadId: thread, replyTo: replyTo ?? null, quote, format: "markdown", body, sender: { kind: "user", name: name ?? undefined, accountId: page.account } as TaskActor, writer: null,
     to, sentAt: Date.now(), own: true, readAt: null, sending: true, attachments: attachments.map((file) => ({ ...file, id: file.file })), deliveries: to.filter((party) => party.kind === "agent").map((party) => ({ to: party, pickedUpAt: null, receipt: null })),
   };
+}
+
+/** The message that `message` answers, when that is not plain from its place: the person chose it, or somebody else wrote in between. */
+export function quoted(messages: readonly Message[], message: Message): Message | null {
+  const at = messages.indexOf(message), of = messages.findIndex((m) => m.id === message.replyTo);
+  if (of < 0 || of >= at) return null;
+  return message.quote || messages.slice(of + 1, at).some((m) => partyKey(m.sender as Party) !== partyKey(message.sender as Party)) ? messages[of] : null;
+}
+
+/** A new ticket with the words of a message. */
+export async function ticketFrom(ctx: unknown, title: string, content: string): Promise<string> {
+  const { id } = await call<{ id: string }>(ctx, "addTask", { input: { title }, author: "You", authorKind: "user" });
+  await call(ctx, "updateTask", { taskId: id, input: { content }, author: "You", authorKind: "user" });
+  return id;
 }
 
 /** The opened thread. What was read stays; `version` says when there is something new or changed (from its row in the list),
@@ -371,7 +387,7 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
   return { ...state, loadEarlier, send, change, cancel, react };
 }
 
-export interface NewMessage { title?: string; replyTo?: string; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }
+export interface NewMessage { title?: string; replyTo?: string; /** `replyTo` was chosen by the person. */ quote?: boolean; format?: "html"; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }
 
 /** A party as the backend takes it. */
 const address = ({ kind, name, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId, ...(name ? { name } : {}) } : { kind });

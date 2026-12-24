@@ -70,9 +70,9 @@ const moveMessages = vi.fn(async ({ threadIds, to }: { threadIds: string[]; to: 
 const labelMessages = vi.fn(async ({ threadIds, add = [], remove = [] }: { threadIds: string[]; add?: string[]; remove?: string[] }) => edit(threadIds, (t) => ({ ...t, labels: [...t.labels.filter((l) => !remove.includes(l)), ...add] })));
 const deleteMessages = vi.fn(async ({ threadIds }: { threadIds: string[] }) => { board = board.filter((t) => !threadIds.includes(t.id)); return {}; });
 const saveMessageFolder = vi.fn(async ({ name }: { name: string }) => { folders = [...folders, { id: "F9", name }]; return { id: "F9", name }; });
-const sendMessage = vi.fn(async ({ title, replyTo, body, to, attachments = [] }: { title?: string; replyTo?: string; body: string; to: { connectionId?: string }[]; attachments?: { file: string; name: string; mime: string }[]; dedupeKey: string }) => {
+const sendMessage = vi.fn(async ({ title, replyTo, quote, body, to, attachments = [] }: { title?: string; replyTo?: string; quote?: boolean; body: string; to: { connectionId?: string }[]; attachments?: { file: string; name: string; mime: string }[]; dedupeKey: string }) => {
   const id = `S${++sent}`;
-  const mine = own(id, { body, attachments: attachments.map((file, i) => ({ ...file, id: `${id}-${i}`, deviceName: "Studio Mac" })), sentAt: Date.now(), deliveries: to.filter((p) => p.connectionId).map(() => ({ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const })) });
+  const mine = own(id, { body, replyTo: replyTo ?? null, quote, attachments: attachments.map((file, i) => ({ ...file, id: `${id}-${i}`, deviceName: "Studio Mac" })), sentAt: Date.now(), deliveries: to.filter((p) => p.connectionId).map(() => ({ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const })) });
   const thread = board.find((t) => t.messages.some((m) => m.id === replyTo));
   if (thread) edit([thread.id], (t) => ({ ...t, messages: [...t.messages, mine] }));
   else board = [{ ...make(id), title: title!, place: "sent", messages: [mine] }, ...board];
@@ -90,13 +90,15 @@ const reactMessage = vi.fn(async ({ id, on, ...given }: { id: string; on: boolea
   board = board.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, reactions: reacted(m.reactions ?? [], given as Given, on, { kind: "user", name: "Ryan", accountId: "ryan" }, 9) } : m)) }));
   return {};
 });
+const addTask = vi.fn(async (_: unknown) => ({ id: "new-ticket" }));
+const updateTask = vi.fn(async (_: unknown) => null);
 const copied: string[] = [];
 const createContext = vi.fn(async (_input: { title: string; refs: { id: string }[] }) => ({ rpid: "rpid:k3f9x2a7" }));
 const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, reactMessage, addMessageFile, discardMessageFile, getMessageFile,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
   sdk: { openExternal, resources: { list: (project: string) => resourceList(project) }, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
@@ -262,14 +264,14 @@ it("a message can be changed until it is picked up", async () => {
   await again();
   await click(rows()[0]);
   const part = (id: string) => host.querySelector(`[data-message="${id}"]`)!;
-  expect([button("Edit", part("M1")), button("Edit", part("T1"))]).toEqual([undefined, undefined]);
-  await click(button("Edit", part("M2"))!);
+  expect([part("M1").querySelector('[aria-label="Edit message"]'), part("T1").querySelector('[aria-label="Edit message"]')]).toEqual([null, null]);
+  await click(part("M2").querySelector('[aria-label="Edit message"]')!);
   expect(field("Message text").value).toBe("Mine M2");
   await type("Message text", " Mine, better ");
   await click(button("Save")!);
   expect([editMessage.mock.calls, part("M2").querySelector(".comp-task-messages__body")!.textContent, button("Save")]).toEqual([[[{ id: "M2", body: "Mine, better" }]], "Mine, better", undefined]);
   // Picked up meanwhile: the text is kept, and the reason said.
-  await click(button("Edit", part("M2"))!);
+  await click(part("M2").querySelector('[aria-label="Edit message"]')!);
   await type("Message text", "Too late");
   editMessage.mockRejectedValueOnce(Object.assign(new Error("It was picked up already."), { code: "message_picked_up" }));
   await click(button("Save")!);
@@ -284,7 +286,7 @@ it("a message nobody picked up can go to another agent instead", async () => {
   await again();
   await click(rows()[0]);
   const part = host.querySelector('[data-message="M2"]')!;
-  await click(button("Edit", part)!);
+  await click(part.querySelector('[aria-label="Edit message"]')!);
   await click(part.querySelector('[aria-label="Remove Release work"]')!);
   expect(button("Save")!.disabled).toBe(true);
   await act(async () => { part.querySelector<HTMLInputElement>('[aria-label="To"]')!.focus(); });
@@ -434,7 +436,7 @@ it("the person reacts with an emoji or a few words, and sees who gave what", asy
   expect([reactMessage.mock.lastCall![0], chips()[0]]).toEqual([{ id: "T1", emoji: "👍", on: false }, expect.stringContaining("👍1|")]);
   // The panel: words find an emoji, or are left as they are.
   const field = () => part().querySelector<HTMLTextAreaElement>('[aria-label="Reaction"]')!;
-  const open = () => click(part().querySelector('[aria-label="React"]')!);
+  const open = () => click(part().querySelector('.comp-task-messages__deeds [aria-label="React"]')!);
   const typeIn = (el: HTMLTextAreaElement, value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
   const key = (el: Element, name: string) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
   await open();
@@ -513,6 +515,75 @@ it("@ names an agent, / a ticket: the field shows the words, the board gets link
   await click(chip);
   expect([opened, openAppletTool.mock.calls.length]).toEqual([["t7"], 0]);
   wrap = (page) => page;
+});
+
+const deed = (id: string, label: string) => host.querySelector<HTMLElement>(`[data-message="${id}"] .comp-task-messages__deeds [aria-label="${label}"]`);
+const boxOf = () => host.querySelector<HTMLTextAreaElement>(".comp-task-messages__composer textarea")!;
+const sendIt = async () => { await act(async () => { boxOf().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); }); await settle(); };
+
+it("a message has its actions under it: the newest shows them, and archives the thread", async () => {
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1, body: "**Five** banks, see [TASK-7 Import](https://rightplace.app/open#/resource/r1?item=task:t7)." }), own("M1", { deliveries: [{ to: AGENT, pickedUpAt: 5, receipt: "R", reach: null }] }), message("T2", { readAt: 1 })] }];
+  await again();
+  await click(rows()[0]);
+  expect(host.querySelector(".comp-task-messages__meta [aria-label='React']")).toBeNull();
+  expect([...host.querySelectorAll(".comp-task-messages__actions--shown")].map((el) => el.closest<HTMLElement>("[data-message]")!.dataset.message)).toEqual(["T2"]);
+  const names = (id: string) => [...host.querySelectorAll(`[data-message="${id}"] .comp-task-messages__deeds button`)].map((el) => el.getAttribute("aria-label"));
+  expect(names("T2")).toEqual(["React", "Reply to this message", "Forward", "Copy", "Archive thread", "More"]);
+  expect(names("M1")).toEqual(["React", "Reply to this message", "Forward", "Copy", "More"]);
+  await click(deed("T1", "Copy")!);
+  expect(copied.at(-1)).toBe("**Five** banks, see TASK-7 Import.");
+  expect(deed("T1", "Copied")).not.toBeNull();
+  await click(deed("T2", "Archive thread")!);
+  expect(moveMessages.mock.lastCall![0]).toMatchObject({ threadIds: ["T1"], to: "archive" });
+  expect(opened()).toBeNull();
+});
+
+it("Reply answers that very message, and the answer shows which one", async () => {
+  const third = { kind: "agent" as const, name: "Sync tests", agent: { product: "codex", conversation: "c2", connectionId: "conn-2" } };
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1, body: "Five banks work." }), message("T2", { readAt: 1, sender: third as never, replyTo: "T1" })] }];
+  await again();
+  await click(rows()[0]);
+  await act(async () => { boxOf().focus(); });
+  expect(chips()).toEqual(["Sync tests"]);
+  await click(deed("T1", "Reply to this message")!);
+  expect([chips(), host.querySelector(".comp-task-messages__answering")!.textContent, document.activeElement === boxOf()]).toEqual([["Release work"], "Release work: Five banks work.", true]);
+  await type(boxOf().getAttribute("aria-label")!, "And the sixth?");
+  await sendIt();
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ replyTo: "T1", quote: true, body: "And the sixth?", to: [{ kind: "agent", connectionId: "conn-1" }] });
+  expect(host.querySelector(".comp-task-messages__answering")).toBeNull();
+  const quote = host.querySelector<HTMLElement>(".comp-task-messages__quote")!;
+  expect([quote.textContent, host.querySelectorAll(".comp-task-messages__quote").length]).toEqual(["Release work: Five banks work.", 1]);
+  await click(quote);
+  expect(host.querySelector('[data-message="T1"]')!.className).toContain("--found");
+});
+
+it("Forward sends the message and its files to somebody else, with a word over it, and calls nobody it named", async () => {
+  board = [{ ...make("T1"), title: "Invoice import", messages: [message("T1", { readAt: 1, body: "Ask [@Jay](mention:user/jay).", attachments: [{ id: "f1", file: "files/messages/a.png", name: "a.png", mime: "image/png", size: 5, picture: "data:image/jpeg;base64,x" }] })] }];
+  await again();
+  await click(rows()[0]);
+  await click(deed("T1", "Forward")!);
+  expect(field("Subject").value).toBe("Fwd: Invoice import");
+  expect(host.querySelector(".comp-task-messages__forwarded")!.textContent).toMatch(/^Forwarded message from Release work, .*Ask @Jay\. ?a\.png$/s);
+  await act(async () => { (host.querySelector('[aria-label="To"]') as HTMLElement).focus(); });
+  await click([...host.querySelectorAll(".comp-task-messages__contact")].find((el) => el.textContent!.includes("Sync tests"))!);
+  await type("Message", "Please look");
+  await sendIt();
+  const sent = sendMessage.mock.lastCall![0] as { body: string; title: string; replyTo?: string; attachments: unknown[] };
+  expect([sent.title, sent.replyTo, sent.attachments]).toEqual(["Fwd: Invoice import", undefined, [{ file: "files/messages/a.png", name: "a.png", mime: "image/png", picture: "data:image/jpeg;base64,x" }]]);
+  expect(sent.body).toMatch(/^Please look\n\n\*\*Forwarded message from Release work, .*\*\*\n\nAsk @Jay\.$/s);
+});
+
+it("a ticket is made from a message", async () => {
+  board = [{ ...make("T1"), title: "Invoice import", messages: [message("T1", { readAt: 1, body: "## Sixth bank\n\nNeeds a *sample*, ask [@Jay](mention:user/jay)." })] }];
+  await again();
+  await click(rows()[0]);
+  await click(deed("T1", "More")!);
+  expect(menu().map((el) => el.textContent)).toEqual(["Create ticket", "Copy context", "Mark as unread"]);
+  await pick("Create ticket");
+  await settle();
+  expect(addTask.mock.lastCall![0]).toMatchObject({ input: { title: "Sixth bank" } });
+  const { content } = (updateTask.mock.lastCall![0] as { input: { content: string } }).input;
+  expect([content.includes("<em>sample</em>"), content.includes('href="mention:'), content.includes("https://rightplace.app/open#/resource/r1?item=message:T1")]).toEqual([true, false, true]);
 });
 
 it("a draft stays with its thread", async () => {

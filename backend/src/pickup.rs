@@ -289,11 +289,12 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             let from = writer_of(&m, &me);
             let part = |v: &Value| v.as_str().unwrap_or_default().to_owned();
             let (attachments, places) = message_files::handed_over(ctx, entry, files.remove(&part(&m["id"])).unwrap_or_default())?;
+            let answers = answered(ctx, &m)?;
             let body = part(&row["body"]);
             let ticket = m["source"]["taskId"].as_str();
             let named = mentions::explained(ctx, &rid, &body, ticket)?;
             text.push(match ticket {
-                None => format!("Message {} in \"{}\" from {from}:\n{body}{places}{named}", part(&m["id"]), part(&row["title"])),
+                None => format!("Message {} in \"{}\" from {from}{answers}:\n{body}{places}{named}", part(&m["id"]), part(&row["title"])),
                 Some(task) => format!(
                     "{from} named you {} the ticket {}:\n{body}{named}\n\nAnswer on the ticket, not with sendMessage: @rightplace/task.addComment {{\"resourceId\":\"{rid}\",\"taskId\":\"{task}\",\"body\":\"…\"}}; its comments: @rightplace/task.listComments {{\"resourceId\":\"{rid}\",\"taskId\":\"{task}\"}}",
                     if m["source"]["commentId"].is_null() { "in" } else { "in a comment on" },
@@ -302,11 +303,24 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             });
             items.push(json!({
                 "id": m["id"], "threadId": m["threadId"], "title": row["title"], "from": from, "sender": m["sender"],
-                "sentAt": m["sentAt"], "format": m["format"], "body": row["body"], "attachments": attachments, "source": m["source"],
+                "sentAt": m["sentAt"], "format": m["format"], "body": row["body"], "attachments": attachments, "source": m["source"], "replyTo": m["replyTo"],
             }));
         }
         with_reactions(json!({"receipt": receipt, "text": text.join("\n\n"), "items": items, "more": rows.len() - taken.len()}))
     })?)
+}
+
+/// ", an answer to …", when that is not plain: the person chose the message, or somebody else wrote in between.
+fn answered(ctx: &Ctx, message: &Value) -> Res<String> {
+    let rows = query(
+        ctx,
+        "SELECT r.id, r.record FROM messages r WHERE r.id=?1 AND (?4 OR EXISTS(SELECT 1 FROM messages x WHERE x.thread_id=r.thread_id AND x.sent_at>r.sent_at AND x.sent_at<?2 AND x.author<>?3))",
+        json!([message["replyTo"], message["sentAt"], messages::party_key(&message["sender"]), message["quote"] == true]),
+    )?;
+    Ok(rows.first().map_or(String::new(), |row| {
+        let record = parsed(row, "record");
+        format!(", an answer to {}'s message \"{}\" ({})", record["sender"]["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("the person"), cut(record["preview"].as_str().unwrap_or_default(), 120), to_js_string(&row["id"]))
+    }))
 }
 
 /// The messages that wait for `me`, in words, and as data.

@@ -475,6 +475,31 @@ fn people_and_agents_react_and_the_agent_reads_it_with_its_next_pickup() {
 }
 
 #[test]
+fn an_agent_hears_which_message_an_answer_is_about() {
+    board();
+    agent(1);
+    send("A", json!({"body": "Five banks work."})).unwrap();
+    ryan();
+    at(1);
+    let told = |id: &str| { agent(1); let text = pickup()["text"].as_str().unwrap().to_owned(); assert!(text.contains(&format!("Message {id} ")), "{text}"); text };
+    send("B", json!({"replyTo": "A", "to": [{"kind": "agent", "connectionId": "conn-1"}], "body": "Good."})).unwrap();
+    assert!(!told("B").contains("an answer to"));
+    // Chosen by the person, though it stands right under it.
+    at(2);
+    ryan();
+    let sent = send("C", json!({"replyTo": "A", "quote": true, "to": [{"kind": "agent", "connectionId": "conn-1"}], "body": "And the sixth?"})).unwrap();
+    assert_eq!(sent["quote"], true);
+    assert!(told("C").contains("from Ryan, an answer to Work c1's message \"Five banks work.\" (A):"));
+    // Somebody else wrote in between.
+    at(3);
+    send("D", json!({"replyTo": "C", "body": "Working on it."})).unwrap();
+    at(4);
+    ryan();
+    send("E", json!({"replyTo": "A", "to": [{"kind": "agent", "connectionId": "conn-1"}], "body": "Stop."})).unwrap();
+    assert!(told("E").contains("an answer to"));
+}
+
+#[test]
 fn a_reaction_is_one_emoji_or_a_short_text_and_goes_with_its_message() {
     board();
     agent(1);

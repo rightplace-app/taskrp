@@ -2,11 +2,16 @@
 // this page), the opened thread on the right; a narrow pane shows one of them. Folders, Sent and Archive are rows of the
 // board's sidebar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { Archive, ArrowLeft, Check, FolderInput, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, Tag, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, Check, FolderInput, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
 import { Button, ContextMenu, ResizeHandle, SearchInput, useConfirm, useResize, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import type { Label } from "../compat/stageAtoms";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
+import { escapeHtml, renderCommentMarkdown } from "../lib/commentMarkdown";
+import { useMentionBoard } from "../mentions/mentionBoard";
+import { messageAddress } from "../mentions/mentionText";
+import type { Forwarded } from "./forward";
+import { wordsOf } from "./MessageActions";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import { confirmMessagesDelete } from "../table/confirmDelete";
 import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
@@ -22,7 +27,7 @@ import { MessageComposer } from "./MessageComposer";
 import { MessageSelectionBar, type ThreadActions } from "./MessageSelectionBar";
 import { MessagesSkeleton } from "./MessagesSkeleton";
 import { ThreadView } from "./ThreadView";
-import { isFolder, isOwn, partyKey, saveFolder, useThreads, type Folder, type ThreadItem, type ThreadsState } from "./messagesApi";
+import { isFolder, isOwn, partyKey, refusal, saveFolder, ticketFrom, useThreads, type Folder, type Message, type ThreadItem, type ThreadsState } from "./messagesApi";
 import { toWhom } from "./messageText";
 import "./messages.css";
 
@@ -66,7 +71,11 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   const threads = useThreads(ctx, resourceId, { place, query, unread: unreadOnly, label: labelId });
   const readOnly = isReadOnly(ctx);
   const [openId, setOpenId] = useAppletUiState<string | null>(ctx as never, `rp:taskMessageOpen:${resourceId ?? ""}`, null);
-  const [writing, setWriting] = useState(false);
+  const [newMessage, setNewMessage] = useState(false);
+  /** The message that is sent on to somebody else. */
+  const [forwarded, setForwarded] = useState<Forwarded | null>(null);
+  const writing = newMessage || forwarded !== null;
+  const setWriting = useCallback((on: boolean) => { setNewMessage(on); setForwarded(null); }, []);
   const asked = useRef(compose);
   useEffect(() => { if (compose !== asked.current) { asked.current = compose; setWriting(true); } }, [compose]);
   useEffect(() => {
@@ -125,7 +134,34 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
       },
     };
   }, [openId, setOpenId, mark, move, label, remove, copyMessages, confirm]);
+  const who = useWho();
+  const forward = useCallback((message: Message, title: string) => {
+    clearSelection();
+    setForwarded({ id: message.id, title, message, from: message.own ? "you" : who({ author: message.sender.name, actor: message.sender }) });
+  }, [clearSelection, who]);
+  const archiveOne = useCallback((thread: ThreadItem) => actions.move([thread], "archive"), [actions]);
+  const board = useMentionBoard();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const messageMenu = useCallback((thread: ThreadItem, message: Message, event: MouseEvent) => {
+    const at = event.currentTarget.getBoundingClientRect();
+    const title = thread.title ?? "Message";
+    const ticket = async () => {
+      const words = wordsOf(message).split("\n").map((line) => line.replace(/^[#>\-*\s|]+/, "").trim()).find(Boolean) ?? title;
+      const from = `<p><a href="${messageAddress(resourceId ?? "", message.id)}">From a message in “${escapeHtml(title)}”</a></p>`;
+      const text = message.format === "html" ? wordsOf(message).split("\n").filter(Boolean).map((line) => `<p>${escapeHtml(line)}</p>`).join("") : renderCommentMarkdown(message.body);
+      try {
+        const id = await ticketFrom(ctx, words.length > 120 ? `${words.slice(0, 119).trimEnd()}…` : words, text + from);
+        board?.openTicket(id);
+      } catch (cause) {
+        await confirm({ title: "Couldn't create the ticket", description: refusal(cause, "Try again."), confirmLabel: "OK", cancelLabel: "Close" });
+      }
+    };
+    setMenu({ x: at.left, y: at.bottom + 4, items: [
+      { label: "Create ticket", icon: SquarePlus, onAction: () => void ticket() },
+      { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyMessages([{ id: message.id, title }]) },
+      ...(isOwn(thread) ? [] : [{ label: "Mark as unread", icon: Mail, onAction: () => actions.mark([thread], false) }]),
+    ] });
+  }, [ctx, resourceId, board, confirm, copyMessages, actions]);
   const showMenu = (about: readonly ThreadItem[], event: MouseEvent, only?: "move") => {
     event.preventDefault();
     const all = menuItems(about, { actions, folders, labels, readOnly });
@@ -179,17 +215,17 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         </section>
       )}
       {writing ? (
-        <section className="comp-task-messages__reader" aria-label="New message">
+        <section key={forwarded?.id ?? "new"} className="comp-task-messages__reader" aria-label={forwarded ? "Forward message" : "New message"}>
           {narrow && <header className="comp-task-messages__toolbar" style={{ height: "var(--toolbar-height)" }}><Button variant="ghost" size="sm" className="comp-task-messages__back" onClick={() => setWriting(false)}><ArrowLeft aria-hidden />Messages</Button></header>}
           <div className="comp-task-messages__scroll">
             <div className="comp-task-messages__new">
-              <MessageComposer ctx={ctx} resourceId={resourceId} onSent={(threadId) => { setWriting(false); setOpenId(threadId); void threads.refresh(); }} onClose={narrow ? undefined : () => setWriting(false)} />
+              <MessageComposer ctx={ctx} resourceId={resourceId} forwarded={forwarded ?? undefined} onSent={(threadId) => { setWriting(false); setOpenId(threadId); void threads.refresh(); }} onClose={narrow ? undefined : () => setWriting(false)} />
             </div>
           </div>
         </section>
       ) : (!narrow || openId) && (
         <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={folders.find((folder) => folder.id === openItem?.place)?.name} readOnly={readOnly} hint={items.length > 0}
-          onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onBack={narrow ? () => setOpenId(null) : undefined} />
+          onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
       <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name) => {

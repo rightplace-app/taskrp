@@ -27,6 +27,9 @@ change to the board is refused with `messages_waiting`. Each time:
 3. Do the work.
 4. Answer in the same thread: `sendMessage {"replyTo": "<message id>", "body": "…"}`. No title.
 
+When several messages wait, answer each with its own `replyTo`. `"quote": true` shows over your answer which message it is about; it is shown anyway
+when somebody else wrote in between. "an answer to …" in a pickup says the same of a message to you.
+
 Do not send "understood" or "I am on it": the receipt says that. Answer when there is a result, a real obstacle, or a question.
 When a message needs no answer in words, react to it: `@rightplace/task.reactMessage {"id": "<message id>", "emoji": "👍"}`, or
 `"text"` instead of `"emoji"`: up to 256 characters, shown as a bubble with the text on hover. `"on": false` takes it back.
