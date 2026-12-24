@@ -2,12 +2,11 @@
 // Applet's own frame may open; it asks for its document once. A page in an opaque frame cannot learn
 // the height of another: the document says it, by the few lines of ours in it.
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { FRAME, isWebAddress, reportDocument, themeOf, themeVariables } from "./messageHtml";
+import { FRAME, isWebAddress, MOST_PX, reportDocument, themeOf, themeVariables } from "./messageHtml";
 
 const PREVIEW = "/_rp-html-preview.html";
-/** Until the document has said its height, and the most it is given: beyond, it scrolls in its frame. */
+/** Until the document has said its height. */
 const FIRST_PX = 120;
-const MOST_PX = 20_000;
 
 export interface MessageHtmlFrameProps {
   html: string;

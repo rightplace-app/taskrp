@@ -7,6 +7,8 @@
 
 /** Marks the messages between the page and the lines in the frame. */
 export const FRAME = "rp-task-message";
+/** The most height a message is given in the thread; beyond, it scrolls in its frame. */
+export const MOST_PX = 20_000;
 
 const ACTIVE = "script,noscript,base,meta,link,title,iframe,frame,frameset,object,embed,applet,template,portal,audio,video,source,track";
 /** Attributes that name an address, or a document of their own. */
@@ -119,6 +121,7 @@ function size(){
 var h=Math.ceil(document.documentElement.getBoundingClientRect().height);
 if(h===told||(h>told&&++times>60))return;
 told=h;page.postMessage({source:FRAME,type:"height",height:h},"*");
+document.documentElement.style.overflowY=h>${MOST_PX}?"auto":"hidden";
 }
 new ResizeObserver(size).observe(document.documentElement);
 document.addEventListener("click",open,true);
