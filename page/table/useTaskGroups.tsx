@@ -1,7 +1,7 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, Mail, MessageCircleQuestion, Play, Rows3, Send, SquarePen } from "lucide-react";
+import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, Mail, MessageCircleQuestion, Play, Rows3, Send, SquarePen } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { setAppletUiState, useAppletUiState, useSidebarHost, type SidebarHostMenuPresenter } from "@rightplace/applet-sdk/v2";
@@ -23,6 +23,7 @@ import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, decisionListKey, useDecisionCounts } from "../decisions/decisionsApi";
 import { INSIGHTS } from "../insights/insightsApi";
+import { FolderFilterModal } from "../messages/FolderFilterModal";
 import { FolderNameModal } from "../messages/FolderNameModal";
 import { deleteFolder, isFolder, isMessagesRow, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
 import type { GroupStore } from "./GroupStore";
@@ -190,11 +191,15 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const [composeMessage, setComposeMessage] = useState(0);
   /** The folder that is named: null none, `{}` a new one. */
   const [namedFolder, setNamedFolder] = useState<Partial<MessageFolder> | null>(null);
+  /** The folder whose filter is shown. */
+  const [filteredFolder, setFilteredFolder] = useState<MessageFolder | null>(null);
   const messageItems = useMemo<RailItem[]>(() => {
     const unread = (place: string) => mailbox.counts[place]?.unread ?? 0;
     const row = (place: string, label: string, Icon: RailItem["Icon"], count = 0): RailItem => ({ id: placeRow(place), label, count, noCount: count === 0, Icon, view: true, depth: 1 });
+    // With its rows closed it speaks for the folders too: a filter may have put there what nobody has seen.
+    const waiting = unread("inbox") + (messagesOpen ? 0 : unread("folders"));
     return [
-      { id: MESSAGES, label: "Messages", count: unread("inbox"), noCount: unread("inbox") === 0, waiting: true, Icon: Mail, view: true, toggle: messagesOpen ? "open" : "closed" },
+      { id: MESSAGES, label: "Messages", count: waiting, noCount: waiting === 0, waiting: true, Icon: Mail, view: true, toggle: messagesOpen ? "open" : "closed" },
       ...(messagesOpen ? [
         ...mailbox.folders.map((folder) => row(folder.id, folder.name, Folder, unread(folder.id))),
         { ...row("sent", "Sent", Send, mailbox.counts.sent?.waiting ?? 0), hint: "Not picked up yet" },
@@ -286,8 +291,9 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     }
     return [
       { label: groupStrings.rename, onAction: () => setNamedFolder(folder) },
+      { label: "Filter…", icon: ListFilter, onAction: () => setFilteredFolder(folder) },
       { label: "Delete folder", danger: true, onAction: async () => {
-        const ok = await confirm({ title: `Delete “${folder.name}”?`, description: "Its messages go back to the inbox.", confirmLabel: "Delete", cancelLabel: "Cancel", variant: "warning" });
+        const ok = await confirm({ title: `Delete “${folder.name}”?`, description: `${folder.filter ? "Its filter is deleted too. " : ""}Messages that are in no other folder go back to the inbox.`, confirmLabel: "Delete", cancelLabel: "Cancel", variant: "warning" });
         if (ok) await deleteFolder(ctx, folder.id).then(mailbox.reload, (error) => setGroupError(String(error)));
       } },
     ];
@@ -479,10 +485,11 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     </nav>
   );
 
-  const dialogs = (
+  const dialogs = <>
     <FolderNameModal open={namedFolder !== null} folder={namedFolder?.id ? namedFolder as MessageFolder : null} onClose={() => setNamedFolder(null)}
       onSave={async (name) => { await saveFolder(ctx, name, namedFolder?.id); mailbox.reload(); }} />
-  );
+    {filteredFolder && <FolderFilterModal key={filteredFolder.id} ctx={ctx} resourceId={ctx.resourceId} folder={filteredFolder} onSaved={mailbox.reload} onClose={() => setFilteredFolder(null)} />}
+  </>;
 
   return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, messages: isMessagesRow(group) ? placeOfRow(group) : null, composeMessage, account: mailbox.account, dialogs, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, placeNew, moveTask, setGroupError, rail, select: selectGroup };
 }

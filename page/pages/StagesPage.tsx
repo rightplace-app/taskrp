@@ -82,7 +82,7 @@ import { FeedView } from "../feed/FeedView";
 import { DecisionsView } from "../decisions/DecisionsView";
 import { InsightsView } from "../insights/InsightsView";
 import { MessagesView } from "../messages/MessagesView";
-import { MESSAGES } from "../messages/messagesApi";
+import { placeOfMessage, placeRow } from "../messages/messagesApi";
 import { PeopleProvider } from "../lib/people";
 import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
 import { markMentionsRead } from "../messages/messagesApi";
@@ -2238,10 +2238,15 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // A notification's link: the page opens on that decision.
   useLinkedItem(ctx, "decision", ctx.resourceId, !!stage && pipelines.loaded, openDecision);
   const [messageFocus, setMessageFocus] = useState<{ id: string } | null>(null);
-  const openMessage = useCallback((id: string) => {
-    taskGroups.select(MESSAGES);
+  const messageAsked = useRef(0);
+  const openMessage = useCallback(async (id: string) => {
+    const mine = ++messageAsked.current;
+    // Where it is listed: a filter may have put it into a folder.
+    const place = await placeOfMessage(ctx, id);
+    if (mine !== messageAsked.current) return;
+    taskGroups.select(placeRow(place));
     setMessageFocus({ id });
-  }, [taskGroups]);
+  }, [ctx, taskGroups]);
   useLinkedItem(ctx, "message", ctx.resourceId, !!stage && pipelines.loaded, openMessage);
   useAnswerRelay(ctx, ctx.resourceId);
   const [inspectRef, setInspectRef] = useState<TaskResourceRef | null>(null);

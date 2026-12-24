@@ -41,7 +41,7 @@ const item = (t: Thread, sent = false) => {
   const last = (!sent && theirs) || mine || newest;
   const waits = sent || newest.own ? mine : undefined;
   return {
-    id: t.id, title: t.title, count: t.messages.length, others: t.messages.filter((m) => !m.own).length, unread: unreadOf(t), place: t.place, labels: t.labels,
+    id: t.id, title: t.title, count: t.messages.length, others: t.messages.filter((m) => !m.own).length, unread: unreadOf(t), place: t.place, folders: folders.some((f) => f.id === t.place) ? [t.place] : [], labels: t.labels,
     delivery: waits && waits.deliveries.length > 0 ? (waits.deliveries.every((d) => d.pickedUpAt) ? "picked-up" : "waiting") : null,
     deliverySince: waits?.sentAt ?? null,
     last: { id: last.id, preview: `First line of ${last.id}`, format: last.format, sender: last.sender, writer: last.writer, to: last.to, sentAt: last.sentAt },
@@ -654,7 +654,7 @@ it("a new message goes to who is chosen, the ones that can be reached first", as
   await render({ place: "sent" });
   expect([shown(), rows()[0].querySelector(".comp-task-messages__from")!.textContent]).toEqual([["S1"], "To Release work"]);
   await mouse(rows()[0], "contextmenu");
-  expect(menu().map((b) => b.textContent)).toEqual(["Archive", "Move to", "Labels", "Copy context", "Delete"]);
+  expect(menu().map((b) => b.textContent)).toEqual(["Archive", "Move to", "Folders", "Labels", "Copy context", "Delete"]);
   await mouse(menu().find((b) => b.textContent === "Move to")!, "mouseover");
   expect([...document.querySelectorAll("button")].filter((b) => !host.contains(b)).map((b) => b.textContent)).not.toContain("Inbox");
   await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
@@ -773,7 +773,7 @@ it("a link opens its thread", async () => {
 it("a row's menu marks, files, labels, copies and deletes the thread", async () => {
   await click(rows()[2]);
   await mouse(rows()[0], "contextmenu");
-  expect(menu().map((b) => b.textContent)).toEqual(["Mark as read", "Archive", "Move to", "Labels", "Copy context", "Delete"]);
+  expect(menu().map((b) => b.textContent)).toEqual(["Mark as read", "Archive", "Move to", "Folders", "Labels", "Copy context", "Delete"]);
   await pick("Mark as read");
   expect([markMessages.mock.lastCall, unread(), opened()]).toEqual([[{ threadIds: ["C"], read: true }], 1, "Thread A"]);
 

@@ -2,7 +2,7 @@
 // this page), the opened thread on the right; a narrow pane shows one of them. Folders, Sent and Archive are rows of the
 // board's sidebar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { Archive, ArrowLeft, Check, FolderInput, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, Check, FolderInput, Folders, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
 import { Button, ContextMenu, ResizeHandle, SearchInput, useConfirm, useResize, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import type { Label } from "../compat/stageAtoms";
@@ -123,7 +123,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     const close = (some: readonly ThreadItem[]) => { if (openId && ids(some).includes(openId)) setOpenId(null); };
     return {
       mark: (some, read) => { if (!read) close(some); mark(ids(some), read); },
-      move: (some, to) => { if (to === "archive") close(some); move(ids(some), to); },
+      move: (some, filing) => { if ("to" in filing && filing.to === "archive") close(some); move(ids(some), filing); },
       label: (some, id, on) => label(ids(some), id, on),
       newFolder: (some) => setFolderFor(ids(some)),
       copy: (some) => void copyMessages(some.map(({ id, title }) => ({ id, title: title ?? "Message" }))),
@@ -139,7 +139,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     clearSelection();
     setForwarded({ id: message.id, title, message, from: message.own ? "you" : who({ author: message.sender.name, actor: message.sender }) });
   }, [clearSelection, who]);
-  const archiveOne = useCallback((thread: ThreadItem) => actions.move([thread], "archive"), [actions]);
+  const archiveOne = useCallback((thread: ThreadItem) => actions.move([thread], { to: "archive" }), [actions]);
   const board = useMentionBoard();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const messageMenu = useCallback((thread: ThreadItem, message: Message, event: MouseEvent) => {
@@ -224,13 +224,13 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
           </div>
         </section>
       ) : (!narrow || openId) && (
-        <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={folders.find((folder) => folder.id === openItem?.place)?.name} readOnly={readOnly} hint={items.length > 0}
+        <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={openItem && openItem.place !== "archive" ? folders.filter((folder) => openItem.folders.includes(folder.id)).map((folder) => folder.name).join(", ") || undefined : undefined} readOnly={readOnly} hint={items.length > 0}
           onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
       <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name) => {
         const { id } = await saveFolder(ctx, name);
-        if (folderFor && folderFor.length > 0) move(folderFor, id);
+        if (folderFor && folderFor.length > 0) move(folderFor, { to: id });
       }} />
     </div>
   );
@@ -248,18 +248,24 @@ interface MenuContext {
 function menuItems(threads: readonly ThreadItem[], { actions, folders, labels, readOnly }: MenuContext): ContextMenuItem[] {
   const item = (text: string, icon: ContextMenuItem["icon"], onAction: () => void, more?: Partial<ContextMenuItem>): ContextMenuItem => ({ label: text, icon, onAction, ...more });
   const allIn = (place: string) => threads.every((thread) => thread.place === place);
+  const allOnlyIn = (folder: string) => threads.every((thread) => thread.place === folder && thread.folders.length === 1);
   // What others wrote can be unread, and be in the inbox; a thread with only one's own messages cannot.
   const others = threads.filter((thread) => !isOwn(thread));
   return [
     ...(threads.some((thread) => thread.unread > 0) ? [item("Mark as read", MailOpen, () => actions.mark(threads, true))] : []),
     ...(others.some((thread) => thread.unread === 0) ? [item("Mark as unread", Mail, () => actions.mark(threads, false))] : []),
     ...(readOnly ? [] : [
-      ...(allIn("archive") ? [item("Unarchive", InboxIcon, () => actions.move(threads, "inbox"))] : [item("Archive", Archive, () => actions.move(threads, "archive"))]),
+      ...(allIn("archive") ? [item("Unarchive", InboxIcon, () => actions.move(threads, { to: "inbox" }))] : [item("Archive", Archive, () => actions.move(threads, { to: "archive" }))]),
       item("Move to", FolderInput, () => {}, { children: [
-        ...(allIn("inbox") || others.length === 0 ? [] : [item("Inbox", undefined, () => actions.move(threads, "inbox"))]),
-        ...folders.filter((folder) => !allIn(folder.id)).map((folder) => item(folder.name, undefined, () => actions.move(threads, folder.id))),
+        ...(allIn("inbox") || others.length === 0 ? [] : [item("Inbox", undefined, () => actions.move(threads, { to: "inbox" }))]),
+        ...folders.filter((folder) => !allOnlyIn(folder.id)).map((folder) => item(folder.name, undefined, () => actions.move(threads, { to: folder.id }))),
         item("New folder…", undefined, () => actions.newFolder(threads)),
       ] }),
+      // As labels: a thread can be in several.
+      ...(folders.length > 0 ? [item("Folders", Folders, () => {}, { children: folders.map((folder) => {
+        const on = threads.every((thread) => thread.folders.includes(folder.id));
+        return item(folder.name, undefined, () => actions.move(threads, on ? { remove: [folder.id] } : { add: [folder.id] }), { checked: on });
+      }) })] : []),
       ...(labels.length > 0 ? [item("Labels", Tag, () => {}, { children: labels.map((label) => {
         const on = threads.every((thread) => thread.labels.includes(label.id));
         return item(label.name, undefined, () => actions.label(threads, label.id, !on), { checked: on, color: label.color });
@@ -294,8 +300,8 @@ interface InboxProps extends RowActions {
 function emptyText(place: string, narrowed: boolean): [string, string?] {
   if (narrowed) return ["Nothing found"];
   if (place === "sent") return ["Nothing sent yet"];
-  if (place === "archive") return ["Nothing in the archive", "An archived message comes back when it is answered."];
-  if (isFolder(place)) return ["This folder is empty", "Move a message here with a right click on it."];
+  if (place === "archive") return ["Nothing in the archive", "An archived message leaves the inbox and comes back when it is answered."];
+  if (isFolder(place)) return ["This folder is empty", "Move a message here with a right click on it, or give the folder a filter: right-click it in the sidebar."];
   return ["No messages", "What your agents send you shows here. Answer it, and they go on."];
 }
 

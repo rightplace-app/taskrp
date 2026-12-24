@@ -36,8 +36,11 @@ export interface ThreadItem {
   /** How many of them somebody else wrote. */
   others: number;
   unread: number;
-  /** "inbox", "archive", a folder's id, or "sent" while nobody else has written in it; null for a thread of others. */
+  /** "inbox", "archive", the id of a folder that takes it out of the inbox, or "sent" while nobody else has written in it; null for a
+   *  thread of others. */
   place: string | null;
+  /** All the person's folders it is in. */
+  folders: string[];
   labels: string[];
   /** When a message in it was changed last. */
   edited?: number | null;
@@ -101,8 +104,12 @@ export function reacted(reactions: readonly Reaction[], given: Given, on: boolea
 /** The person's own message that no agent has picked up: it can still be changed. */
 export const isOpen = (message: Message) => message.own && !message.sending && message.deliveries.length > 0 && message.deliveries.every((d) => d.pickedUpAt === null);
 
-export interface Folder { id: string; name: string }
-/** `waiting` (Sent): the person's messages that no agent has picked up yet. */
+/** Whom a filter means: one party, or everybody whose name has the text. An agent is one conversation. */
+export type PartyMatch = { text: string } | { party: Party };
+/** What goes into a folder by itself: every filled field fits, of one field any value. */
+export interface FolderFilter { from?: PartyMatch[]; to?: PartyMatch[]; /** Ids. */ labels?: string[]; subject?: string[]; body?: string[]; skipInbox?: boolean }
+export interface Folder { id: string; name: string; filter?: FolderFilter }
+/** `waiting` (Sent): the person's messages that no agent has picked up yet. `folders`: threads that are in folders only, each once. */
 export type Counts = Record<string, { threads?: number; unread?: number; waiting?: number } | undefined>;
 interface Cursor { at: number; id: string }
 interface Page { items: ThreadItem[]; next: Cursor | null; folders: Folder[]; counts: Counts; account?: string }
@@ -141,6 +148,28 @@ const params = ({ place, query, unread, label }: ThreadFilter) => ({
 /** Nobody else has written in it. */
 export const isOwn = (thread: Pick<ThreadItem, "others">) => thread.others === 0;
 
+/** Threads into a place, or into and out of single folders. */
+export type Filing = { to: string } | { add?: string[]; remove?: string[] };
+
+/** `thread` once it is filed, as the backend does it. */
+export function filed(thread: ThreadItem, filing: Filing): ThreadItem {
+  const inbox = isOwn(thread) ? "sent" : "inbox";
+  if ("to" in filing) {
+    const { to } = filing;
+    if (to === "archive") return { ...thread, place: to };
+    // Back from the archive it is in its folders again; from there "inbox" means out of them.
+    if (to === "inbox") return thread.place === "archive" ? { ...thread, place: thread.folders[0] ?? inbox } : { ...thread, place: inbox, folders: [] };
+    return { ...thread, place: to, folders: [to] };
+  }
+  const { add = [], remove = [] } = filing;
+  const folders = [...thread.folders.filter((id) => !remove.includes(id) && !add.includes(id)), ...add];
+  const stays = thread.place !== null && (isFolder(thread.place) ? folders.includes(thread.place) : add.length === 0);
+  return { ...thread, folders, place: stays ? thread.place : add[0] ?? folders[0] ?? inbox };
+}
+
+/** Whether the list of `place` has the thread. */
+export const isIn = (thread: ThreadItem, place: string) => (place === "sent" ? true : isFolder(place) ? thread.folders.includes(place) : thread.place === place);
+
 const EMPTY: Page = { items: [], next: null, folders: [], counts: {} };
 
 /** `page` with `change` made to the threads `ids`; one it returns null for leaves the list. */
@@ -164,7 +193,7 @@ export interface ThreadsState extends Omit<Page, "next"> {
   loadMore(): void;
   /** Marks whole threads, or with `messageIds` just what was shown of one. */
   mark(ids: readonly string[], read: boolean, messageIds?: readonly string[]): void;
-  move(ids: readonly string[], to: string): void;
+  move(ids: readonly string[], filing: Filing): void;
   label(ids: readonly string[], label: string, on: boolean): void;
   remove(ids: readonly string[]): void;
   refresh(): Promise<void>;
@@ -242,13 +271,13 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
     const set = new Set(ids);
     store("change", (state) => changed(state, set, (thread) => ({ ...thread, unread: read ? 0 : Math.max(1, thread.unread) })), "markMessages", { ...(messageIds ? { messageIds } : { threadIds: ids }), read });
   }, [store]);
-  const move = useCallback((ids: readonly string[], to: string) => {
+  const move = useCallback((ids: readonly string[], filing: Filing) => {
     const set = new Set(ids);
-    // Sent and a search show threads of every place.
-    const leaves = !query && place !== "sent" && place !== to;
-    // Out of every other place, one that nobody else wrote in is in Sent only.
-    const back = (thread: ThreadItem) => (to === "inbox" && isOwn(thread) ? "sent" : to);
-    store("change", (state) => changed(state, set, (thread) => (leaves ? null : { ...thread, place: back(thread) })), "moveMessages", { threadIds: ids, to });
+    store("change", (state) => changed(state, set, (thread) => {
+      const now = filed(thread, filing);
+      // A search shows threads of every place.
+      return query || isIn(now, place) ? now : null;
+    }), "moveMessages", { threadIds: ids, ...filing });
   }, [store, query, place]);
   const label = useCallback((ids: readonly string[], id: string, on: boolean) => {
     const set = new Set(ids);
@@ -400,6 +429,25 @@ export function sendMessage(ctx: unknown, { to, attachments, ...message }: NewMe
 
 export const saveFolder = (ctx: unknown, name: string, id?: string) => call<Folder>(ctx, "saveMessageFolder", { name, ...(id ? { id } : {}) });
 export const deleteFolder = (ctx: unknown, id: string) => call<null>(ctx, "deleteMessageFolder", { id });
+
+/** `null`, or a filter without a value, takes the folder's filter away. */
+export const saveFilter = (ctx: unknown, folderId: string, filter: FolderFilter | null) => call<Folder>(ctx, "saveMessageFilter", { folderId, filter });
+
+/** The folder's filter on what is there already; `count` only counts, for a filter that is not saved. How many threads it fits. */
+export async function applyFilter(ctx: unknown, folderId: string, { isLive = () => true, ...asked }: { filter?: FolderFilter; count?: boolean; isLive?(): boolean }): Promise<number> {
+  let all = 0;
+  for (let before: string | null = null; isLive();) {
+    const { matched, next }: { matched: number; next: string | null } = await call(ctx, "applyMessageFilter", { folderId, ...asked, ...(before ? { before } : {}) });
+    all += matched;
+    if (!next) break;
+    before = next;
+  }
+  return all;
+}
+
+/** Where the thread of a message is, for a link that opens it. */
+export const placeOfMessage = (ctx: unknown, id: string): Promise<string> =>
+  call<{ thread: ThreadItem | null }>(ctx, "getMessageThread", { id, limit: 1 }).then(({ thread }) => thread?.place ?? "inbox", () => "inbox");
 
 /** A refusal of the backend in words a person reads; else what is given. */
 export function refusal(error: unknown, otherwise: string): string {

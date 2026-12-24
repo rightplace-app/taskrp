@@ -1540,6 +1540,25 @@ fn a_filter_can_be_tried_and_used_on_what_is_there() {
 }
 
 #[test]
+fn a_person_has_so_many_filters_and_no_more() {
+    board();
+    for n in 0..50 {
+        folder(&format!("F{n:02}"), json!({"subject": ["thread"]}));
+    }
+    folder("G", Value::Null);
+    let more = || call("saveMessageFilter", json!({"folderId": "G", "filter": {"subject": ["thread"]}}));
+    assert!(code(more()).contains("message_filters_too_many"));
+    call("saveMessageFilter", json!({"folderId": "F00", "filter": {"subject": ["Thread"]}})).unwrap();
+    // One that came from another computer all the same does not run.
+    Connection::open(FILE.with(|f| f.borrow().clone())).unwrap().execute_batch("INSERT INTO message_mine SELECT account,kind,'G',record FROM message_mine WHERE kind='filter' AND id='F01'").unwrap();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    assert_eq!((within("F49").len(), within("G").len()), (1, 0));
+    call("saveMessageFilter", json!({"folderId": "F00", "filter": null})).unwrap();
+}
+
+#[test]
 fn a_large_mailbox_is_filtered_a_piece_at_a_time() {
     board();
     folder("F1", json!({"subject": ["bulk"]}));
