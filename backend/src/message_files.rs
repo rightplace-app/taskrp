@@ -1,8 +1,8 @@
 //! Files with a message (docs/messages-design.md section 12), the way the Chat Applet does it (owner, 2026-12-23). The original
 //! stays in the board's folder on the computer it was added on (`files/messages/`). The board holds what every computer shows:
-//! name, type, size and a small picture of an image. Another computer asks for the original when somebody there wants it: the
-//! first one puts it on the board in pieces, the other saves it, and the pieces go again. So nothing large is kept on the board,
-//! and the original comes only while RightPlace runs on the computer that has it.
+//! name, type, size and a small picture of an image. Another computer gets the original when somebody there wants it, from the
+//! copy the first one stored (`stored`). With a Task of before 0.58 there is none: the first computer then puts the original on
+//! the board in pieces, the other saves it, and the pieces go again, which works only while RightPlace runs on the first.
 use super::*;
 use bound::Bound;
 use messages::{parsed, refuse};
@@ -352,6 +352,19 @@ pub fn get_message_file(ctx: &Ctx, params: Value) -> R {
             file["inside"] = json!(project_folder(entry));
             return Ok(file);
         }
+        if let Some(found) = stored::get(ctx, entry, file["file"].as_str().unwrap_or_default())? {
+            for key in ["bytesDone", "bytesTotal", "reason"] {
+                if !found[key].is_null() {
+                    file[key] = found[key].clone();
+                }
+            }
+            let coming = found["state"] == "coming";
+            file["state"] = json!(if found["state"] == "failed" { "failed" } else { "asked" });
+            if file["state"] == "asked" {
+                file["next"] = json!(if coming { "It is being downloaded. Call this again in a few seconds, until path is there." } else { "The computer that has it is still storing it. It comes by itself; call this again later, until path is there." });
+            }
+            return Ok(file);
+        }
         let on = device_of(&file);
         let failed = |file: &mut Value, reason: String| {
             file["state"] = json!("failed");
@@ -362,7 +375,7 @@ pub fn get_message_file(ctx: &Ctx, params: Value) -> R {
             return Ok(file);
         }
         if file["size"].as_i64().unwrap_or(0) > SEND_MAX {
-            failed(&mut file, format!("Larger than 9 MB, so it is only on {on}."));
+            failed(&mut file, format!("It is still only on {on}. It can be fetched once RightPlace has run there."));
             return Ok(file);
         }
         if mine && row.asked["failed"].is_string() {

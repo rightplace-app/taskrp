@@ -42,6 +42,8 @@ fn board() {
         }
         match op {
         _ if op.starts_with("project.") => disk(op, &p),
+        // Files here go the way of before `stored`.
+        _ if op.starts_with("attachments.") => Err(("attachments_not_synced".into(), "attachments_not_synced".into())),
         "projects.list" => Ok(json!([])),
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
@@ -1290,7 +1292,7 @@ fn an_original_that_cannot_come_says_why() {
     let file = ask();
     assert!(file["state"] == "failed" && file["reason"].as_str().unwrap().contains("no longer on \"Studio Mac\""), "{file}");
     db.execute("UPDATE message_attachments SET record=json_set(record,'$.size',20000000)", []).unwrap();
-    assert!(ask()["reason"].as_str().unwrap().contains("Larger than 9 MB"));
+    assert!(ask()["reason"].as_str().unwrap().contains("still only on"));
     let _ = &mut db;
 }
 

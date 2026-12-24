@@ -74,7 +74,9 @@
     "clipboard:write",
     "media:read",
     "agent_connections:post",
-    "cron:register"
+    "cron:register",
+    "attachments:read",
+    "attachments:write"
   ],
   "nativeCapabilities": {
     "isolatedMethods": [
@@ -140,6 +142,7 @@
       "@rightplace/task.markRead",
       "@rightplace/task.commentSummaries",
       "@rightplace/task.listAttachments",
+      "@rightplace/task.getAttachmentFile",
       "@rightplace/task.addAttachment",
       "@rightplace/task.removeAttachment",
       "@rightplace/task.attachmentCounts",
@@ -2625,6 +2628,19 @@
             },
             "addedAt": {
               "type": "number"
+            },
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "here",
+                "remote",
+                "waiting",
+                null
+              ],
+              "description": "here: on this computer. remote: stored, getAttachmentFile fetches it. waiting: only on the computer it was added on, which stores it as soon as RightPlace runs there."
             }
           },
           "required": [
@@ -2641,6 +2657,76 @@
       },
       "tags": [
         "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.getAttachmentFile",
+      "category": "attachments",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "A file of a ticket (hash from listAttachments) with its path on this computer, inside the project folder (folderPath of `rprp project get <projectId>`). One that was added on another computer is downloaded: state coming, path null; call it again after a few seconds until path is there. state waiting: the other computer has not stored it yet, it comes by itself. state failed says why.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "hash"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "here",
+              "coming",
+              "waiting",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "bytesDone": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "bytesTotal": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "path"
+        ]
+      },
+      "tags": [
+        "kind:action",
         "safety:read-only"
       ]
     },
@@ -4544,7 +4630,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "The file of a message (id from attachments in pickUpMessages or getMessageThread) with its path on this computer, inside the project folder (folderPath of `rprp project get <projectId>`). When only another computer has the original, that one is asked for it: state asked, path null, small = a small picture you can open now. Call it again after about 30 seconds until path is there. state failed says why it cannot come.",
+      "description": "The file of a message (id from attachments in pickUpMessages or getMessageThread) with its path on this computer, inside the project folder (folderPath of `rprp project get <projectId>`). An original that was added on another computer is fetched: state asked, path null, small = a small picture you can open now, next = when to call again. Call it until path is there. state failed says why it cannot come.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4594,6 +4680,18 @@
             "type": "string"
           },
           "size": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "bytesDone": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "bytesTotal": {
             "type": [
               "integer",
               "null"
@@ -6432,6 +6530,7 @@
     "@rightplace/task.reactComment",
     "@rightplace/task.commentSummaries",
     "@rightplace/task.listAttachments",
+    "@rightplace/task.getAttachmentFile",
     "@rightplace/task.addAttachment",
     "@rightplace/task.exportGraph",
     "@rightplace/task.extractKnowledge",
@@ -6847,7 +6946,8 @@
             "message_links",
             "message_mine",
             "message_attachments",
-            "message_reactions"
+            "message_reactions",
+            "stored_files"
           ],
           "exclude": [
             "read_marks"
@@ -6902,6 +7002,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "message_reactions": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "stored_files": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

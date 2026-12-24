@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ExternalLink, File, FileText, Film, Image as ImageIcon, Loader2, X } from "lucide-react";
 import { Button, Modal } from "@rightplace/ui";
 import type { Attachment } from "./messagesApi";
-import { isImage, openFile, sizeLabel, urlOf, useOriginal } from "./messageFiles";
+import { isImage, openFile, sizeLabel, urlOf, useOriginal, type Original } from "./messageFiles";
 
 export function FileIcon({ mime, size = 16 }: { mime: string; size?: number }) {
   const Icon = isImage(mime) ? ImageIcon : mime.startsWith("video/") ? Film : mime.startsWith("text/") || mime === "application/pdf" ? FileText : File;
@@ -34,7 +34,10 @@ function Picture({ ctx, file, className, onShown }: { ctx: unknown; file: Attach
   return file.picture ? <img className={className} src={file.picture} alt={file.name} /> : <ImageIcon size={24} aria-hidden />;
 }
 
-const waitText = (file: Attachment) => `Getting the original from ${file.deviceName || "the other computer"}. It comes while RightPlace runs there.`;
+function waitText(file: Attachment, original: Original): string {
+  if (original.bytesTotal) return `Downloading ${Math.floor(((original.bytesDone ?? 0) / original.bytesTotal) * 100)}%`;
+  return original.reason ?? `Getting the original from ${file.deviceName || "the other computer"}. It comes while RightPlace runs there.`;
+}
 
 export function Attachments({ ctx, files }: { ctx: unknown; files: readonly Attachment[] }) {
   const [open, setOpen] = useState<Attachment | null>(null);
@@ -85,7 +88,7 @@ function PictureView({ ctx, file, onClose }: { ctx: unknown; file: Attachment; o
         <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button>
       </header>
       {here === false && !came && original && (
-        <div className="comp-task-messages-picture__note" role="status">{original.state === "asked" ? <><Loader2 size={14} className="animate-spin" aria-hidden />{waitText(file)}</> : original.reason}</div>
+        <div className="comp-task-messages-picture__note" role="status">{original.state === "asked" ? <><Loader2 size={14} className="animate-spin" aria-hidden />{waitText(file, original)}</> : original.reason}</div>
       )}
       <div className="comp-task-messages-picture__body"><Picture key={String(came)} ctx={ctx} file={file} className="comp-task-messages-picture__img" onShown={setShown} /></div>
     </>
@@ -98,7 +101,7 @@ function FileButton({ ctx, file }: { ctx: unknown; file: Attachment }) {
   const open = async () => {
     if ((await get())?.state === "here") await openFile(ctx, file.file);
   };
-  const said = waiting ? waitText(file) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
+  const said = waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
   return (
     <button type="button" className="comp-task-messages__file" aria-label={`Open ${file.name}`} onClick={() => void open()}>
       {waiting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <FileIcon mime={file.mime} />}

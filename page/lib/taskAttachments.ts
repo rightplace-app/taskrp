@@ -12,7 +12,11 @@ export interface TaskAttachment {
   size: number;
   relPath: string;
   addedAt: number;
+  /** On this computer, stored and fetched on request, or only on the computer it was added on. Not said by an answer of adding. */
+  state?: "here" | "remote" | "waiting" | null;
 }
+
+export interface FetchedFile { state: "here" | "coming" | "waiting" | "failed"; path: string | null; reason?: string; bytesDone?: number | null; bytesTotal?: number | null }
 
 type MethodCtx = { methods: Record<string, (p: unknown) => Promise<unknown>> };
 const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> =>
@@ -20,6 +24,11 @@ const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> =>
 
 export function listAttachments(ctx: unknown, taskId: string): Promise<TaskAttachment[]> {
   return call<TaskAttachment[]>(ctx, "listAttachments", { taskId });
+}
+
+/** Fetches a file another computer added; asked again until it is here. */
+export function getAttachmentFile(ctx: unknown, taskId: string, hash: string): Promise<FetchedFile> {
+  return call<FetchedFile>(ctx, "getAttachmentFile", { taskId, hash });
 }
 
 export function removeAttachment(ctx: unknown, taskId: string, hash: string): Promise<{ ok: boolean }> {

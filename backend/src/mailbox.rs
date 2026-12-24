@@ -36,10 +36,12 @@ pub fn read_here(ctx: &Ctx) -> Res<Value> {
     Ok(db::query_in(ctx, db::DEVICE_DB, "SELECT json_group_array(id) AS ids FROM report_reads", json!([]))?.first().map_or(json!("[]"), |r| r["ids"].clone()))
 }
 
-/// The same, and what this device's relay has shown to the person's filters (`filters::LATE_MARKS`), in one read.
-pub fn read_here_and_late(ctx: &Ctx) -> Res<(Value, Value)> {
-    let rows = db::query_in(ctx, db::DEVICE_DB, &format!("SELECT (SELECT json_group_array(id) FROM report_reads) AS ids, ({}) AS late", filters::LATE_MARKS), json!([]))?;
-    Ok(rows.first().map_or((json!("[]"), json!("{}")), |r| (r["ids"].clone(), r["late"].clone())))
+/// The same, what this device's relay has shown to the person's filters (`filters::LATE_MARKS`), and what it knows of the
+/// board's files (`stored::looks_in`), in one read.
+pub fn read_here_and_late(ctx: &Ctx) -> Res<(Value, Value, Vec<Value>)> {
+    let rows = db::query_in(ctx, db::DEVICE_DB, &format!("SELECT (SELECT json_group_array(id) FROM report_reads) AS ids, ({}) AS late, ({}) AS looks", filters::LATE_MARKS, stored::LOOKS), json!([]))?;
+    let looks = |r: &Value| r["looks"].as_str().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+    Ok(rows.first().map_or((json!("[]"), json!("{}"), Vec::new()), |r| (r["ids"].clone(), r["late"].clone(), looks(r))))
 }
 
 /// When each of `ids` was read, by id.

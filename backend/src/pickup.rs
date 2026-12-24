@@ -426,7 +426,8 @@ fn has_table(ctx: &Ctx, database: &str, name: &str) -> Res<bool> {
 
 /// `relayToAgents {}` → `{sent, announced}`: tells the agents of this device what they were not told yet: an answer or a
 /// message written on another device, whose Core does not know the agent's connection, and one written here that Core did
-/// not take then. It also hands files of messages over between computers (`message_files::hand_over`). The notification list
+/// not take then. It also stores the board's files for other computers and gets the ones asked for (`stored`), and hands files
+/// of messages over to computers with a Task of before that (`message_files::hand_over`). The notification list
 /// follows what synced in (`notices`).
 ///
 /// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So a run with nothing to do
@@ -440,29 +441,29 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     let account = mailbox::Mailbox::of(&decisions::core_caller().unwrap_or_default()).account;
     let both = |ctx: &Ctx| match mailbox::read_here_and_late(ctx) {
-        Ok((read_here, late)) => (Ok(read_here), late),
-        Err(error) => (Err(error), json!("{}")),
+        Ok((read_here, late, looks)) => (Ok(read_here), late, stored::looks_in(&looks)),
+        Err(error) => (Err(error), json!("{}"), stored::looks_in(&[])),
     };
-    let (mut read_here, mut looked_at) = both(ctx);
+    let (mut read_here, mut looked_at, mut looks) = both(ctx);
     if read_here.is_err() && !has_table(ctx, db::DEVICE_DB, "decision_notified")? {
         return Ok(nothing);
     }
-    let ask = |read_here: &Res<Value>, looked_at: &Value| {
+    let ask = |read_here: &Res<Value>, looked_at: &Value, looks: &stored::Looks| {
         let asked = db::Read { sql: "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1".into(), columns: &["id"], params: Vec::new() };
-        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at)];
+        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at), stored::work_read(&here, &looks.skip)];
         if let Ok(read_here) = read_here {
             reads.extend(notices::reads(read_here));
         }
         db::query_each(ctx, &reads).into_iter()
     };
-    let mut found = ask(&read_here, &looked_at);
+    let mut found = ask(&read_here, &looked_at, &looks);
     // Opened before, but not since Task was updated: the new tables are made now, or nothing could sync into them.
-    if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !has_table(ctx, db::BOARD_DB, "message_attachments")? {
+    if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !has_table(ctx, db::BOARD_DB, "stored_files")? {
         db::locked(ctx, &rid, |_| Ok(()))?;
-        (read_here, looked_at) = both(ctx);
-        found = ask(&read_here, &looked_at);
+        (read_here, looked_at, looks) = both(ctx);
+        found = ask(&read_here, &looked_at, &looks);
     }
-    let [answers, mail, asked, late] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
+    let [answers, mail, asked, late, files] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
     // Before anything is announced: a filter may take it out of the inbox. Neither fails the run: a Viewer cannot file, and the
     // next run makes the rest good.
     let filed = late.ok().filter(|late| !late.is_empty()).map_or(0, |late| filters::file_late(ctx, &rid, &late).unwrap_or(0));
@@ -473,6 +474,10 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     };
     if !asked?.is_empty() {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
+    }
+    // Never fails the run either. A lock of its own: what the server takes its time for holds up no edit of the board.
+    if let Some(files) = files.ok().filter(|files| !looks.resting && !(files.is_empty() && looks.wanted.is_empty())) {
+        let _ = bound::queued(ctx, &format!("task-files:{rid}"), || stored::carry(ctx, &resolve_bound_stage(ctx, &rid)?, &here, &files, &looks.wanted));
     }
     let mut waiting: Vec<String> = decisions::answers_in(&answers?).iter().map(|r| to_js_string(&r["id"])).collect();
     waiting.extend(mail_in(mail?).into_iter().map(|(id, _)| id));

@@ -1,14 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@rightplace/ui";
-import { Upload, File as FileIcon, Image as ImageIcon, Trash2, ExternalLink, Loader2 } from "lucide-react";
+import { Download, Upload, File as FileIcon, Image as ImageIcon, Trash2, ExternalLink, Loader2 } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { useBoardChanges } from "../../lib/boardChanges";
 import { useBoundStageApi } from "../../compat/useBoundStageApi";
 import { openStageFile, stageFileUrl } from "../../host.js";
 import {
+  getAttachmentFile,
   listAttachments,
   removeAttachment,
   uploadFileToTask,
+  type FetchedFile,
   type TaskAttachment,
 } from "../../lib/taskAttachments";
 import { useReadOnly } from "../../lib/readOnly";
@@ -19,6 +21,16 @@ function humanSize(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 const isImage = (mime: string) => mime.startsWith("image/");
+/** While a file comes, it is asked for this often. */
+const LOOK_MS = 2000;
+
+/** What a file that is not on this computer says in place of its size alone. */
+function stateText(file: TaskAttachment, got: FetchedFile | undefined): string | null {
+  if (got?.state === "coming") return got.bytesTotal ? `Downloading ${Math.floor(((got.bytesDone ?? 0) / got.bytesTotal) * 100)}%` : "Downloading";
+  if (got?.state === "failed") return got.reason ?? "The file could not be fetched.";
+  if (got?.state === "waiting" || file.state === "waiting") return "Waiting for a computer that has this file";
+  return null;
+}
 
 interface AttachmentPanelProps {
   taskId: string;
@@ -50,7 +62,7 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
       setItems(list);
       const next = new Map<string, string>();
       for (const a of list) {
-        if (!isImage(a.mime)) continue;
+        if (!isImage(a.mime) || (a.state && a.state !== "here")) continue;
         try {
           next.set(a.hash, await stageFileUrl(a.relPath));
         } catch { /* skip */ }
@@ -61,6 +73,20 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
 
   useEffect(() => { setLoading(true); void reload(); }, [reload]);
   useBoardChanges(ctx, () => void reload());
+
+  const [got, setGot] = useState<Record<string, FetchedFile>>({});
+  useEffect(() => setGot({}), [taskId]);
+  const fetchFile = useCallback(async (hash: string) => {
+    const now = await getAttachmentFile(ctx, taskId, hash).catch((): FetchedFile => ({ state: "failed", path: null }));
+    if (now.state === "here") await reload();
+    setGot((all) => ({ ...all, [hash]: now }));
+  }, [ctx, taskId, reload]);
+  const coming = Object.keys(got).filter((hash) => got[hash].state === "coming").join(" ");
+  useEffect(() => {
+    if (!coming) return;
+    const timer = setInterval(() => coming.split(" ").forEach((hash) => void fetchFile(hash)), LOOK_MS);
+    return () => clearInterval(timer);
+  }, [coming, fetchFile]);
 
   const onPick = useCallback(async (files: FileList | null) => {
     if (!files?.length) return;
@@ -103,7 +129,10 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
           <div className="comp-task-attachments__empty flex flex-col items-center justify-center gap-1.5 py-8 opacity-60">
             <FileIcon size={20} className="opacity-50" /><span>No attachments yet</span>
           </div>
-        ) : items.map((a) => (
+        ) : items.map((a) => {
+          const here = !a.state || a.state === "here";
+          const said = here ? null : stateText(a, got[a.hash]);
+          return (
           <div
             key={a.hash}
             className="comp-task-attachments__item group flex items-center gap-2.5 rounded border border-border/50 p-2"
@@ -119,23 +148,27 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
             </span>
             <div className="comp-task-attachments__meta flex-1 min-w-0">
               <div className="comp-task-attachments__name truncate">{a.name}</div>
-              <div className="comp-task-attachments__sub opacity-60 text-[11px]">{humanSize(a.size)}</div>
+              <div className="comp-task-attachments__sub opacity-70" role={said ? "status" : undefined}>{said ? `${humanSize(a.size)} · ${said}` : humanSize(a.size)}</div>
             </div>
+            {a.state === "remote" && got[a.hash]?.state !== "coming" && (
+              <Button size="sm" variant="outline" className="comp-task-attachments__download" onClick={() => void fetchFile(a.hash)}><Download size={12} aria-hidden /> Download</Button>
+            )}
             <span className="comp-task-attachments__actions flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
               {onInsert && (
                 <button type="button" title="Insert into body" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08]" onClick={() => onInsert(a)}>
                   <span className="text-[11px] font-semibold">+</span>
                 </button>
               )}
-              <button type="button" title="Open" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08]" onClick={() => void open(a)}>
+              {here && <button type="button" title="Open" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08]" onClick={() => void open(a)}>
                 <ExternalLink size={12} />
-              </button>
+              </button>}
               {!readOnly && <button type="button" title="Remove" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08] text-destructive" onClick={() => void remove(a)}>
                 <Trash2 size={12} />
               </button>}
             </span>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

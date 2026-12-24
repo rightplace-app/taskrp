@@ -13,8 +13,9 @@ const FOLDER = "files/messages";
 /** The small picture: its longest edge, and its size under the backend's 48 KB of base64. */
 const EDGE = 640;
 const PICTURE_CHARS = 46 * 1024;
-/** While another computer was asked for an original, it is looked for this often, beside the board's changes. */
+/** While an original is on its way, it is looked for this often, beside the board's changes; faster while it is being downloaded. */
 const LOOK_MS = 10_000;
+const LOOK_COMING_MS = 2_000;
 
 interface Sdk {
   fileUrls?: { base(): Promise<{ baseUrl: string; folder: string }> };
@@ -153,7 +154,7 @@ export function useStagedFiles(ctx: unknown, key: string) {
   return { files, set, add, remove, adding: adding > 0, problem };
 }
 
-export interface Original { state: "here" | "asked" | "failed"; reason?: string }
+export interface Original { state: "here" | "asked" | "failed"; reason?: string; bytesDone?: number | null; bytesTotal?: number | null }
 
 /** The original of a file on this computer. `get` asks for it; where another computer has it, it is looked for until it came. */
 export function useOriginal(ctx: unknown, id: string): { original: Original | null; get(): Promise<Original | null> } {
@@ -165,12 +166,12 @@ export function useOriginal(ctx: unknown, id: string): { original: Original | nu
     if (live.current) setOriginal(now);
     return now;
   }, [ctx, id]);
-  const waiting = original?.state === "asked";
+  const waiting = original?.state === "asked", coming = waiting && original?.bytesTotal != null;
   useBoardChanges(ctx, () => { if (waiting) void get(); });
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => void get(), LOOK_MS);
+    const timer = setInterval(() => void get(), coming ? LOOK_COMING_MS : LOOK_MS);
     return () => clearInterval(timer);
-  }, [waiting, get]);
+  }, [waiting, coming, get]);
   return { original, get };
 }

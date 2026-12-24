@@ -8,6 +8,7 @@ mod reactions;
 use reactions::react_comment;
 mod messages;
 mod message_files;
+mod stored;
 mod message_text;
 mod mentions;
 mod message_reactions;
@@ -204,6 +205,7 @@ rp_applet_guest::methods! {
     applyMessageFilter => checked_apply_message_filter,
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,
+    getAttachmentFile => get_attachment_file,
     addAttachment => checked_add_attachment,
     removeAttachment => checked_remove_attachment,
     attachmentCounts => attachment_counts,
@@ -1315,7 +1317,43 @@ fn list_attachments(ctx: &Ctx, params: Value) -> R {
     let task_id = req_str(&o, "taskId")?;
     let rid = bound_resource(ctx, &o)?;
     let task = read_task_aux(ctx, &rid, &task_id)?;
-    mapped(sorted_by(&task["attachments"], "addedAt"), shape_attach)
+    let entry = resolve_bound_stage(ctx, &rid)?;
+    let list = sorted_by(&task["attachments"], "addedAt");
+    let paths: Vec<&str> = list.iter().filter_map(|a| a["relPath"].as_str()).collect();
+    let states = stored::states(ctx, &entry, &paths)?;
+    let shown = list.iter().map(|a| {
+        let mut shown = shape_attach(a)?;
+        shown["state"] = json!(a["relPath"].as_str().and_then(|path| states.get(path)));
+        Ok(shown)
+    });
+    Ok(Value::Array(shown.collect::<Result<_, MethodError>>()?))
+}
+
+/// `getAttachmentFile {taskId, hash}`: a ticket's file with its `path` on this computer, inside the project folder. One that
+/// is only stored is fetched: `state` `coming`, call again. `waiting`: its computer has not stored it yet; it comes by itself.
+fn get_attachment_file(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let (task_id, hash) = (req_str(&o, "taskId")?, req_str(&o, "hash")?);
+    let rid = bound_resource(ctx, &o)?;
+    let task = read_task_aux(ctx, &rid, &task_id)?;
+    let list = task["attachments"].as_array().cloned().unwrap_or_default();
+    let Some(path) = list.iter().find(|a| a["hash"] == hash.as_str()).and_then(|a| a["relPath"].as_str()) else {
+        return Err(refuse_file(&hash));
+    };
+    let entry = resolve_bound_stage(ctx, &rid)?;
+    let mut found = stored::get(ctx, &entry, path)?.unwrap_or_else(|| json!({ "state": "waiting", "reason": "The computer that has this file has not stored it yet." }));
+    let here = found["state"] == "here";
+    found["path"] = if here { json!(resolve_path(ctx, &format!("{}/{path}", entry.folder()?))?) } else { Value::Null };
+    if let Some(answer) = found.as_object_mut() {
+        answer.retain(|key, value| key == "path" || !value.is_null());
+        answer.shift_remove("code");
+    }
+    Ok(found)
+}
+
+fn refuse_file(hash: &str) -> MethodError {
+    MethodError::coded("attachment_not_found", "The ticket has no such file.").with_details(json!({ "hash": hash }))
 }
 
 fn add_attachment(ctx: &Ctx, params: Value) -> R {
@@ -1487,5 +1525,7 @@ mod tests_feed;
 mod tests_insights;
 #[cfg(test)]
 mod tests_decisions;
+#[cfg(test)]
+mod tests_stored;
 #[cfg(test)]
 mod tests_messages;
