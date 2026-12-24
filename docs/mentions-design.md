@@ -1,0 +1,72 @@
+# Mentions: `@` people and agents, `/` tickets and Resources
+
+Status: design, 2026-12-24. Not built. The owner decides two questions on its ticket (whether to build it so, and what a mention of an
+agent in a ticket does).
+
+Asked for by the owner, 2026-12-24: "`@` mentions a person or an agent, `/` a ticket or a Resource, in messages, ticket details and
+comments, so that I press `/` in a message and work with a ticket."
+
+## 1. Typing one
+
+| | `/` | `@` |
+|---|---|---|
+| Lists | Tickets, then Resources of the project | Agents, then people of the board |
+| Found by | number (`/750`, `/TASK-750`), words of the title; a Resource by its name | words of the name |
+| Before anything is typed | tickets looked at last | the ones written to last |
+
+- It opens at the start of the text, after a space or a line break, and after an opening bracket. Never inside a word, an address or a
+  path (`and/or`, `https://`, `files/x`).
+- ↑ ↓ choose, Enter, Tab or a click puts it in. Esc closes the menu and leaves the character. A space right after `/` or `@` closes it.
+- While Hangul (or another input method) is being composed, Enter belongs to the input method (`isComposing`).
+- With nothing that fits, the menu closes; the text stays as typed.
+- `/` has no other meaning in Task's editors today, and must not get one (commands belong in a menu of their own).
+
+One component, `page/mentions/MentionMenu.tsx`, for all three places. What it lists: `boardSearch.searchBoard` for tickets, the list the
+ticket's Resource field already reads (`ctx.sdk.resources.list`), `useAddressees` for agents and people.
+
+## 2. How it is stored
+
+As an ordinary markdown link, so that it is readable everywhere and older versions show a link:
+
+| | Text |
+|---|---|
+| Ticket | `[TASK-750 Title](https://rightplace.app/open#/resource/<board>?item=task:<id>)` |
+| Resource | `[Name](https://rightplace.app/open#/resource/<id>)` |
+| Agent | `[@Name](mention:agent/<connectionId>)` |
+| Person | `[@Name](mention:user/<accountId>)` |
+
+- The first two are RightPlace's own links (`resourceLinkAddress`): the card on hover and the click come with them.
+- `mention:` is drawn by Task's markdown (`commentMarkdown.ts`) and is no address: it is never opened.
+- No new table and no new column. In the ticket's text it is an inline node of the TipTap editor that reads and writes the same link.
+- In the message box and in comments (plain text fields) the field shows `TASK-750 Title` or `@Name`, painted, and the link is put in
+  when it is sent, while that text still stands there (as Agent Chat does with a picked file). Deleting into it removes it as a whole.
+- An agent writes the same links by hand. An id that does not exist is shown as plain text.
+
+## 3. How it is shown
+
+A chip: the ticket's status mark, number and title; the Resource's icon and name; `@Name`. A ticket of this board shows its title and
+status of now, not of when it was written. One that was deleted keeps its text, without a link.
+
+## 4. What it does
+
+| | An agent | A person |
+|---|---|---|
+| In a message | joins the recipients, is told at once | joins the recipients |
+| In a ticket's text or a comment | is told at once like by a message, answers with a comment on that ticket (decision 2) | a notification that opens the ticket |
+
+- An edit tells only those who were not named before.
+- An agent that names an agent: the name is shown, nobody is told (agents do not write to agents).
+- Naming oneself tells nobody. "Everyone" cannot be named.
+- What the agent gets lists every ticket and Resource in the text with its id and the call that reads it, so it never asks "which ticket?".
+- To tell an agent from a ticket, the delivery of messages is used (`message_deliveries`, `pickUpMessages`): the message has a `source`
+  `{taskId, commentId?}` in its record and is not listed under Messages.
+
+## 5. Later, not now
+
+A new ticket from the `/` menu; "mentioned in" on the ticket; mentions in decisions.
+
+## 6. Checks
+
+`/` and `@` in each of the three places with the keyboard and the mouse, with Hangul; `/` in an address and in `and/or`; a message with
+a ticket picked up by an agent that then reads the ticket from what it got; a mention in a comment that wakes the agent; an edit that
+adds a second one; a renamed and a deleted ticket; a board without other people; read only.
