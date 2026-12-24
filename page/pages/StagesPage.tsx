@@ -71,6 +71,7 @@ import { ViewModeSwitcher, type ViewModeOption } from "../table/ViewModeSwitcher
 import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
 import { TaskGraphView } from "../graph/TaskGraphView";
 import { useBoardChanges } from "../lib/boardChanges";
+import { KeptViews } from "../lib/KeptViews";
 import { oneAtATime } from "../lib/pendingChanges";
 import { usePipelines } from "../pipelines/usePipelines";
 import { pipelineTasks } from "../pipelines/pipelineTasks";
@@ -3136,6 +3137,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
+                  <KeptViews shown={decisionsShown ? "decisions" : messagesShown ? "messages" : insightsShown ? "insights" : feedShown ? "feed" : `${stageViewMode}:${viewGroup}`}>
                   {decisionsShown ? (
                     <DecisionsView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} pipelineTitles={pipelineTitles} focusId={decisionFocus}
                       onOpenTicket={openTask} onOpenPipeline={(id) => pipelines.select(id)} />
@@ -3265,6 +3267,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onContextMenu={setTaskCtxMenu}
                     />
                   )}
+                  </KeptViews>
                   {viewScroll.scrolledDown && (
                     <Button variant="outline" size="icon-lg" className="stage-task-views__back-to-top" aria-label="Back to top" title="Back to top" onClick={viewScroll.backToTop}>
                       <ArrowUp />

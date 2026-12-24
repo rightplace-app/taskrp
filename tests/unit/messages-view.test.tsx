@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@rightplace/ui";
 import { AppletCtxProvider } from "../../page/compat/appletCtx";
+import { KeptViews } from "../../page/lib/KeptViews";
 import { ActorAvatar, PeopleProvider } from "../../page/lib/people";
 import { MessagesView } from "../../page/messages/MessagesView";
 import { folded } from "../../page/messages/ThreadView";
@@ -321,6 +322,39 @@ it("a picture shows from this computer; of one on another the small one shows, a
   expect(host.querySelector<HTMLElement>(".comp-task-messages__picture")!.style.width).toBe("420px");
   await broken(picture());
   expect([host.querySelector(".comp-task-messages__picture"), host.querySelector(".comp-task-messages__file-name")!.textContent]).toEqual([null, "g.png"]);
+});
+
+it("going to another view and back shows the messages as they were, without a placeholder", async () => {
+  await click(rows()[0]);
+  await type("Reply", "Half");
+  const both = (shown: string) => act(async () => { root.render(<ConfirmProvider><AppletCtxProvider value={ctx as never}><KeptViews shown={shown}>{shown === "messages" ? <MessagesView ctx={ctx} resourceId="r1" labels={LABELS} onFocused={() => {}} {...props} /> : <i>Feed</i>}</KeptViews></AppletCtxProvider></ConfirmProvider>); });
+  await both("messages");
+  await settle();
+  await click(rows()[0]);
+  const row = rows()[0], field_ = field("Reply");
+  await both("feed");
+  board = [make("NEW"), ...board];
+  // Nobody sees it, so nothing is read.
+  listMessageThreads.mockClear();
+  await again();
+  expect(listMessageThreads).not.toHaveBeenCalled();
+  await both("messages");
+  expect([rows().includes(row), field("Reply") === field_, field("Reply").value, host.querySelector(".comp-task-messages-skeleton, .comp-task-messages-skeleton__body")]).toEqual([true, true, "Half", null]);
+  await settle();
+  expect(shown()).toEqual(["NEW", "C", "B", "A"]);
+  await type("Reply", "");
+  await act(async () => { await new Promise((done) => setTimeout(done, 420)); });
+});
+
+it("a read or an answer that finds RightPlace too busy is tried again", async () => {
+  const busy = Object.assign(new Error("target not available: every runner is busy"), { code: "HANDLER_OFFLINE" });
+  await click(rows()[0]);
+  sendMessage.mockRejectedValueOnce(busy);
+  await type("Reply", "Go on");
+  await click(button("Send")!);
+  await act(async () => { await new Promise((done) => setTimeout(done, 340)); });
+  expect([sendMessage.mock.calls.length, new Set(sendMessage.mock.calls.map(([p]) => p.dedupeKey)).size, host.querySelector('.comp-task-messages__composer [role="alert"]')]).toEqual([2, 1, null]);
+  expect(host.querySelector('[data-message="S1"]')).not.toBeNull();
 });
 
 it("a draft stays with its thread", async () => {

@@ -1,8 +1,9 @@
 // Loads the Feed page by page and keeps it current: a change to the board (`lib/boardChanges`)
 // re-reads the first page and merges it by id; older pages already loaded stay.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useBoardChanges } from "../lib/boardChanges";
 import { oneAtATime } from "../lib/pendingChanges";
+import { useChangeEffect } from "../lib/useChangeEffect";
 import { listFeed, type FeedCursor, type FeedFilters, type FeedItem } from "./feedApi";
 
 /** Newest first, by `at` then `id` (the backend's order). */
@@ -94,13 +95,13 @@ export function useFeed(ctx: unknown, resourceId: string | null | undefined, fil
   }, [ctx]);
 
   // A new board or new filters start from the top.
-  useEffect(() => {
+  useChangeEffect(() => {
     if (!enabled) return;
     setLoading(true);
     setItems([]);
     setNext(null);
     void readHead(true);
-  }, [readHead, resourceId, filterKey, enabled]);
+  }, () => { if (enabled) void readHead(false); }, [readHead, resourceId, filterKey, enabled]);
 
   const changed = useMemo(() => oneAtATime(() => readHead(false)), [readHead]);
   useBoardChanges(ctx, changed);

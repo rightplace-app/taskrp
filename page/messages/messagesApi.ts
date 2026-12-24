@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoardChanges, useBoardValue } from "../lib/boardChanges";
 import { oneAtATime, PendingChanges } from "../lib/pendingChanges";
+import { useChangeEffect } from "../lib/useChangeEffect";
 import type { TaskActor } from "../lib/taskActivity";
 
 /** The sidebar's Messages row, directly under Feed: the inbox. */
@@ -79,9 +80,22 @@ export type Counts = Record<string, { threads?: number; unread?: number; waiting
 interface Cursor { at: number; id: string }
 interface Page { items: ThreadItem[]; next: Cursor | null; folders: Folder[]; counts: Counts; account?: string }
 
+/** Tried again after so long when RightPlace had no runner free. */
+const FREE_MS = [300, 1000, 2500];
+/** `run`, again when RightPlace was too busy to take it (many agents at once). Nothing was run then, so a write too. */
+async function whenFree<T>(run: () => Promise<T>): Promise<T> {
+  for (const wait of FREE_MS) {
+    try { return await run(); } catch (cause) {
+      if ((cause as { code?: string } | null)?.code !== "HANDLER_OFFLINE") throw cause;
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+  return run();
+}
+
 export const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T> => {
   const method = (ctx as { methods?: Record<string, (p: unknown) => Promise<unknown>> } | null)?.methods?.[`@rightplace/task.${name}`];
-  return method ? method(params) as Promise<T> : Promise.reject(new Error(`@rightplace/task.${name} is not available`));
+  return method ? whenFree(() => method(params) as Promise<T>) : Promise.reject(new Error(`@rightplace/task.${name} is not available`));
 };
 
 /** Read at first, and with each scroll to the end. */
@@ -168,17 +182,18 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
     });
     return run;
   }, [ctx, resourceId, place, query, unread, only, key, changes]);
-  useEffect(() => { seen.current.clear(); }, [ctx]);
-  useEffect(() => { setPage(null); setRefused(null); }, [ctx, resourceId, place]);
+  const nothing = () => {};
+  useChangeEffect(() => { seen.current.clear(); }, nothing, [ctx]);
+  useChangeEffect(() => { setPage(null); setRefused(null); }, nothing, [ctx, resourceId, place]);
   // Another list starts at the top; what is shown stays until it is read, and a place that was shown before is there at once.
-  useEffect(() => {
+  useChangeEffect(() => {
     live.current = refresh;
     wanted.current = PAGE;
     const before = query ? undefined : seen.current.get(key);
     stored.current = before ?? EMPTY;
     if (before) setPage(changes.over(before));
     void refresh();
-  }, [refresh, query, key, changes]);
+  }, () => void refresh(), [refresh, query, key, changes]);
   useBoardChanges(ctx, refresh);
   const next = page?.next ?? null;
   const loadMore = useCallback(() => {

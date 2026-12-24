@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUp } from "lucide-react";
 import { Button } from "@rightplace/ui";
 import type { FeedItem } from "./feedApi";
+import { useChangeEffect } from "../lib/useChangeEffect";
 import { getAppletUiState, setAppletUiState, useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { EMPTY_FEED_TOOLBAR, FeedToolbar, hasFilters, toFilters, type FeedToolbarState } from "./FeedToolbar";
 import { FeedRow } from "./FeedRow";
@@ -91,7 +92,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
     return () => { clearTimeout(slide); clearTimeout(glow); };
   }, [feed.items, feed.loading]);
   // Filters or another board: start over without animating what loads.
-  useEffect(() => { seenIds.current = null; }, [resourceId, filters]);
+  useChangeEffect(() => { seenIds.current = null; }, () => {}, [resourceId, filters]);
   const toggleFold = useCallback((id: string) => setUnfolded((open) => {
     const next = new Set(open);
     if (next.has(id)) next.delete(id); else next.add(id);

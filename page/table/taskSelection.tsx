@@ -5,6 +5,7 @@
 // order is read from the page, so each view's own layout (tree rows, status sections, columns)
 // decides what "between" means.
 
+import { isAsleep } from "../lib/KeptViews";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import "./task-selection.css";
 
@@ -69,7 +70,8 @@ export function taskOrderIn(root: ParentNode | null, type = TASK_ITEM_TYPE): str
   const seen = new Set<string>();
   for (const element of Array.from(root.querySelectorAll<HTMLElement>(`[data-rp-type="${type}"][data-rp-id]`))) {
     const id = element.dataset.rpId;
-    if (id) seen.add(id);
+    // A view that is asleep is in the page too: a range must never take what the person does not see.
+    if (id && !isAsleep(element)) seen.add(id);
   }
   return [...seen];
 }

@@ -2,6 +2,7 @@
 // numbers an agent reads. Every number is computed there; the page only shows it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoardChanges } from "../lib/boardChanges";
+import { useChangeEffect } from "../lib/useChangeEffect";
 import { oneAtATime } from "../lib/pendingChanges";
 
 /** The sidebar's Insights row. */
@@ -142,7 +143,7 @@ function useLiveRead<T>(board: string, ctx: unknown, load: () => Promise<T>): { 
       if (shown.current === load) setError(cause);
     }
   }), [load]);
-  useEffect(() => { setData(null); }, [board]);
+  useChangeEffect(() => { setData(null); }, () => {}, [board]);
   useEffect(() => { void refresh(); }, [refresh, board]);
   // The first change shows at once; the ones right after it are shown together.
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);

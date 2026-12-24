@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAppletUiState, setAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { useBoardChanges, useBoardValue } from "../lib/boardChanges";
 import { oneAtATime } from "../lib/pendingChanges";
+import { useChangeEffect } from "../lib/useChangeEffect";
 import type { TaskActor } from "../lib/taskActivity";
 
 /** The sidebar's Decisions row: shown above the Feed, with the open count. */
@@ -182,14 +183,14 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
       if (mine === list.current) { setReadList(state); setLoading(false); setLoadingMore(false); }
     }
   }), [ctx, state, taskId]);
-  useEffect(() => {
+  useChangeEffect(() => {
     list.current++;
     wanted.current = PAGE;
     setItems([]);
     setNext(null);
     setLoading(true);
     void reload();
-  }, [reload, resourceId]);
+  }, () => void reload(), [reload, resourceId]);
   const loadMore = useCallback(() => {
     if (next === null || loading || loadingMore) return;
     wanted.current = items.length + PAGE;
