@@ -147,7 +147,11 @@ function Messages({ ctx, resourceId, title, messages, account, scroller, onOpenL
     const count = folded(messages);
     return count > 0 ? new Set(messages.slice(1, 1 + count).map((m) => m.id)) : null;
   });
-  const [start] = useState(() => (messages.length > 1 ? messages.find((m) => !m.own && m.readAt === null)?.id ?? messages.at(-1)!.id : null));
+  // Where reading starts: the first unread message, else the last. The first of all is under the title anyway.
+  const [start] = useState(() => {
+    const id = messages.find((m) => !m.own && m.readAt === null)?.id ?? messages.at(-1)?.id;
+    return id && id !== messages[0].id ? id : null;
+  });
   const names = useMemo(() => {
     const known = new Map<string, string>();
     for (const message of messages) {

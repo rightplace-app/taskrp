@@ -604,17 +604,14 @@ fn the_search_reads_past_many_messages_that_only_look_like_a_hit() {
 fn reports_of_an_older_task_become_threads() {
     board();
     let record = json!({"id": "R", "title": "Old report", "format": "markdown", "preview": "It works.", "sender": {"kind": "agent", "name": "Work c1", "agent": {"product": "claude-code", "conversation": "c1"}}, "writer": null, "sentAt": T0 - MINUTE, "dedupeKey": null});
-    let old = || FILE.with(|f| {
+    FILE.with(|f| {
         Connection::open(&*f.borrow()).unwrap().execute("INSERT INTO reports VALUES('R',?1,'It works.')", [record.to_string()]).unwrap();
         Connection::open(f.borrow().with_extension("device.db")).unwrap().execute("INSERT OR IGNORE INTO report_reads VALUES('R',1)", []).unwrap();
     });
-    old();
     let inbox = list(json!({}));
     assert_eq!((ids(&inbox), inbox["items"][0]["unread"].as_i64(), inbox["items"][0]["title"].as_str()), (vec!["R"], Some(0), Some("Old report")), "read here before");
-    assert_eq!((rows("reports"), rows("messages")), (0, 1));
-    // Another computer with the older Task sent it again: nothing doubles.
-    old();
-    assert_eq!((ids(&list(json!({}))), rows("reports"), rows("messages")), (vec!["R"], 0, 1));
+    assert_eq!((rows("reports"), rows("messages")), (1, 1), "an older Task on another computer still shows it");
+    assert_eq!((ids(&list(json!({}))), rows("messages")), (vec!["R"], 1), "copied once");
     // Its agent worked here since: it is known again by its conversation.
     agent(1);
     TEST_UUID.with(|x| *x.borrow_mut() = "T1".into());
@@ -622,6 +619,8 @@ fn reports_of_an_older_task_become_threads() {
     ryan();
     assert_eq!(names(&reply("S", "R")["to"]), ["everyone", "agent:conn-1"]);
     assert_eq!(thread("R")["messages"][0]["body"], "It works.");
+    call("deleteMessages", json!({"threadIds": ["R"]})).unwrap();
+    assert_eq!((ids(&list(json!({}))).len(), rows("reports")), (0, 0), "deleted, it does not come back");
 }
 
 #[test]

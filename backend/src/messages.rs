@@ -6,7 +6,7 @@ use mailbox::Mailbox;
 use message_text::{excerpt, plain_text, preview};
 use std::collections::{HashMap, HashSet};
 
-/// 012: reports, as messages were called until 0.52. Their rows move into `messages` (`carry_reports`); the
+/// 012: reports, as messages were called until 0.52. `carry_reports` copies them into `messages`; the
 /// table stays for a computer that still runs an older Task.
 pub const REPORTS_MIGRATION: &str = "CREATE TABLE reports (id TEXT PRIMARY KEY, record TEXT NOT NULL, body TEXT NOT NULL);";
 /// Device DB 004: messages read on this device by somebody who may not write to the board, and the
@@ -600,19 +600,17 @@ fn with_reach(ctx: &Ctx, mut messages: Vec<Value>) -> Vec<Value> {
     messages
 }
 
-/// Moves the reports of an older Task into `messages`, each a thread of its own to everyone. Two computers that do it at
-/// once write equal rows. Somebody who may not write to the board leaves it to the others.
+/// Copies the reports of an older Task into `messages`, each a thread of its own to everyone. They stay in `reports` too:
+/// a computer that still runs an older Task goes on showing them. Two computers that do it at once write equal rows.
+/// Somebody who may not write to the board leaves it to the others.
 pub fn carry_reports(ctx: &Ctx) -> Res<()> {
-    let moved = vec![
-        stmt(
-            "INSERT OR IGNORE INTO messages(id,thread_id,sent_at,author,record,body) \
-             SELECT id, id, json_extract(record,'$.sentAt'), 'agent:'||coalesce(json_extract(record,'$.sender.agent.conversation'),json_extract(record,'$.sender.name'),'Agent'), \
-             json_set(record,'$.threadId',id,'$.replyTo',NULL,'$.to',json('[{\"kind\":\"everyone\"}]')), body FROM reports",
-            json!([]),
-        ),
-        stmt("DELETE FROM reports WHERE id IN (SELECT id FROM messages)", json!([])),
-    ];
-    match db::batch_in(ctx, db::BOARD_DB, moved) {
+    let copy = stmt(
+        "INSERT OR IGNORE INTO messages(id,thread_id,sent_at,author,record,body) \
+         SELECT id, id, json_extract(record,'$.sentAt'), 'agent:'||coalesce(json_extract(record,'$.sender.agent.conversation'),json_extract(record,'$.sender.name'),'Agent'), \
+         json_set(record,'$.threadId',id,'$.replyTo',NULL,'$.to',json('[{\"kind\":\"everyone\"}]')), body FROM reports WHERE id NOT IN (SELECT id FROM messages)",
+        json!([]),
+    );
+    match db::batch_in(ctx, db::BOARD_DB, vec![copy]) {
         Err(error) if mailbox::read_only(&error) => Ok(()),
         other => other,
     }

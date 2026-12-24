@@ -120,7 +120,7 @@ fn opened(ctx: &Ctx, rid: &str) -> Res<Bound> {
     )?;
     ctx.op("resourceDb.migrate", json!({"database":DEVICE_DB,"migrations":[{"id":"001","sql":DEVICE_SCHEMA},{"id":"002","sql":crate::decisions::NOTIFIED_MIGRATION},{"id":"003","sql":crate::decisions::WAITS_MIGRATION},{"id":"004","sql":crate::messages::READS_MIGRATION}]}))?;
     carry_read_marks(ctx)?;
-    let boards = query(ctx, "SELECT id, EXISTS(SELECT 1 FROM reports) AS reports FROM board", json!([]))?;
+    let boards = query(ctx, "SELECT id, EXISTS(SELECT 1 FROM reports WHERE id NOT IN (SELECT id FROM messages)) AS reports FROM board", json!([]))?;
     if boards.iter().any(|b| b["reports"] == 1) {
         crate::messages::carry_reports(ctx)?;
     }

@@ -196,6 +196,8 @@ pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
                 stmt("DELETE FROM message_links WHERE thread_id IN (SELECT value FROM json_each(?))", json!([threads])),
                 stmt("DELETE FROM message_mine WHERE (kind='read' AND id IN (SELECT value FROM json_each(?1))) OR (kind='place' AND id IN (SELECT value FROM json_each(?2)))", json!([all, threads])),
                 stmt("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
+                // Where an older Task sent it, or it would be copied again.
+                stmt("DELETE FROM reports WHERE id IN (SELECT value FROM json_each(?))", json!([all])),
             ],
             &format!("<applink id=\"rightplace://app/resource/{rid}\">{board}</applink>: {what}"),
         )?;

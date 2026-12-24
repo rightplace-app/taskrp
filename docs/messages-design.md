@@ -196,11 +196,11 @@ CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NO
 - **Deleting** a thread deletes it for everyone, as a report today, with its deliveries and links and the caller's own marks. A text that
   still waits in Core is taken back.
 
-**Reports become messages.** At the first opening, `reports` is copied into `messages` (same id, own thread, to everyone) and removed, under
-the board's lock. What was read of them on this computer stays read on this computer (`report_reads`). Two computers doing it
-at once write equal rows. A stop in between repeats harmlessly. A computer that still runs an older Task shows an empty Reports page
-until it is updated; nothing is lost. The table stays declared: an older Task may still send into it, and the next opening here
-carries that over too.
+**Reports become messages.** At the first opening, `reports` is copied into `messages` (same id, own thread, to everyone), under the board's
+lock. The rows stay in `reports` as well. What was read of them on this computer stays read on this computer (`report_reads`). Two computers doing it
+at once write equal rows. A stop in between repeats harmlessly. A computer that still runs an older Task goes on showing its
+Reports, and what it sends into that table is copied at the next opening here. Deleting a thread deletes its row in `reports` too. The
+table can go once no computer runs a Task before 0.53.
 
 **Measured** (SQLite on this Mac, 40,000 messages in 8,128 threads, about a year at 100 a day): one page of the inbox 48 ms, the unread number
 37 ms, "does something wait for this agent" under 0.1 ms by connection and 18 ms with the conversation fallback. Without the `author`
