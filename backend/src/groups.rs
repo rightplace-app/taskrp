@@ -63,14 +63,15 @@ pub fn add_group(ctx: &Ctx, params: Value) -> R {
     let name = title(&o)?;
     let id = new_uuid();
     db::locked(ctx, &rid, |entry| {
-        db::commit(
+        db::commit_item(
             ctx,
             entry,
             vec![stmt(
                 "INSERT INTO groups(id,title,rank) SELECT ?,?,coalesce(max(rank),-1)+1 FROM groups",
                 json!([id, name]),
             )],
-            "Task group created",
+            &format!("Group {} created", db::named(&name)),
+            ("group", &id),
         )
     })?;
     Ok(json!({"id":id,"title":name}))
@@ -108,12 +109,10 @@ fn change(ctx: &Ctx, params: Value, delete: bool) -> R {
                 stmt("DELETE FROM task_relations WHERE scope='group' AND (from_id=? OR to_id=?)", json!([id, id])),
             ],
         };
-        db::commit(
-            ctx,
-            entry,
-            writes,
-            if delete { "Task group deleted" } else { "Task group renamed" },
-        )
+        match &name {
+            Some(name) => db::commit_item(ctx, entry, writes, &format!("Group renamed to {}", db::named(name)), ("group", &id)),
+            None => db::commit(ctx, entry, writes, "Task group deleted"),
+        }
     })?;
     Ok(Value::Null)
 }
@@ -131,21 +130,22 @@ pub fn move_task_to_group(ctx: &Ctx, params: Value) -> R {
     let group = req_str(&o, "groupId")?;
     db::locked(ctx, &rid, |entry| {
         require_group(ctx, &group)?;
-        let rows = query(ctx, "SELECT parent_id FROM tasks WHERE id=?", json!([id]))?;
+        let rows = query(ctx, "SELECT parent_id,title FROM tasks WHERE id=?", json!([id]))?;
         let Some(row) = rows.first() else {
             return fail("task_not_found");
         };
         if !row["parent_id"].is_null() {
             return fail("subtask_inherits_group");
         }
-        db::commit(
+        db::commit_item(
             ctx,
             entry,
             vec![stmt(
                 "UPDATE tasks SET group_id=nullif(?,'tasks'),updated_at=? WHERE id=?",
                 json!([group, now_sec(), id]),
             )],
-            "Task moved to group",
+            &format!("{} moved to another group", db::named(row["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled"))),
+            ("task", &id),
         )
     })?;
     Ok(Value::Null)

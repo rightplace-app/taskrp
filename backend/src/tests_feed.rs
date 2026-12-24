@@ -16,7 +16,11 @@ fn board() -> std::path::PathBuf {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(Value::Null),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        "activity.create" => {
+            NOTICES.with(|n| n.borrow_mut().push((p["title"].as_str().unwrap_or_default().to_owned(), p["openUrl"].as_str().map(str::to_owned))));
+            Ok(Value::Null)
+        }
+        "lock.release" | "eventEmit" => Ok(Value::Null),
         _ => sql(
             &mut Connection::open(if p["database"] == "device" { path.with_extension("device.db") } else { path.clone() }).unwrap(),
             op,
@@ -313,4 +317,26 @@ fn what_two_people_do_stays_apart() {
     let agent = call("addComment", you(json!({"taskId":"t","body":"not a person"}))).unwrap();
     assert_eq!((&agent["actor"]["kind"], &agent["actor"]["name"], &agent["authorKind"]), (&json!("agent"), &json!("Session"), &json!("agent")));
     rp_applet_guest::testing::set_caller(None);
+}
+
+thread_local! {
+    /// Text and place of each toast.
+    static NOTICES: std::cell::RefCell<Vec<(String, Option<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A click on a toast opens what it is about; what is gone or has no place of its own names none, and Core opens the board.
+#[test]
+fn a_toast_says_which_item_it_is_about_and_leads_there() {
+    board();
+    add("t");
+    NOTICES.with(|n| n.borrow_mut().clear());
+    uuid("g1");
+    let group = call("addGroup", json!({"input":{"title":"Core <b>"}})).unwrap()["id"].as_str().unwrap().to_owned();
+    call("moveTaskToGroup", json!({"taskId":"t","groupId":group})).unwrap();
+    call("updateGroup", json!({"groupId":group,"input":{"title":"Engine"}})).unwrap();
+    call("deleteGroup", json!({"groupId":group})).unwrap();
+    let got = NOTICES.with(|n| n.borrow().clone());
+    let at = |kind: &str, id: &str| Some(format!("rightplace://app/resource/{}?item={kind}:{id}", got[0].1.as_ref().unwrap().split(['/', '?']).nth(4).unwrap()));
+    assert_eq!(got.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>(), ["Group \"Core b\" created", "\"t\" moved to another group", "Group renamed to \"Engine\"", "Task group deleted"]);
+    assert_eq!(got.iter().map(|(_, place)| place.clone()).collect::<Vec<_>>(), [at("group", &group), at("task", "t"), at("group", &group), None]);
 }

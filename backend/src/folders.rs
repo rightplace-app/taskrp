@@ -211,7 +211,7 @@ pub fn move_group_to_folder(ctx: &Ctx, params: Value) -> R {
             }
             None => stmt("DELETE FROM group_placement WHERE group_id=?", json!([group])),
         };
-        db::commit(ctx, entry, vec![write], "Task group moved to folder")
+        db::commit_item(ctx, entry, vec![write], "Task group moved to folder", ("group", &group))
     })?;
     Ok(Value::Null)
 }

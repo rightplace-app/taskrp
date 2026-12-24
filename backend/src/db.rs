@@ -74,12 +74,30 @@ pub fn read_marks(ctx: &Ctx, task_ids: &[String]) -> Res<Value> {
 }
 
 pub fn commit(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, action: &str) -> Res<()> {
-    commit_with(ctx, entry, writes, Some(action))
+    commit_with(ctx, entry, writes, Some(Notice { text: action, item: None }))
+}
+
+/// `commit` of a change to one thing that a click on the toast then opens (owner, 2026-12-24): its kind and id, as a link
+/// names it (`link_card`). What has no place of its own, or is gone, goes through `commit` and opens the board.
+pub fn commit_item(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, text: &str, item: (&str, &str)) -> Res<()> {
+    commit_with(ctx, entry, writes, Some(Notice { text, item: Some(item) }))
+}
+
+/// An app notification, shown as a toast. Core joins two with the same text within 30 seconds and keeps the first one's
+/// place, so the text names what it is about.
+pub struct Notice<'a> {
+    pub text: &'a str,
+    pub item: Option<(&'a str, &'a str)>,
+}
+
+/// A name inside the text of a notice: Core reads tags there.
+pub fn named(name: &str) -> String {
+    format!("\"{}\"", name.replace(['<', '>'], ""))
 }
 
 /// Saves the writes. `notice` is the app notification (shown as a toast); routine task edits
 /// pass None: they happen on every keystroke and the task's own Log already records them.
-pub fn commit_with(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, notice: Option<&str>) -> Res<()> {
+pub fn commit_with(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, notice: Option<Notice>) -> Res<()> {
     if writes.is_empty() {
         return Ok(());
     }
@@ -88,12 +106,13 @@ pub fn commit_with(ctx: &Ctx, entry: &Bound, writes: Vec<Value>, notice: Option<
     // tasks always conflict on it once the board syncs.
     batch(ctx, writes)?;
     let rid = entry.resource_id();
-    if let Some(action) = notice {
-        let _ = ctx.op(
-            "activity.create",
-            json!({"kind":"notification","title":action,"origin":ctx.applet_id,
-            "severity":"success","relations":[{"entity_type":"resource","entity_id":rid}]}),
-        );
+    if let Some(Notice { text, item }) = notice {
+        let mut activity = json!({"kind":"notification","title":text,"origin":ctx.applet_id,
+            "severity":"success","relations":[{"entity_type":"resource","entity_id":rid}]});
+        if let Some((kind, id)) = item {
+            activity["openUrl"] = json!(format!("rightplace://app/resource/{rid}?item={kind}:{id}"));
+        }
+        let _ = ctx.op("activity.create", activity);
     }
     notify_stage_updated(ctx, rid, rid)
 }
@@ -394,7 +413,7 @@ fn save_with(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, notice: Option
     for record in log {
         writes.push(stmt("INSERT INTO activity(task_id,id,record) VALUES(?,?,?)", json!([record["taskId"], record["id"], record.to_string()])));
     }
-    commit_with(ctx, entry, writes, notice)?;
+    commit_with(ctx, entry, writes, notice.map(|text| Notice { text, item: None }))?;
     // Read marks are this device's own; dropped after the board change committed.
     if !removed.is_empty() {
         batch_in(ctx, DEVICE_DB, removed)?;
