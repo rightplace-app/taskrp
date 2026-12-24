@@ -255,7 +255,7 @@ function menuItems(threads: readonly ThreadItem[], { actions, folders, labels, r
     ...(threads.some((thread) => thread.unread > 0) ? [item("Mark as read", MailOpen, () => actions.mark(threads, true))] : []),
     ...(others.some((thread) => thread.unread === 0) ? [item("Mark as unread", Mail, () => actions.mark(threads, false))] : []),
     ...(readOnly ? [] : [
-      ...(allIn("archive") ? [item("Unarchive", InboxIcon, () => actions.move(threads, { to: "inbox" }))] : [item("Archive", Archive, () => actions.move(threads, { to: "archive" }))]),
+      ...(allIn("archive") ? [item("Unarchive", InboxIcon, () => actions.move(threads, { to: "unarchive" }))] : [item("Archive", Archive, () => actions.move(threads, { to: "archive" }))]),
       item("Move to", FolderInput, () => {}, { children: [
         ...(allIn("inbox") || others.length === 0 ? [] : [item("Inbox", undefined, () => actions.move(threads, { to: "inbox" }))]),
         ...folders.filter((folder) => !allOnlyIn(folder.id)).map((folder) => item(folder.name, undefined, () => actions.move(threads, { to: folder.id }))),

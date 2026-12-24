@@ -439,24 +439,28 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let Some(here) = decisions::this_device() else { return Ok(nothing) };
     let rid = bound_resource(ctx, &o)?;
     let account = mailbox::Mailbox::of(&decisions::core_caller().unwrap_or_default()).account;
-    let mut read_here = mailbox::read_here(ctx);
+    let both = |ctx: &Ctx| match mailbox::read_here_and_late(ctx) {
+        Ok((read_here, late)) => (Ok(read_here), late),
+        Err(error) => (Err(error), json!("{}")),
+    };
+    let (mut read_here, mut looked_at) = both(ctx);
     if read_here.is_err() && !has_table(ctx, db::DEVICE_DB, "decision_notified")? {
         return Ok(nothing);
     }
-    let ask = |read_here: &Res<Value>| {
+    let ask = |read_here: &Res<Value>, looked_at: &Value| {
         let asked = db::Read { sql: "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1".into(), columns: &["id"], params: Vec::new() };
-        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account)];
+        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at)];
         if let Ok(read_here) = read_here {
             reads.extend(notices::reads(read_here));
         }
         db::query_each(ctx, &reads).into_iter()
     };
-    let mut found = ask(&read_here);
+    let mut found = ask(&read_here, &looked_at);
     // Opened before, but not since Task was updated: the new tables are made now, or nothing could sync into them.
     if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !has_table(ctx, db::BOARD_DB, "message_attachments")? {
         db::locked(ctx, &rid, |_| Ok(()))?;
-        read_here = mailbox::read_here(ctx);
-        found = ask(&read_here);
+        (read_here, looked_at) = both(ctx);
+        found = ask(&read_here, &looked_at);
     }
     let [answers, mail, asked, late] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
     // Never fails the run: the next one makes it good.

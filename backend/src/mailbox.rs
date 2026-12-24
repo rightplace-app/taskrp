@@ -36,6 +36,12 @@ pub fn read_here(ctx: &Ctx) -> Res<Value> {
     Ok(db::query_in(ctx, db::DEVICE_DB, "SELECT json_group_array(id) AS ids FROM report_reads", json!([]))?.first().map_or(json!("[]"), |r| r["ids"].clone()))
 }
 
+/// The same, and what this device's relay has shown to the person's filters (`filters::LATE_MARKS`), in one read.
+pub fn read_here_and_late(ctx: &Ctx) -> Res<(Value, Value)> {
+    let rows = db::query_in(ctx, db::DEVICE_DB, &format!("SELECT (SELECT json_group_array(id) FROM report_reads) AS ids, ({}) AS late", filters::LATE_MARKS), json!([]))?;
+    Ok(rows.first().map_or((json!("[]"), json!("{}")), |r| (r["ids"].clone(), r["late"].clone())))
+}
+
 /// When each of `ids` was read, by id.
 pub fn read_marks(ctx: &Ctx, box_: &Mailbox, ids: &[&Value]) -> Res<HashMap<String, Value>> {
     let ids = json!(ids).to_string();
@@ -133,8 +139,8 @@ pub fn mark_messages(ctx: &Ctx, params: Value) -> R {
 
 /// `moveMessages {threadIds, to?, add?, remove?}` → `{moved}`. `to`: `archive` takes threads out of the inbox until their
 /// next message (they are archived up to the number of messages they have now, not up to a time, which two computers may
-/// see differently) and leaves them in their folders; `inbox` brings an archived one back, and any other out of all its
-/// folders; a folder's id puts them into that one only. `add` and `remove` are for single folders and leave the others.
+/// see differently) and leaves them in their folders, `unarchive` ends that; `inbox` takes them out of all folders and the
+/// archive; a folder's id puts them into that one only. `add` and `remove` are for single folders and leave the others.
 pub fn move_messages(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -149,7 +155,7 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         let known: Vec<String> = folders(ctx, &box_)?.iter().map(|f| to_js_string(&f["id"])).collect();
-        let named = to.iter().filter(|to| *to != "inbox" && *to != "archive").chain(&add);
+        let named = to.iter().filter(|to| !["inbox", "archive", "unarchive"].contains(&to.as_str())).chain(&add);
         if let Some(id) = named.clone().find(|id| !known.contains(id)) {
             return fail_with("message_folder_not_found", json!({ "id": id }));
         }
@@ -189,7 +195,7 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
             };
             let everywhere = || first.into_iter().chain(within.iter().map(String::as_str)).collect::<std::collections::BTreeSet<_>>();
             match to.as_deref() {
-                Some("inbox") if archived => writes.push(nowhere()),
+                Some("unarchive") => writes.extend(archived.then(nowhere)),
                 Some("inbox") => {
                     writes.push(nowhere());
                     everywhere().into_iter().for_each(|f| writes.extend(out_of(f)));

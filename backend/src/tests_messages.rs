@@ -1485,13 +1485,17 @@ fn a_thread_is_in_several_folders_by_hand_and_the_archive_leaves_it_there() {
     assert_eq!(board_rows("SELECT record FROM message_mine WHERE kind='place'"), ["{\"folderId\":\"F1\"}"]);
     assert_eq!(go(json!({"add": ["F2"]})), (1, 1, 0, 0));
     assert_eq!(go(json!({"to": "archive"})), (1, 1, 0, 1));
-    assert_eq!(go(json!({"to": "inbox"})), (1, 1, 0, 0), "back from the archive, in its folders");
+    assert_eq!(go(json!({"to": "unarchive"})), (1, 1, 0, 0), "back from the archive, in its folders");
+    assert_eq!(go(json!({"to": "unarchive"})), (1, 1, 0, 0), "and nothing for one that is not there");
     go(json!({"to": "archive"}));
     at(1);
     agent(1);
     reply("A2", "A");
     ryan();
     assert_eq!((within("F1").len(), within("F2").len(), inbox().len()), (1, 1, 0), "and so with the next message");
+    go(json!({"to": "archive"}));
+    assert_eq!(go(json!({"to": "inbox"})), (0, 0, 1, 0), "out of both and of the archive");
+    go(json!({"add": ["F1", "F2"]}));
     assert_eq!(go(json!({"remove": ["F1"]})), (0, 1, 0, 0));
     assert_eq!(go(json!({"to": "F1"})), (1, 0, 0, 0));
     assert_eq!(go(json!({"add": ["F2"], "remove": ["F1"]})), (0, 1, 0, 0));
@@ -1639,4 +1643,113 @@ fn the_persons_own_thread_is_in_sent_only_until_somebody_answers() {
     reply("M2", "M");
     ryan();
     assert_eq!((within("F1"), inbox()), (vec!["M".to_owned()], vec!["A".to_owned()]));
+}
+
+/// The board's file, to put into it what another computer would bring.
+fn from_elsewhere(sql: &str) {
+    Connection::open(FILE.with(|f| f.borrow().clone())).unwrap().execute_batch(sql).unwrap();
+}
+fn relay_reads() -> usize {
+    READS.with(|n| n.set(0));
+    call("relayToAgents", json!({})).unwrap();
+    READS.with(Cell::get)
+}
+
+#[test]
+fn the_relay_looks_at_a_late_message_once_however_many_there_are() {
+    board();
+    for n in 0..10 {
+        folder(&format!("F{n}"), json!({"body": ["fits"]}));
+    }
+    at(1);
+    agent(1);
+    for n in 0..30 {
+        at(1 + n);
+        send(&format!("T{n:02}"), json!({"body": if n == 0 { "It fits." } else { "Something else." }})).unwrap();
+    }
+    ryan();
+    from_elsewhere("DELETE FROM message_mine WHERE kind='in'; UPDATE messages SET record=json_remove(record,'$.filters')");
+    // 300 pairs of message and filter, 200 at a time, the oldest message last.
+    relay_reads();
+    relay_reads();
+    assert_eq!((within("F0"), within("F9")), (vec!["T00".to_owned()], vec!["T00".to_owned()]));
+    assert_eq!(relay_reads(), 2, "what fits no filter is not looked at again");
+}
+
+#[test]
+fn a_filter_the_sending_computer_did_not_have_is_made_good() {
+    board();
+    folder("F1", json!({"subject": ["thread"]}));
+    at(5);
+    folder("F2", json!({"subject": ["other"]}));
+    at(10);
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    // It knew only the later one.
+    from_elsewhere("DELETE FROM message_mine WHERE kind='in'; UPDATE messages SET record=json_remove(record,'$.filters.ryan.F1')");
+    relay_reads();
+    assert_eq!(within("F1"), ["A"]);
+    // One that was on its way when the filter was saved again, but not one that an earlier filter of the folder has seen.
+    at(20);
+    agent(1);
+    send("B", json!({"title": "Fresh"})).unwrap();
+    send("C", json!({"title": "Fresh too"})).unwrap();
+    ryan();
+    from_elsewhere("UPDATE messages SET record=json_remove(record,'$.filters') WHERE id='B'");
+    at(30);
+    call("saveMessageFilter", json!({"folderId": "F1", "filter": {"subject": ["fresh"]}})).unwrap();
+    relay_reads();
+    assert_eq!(within("F1"), ["B", "A"]);
+}
+
+#[test]
+fn a_late_message_that_brings_somebody_in_shows_them_the_whole_thread() {
+    board();
+    jay();
+    folder("J", json!({"body": ["invoice"]}));
+    at(1);
+    agent(1);
+    send("A", json!({"body": "Here is the invoice."})).unwrap();
+    ryan();
+    at(2);
+    send("A2", json!({"replyTo": "A", "body": "Please look at this", "to": [{"kind": "user", "accountId": "jay"}]})).unwrap();
+    from_elsewhere("DELETE FROM message_mine WHERE kind='in'; UPDATE messages SET record=json_remove(record,'$.filters') WHERE id='A2'");
+    jay();
+    relay_reads();
+    assert_eq!(within("J"), ["A"]);
+}
+
+#[test]
+fn an_edit_brings_nothing_back_and_one_reading_serves_all_filters() {
+    board();
+    jay();
+    for n in 0..12 {
+        folder(&format!("J{n:02}"), json!({"body": [if n == 11 { "Body of A." } else { "nothing" }]}));
+    }
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    let to = |jay: bool| {
+        let mut to = vec![json!({"kind": "agent", "connectionId": "conn-1"})];
+        if jay {
+            to.push(json!({"kind": "user", "accountId": "jay"}));
+        }
+        json!({"id": "M", "body": "Look", "to": to})
+    };
+    at(1);
+    let mut first = to(true);
+    first["replyTo"] = json!("A");
+    first.as_object_mut().unwrap().remove("id");
+    READS.with(|n| n.set(0));
+    send("M", first).unwrap();
+    assert!(READS.with(Cell::get) < 25, "{}", READS.with(Cell::get));
+    jay();
+    assert_eq!(within("J11"), ["A"]);
+    call("moveMessages", json!({"threadIds": ["A"], "to": "inbox"})).unwrap();
+    ryan();
+    call("editMessage", to(false)).unwrap();
+    call("editMessage", to(true)).unwrap();
+    jay();
+    assert_eq!((within("J11"), inbox()), (vec![], vec!["A".to_owned()]));
 }

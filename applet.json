@@ -4881,7 +4881,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "File threads for the person: \"archive\" (out of the inbox until the next message; they stay in their folders), \"inbox\" (an archived one back, any other out of all folders), or a folder's id (into that one only). add and remove put them into single folders or take them out, and leave the others. Only when the person asks to have their messages tidied.",
+      "description": "File threads for the person: \"archive\" (out of the inbox until the next message; they stay in their folders), \"unarchive\" (back from there), \"inbox\" (out of all folders and the archive), or a folder's id (into that one only). add and remove put them into single folders or take them out, and leave the others. Only when the person asks to have their messages tidied.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4900,7 +4900,7 @@
           },
           "to": {
             "type": "string",
-            "description": "inbox, archive or a folder's id. Either to, or add and remove."
+            "description": "inbox, archive, unarchive or a folder's id. Either to, or add and remove."
           },
           "add": {
             "type": "array",
@@ -5143,6 +5143,9 @@
               },
               "savedAt": {
                 "type": "number"
+              },
+              "since": {
+                "type": "number"
               }
             },
             "additionalProperties": false
@@ -5242,6 +5245,9 @@
                 "description": "Take it out of the inbox (default true)."
               },
               "savedAt": {
+                "type": "number"
+              },
+              "since": {
                 "type": "number"
               }
             },

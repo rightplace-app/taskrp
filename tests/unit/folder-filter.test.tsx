@@ -9,6 +9,7 @@ import { filed, isIn, type Folder, type ThreadItem } from "../../page/messages/m
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { run(0); return 0; });
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} unobserve() {} });
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
@@ -24,7 +25,10 @@ it("a thread goes into and out of folders as the board does it", () => {
   expect([where(two), isIn(two, "F2"), isIn(two, "inbox")]).toEqual([["F1", ["F1", "F2"]], true, false]);
   const archived = filed(two, { to: "archive" });
   expect([where(archived), isIn(archived, "F1"), isIn(archived, "archive")]).toEqual([["archive", ["F1", "F2"]], true, true]);
-  expect(where(filed(archived, { to: "inbox" }))).toEqual(["F1", ["F1", "F2"]]);
+  expect(where(filed(archived, { to: "unarchive" }))).toEqual(["F1", ["F1", "F2"]]);
+  // Laid over a read that has it already.
+  expect(where(filed(two, { to: "unarchive" }))).toEqual(["F1", ["F1", "F2"]]);
+  expect(where(filed(archived, { to: "inbox" }))).toEqual(["inbox", []]);
   expect(where(filed(two, { to: "inbox" }))).toEqual(["inbox", []]);
   expect(where(filed(two, { to: "F3" }))).toEqual(["F3", ["F3"]]);
   expect(where(filed(two, { remove: ["F1"] }))).toEqual(["F2", ["F2"]]);
@@ -57,7 +61,7 @@ const type = (label: string, text: string) => act(async () => {
 });
 const key = (label: string, name: string) => act(async () => { field(label).dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
-const press = (el: Element) => act(async () => { (document.activeElement as HTMLElement | null)?.blur(); (el as HTMLElement).click(); });
+const press = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 
 it("names, labels and words become a filter, also what is still being typed", async () => {
   await show({ id: "F1", name: "Releases" });
@@ -72,6 +76,11 @@ it("names, labels and words become a filter, also what is still being typed", as
   await type("Label", "bil");
   await key("Label", "Enter");
   await type("Title", "release");
+  // A label that is not there is not passed over: the filter would take more than was meant.
+  await type("Label", "Bank");
+  await press(button("Save"));
+  expect([saved.mock.calls, document.querySelector('[role="alert"]')!.textContent]).toEqual([[], "There is no label “Bank”."]);
+  await type("Label", "");
   await press(button("Save"));
   await wait();
   expect(saved.mock.calls).toEqual([[{ folderId: "F1", filter: {

@@ -1,5 +1,6 @@
-// What goes into a folder of messages by itself (docs/messages-design.md section 12), as the filters of an email program.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+// What goes into a folder of messages by itself (docs/messages-design.md section 13), as the filters of an email program.
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import { Button, Checkbox, Modal } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
@@ -12,6 +13,9 @@ const EVERYONE: Party = { kind: "everyone", name: "Everyone on this board" };
 const EMPTY: FolderFilter = { from: [], to: [], labels: [], subject: [], body: [], skipInbox: true };
 /** The matching threads are counted when the filter has not changed for this long. */
 const COUNT_MS = 400;
+
+/** As the backend takes it. */
+const TEXT_MAX = 200;
 
 /** One value of a field, or one that can be chosen. */
 interface Entry<T> { key: string; name: string; value: T; party?: Party; color?: string }
@@ -42,6 +46,7 @@ function Field<T>({ label, hint, entries, choices, typed, onChange }: {
     setOpen(false);
   };
   const shown = open && list.length > 0;
+  useEffect(() => { if (shown) document.getElementById(`${id}-${at}`)?.scrollIntoView?.({ block: "nearest" }); }, [id, at, shown]);
   const onKey = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter" && (words || shown)) add(shown ? list[at] : own);
@@ -49,7 +54,7 @@ function Field<T>({ label, hint, entries, choices, typed, onChange }: {
     else if (event.key === "Escape" && shown) setOpen(false);
     else if (choices && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       setOpen(true);
-      setAt((now) => Math.max(0, Math.min(list.length - 1, now + (event.key === "ArrowDown" ? 1 : -1))));
+      setAt((now) => (shown ? Math.max(0, Math.min(list.length - 1, now + (event.key === "ArrowDown" ? 1 : -1))) : 0));
     } else return;
     event.preventDefault();
     event.stopPropagation();
@@ -68,10 +73,17 @@ function Field<T>({ label, hint, entries, choices, typed, onChange }: {
         ))}
         <input ref={field} id={id} className="comp-task-folder-filter__input" value={text} placeholder={entries.length === 0 ? hint : "or…"}
           {...(choices ? { role: "combobox", "aria-expanded": shown, "aria-controls": `${id}-list`, "aria-activedescendant": shown ? `${id}-${at}` : undefined } : {})}
-          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-          onFocus={() => { setOpen(true); setAt(0); }} onClick={() => setOpen(true)}
-          // What was typed counts without Enter too.
-          onBlur={() => { if (own) add(own); setOpen(false); setText(""); }}
+          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} maxLength={TEXT_MAX}
+          // Not opened by the focus alone: the window starts in the first line, and its list would cover the others.
+          onFocus={() => setAt(0)} onClick={() => setOpen(true)}
+          onBlur={(event) => {
+            // Only the whole window lost the focus: the person comes back to what they were typing.
+            if (document.activeElement === event.currentTarget) return;
+            // What was typed counts without Enter too. Words that name no choice stay, and Save says so.
+            const meant = own ?? found.find((entry) => entry.name.toLowerCase() === words.toLowerCase());
+            if (meant) add(meant);
+            setOpen(false);
+          }}
           onChange={(event) => { setText(event.target.value); setAt(0); setOpen(true); }} onKeyDown={onKey} />
       </div>
       {shown && (
@@ -99,7 +111,8 @@ export const isEmpty = (filter: FolderFilter) => [filter.from, filter.to, filter
 export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }: { ctx: unknown; resourceId: string | null | undefined; folder: Folder; onSaved(): void; onClose(): void }) {
   const [filter, setFilter] = useState<FolderFilter>({ ...EMPTY, ...folder.filter });
   const [also, setAlso] = useState(false);
-  const [count, setCount] = useState<number | null>(null);
+  /** null: being counted; undefined: cannot be. */
+  const [count, setCount] = useState<number | null | undefined>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [labels, setLabels] = useState<Label[] | null>(null);
@@ -107,6 +120,22 @@ export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }:
   const contacts = useContacts(ctx, resourceId);
   const all = usePeople();
   const empty = isEmpty(filter);
+  const latest = useRef(filter);
+  latest.current = filter;
+  const form = useRef<HTMLFormElement>(null);
+  const shown = useRef(true);
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
+  /** Takes over what is still being typed. A press on a button does not do it by itself (`stay`): the window would change
+   *  its height under the pointer, and the click would be lost. */
+  const leave = () => flushSync(() => (document.activeElement as HTMLElement | null)?.blur());
+  const stay = (event: MouseEvent) => event.preventDefault();
+  const submit = () => {
+    leave();
+    const left = [...form.current?.querySelectorAll<HTMLInputElement>("input.comp-task-folder-filter__input") ?? []].map((input) => input.value.trim()).find(Boolean);
+    if (left) setError(`There is no label “${left}”.`);
+    else if (isEmpty(latest.current)) setError("Fill in at least one line.");
+    else void save(latest.current);
+  };
 
   const parties = useMemo<Entry<PartyMatch>[]>(() => {
     const me: Party[] = all.me ? [{ kind: "user", accountId: all.me, name: all.people.find((person) => person.me)?.name }] : [];
@@ -133,7 +162,7 @@ export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }:
     if (!also || empty) return;
     let live = true;
     const timer = setTimeout(() => {
-      applyFilter(ctx, folder.id, { filter, count: true, isLive: () => live }).then((n) => { if (live) setCount(n); }, () => {});
+      applyFilter(ctx, folder.id, { filter, count: true, isLive: () => live }).then((n) => { if (live) setCount(n); }, () => { if (live) setCount(undefined); });
     }, COUNT_MS);
     return () => { live = false; clearTimeout(timer); };
   }, [also, empty, filter, ctx, folder.id]);
@@ -148,7 +177,8 @@ export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }:
       stored = true;
       if (next && also) await applyFilter(ctx, folder.id, {});
       onSaved();
-      onClose();
+      // Closed meanwhile, it must not close the window that is open now.
+      if (shown.current) onClose();
     } catch (cause) {
       if (stored) onSaved();
       setError(refusal(cause, stored ? "The filter is saved, but not all messages that are here already were filed. Save again to go on." : "The filter could not be saved."));
@@ -157,8 +187,8 @@ export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }:
   };
 
   return (
-    <Modal open onClose={onClose} maxWidth={520} ariaLabel={`Filter of ${folder.name}`}>
-      <form className="comp-task-folder-filter" onSubmit={(event) => { event.preventDefault(); if (empty) setError("Fill in at least one line."); else void save(filter); }}>
+    <Modal open onClose={onClose} maxWidth={520} aria-label={`Filter of ${folder.name}`}>
+      <form ref={form} className="comp-task-folder-filter" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <Modal.Header>Filter of “{folder.name}”</Modal.Header>
         <Modal.Body>
           <p className="comp-task-folder-filter__hint">A message that fits every filled line goes into this folder with its whole thread. Several entries in one line: one of them is enough.</p>
@@ -167,17 +197,17 @@ export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }:
           <Field label="Label" hint="Choose a label" entries={(filter.labels ?? []).map(labelEntry)} choices={(labels ?? []).map((label) => labelEntry(label.id))} onChange={(ids) => put({ labels: ids })} />
           <Field label="Title" hint="Words in the title" entries={(filter.subject ?? []).map(textEntry)} typed={textEntry} onChange={(subject) => put({ subject })} />
           <Field label="Message" hint="Words in the message" entries={(filter.body ?? []).map(textEntry)} typed={textEntry} onChange={(body) => put({ body })} />
-          <div className="comp-task-folder-filter__boxes">
-            <Box checked={filter.skipInbox !== false} onChange={(skipInbox) => put({ skipInbox })}>Take them out of the inbox</Box>
-            <Box checked={also} onChange={setAlso}>Also apply to messages that are here already{also && !empty && <span className="comp-task-folder-filter__count" role="status">{count === null ? "Counting…" : count === 1 ? "1 thread" : `${count} threads`}</span>}</Box>
+          <div className="comp-task-folder-filter__boxes" onMouseDown={stay}>
+            <Box checked={filter.skipInbox !== false} onChange={(skipInbox) => { leave(); put({ skipInbox }); }}>Take them out of the inbox</Box>
+            <Box checked={also} onChange={(on) => { leave(); setAlso(on); }}>Also apply to messages that are here already{also && !empty && count !== undefined && <span className="comp-task-folder-filter__count" role="status">{count === null ? "Counting…" : count === 1 ? "1 thread" : `${count} threads`}</span>}</Box>
           </div>
           {all.shared && <p className="comp-task-folder-filter__hint">The filter works for you only. It is stored with the board, so others on it could read it.</p>}
           {error && <div className="comp-task-folder-filter__error" role="alert">{error}</div>}
         </Modal.Body>
-        <Modal.Footer>
+        <Modal.Footer onMouseDown={stay}>
           {folder.filter && <Button type="button" variant="outline" size="lg" className="flex-1" disabled={saving} onClick={() => void save(null)}>Remove filter</Button>}
           <Button type="button" variant="outline" size="lg" className="flex-1" onClick={onClose}>Cancel</Button>
-          {/* Not off while nothing is filled in: words that are still in a line count from the moment it is left, which is this click. */}
+          {/* Not off while nothing is filled in: words that are still in a line count. */}
           <Button type="submit" size="lg" className="flex-1" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
         </Modal.Footer>
       </form>

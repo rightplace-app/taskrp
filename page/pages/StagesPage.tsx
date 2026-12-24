@@ -2229,7 +2229,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const pipelineTitles = useMemo(() => new Map(pipelines.list.map((p) => [p.id, p.title])), [pipelines.list]);
   // A decision opened from a pipeline step, a notification or a Feed line: shown and highlighted.
   const [decisionFocus, setDecisionFocus] = useState<string | null>(null);
+  /** Counts what was asked to be opened, and what the view shows: a message is opened only when its place is known. */
+  const messageAsked = useRef(0);
+  const shownView = useRef("");
   const openDecision = useCallback((id: string) => {
+    messageAsked.current += 1;
     taskGroups.select(DECISIONS);
     // A new value each time, so opening the same decision again scrolls to it again.
     setDecisionFocus(null);
@@ -2238,12 +2242,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // A notification's link: the page opens on that decision.
   useLinkedItem(ctx, "decision", ctx.resourceId, !!stage && pipelines.loaded, openDecision);
   const [messageFocus, setMessageFocus] = useState<{ id: string } | null>(null);
-  const messageAsked = useRef(0);
   const openMessage = useCallback(async (id: string) => {
     const mine = ++messageAsked.current;
+    const before = shownView.current;
     // Where it is listed: a filter may have put it into a folder.
     const place = await placeOfMessage(ctx, id);
-    if (mine !== messageAsked.current) return;
+    // The person has opened something else meanwhile.
+    if (mine !== messageAsked.current || before !== shownView.current) return;
     taskGroups.select(placeRow(place));
     setMessageFocus({ id });
   }, [ctx, taskGroups]);
@@ -2254,6 +2259,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Each group keeps its own open task, selection, Board place, view and scroll (groupViewState).
   // A shown pipeline is the view's place (its own open task, scroll and view); a group otherwise.
   const viewGroup = pipelines.selected ? `pipeline:${pipelines.selected.id}` : taskGroups.group;
+  shownView.current = viewGroup;
   // While a pipeline is shown, every view shows its tickets in step order, whatever their group.
   const viewGroups = useMemo(() => {
     const shown = pipelines.selected;

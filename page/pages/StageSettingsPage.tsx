@@ -9,6 +9,7 @@ import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { StageSettingsSection } from "./StagesPage";
+import { StageSettingsSkeleton } from "./stages/StageSettingsSkeleton";
 import "./stages/stage-settings.css";
 
 type LabelMode = "dots" | "badges";
@@ -93,7 +94,7 @@ export default function StageSettingsPage() {
 
   if (error) return <div className="comp-stage-settings-page__error" role="alert">{error}</div>;
   if (deleted) return <div className="comp-stage-settings-page__deleted" role="status">This Task was deleted.</div>;
-  if (!stageId || !stage) return <div className="comp-stage-settings-page__loading" role="status">Loading Task…</div>;
+  if (!stageId || !stage) return <div className="comp-stage-settings-page"><div className="comp-stage-settings-page__content"><StageSettingsSkeleton /></div></div>;
   return (
     <div className="comp-stage-settings-page">
       <div className="comp-stage-settings-page__content">

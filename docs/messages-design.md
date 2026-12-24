@@ -57,7 +57,9 @@ itself is the inbox. Its chevron opens the rows under it: the folders by name, e
 `Archive`. They are indented rows of `VIEWS_BLOCK` (`indent`, `toggle`, as the pipelines use). A host without those features
 gets them as plain rows that start with "↳".
 
-Menu of `Messages`: New message, New folder. Menu of a folder: Rename, Delete (its threads go back to the inbox). A folder's name is
+Menu of `Messages`: New message, New folder. Menu of a folder: Rename, Filter… (section 13), Delete (its
+filter goes too; its threads that are in no other folder go back to the inbox). With the rows closed, the number at `Messages` counts
+unread threads in folders too, each once. A folder's name is
 typed in a small modal: the sidebar offers inline input only in a tree block. No folder inside a folder.
 
 The board's row in the project's list keeps counting open decisions only.
@@ -76,7 +78,7 @@ counted. Toolbar: search, a filter (Unread, one label), New message.
 Search goes through all threads of the person, archived and filed ones too. Every word must be in one message of the thread.
 
 Row menu and selection bar, as today and for several threads at once: Reply, Mark as read or unread, Move to (Inbox, the folders, New
-folder), Labels, Archive, Copy context, Delete. Threads cannot be dragged onto a sidebar folder: the sidebar is the app's, and
+folder: into that one only), Folders (check marks: a thread can be in several), Labels, Archive, Copy context, Delete. Threads cannot be dragged onto a sidebar folder: the sidebar is the app's, and
 a page's drag ends at its own edge.
 
 ### Thread
@@ -187,10 +189,10 @@ Who somebody is comes from Core (`caller()`), never from a parameter. A call by 
 | `pickUpMessages` | `stage:write` | `{ids?}` → `{receipt, text, items, more}`; agents only |
 | `listMessageThreads` | `stage:read` | `{view?, folderId?, label?, unread?, mine?, query?, before?, limit?}` → `{items, next, counts}` |
 | `getMessageThread` | `stage:read` | `{id, before?}` → `{thread, messages, next}`; `id` of the thread or any of its messages |
-| `moveMessages` | `stage:write` | `{threadIds, to: "inbox" \| "archive" \| <folderId>}` |
+| `moveMessages` | `stage:write` | `{threadIds, to: "inbox" \| "archive" \| "unarchive" \| <folderId>}`, or `{threadIds, add?, remove?}` with folder ids (section 13) |
 | `labelMessages` | `stage:write` | `{threadIds, add?, remove?}` |
 | `listMessageContacts` | `stage:read` | → `{people, agents}`; an agent has `reach` |
-| `markMessages`, `deleteMessages`, `saveMessageFolder`, `deleteMessageFolder` | `stage:write`, delete ones `stage:delete` | page only, not tools |
+| `markMessages`, `deleteMessages`, `deleteMessageFolder`, `saveMessageFilter`, `applyMessageFilter` | `stage:write`, delete ones `stage:delete` | page only, not tools |
 
 - `sendReport`, `listReports`, `getReport`, `markReports` and `deleteReports` go away with no second name (rule 27). Skills ship in the
   same package, so an agent that reads the skill finds the new names.
@@ -243,7 +245,7 @@ CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NO
 | `messages` | `author` is `user:<accountId>` or `agent:<connectionId>`. `record`: `{id, threadId, replyTo, title, format, preview, sender, writer, to, sentAt, dedupeKey}`; `title` in the first message only | never |
 | `message_deliveries` | One row per agent in To. `reader` is its connection. `record`: `{to, pickedUpAt, pickedUpBy, receipt}` | once, when picked up |
 | `message_links` | Labels of a thread: `kind` `label`, `ref` the label's id. **The board's own labels**, so tickets and messages share one set. `kind` leaves room for a linked ticket | labels |
-| `message_mine` | What belongs to one person: `read` (id of a message), `place` (id of a thread: `{folderId}` or `{archived}`), `folder` (`{name}`). Rules come here later | reading, filing |
+| `message_mine` | What belongs to one person: `read` (id of a message), `place` (id of a thread: `{folderId}` or `{archived}`), `folder` (`{name}`), `in` and `filter` (section 13) | reading, filing |
 
 - **Folders and read marks are the person's, labels are everybody's.** They are in the synced board, under the person's account, so
   that they follow the person to every computer. The page and the methods show only one's own.
@@ -252,9 +254,9 @@ CREATE TABLE message_mine (account TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NO
 - **Unread** is a row per message that was read, not a time: two computers' clocks differ, and a message that arrives late would
   count as read by a time.
 - **Archive** ends with the next message: a thread is archived up to the number of messages it had (`archived`), not up to a time, for the
-  same reason. A thread in a folder stays there and counts as unread there.
+  same reason. A thread in a folder stays there, also while it is archived, and counts as unread there.
 - **Inbox** of a person: threads they are part of (wrote in, or stand in the To of a message, or that went to everyone), that
-  somebody else wrote in, without a folder and not archived.
+  somebody else wrote in, not archived, and in no folder that takes it out of the inbox.
 - A Viewer cannot write to the board (`resource_read_only`). Their read marks go to the device database (`report_reads`, which exists),
   and a mark counts from either.
 - **Deleting** a thread deletes it for everyone, as a report today, with its deliveries and links and the caller's own marks. A text that
@@ -345,7 +347,7 @@ on a second computer; a new message to an agent; a closed conversation that is o
 agent that drives the page counts as an agent, so the first ones need the person.
 
 ## 10. Later
-- Rules: "messages of this agent go to this folder" (owner: later).
+- Notifications by importance, as an email program has them, chosen in the board's settings (owner, 2026-12-24).
 - To a saved agent that is not running (after "agents called from outside").
 - A ticket made from a message, and a ticket linked to a thread (`message_links` has room).
 - Private messages between people: that is the Chat Applet's.
@@ -384,3 +386,39 @@ place of its own. A message can be files only. Its text can still be changed unt
 opened), a search in names, films and PDF shown in place, and an original while its computer is off. The last one needs files on the
 server (rightplace-project `docs/proposals/2026-12-17-applet-data-and-files-sdk-design.md`, Part C).
 
+## 13. Filters of folders
+Owner, 2026-12-24 (messages 82ebba9d, Decision 691f7fe8): what matches goes into a folder by itself, "as the email programs do it". It follows
+Gmail, whose labels are folders a message can be in several of.
+
+**A filter** belongs to one folder of one person: from, to, label, title, message. Every filled field must fit, on one message; of one field any
+value. Title and labels are the thread's. One message that fits files the whole thread, and what follows stays there. "Take them out of the
+inbox" is on at first. "Also apply to messages that are here already" says how many threads that are, and is off each time the window opens.
+
+- **From, to**: a chosen person (by account), a chosen agent (that one conversation), everyone, or text that is part of the name, for From also
+  the writer's. **Text** is compared as one line of plain text in lower case, by one function (`filters.rs`), when a message arrives and afterwards.
+- **It runs** in `sendMessage`, in the write of the message, for everybody who takes part and has a filter; in `editMessage` only for people it
+  reaches for the first time; when a label it names is put on; and in the 10-second relay of the person's own computers for what came past it:
+  sent by an older Task, or before the filter had come there. `record.filters` of a message says which filters saw it, `{account: {folder: savedAt}}`; what the relay has looked at it marks on this computer
+  (`decision_notified`, `late:…`), so that each message is looked at once.
+- **Taken out by hand** a thread stays out until somebody else writes a message that fits. One's own answer, an edit, a label or the box do not
+  bring it back. A label that somebody else puts on adds the thread to the folder and leaves it in the inbox.
+- **One's own thread** to an agent shows in the folder once somebody else has written in it; until then it is in Sent.
+- It never keeps a message from being sent: one that cannot be read, or has a field this version does not know, does not run. At most 50 per person.
+
+| What | Effect |
+|---|---|
+| Archive | Out of the inbox until the next message; still listed in its folders |
+| Unarchive | Only that ends |
+| Move to Inbox | Out of all folders and the archive |
+| Move to a folder | In that one only |
+| Folders, a check mark on or off | Into or out of that one; the others stay |
+
+A thread is in the inbox only while none of its folders takes it out. One that was put into a folder by hand is out.
+
+**Storage**: rows of `message_mine`, no table and no migration. `in`, id `<thread>:<folder>`: `{threadId, folderId, keepInbox, by}` (by a filter; `by`
+is the message, so that a new one wins over a removal that is still on its way from another computer), `{…, hand}` or `{…, out}`. `filter`, id of
+the folder. The first folder by hand stays in `place`, which a Task before 0.58 reads: there a thread that a filter filed, or that is in a second
+folder, shows in the inbox. The texts of a filter are in everybody's copy of a shared board, as folders are; the window says so.
+
+**Measured** (SQLite on this Mac, 40,000 messages in 8,128 threads, 6,000 filed): inbox 91 ms, a folder 94 ms, the numbers 100 ms, the relay's
+look for what came past 21 ms.

@@ -99,6 +99,14 @@
   align-self: flex-start;
 }
 
+.comp-stage-settings-skeleton__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 8px;
+}
+
 /* Labels */
 .comp-stage-labels-settings {
   display: flex;

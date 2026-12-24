@@ -148,7 +148,7 @@ const params = ({ place, query, unread, label }: ThreadFilter) => ({
 /** Nobody else has written in it. */
 export const isOwn = (thread: Pick<ThreadItem, "others">) => thread.others === 0;
 
-/** Threads into a place, or into and out of single folders. */
+/** Threads into a place ("unarchive": back from the archive), or into and out of single folders. */
 export type Filing = { to: string } | { add?: string[]; remove?: string[] };
 
 /** `thread` once it is filed, as the backend does it. */
@@ -157,8 +157,8 @@ export function filed(thread: ThreadItem, filing: Filing): ThreadItem {
   if ("to" in filing) {
     const { to } = filing;
     if (to === "archive") return { ...thread, place: to };
-    // Back from the archive it is in its folders again; from there "inbox" means out of them.
-    if (to === "inbox") return thread.place === "archive" ? { ...thread, place: thread.folders[0] ?? inbox } : { ...thread, place: inbox, folders: [] };
+    if (to === "unarchive") return thread.place === "archive" ? { ...thread, place: thread.folders[0] ?? inbox } : thread;
+    if (to === "inbox") return { ...thread, place: inbox, folders: [] };
     return { ...thread, place: to, folders: [to] };
   }
   const { add = [], remove = [] } = filing;
