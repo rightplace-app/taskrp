@@ -200,7 +200,7 @@ fn a_thread_goes_back_and_forth_between_a_person_and_an_agent() {
     assert!(answer.get("next").is_none());
     let text = &posted()[0];
     assert!(text.starts_with("Ryan wrote to you in the thread \"Invoice import\" (message B): Body of B."), "{text}");
-    assert!(text.contains("@rightplace/task.pickUpMessages {\"resourceId\":\"R1\"}") && text.contains("\"replyTo\":\"B\""), "{text}");
+    assert!(text.contains("@rightplace/task.pickUpMessages {\"resourceId\":\"R1\",\"next\":\"…\"}") && text.contains("\"replyTo\":\"B\""), "{text}");
     let open = thread("B");
     assert_eq!(open["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["A", "B"]);
     assert_eq!((open["messages"][0]["own"].as_bool(), open["messages"][1]["own"].as_bool()), (Some(false), Some(true)));
@@ -216,7 +216,7 @@ fn a_thread_goes_back_and_forth_between_a_person_and_an_agent() {
     at(2);
     let got = pickup();
     assert_eq!((got["items"][0]["id"].as_str(), got["items"][0]["body"].as_str(), got["items"][0]["title"].as_str()), (Some("B"), Some("Body of B."), Some("Invoice import")));
-    assert_eq!(got["text"], "Message B in \"Invoice import\" from Ryan:\nBody of B.");
+    assert!(got["text"].as_str().unwrap().starts_with("Message B in \"Invoice import\" from Ryan:\nBody of B.\n\nTell the person now, in a few words"), "{got}");
     assert_eq!(got["more"], 0);
     assert!(got["receipt"].as_str().unwrap().starts_with("R-"));
     assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
@@ -475,6 +475,52 @@ fn people_and_agents_react_and_the_agent_reads_it_with_its_next_pickup() {
 }
 
 #[test]
+fn an_agent_says_with_its_pickup_what_it_does_next() {
+    board();
+    two_agents();
+    let to = json!([{"kind": "agent", "connectionId": "conn-1"}]);
+    for (n, id) in ["A", "B"].iter().enumerate() {
+        at(n as i64 + 1);
+        send(id, json!({"to": to})).unwrap();
+    }
+    at(3);
+    send("A2", json!({"replyTo": "A", "to": to})).unwrap();
+    assert!(posted().last().unwrap().contains("\"next\":\"…\"} (`next`: what you do now"));
+    agent(1);
+    assert!(code(call("pickUpMessages", json!({"next": "x", "emoji": "ok"}))).contains("message_reaction_emoji"));
+    let got = call("pickUpMessages", json!({"next": "First the import,\nthen the numbers.", "emoji": "👌"})).unwrap();
+    assert_eq!(got["items"].as_array().unwrap().len(), 3);
+    assert!(!got["text"].as_str().unwrap().contains("Tell the person now"));
+    // On the newest message of each thread.
+    let given = |thread_id: &str| thread(thread_id)["messages"].as_array().unwrap().iter().map(|m| m["reactions"].as_array().unwrap().iter().map(|r| r["emoji"].as_str().or(r["text"].as_str()).unwrap().to_owned()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let both = vec!["👌".to_owned(), "First the import, then the numbers.".to_owned()];
+    assert_eq!((given("A"), given("B")), (vec![vec![], both.clone()], vec![both]));
+    // Left out, or left as the example has it: it is asked for, with the call.
+    ryan();
+    at(4);
+    send("C", json!({"replyTo": "B", "to": to})).unwrap();
+    agent(1);
+    let text = call("pickUpMessages", json!({"next": "…"})).unwrap()["text"].as_str().unwrap().to_owned();
+    assert!(text.ends_with("It is no answer: that comes with the result.") && text.contains("\"id\":\"C\",\"text\":\"…\"}"), "{text}");
+    // Too long is cut, and nothing waiting takes no text.
+    ryan();
+    at(5);
+    send("D", json!({"replyTo": "B", "to": to})).unwrap();
+    agent(1);
+    call("pickUpMessages", json!({"next": "가".repeat(400)})).unwrap();
+    assert_eq!(given("B")[2][0].chars().count(), 256);
+    let count = rows("message_reactions");
+    call("pickUpMessages", json!({"next": "Nothing"})).unwrap();
+    // On a ticket the agent answers with a comment.
+    ryan();
+    let ticket = new_ticket("Import");
+    call("addComment", json!({"taskId": ticket, "body": "[@Work 1](mention:agent/conn-1) look"})).unwrap();
+    agent(1);
+    assert!(!call("pickUpMessages", json!({"next": "I look."})).unwrap()["text"].as_str().unwrap().contains("Tell the person"));
+    assert_eq!(rows("message_reactions"), count);
+}
+
+#[test]
 fn an_agent_hears_which_message_an_answer_is_about() {
     board();
     agent(1);
@@ -552,6 +598,11 @@ fn whom_a_message_names_gets_it_and_an_agent_reads_the_named_tickets_with_it() {
     for said in ["\"Import\", ", &format!("taskId {ticket}. Its text: Five banks. No archive."), "- Resource \"Board\"", "- A ticket that was deleted, taskId gone"] {
         assert!(text.contains(said), "{said}: {text}");
     }
+    ryan();
+    call("updateTask", json!({"taskId": ticket, "input": {"content": format!("<p>{}</p>", "long ".repeat(400))}})).unwrap();
+    send("L", json!({"to": [{"kind": "agent", "connectionId": "conn-2"}], "body": format!("[TASK-1](https://rightplace.app/open#/resource/R1?item=task:{ticket})")})).unwrap();
+    agent(2);
+    assert!(pickup()["text"].as_str().unwrap().contains(&format!("… (all of it: @rightplace/task.getTaskText {{\"resourceId\":\"R1\",\"taskId\":\"{ticket}\"}})")));
     // An agent names a person, never an agent.
     let sent = send("N", json!({"body": "[@Work 1](mention:agent/conn-1) [@Jay](mention:user/jay) done"})).unwrap();
     assert_eq!(sent["to"].as_array().unwrap().iter().map(|p| p["kind"].clone()).collect::<Vec<_>>(), ["user", "user"]);

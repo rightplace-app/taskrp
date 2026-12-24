@@ -88,7 +88,8 @@ pub fn explained(ctx: &Ctx, rid: &str, text: &str, first: Option<&str>) -> Res<S
                 Some(row) => {
                     let mut said = plain_text("html", row["content"].as_str().unwrap_or_default());
                     if said.chars().count() > TEXT_MOST {
-                        said = said.chars().take(TEXT_MOST).chain(['…']).collect();
+                        let start: String = said.chars().take(TEXT_MOST).collect();
+                        said = format!("{start}… (all of it: @rightplace/task.getTaskText {{\"resourceId\":\"{rid}\",\"taskId\":\"{task}\"}})");
                     }
                     format!("- Ticket {}, {}, taskId {task}{}{said}", ticket_name(&row), row["status"].as_str().unwrap_or_default(), if said.is_empty() { "" } else { ". Its text: " })
                 }

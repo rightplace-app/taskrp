@@ -4607,7 +4607,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Take the messages a person wrote to you (skill work-by-message), each whole: text in words, items as data. This call is your receipt: until it, the person sees the message as waiting and your changes to this board are refused with messages_waiting. Call it when a message says there is one, when a change was refused, and before you end your turn. Then answer in the thread with sendMessage {replyTo}. more = still waiting, call again. ids only for a message the person pasted that an earlier conversation was to get.",
+      "description": "Take the messages a person wrote to you (skill work-by-message), each whole: text in words, items as data. Say in `next` what you do now. This call is your receipt: until it, the person sees the message as waiting and your changes to this board are refused with messages_waiting. Call it when a message says there is one, when a change was refused, and before you end your turn. Then answer in the thread with sendMessage {replyTo}. more = still waiting, call again. ids only for a message the person pasted that an earlier conversation was to get.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -4620,6 +4620,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "next": {
+            "type": "string",
+            "description": "What you do now, in a few words of the person's language, for example \"I look at the import first, then I send you the numbers.\" It shows on their message as your text reaction (at most 256 characters). Give it with every pickup; it is no answer."
+          },
+          "emoji": {
+            "type": "string",
+            "description": "One emoji beside it, now and then, where it fits."
           },
           "author": {
             "type": "string",

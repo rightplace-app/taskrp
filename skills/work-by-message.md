@@ -12,7 +12,7 @@ you: sendMessage {title, body} ──▶ the person reads and answers ──▶ 
 You learn of it in one of three ways: RightPlace wakes you with it, your next `rprp` call says that something waits, or a
 change to the board is refused with `messages_waiting`. Each time:
 
-1. `@rightplace/task.pickUpMessages {"resourceId": "<board>"}`. It returns every message to you, whole, and is your receipt: the
+1. `@rightplace/task.pickUpMessages {"resourceId": "<board>", "next": "<what you do now>"}`. It returns every message to you, whole, and is your receipt: the
    person now sees "Picked up". Until then your changes to the board are refused. `more` above 0: call it again.
    Work from what this call returns, not from the text you were woken with: the person can change a message until you pick it up,
    or cancel it: then this call has nothing for you, and you do nothing with the text you were woken with.
@@ -30,7 +30,12 @@ change to the board is refused with `messages_waiting`. Each time:
 When several messages wait, answer each with its own `replyTo`. `"quote": true` shows over your answer which message it is about; it is shown anyway
 when somebody else wrote in between. "an answer to …" in a pickup says the same of a message to you.
 
-Do not send "understood" or "I am on it": the receipt says that. Answer when there is a result, a real obstacle, or a question.
+**`next`: say what you do now**, with every pickup. One short sentence in the person's language, at most 256 characters: "I look at the import first,
+then I send you the numbers." It stands on their message as your text reaction, so they know what happens without a message from you. When you see only
+from the picked up text what is to be done, leave `next` out and give it right after: the result ends with the call for it (`reactMessage`). `"emoji": "👌"` beside it
+now and then, where it fits, not every time. When your plan changes, another `reactMessage` with `text` replaces the first.
+
+Do not send a message "understood" or "I am on it": `next` says that. Answer when there is a result, a real obstacle, or a question.
 When a message needs no answer in words, react to it: `@rightplace/task.reactMessage {"id": "<message id>", "emoji": "👍"}`, or
 `"text"` instead of `"emoji"`: up to 256 characters, shown as a bubble with the text on hover. `"on": false` takes it back.
 

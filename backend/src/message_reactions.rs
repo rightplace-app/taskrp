@@ -23,6 +23,26 @@ fn is_emoji(text: &str) -> bool {
     text.chars().count() <= 12 && text.chars().any(|c| sign(c) || key) && text.chars().all(|c| part(c) || sign(c) || (key && matches!(c, '0'..='9' | '#' | '*')))
 }
 
+/// A given reaction as it is stored; `emoji` is empty for a text.
+pub fn given(message: &str, who: &Value, emoji: &str, text: Option<&str>) -> Value {
+    let record = json!({"actor": {"kind": who["kind"], "name": who["name"], "accountId": who["accountId"], "agent": who["agent"]}, "at": now(), "text": text});
+    stmt(
+        "INSERT INTO message_reactions(message_id,author,emoji,record) VALUES(?1,?2,?3,?4) \
+         ON CONFLICT(message_id,author,emoji) DO UPDATE SET record=excluded.record WHERE json_extract(record,'$.text') IS NOT json_extract(excluded.record,'$.text')",
+        json!([message, party_key(who), emoji, record.to_string()]),
+    )
+}
+
+/// `next` and `emoji` of `pickUpMessages`: what the agent does next, on one line, cut to the length of a reaction. A text that was left as the
+/// example has it is none.
+pub fn with_pickup(o: &Obj) -> Result<(Option<String>, Option<String>), MethodError> {
+    let next = opt_str(o, "next")?.map(|text| cut(&one_line(&text), TEXT_MAX - 1)).filter(|text| text.chars().any(char::is_alphanumeric));
+    match opt_str(o, "emoji")?.filter(|e| !e.is_empty()) {
+        Some(emoji) if !is_emoji(&emoji) => Err(refuse("message_reaction_emoji", "`emoji` is one emoji. Nothing was picked up.".into(), json!({ "field": "emoji" }))),
+        emoji => Ok((next, emoji)),
+    }
+}
+
 /// `reactMessage {id, emoji | text, on?}` → `{reactions}` of that message. `on: false` takes it back; another text of the
 /// same author replaces the one before.
 pub fn react_message(ctx: &Ctx, params: Value) -> R {
@@ -56,12 +76,7 @@ pub fn react_message(ctx: &Ctx, params: Value) -> R {
                     return Err(E::Method(refuse("message_reactions_many", format!("At most {EMOJI_MAX} different emoji on one message."), Value::Null)));
                 }
             }
-            let record = json!({"actor": {"kind": who["kind"], "name": who["name"], "accountId": who["accountId"], "agent": who["agent"]}, "at": now(), "text": text});
-            stmt(
-                "INSERT INTO message_reactions(message_id,author,emoji,record) VALUES(?1,?2,?3,?4) \
-                 ON CONFLICT(message_id,author,emoji) DO UPDATE SET record=excluded.record WHERE json_extract(record,'$.text') IS NOT json_extract(excluded.record,'$.text')",
-                json!([id, author, emoji, record.to_string()]),
-            )
+            given(&id, &who, &emoji, text.as_deref())
         } else {
             stmt("DELETE FROM message_reactions WHERE message_id=? AND author=? AND emoji=?", json!([id, author, emoji]))
         };

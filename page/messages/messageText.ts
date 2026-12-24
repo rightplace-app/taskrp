@@ -42,7 +42,7 @@ export function pasteText(message: Pick<Message, "id" | "body">, title: string, 
     "",
     message.body,
     "",
-    `Pick it up first (your receipt): @rightplace/task.pickUpMessages ${JSON.stringify({ resourceId, ids: [message.id] })}`,
+    `Pick it up first (your receipt; next: what you do now, in a few words): @rightplace/task.pickUpMessages ${JSON.stringify({ resourceId, ids: [message.id], next: "…" })}`,
     `Then answer in the thread: @rightplace/task.sendMessage ${JSON.stringify({ resourceId, replyTo: message.id, body: "…" })}`,
   ].join("\n");
 }

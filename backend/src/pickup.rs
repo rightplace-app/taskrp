@@ -136,8 +136,10 @@ pub fn deliveries(ctx: &Ctx, messages: &[&Value]) -> Res<HashMap<String, Vec<Val
 }
 
 fn call_line(rid: &str) -> String {
-    format!("@rightplace/task.pickUpMessages {{\"resourceId\":\"{rid}\"}}")
+    format!("@rightplace/task.pickUpMessages {{\"resourceId\":\"{rid}\",\"next\":\"…\"}}")
 }
+/// What `next` in it is.
+const NEXT: &str = "`next`: what you do now, in a few words; the person sees it on their message";
 
 /// Who wrote it, as its agent is told. Another person on the board has access to it, and the agent must know that it is
 /// not the one it works for.
@@ -172,7 +174,7 @@ pub fn tell(ctx: &Ctx, message: &Value, subject: &str, body: &str, to: &Value) -
         return told(ctx, id, to, &head, body, &end);
     }
     let end = format!(
-        "\nPick it up now, your receipt: {}. Then answer in the thread: @rightplace/task.sendMessage {{\"resourceId\":\"{rid}\",\"replyTo\":\"{id}\",\"body\":\"…\"}}. Already picked up: nothing to do.",
+        "\nPick it up now, your receipt: {} ({NEXT}). Then answer in the thread: @rightplace/task.sendMessage {{\"resourceId\":\"{rid}\",\"replyTo\":\"{id}\",\"body\":\"…\"}}. Already picked up: nothing to do.",
         call_line(rid)
     );
     let head = if message["editedAt"].is_null() {
@@ -221,14 +223,18 @@ pub fn agent_params(me: &Value) -> [Value; 3] {
     ["connectionId", "conversation", "product"].map(|key| me["agent"][key].clone())
 }
 
-/// `pickUpMessages {ids?}` → `{receipt, text, items, more}`: the messages to this agent that it has not picked up yet, whole, the
+/// `pickUpMessages {ids?, next?, emoji?}` → `{receipt, text, items, more}`: the messages to this agent that it has not picked up yet, whole, the
 /// oldest first. They are marked in one write, so every device sees that the agent has them. `ids` also takes ones to an
 /// earlier conversation: the person pasted the text, which names them. New reactions to its own messages come with it (`message_reactions`). `text` is the same as plain words: `rprp execute`
 /// prints a list as bare ids.
+///
+/// `next` is what the agent does now, a text reaction on the newest message of each thread it picks up (owner, 2026-12-24), `emoji` one beside
+/// it. Left out, `text` ends with the call that leaves it.
 pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let ids = if o.contains_key("ids") { str_list(&o, "ids")? } else { Vec::new() };
+    let (next, emoji) = message_reactions::with_pickup(&o)?;
     let me = decisions::who(&o)?;
     if me["kind"] != "agent" {
         return Err(refuse("message_agent_only", "Only the agent a message was written to picks it up.".into(), Value::Null));
@@ -240,7 +246,7 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
         let now = now();
         let rows = query(
             ctx,
-            &format!("SELECT d.reader, d.message_id, d.record, length(CAST(m.body AS BLOB)) AS size FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
+            &format!("SELECT d.reader, d.message_id, d.record, m.thread_id, length(CAST(m.body AS BLOB)) AS size FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
                       WHERE ({WAITING} AND m.sent_at<={now}) OR (json_extract(d.record,'$.pickedUpAt') IS NULL AND d.message_id IN (SELECT value FROM json_each(?4))) ORDER BY m.sent_at, m.id"),
             json!([connection, conversation, product, json!(ids).to_string()]),
         )?;
@@ -276,6 +282,18 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             writes.push(stmt("UPDATE message_deliveries SET record=? WHERE reader=? AND message_id=?", json!([record.to_string(), row["reader"], row["message_id"]])));
             told.push((mark(row["message_id"].as_str().unwrap_or_default(), &record["to"]), record["to"].clone()));
         }
+        // One mark per thread, on what was written last. On a ticket the agent answers with a comment.
+        let mut newest: Vec<&Value> = Vec::new();
+        for row in taken.iter().rev().filter(|row| mentions::ticket_of(row["thread_id"].as_str().unwrap_or_default()).is_none()) {
+            if !newest.iter().any(|seen| seen["thread_id"] == row["thread_id"]) {
+                newest.push(row);
+            }
+        }
+        let marked: Vec<String> = newest.iter().rev().map(|row| to_js_string(&row["message_id"])).collect();
+        for id in &marked {
+            writes.extend(next.iter().map(|text| message_reactions::given(id, &me, "", Some(text))));
+            writes.extend(emoji.iter().map(|emoji| message_reactions::given(id, &me, emoji, None)));
+        }
         db::commit_with(ctx, entry, writes, None)?;
         withdraw(ctx, &told.iter().map(|(id, to)| (id.clone(), to)).collect::<Vec<_>>());
         let ids: Vec<&Value> = taken.iter().map(|r| &r["message_id"]).collect();
@@ -304,6 +322,11 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             items.push(json!({
                 "id": m["id"], "threadId": m["threadId"], "title": row["title"], "from": from, "sender": m["sender"],
                 "sentAt": m["sentAt"], "format": m["format"], "body": row["body"], "attachments": attachments, "source": m["source"], "replyTo": m["replyTo"],
+            }));
+        }
+        if next.is_none() {
+            text.extend(marked.iter().map(|id| {
+                format!("Tell the person now, in a few words of their language, what you do next with {id}: @rightplace/task.reactMessage {{\"resourceId\":\"{rid}\",\"id\":\"{id}\",\"text\":\"…\"}} (at most {} characters). It is no answer: that comes with the result.", message_reactions::TEXT_MAX)
             }));
         }
         with_reactions(json!({"receipt": receipt, "text": text.join("\n\n"), "items": items, "more": rows.len() - taken.len()}))
@@ -336,8 +359,8 @@ fn waiting_messages(ctx: &Ctx, me: &Value, rid: &str) -> Option<(String, Value)>
     let title = |row: &Value| row["title"].as_str().unwrap_or_default().to_owned();
     let lines: Vec<String> = rows.iter().map(|row| format!("- in \"{}\", {}: {}", cut(&title(row), 120), writer_of(&parsed(row, "message"), me), cut(row["body"].as_str().unwrap_or_default().trim(), each))).collect();
     let text = match rows.len() {
-        1 => format!("a message waits for you and you have not picked it up. Run {}, act on it, then repeat this call if it still fits.\n{}", call_line(rid), lines[0]),
-        n => format!("{n} messages wait for you and you have not picked them up. Run {}, act on them, then repeat this call if it still fits.\n{}", call_line(rid), lines.join("\n")),
+        1 => format!("a message waits for you and you have not picked it up. Run {} ({NEXT}), act on it, then repeat this call if it still fits.\n{}", call_line(rid), lines[0]),
+        n => format!("{n} messages wait for you and you have not picked them up. Run {} ({NEXT}), act on them, then repeat this call if it still fits.\n{}", call_line(rid), lines.join("\n")),
     };
     let data = rows.iter().map(|row| json!({"id": row["id"], "title": row["title"]})).collect::<Vec<_>>();
     Some((text, json!({"messages": data, "run": call_line(rid)})))

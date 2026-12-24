@@ -104,6 +104,9 @@ a page's drag ends at its own edge.
   as a bubble under the message and shows its words on hover. `reactMessage {id, emoji | text, on?}`; any one emoji, at most 20
   different ones of one author; one text per author, another one replaces it. Table `message_reactions` (migration 015; the owner chose a
   table of its own, so that two given at the same moment on two computers both stay), key message, author, emoji (empty for the text).
+  **An agent says with its pickup what it does next** (owner, 2026-12-24): `pickUpMessages {next, emoji?}` leaves the text, and now and then an emoji, on the
+  newest message of each thread it takes, in the same write. Without `next` the result ends with the `reactMessage` call for it. A pickup never fails for a text that
+  is too long: it is cut.
   A reaction wakes no agent and holds none up: the author of the message gets it with its next `pickUpMessages`, once (`toldAt` in the
   record). It changes neither the order of the threads nor the unread number. A thread's row carries `reacted`, another value after
   every change, so that an open thread reads itself again.

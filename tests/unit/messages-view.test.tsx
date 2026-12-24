@@ -1031,7 +1031,7 @@ it("says to whom a message went, and how far it got", () => {
   const at = (reach: "listening" | "contact" | "none" | null) => deliveryText({ to: AGENT, pickedUpAt: null, receipt: null, reach }, false);
   expect([at("listening"), at("contact"), at("none"), at(null)]).toEqual(["Waiting", "Waiting · gets it at its next step", "Waiting · not connected", "Waiting · runs on another computer"]);
   expect(deliveryText({ to: AGENT, pickedUpAt: Date.now(), receipt: "R-1" }, true)).toMatch(/^Release work: Picked up /);
-  expect(pasteText({ id: "M1", body: "Go on" }, "Import", "r1")).toContain('@rightplace/task.pickUpMessages {"resourceId":"r1","ids":["M1"]}');
+  expect(pasteText({ id: "M1", body: "Go on" }, "Import", "r1")).toContain('@rightplace/task.pickUpMessages {"resourceId":"r1","ids":["M1"],"next":"…"}');
 });
 
 it("the sidebar has the inbox with its unread number and the folders under it", () => {
