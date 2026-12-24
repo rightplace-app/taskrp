@@ -1,0 +1,41 @@
+// On macOS, WebKit offers a mouse press to the input method first. While a syllable is still being composed (Hangul, and
+// other input methods), the input method takes the press to end the composition, and the page gets only the release: no
+// `mousedown`, so no `click`. The person had to press a button twice after typing.
+// Measured in RightPlace Core Internal, 2026-12-24, on Close of a new message while "하" was composed:
+// `compositionend`, 26 ms later `pointerup` and `mouseup` on the button, no `pointerdown`, no `mousedown`, no `click`.
+// The release that follows the end of a composition without a press of its own gets the click it lost.
+
+/** A release this long after a composition ended belongs to the press that ended it. */
+const WITHIN_MS = 500;
+
+/** Repairs such presses inside `root`. Returns what takes it away again. */
+export function installPressAfterComposition(root: HTMLElement): () => void {
+  const doc = root.ownerDocument;
+  let endedAt = -Infinity;
+  /** A press is down that the page saw: its release is an ordinary one. */
+  let pressed = false;
+  const onEnd = () => { endedAt = performance.now(); };
+  const onDown = () => { pressed = true; };
+  const onUp = (event: MouseEvent) => {
+    const lost = !pressed && event.button === 0 && performance.now() - endedAt < WITHIN_MS;
+    pressed = false;
+    endedAt = -Infinity;
+    if (!lost) return;
+    let target = event.target instanceof Element ? event.target : null;
+    // A drawing inside a button has no click of its own.
+    while (target && !(target instanceof HTMLElement)) target = target.parentElement;
+    if (!(target instanceof HTMLElement) || !root.contains(target)) return;
+    // A press on another field would have moved the caret there.
+    target.closest<HTMLElement>("input, textarea, select, [contenteditable='true']")?.focus();
+    target.click();
+  };
+  root.addEventListener("compositionend", onEnd, true);
+  // Presses are followed in the whole document: one that began outside the page is still a press.
+  doc.addEventListener("mousedown", onDown, true);
+  doc.addEventListener("mouseup", onUp, true);
+  return () => {
+    root.removeEventListener("compositionend", onEnd, true);
+    doc.removeEventListener("mousedown", onDown, true);
+    doc.removeEventListener("mouseup", onUp, true);
+  };
+}

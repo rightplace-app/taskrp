@@ -9,6 +9,7 @@ import { setTaskCtx } from "./host.js";
 import { setFrameCtx } from "./host-stubs/frame-ctx.js";
 import StageSettingsPage from "./pages/StageSettingsPage";
 import { TabLinkContext } from "./lib/tabLink";
+import { installPressAfterComposition } from "./lib/pressAfterComposition";
 import { TaskSkeleton, useStoredViewMode } from "./pages/stages/TaskSkeleton";
 
 export interface MountReturn {
@@ -59,5 +60,6 @@ export function mount(container: HTMLElement, ctx: MountCtxLike): MountReturn {
   const render = (tabPath: string | undefined) => root.render(createElement(TabLinkContext.Provider, { value: tabPath },
     createElement(Provider, null, createElement(ConfirmProvider, null, createElement(AppletCtxProvider, { value: ctx, children: content })))));
   render(ctx.tabPath);
-  return { update: (next) => render(next.tabPath), unmount: async () => { root.unmount(); await flushAppletUiState(ctx); } };
+  const stopPressRepair = installPressAfterComposition(container);
+  return { update: (next) => render(next.tabPath), unmount: async () => { stopPressRepair(); root.unmount(); await flushAppletUiState(ctx); } };
 }
