@@ -128,8 +128,10 @@ at}]` in `comments.record`; no new table. A reaction does not change `updatedAt`
 mark). New `:write` method `reactComment {taskId, commentId, emoji, on}` through
 `mutate_task_aux`; one reaction per emoji per actor name. Sync: the comment row is the unit, so two
 devices reacting to the same comment at the same moment keep the later write (rare; accepted).
-`listFeed` and `listComments` return `reactions` grouped as `[{emoji, count, mine, names}]`
-(`mine` = by the person: `actor.kind == "user"` until Core passes the account).
+`listFeed` and `listComments` return `reactions` grouped as `[{emoji, count, mine, names, actors}]`,
+one per person (by account) and agent (by name); `mine` = by the person that asks. Two people who react
+to one comment on two computers in the same moment can lose one of the two: the list is one record.
+`listFeed`'s `actor` filter takes `accountId`; `name` beside it adds entries from before accounts were kept.
 
 ## 3. Data: one new read method, no new board format
 

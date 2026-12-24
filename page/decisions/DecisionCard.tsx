@@ -8,11 +8,12 @@ import TextareaAutosize from "react-textarea-autosize";
 import { Check, Copy, Loader2 } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
-import { agentApp, agentIconSvg } from "../lib/agentIcons";
+import { ActorAvatar } from "../lib/people";
 import { ticketKey } from "../feed/feedText";
 import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, closedOn, errorCode, errorField, SKIPPED, type Decision, type DecisionAnswer } from "./decisionsApi";
 import { copyText } from "../compat/copyContext";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
+import { useReadOnly } from "../lib/readOnly";
 
 export interface DecisionCardProps {
   ctx: unknown;
@@ -82,6 +83,7 @@ function fullTime(at: number): string {
 }
 
 export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, highlighted, keyboard, onOpenTicket, onOpenPipeline, onDone, hideTicket, batch }: DecisionCardProps) {
+  const readOnly = useReadOnly();
   const open = d.state === "open";
   const [draft, setDraft] = useState<Draft>(() => keptFor(d)?.draft ?? emptyDraft(d));
   // The person answered: a form's defaults alone are not an answer.
@@ -115,7 +117,6 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const agent = d.askedBy?.kind === "agent";
   const name = actorName(d.askedBy);
   const machine = agent ? askedOn(d) : null;
-  const appIcon = agentIconSvg(agentApp(d.askedBy));
   const key = ticketKey(ticketPrefix, d.task?.number);
   const ticketTitle = [key, d.task?.title].filter(Boolean).join(" ");
 
@@ -164,7 +165,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   // Number keys pick an option (the next number focuses Other); ⌘/Ctrl+Enter sends (in a batch, the view does).
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!keyboard || !open) return;
+    if (!keyboard || !open || readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
@@ -204,11 +205,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       data-rp-type="task.decision"
       id={`decision-${d.id}`}
     >
-      {appIcon ? (
-        <span className="comp-task-decision__avatar comp-task-decision__avatar--app" aria-hidden="true" dangerouslySetInnerHTML={{ __html: appIcon }} />
-      ) : (
-        <span className={`comp-task-decision__avatar${agent ? " comp-task-decision__avatar--agent" : ""}`} aria-hidden="true">{(name.trim()[0] ?? "?").toUpperCase()}</span>
-      )}
+      <ActorAvatar actor={d.askedBy ?? { kind: "agent", name }} size={28} className="comp-task-decision__avatar" />
       <div className="comp-task-decision__head">
         <span className="comp-task-decision__actor">{name}</span>
         {machine && <span className={`comp-task-decision__machine${d.askedHere === false ? " comp-task-decision__machine--other" : ""}`} title={machine}>{machine}</span>}
@@ -217,7 +214,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         <time className="comp-task-decision__time" title={[closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt), d.pickedUpAt ? `Picked up ${fullTime(d.pickedUpAt)}` : ""].filter(Boolean).join("\n")}>
           {ago(open ? d.askedAt : closedAt)}
         </time>
-        {open && (
+        {open && !readOnly && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" className="comp-task-decision__menu" aria-label="More">⋯</button>
@@ -242,18 +239,18 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             decision={d}
             draft={draft}
             onDraft={change}
-            disabled={busy}
+            disabled={busy || readOnly}
             invalid={error?.code === "decision_answer_invalid" ? { field: error.field ?? "", message: MESSAGES.decision_answer_invalid } : null}
           />
-          <div className="comp-task-decision__bar">
+          {!readOnly && <div className="comp-task-decision__bar">
             {/* One line until there is more to say; Enter adds a line. */}
             <TextareaAutosize className="comp-task-decision__note" minRows={1} maxRows={10} maxLength={2000} aria-label="Note"
               autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
               value={draft.note} disabled={busy} placeholder="Note" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
             <Button size="lg" variant="ghost" className={`comp-task-decision__send${skipping ? " comp-task-decision__sending" : ""}`} aria-busy={!!skipping} title="Let the agent decide" disabled={busy} onClick={() => void skip()}><SendLabel sending={skipping}>Skip</SendLabel></Button>
             <Button size="lg" className={`comp-task-decision__send${answering ? " comp-task-decision__sending" : ""}`} aria-busy={!!answering} variant={batch ? "outline" : "default"} title={batch ? "Send only this answer" : undefined} disabled={!answer || busy} onClick={() => void send()}><SendLabel sending={answering}>Answer</SendLabel></Button>
-          </div>
-          {d.reach && <div className="comp-task-decision__reach">{REACH[d.reach]}</div>}
+          </div>}
+          {d.reach && !readOnly && <div className="comp-task-decision__reach">{REACH[d.reach]}</div>}
           {error && error.code !== "decision_answer_invalid" && <div className="comp-task-decision__error">{MESSAGES[error.code] ?? "Could not send the answer."}</div>}
         </>
       ) : (

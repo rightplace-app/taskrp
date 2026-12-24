@@ -14,6 +14,7 @@ import { datePatch, isOverdue, localeWeekStart, shiftDates } from "../lib/taskDa
 import { ticketLabel } from "../lib/ticketNumber";
 import { calendarEntries, entriesOn, flattenTasks, layoutMonth, shiftMonth, weekStartOf, type CalendarEntry } from "./calendarModel";
 import "./task-calendar.css";
+import { useReadOnly } from "../lib/readOnly";
 
 export interface TaskCalendarViewProps {
   tasks: Task[];
@@ -69,6 +70,7 @@ function weekTitle(first: string): string {
 }
 
 export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDateOpen, onNoDateOpenChange, showArchived, ticketPrefix, selectedTaskId, onOpen, onDatesChange }: TaskCalendarViewProps) {
+  const readOnly = useReadOnly();
   const today = todayString();
   const month = monthProp ?? today.slice(0, 7);
   const weekStart = useMemo(() => localeWeekStart(), []);
@@ -121,7 +123,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
     const follow = (x: number, y: number) => {
       const current = dragRef.current;
       if (!current) return;
-      const moved = current.moved || Math.hypot(x - current.x, y - current.y) > 4;
+      const moved = !readOnly && (current.moved || Math.hypot(x - current.x, y - current.y) > 4);
       const day = dayAt(x, y);
       const next: Drag = current.kind === "place"
         ? { ...current, day, moved, x: moved ? x : current.x, y: moved ? y : current.y }
@@ -243,9 +245,9 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
                     data-rp-id={task.id} data-rp-type="task.item" data-rp-label={task.title}
                     onPointerDown={(e) => startDrag(e, seg.entry, "move")}
 >
-                    {isRange && seg.startsHere && <span className="comp-task-calendar__handle comp-task-calendar__handle--start" onPointerDown={(e) => startDrag(e, seg.entry, "start")} />}
+                    {!readOnly && isRange && seg.startsHere && <span className="comp-task-calendar__handle comp-task-calendar__handle--start" onPointerDown={(e) => startDrag(e, seg.entry, "start")} />}
                     {chip(seg.entry)}
-                    {isRange && seg.endsHere && <span className="comp-task-calendar__handle comp-task-calendar__handle--end" onPointerDown={(e) => startDrag(e, seg.entry, "end")} />}
+                    {!readOnly && isRange && seg.endsHere && <span className="comp-task-calendar__handle comp-task-calendar__handle--end" onPointerDown={(e) => startDrag(e, seg.entry, "end")} />}
                   </div>
                 );
               })}

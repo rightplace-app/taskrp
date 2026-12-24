@@ -12,6 +12,8 @@ import { confirmMessagesDelete } from "../table/confirmDelete";
 import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
 import { useNow } from "../feed/FeedRow";
 import { useSmoothMoves } from "../lib/smoothMoves";
+import { usePeople, useWho } from "../lib/people";
+import { isReadOnly } from "../lib/readOnly";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
 import { FolderNameModal } from "./FolderNameModal";
@@ -19,8 +21,8 @@ import { MessageComposer } from "./MessageComposer";
 import { MessageSelectionBar, type ThreadActions } from "./MessageSelectionBar";
 import { MessagesSkeleton } from "./MessagesSkeleton";
 import { ThreadView } from "./ThreadView";
-import { isFolder, isOwn, saveFolder, useThreads, type Folder, type ThreadItem, type ThreadsState } from "./messagesApi";
-import { nameOf, toWhom } from "./messageText";
+import { isFolder, isOwn, partyKey, saveFolder, useThreads, type Folder, type ThreadItem, type ThreadsState } from "./messagesApi";
+import { toWhom } from "./messageText";
 import "./messages.css";
 
 export interface MessagesViewProps {
@@ -61,7 +63,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [labelId, setLabelId] = useState<string | null>(null);
   const threads = useThreads(ctx, resourceId, { place, query, unread: unreadOnly, label: labelId });
-  const readOnly = (ctx as { resource?: { access?: string } }).resource?.access === "read";
+  const readOnly = isReadOnly(ctx);
   const [openId, setOpenId] = useAppletUiState<string | null>(ctx as never, `rp:taskMessageOpen:${resourceId ?? ""}`, null);
   const [writing, setWriting] = useState(false);
   const asked = useRef(compose);
@@ -308,7 +310,6 @@ function Marked({ text, words }: { text: string; words: readonly string[] }) {
   return parts.map((part, i) => (i % 2 ? <mark key={i} className="comp-task-messages__mark">{part}</mark> : part));
 }
 
-const NOBODY: ReadonlyMap<string, string> = new Map();
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 interface RowProps extends RowActions {
@@ -331,6 +332,9 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
   // In Sent the row is about what the person wrote; what came back is unread in its own place.
   const unread = thread.unread > 0 && !own;
   const title = thread.title ?? "No subject";
+  const who = useWho();
+  const { people } = usePeople();
+  const names = useMemo(() => new Map(people.map(({ accountId, name }) => [partyKey({ kind: "user", accountId }), name])), [people]);
   return (
     <button
       type="button"
@@ -350,12 +354,12 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
     >
       {unread && <span className="comp-task-messages__dot" role="img" aria-label="Unread" />}
       <span className="comp-task-messages__pick" title="Select">
-        <ActorIcon actor={last.sender} />
+        <ActorIcon actor={last.sender} size={22} />
         <span className="comp-task-messages__box" role={selected ? "img" : undefined} aria-label={selected ? "Selected" : undefined}>{selected && <Check aria-hidden />}</span>
       </span>
       {answers > 0 && <span className="comp-task-messages__answers" title={answers === 1 ? "1 reply" : `${answers} replies`}>{answers > 999 ? "999+" : answers}</span>}
       <span className="comp-task-messages__from">
-        {own ? <Marked text={capital(toWhom({ to: last.to ?? [] }, account, NOBODY)) || "You"} words={words} /> : <Marked text={nameOf(last.sender)} words={words} />}{last.writer && <> · by <Marked text={last.writer.name} words={words} /></>}
+        {own ? <Marked text={capital(toWhom({ to: last.to ?? [] }, account, names)) || "You"} words={words} /> : <Marked text={who({ author: last.sender.name, actor: last.sender })} words={words} />}{last.writer && <> · by <Marked text={last.writer.name} words={words} /></>}
       </span>
       <span className="comp-task-messages__time">
         {delivery && <span className={`comp-task-messages__state${delivery === "waiting" ? " comp-task-messages__state--waiting" : ""}`}>{delivery === "waiting" ? "Waiting" : "Picked up"}</span>}

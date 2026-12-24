@@ -3,7 +3,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, us
 import { flushSync } from "react-dom";
 import { useSetAtom } from "jotai";
 import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Network, GanttChartSquare, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
-import { CopyContextIcon, SidebarCopyContextIcon } from "../compat/CopyContextIcon";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm, SegmentedToggle } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
 import { DndContext, DragOverlay, useDraggable, useDroppable, PointerSensor, useSensor, useSensors, closestCenter, pointerWithin, rectIntersection, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
@@ -97,6 +97,7 @@ import { TaskCalendarView } from "../calendar/TaskCalendarView";
 import { TaskGanttView } from "../gantt/TaskGanttView";
 import type { PipelineSidebar } from "../table/useTaskGroups";
 import type { PipelineSidebarRow } from "../table/task-host-sidebar";
+import { menuFor, useReadOnly } from "../lib/readOnly";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -737,6 +738,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
   const { copyTask } = useCopyContext();
   const contextRecipe = useContextRecipes();
   const pipelineActions = usePipelineActions();
+  const readOnly = useReadOnly();
   const [localTitle, setLocalTitle] = useState(task.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isDone = task.status === "done";
@@ -896,7 +898,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
           {...attributes}
           {...listeners}
           className="stage-todo__item-drag-handle shrink-0 flex items-center -ml-1 opacity-25 hover:opacity-70 cursor-grab active:cursor-grabbing"
-          title="Drag to reorder, or onto a chat as context"
+          title={readOnly ? "Drag onto a chat as context" : "Drag to reorder, or onto a chat as context"}
           onClick={(e) => e.stopPropagation()}
         >
           <GripVertical size={12} />
@@ -908,7 +910,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
             <span className="comp-task-card__status flex items-center gap-1 shrink-0">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button type="button" className="stage-todo__item-status-btn p-0 border-none bg-transparent cursor-pointer" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" disabled={readOnly} className="stage-todo__item-status-btn p-0 border-none bg-transparent cursor-pointer" onClick={(e) => e.stopPropagation()}>
                     <ItemIcon size={14} className={`${itemCls}${task.status === "in-progress" ? " animate-spin [animation-duration:0.5s]" : ""}`} />
                   </button>
                 </DropdownMenuTrigger>
@@ -948,6 +950,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
               setLocalTitle(e.target.value);
               onTitleChange?.(task.id, e.target.value);
             }}
+            readOnly={readOnly}
             onBlur={handleBlur}
             onFocus={() => onFocus(task.id)}
             onKeyDown={handleKeyDownLocal}
@@ -1036,7 +1039,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
         )}
         <span className="stage-todo__item-attachment shrink-0 ml-1"><AttachmentBadge taskId={task.id} /></span>
         <span className="stage-todo__item-comments shrink-0 ml-1"><CommentBadge taskId={task.id} /></span>
-        {typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
+        {!readOnly && typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
       </div>
     </div>
   );
@@ -1120,6 +1123,7 @@ const ALL_STATUSES_SECTION = "all";
 function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, splitByStatus = true, edits }: TodoListViewProps) {
   const { updateTaskUnified, addTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
   const todoCtx = useAppletCtx();
+  const readOnly = useReadOnly();
   const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
   const sections: string[] = splitByStatus ? TODO_STATUS_ORDER : [ALL_STATUSES_SECTION];
   const grouped = useMemo(() => {
@@ -1160,7 +1164,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
     if (e.nativeEvent.isComposing) return;
     /** The caret goes there in the same key press. The title is stored here: a window that is not in front gets no blur. */
     const leaveFor = (next: () => string) => flushSync(() => {
-      edits.rename(taskId, (e.target as HTMLTextAreaElement).value.trim());
+      if (!readOnly) edits.rename(taskId, (e.target as HTMLTextAreaElement).value.trim());
       onFocus(next());
     });
 
@@ -1170,6 +1174,9 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
       onFocus(taskId); // keep focused but blur textarea
       return;
     }
+
+    // Who may only look moves with the arrows; Tab leaves the list.
+    if (readOnly && e.key !== "ArrowUp" && e.key !== "ArrowDown") { if (e.key === "Enter") e.preventDefault(); return; }
 
     // Enter → new sibling after current task (Shift+Enter is natural newline)
     if (e.key === "Enter" && !e.shiftKey) {
@@ -1230,12 +1237,12 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
       const next = visibleOrder[visibleOrder.indexOf(taskId) + (up ? -1 : 1)];
       if (next && visibleOrder.includes(taskId)) leaveFor(() => next); else ta.setSelectionRange(edge, edge);
     }
-  }, [visibleOrder, onFocus, flat, projectId, stageId, tasks, onReload, edits, newTaskGroup]);
+  }, [visibleOrder, onFocus, flat, projectId, stageId, tasks, onReload, edits, newTaskGroup, readOnly]);
 
   const listDndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const handleListDragEnd = useCallback(async (event: import("@dnd-kit/core").DragEndEvent) => {
     const { active, over } = event;
-    if (!over) return;
+    if (!over || readOnly) return;
     const taskId = active.data.current?.taskId as string | undefined;
     if (!taskId) return;
     const overData = over.data.current as { taskId?: string; status?: Task["status"] } | undefined;
@@ -1259,7 +1266,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
         : { taskId, newParentId: overParent?.id ?? null, beforeId: overTaskId });
     });
     onReload();
-  }, [tasks, projectId, stageId, onReload, historyGroup, splitByStatus]);
+  }, [tasks, projectId, stageId, onReload, historyGroup, splitByStatus, readOnly]);
 
   if (flat.length === 0) {
     return (
@@ -1267,7 +1274,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
         className="stage-todo__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
       >
         No tasks
-        <button
+        {!readOnly && <button
           type="button"
           className="stage-todo__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
           onClick={async () => {
@@ -1278,7 +1285,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
         >
           <Plus size={14} />
           Add task
-        </button>
+        </button>}
       </div>
     );
   }
@@ -1397,6 +1404,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
   const { copyTask } = useCopyContext();
   const contextRecipe = useContextRecipes();
   const pipelineActions = usePipelineActions();
+  const readOnly = useReadOnly();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `kanban-${task.id}`,
     data: { taskId: task.id },
@@ -1582,7 +1590,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           <div className="stage-kanban__card-date text-muted-foreground opacity-70 text-[10px]">{relativeTime(task.createdAt)}</div>
         )}
         <span className="ml-auto"><CommentBadge taskId={task.id} /></span>
-        {typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
+        {!readOnly && typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
         <OpenTaskButton taskId={task.id} onOpen={onOpen} />
       </div>
       {subtaskCount && onEnter && (
@@ -1744,6 +1752,7 @@ const kanbanCollision: CollisionDetection = insidePage((args) => {
 });
 
 function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses, path, onPathChange }: KanbanViewProps) {
+  const readOnly = useReadOnly();
   const { updateTaskUnified, addTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
 
   // The task whose subtasks are shown, and the trail to it. Ids that no longer exist are dropped.
@@ -1881,7 +1890,7 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
   const trackDrop = useCallback((event: DragMoveEvent | DragOverEvent) => {
     const { over, activatorEvent, delta } = event;
     const data = over?.data.current as { taskId?: string; status?: Task["status"] } | undefined;
-    if (!over || !data?.status) { setDropHint(null); return; }
+    if (readOnly || !over || !data?.status) { setDropHint(null); return; }
     if (data.taskId) {
       if (data.taskId === event.active.data.current?.taskId) { setDropHint(null); return; }
       const pointerY = ("clientY" in activatorEvent ? (activatorEvent as PointerEvent).clientY : over.rect.top) + delta.y;
@@ -1889,7 +1898,7 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
     } else {
       setDropHint({ kind: "column", status: data.status });
     }
-  }, [setDropHint]);
+  }, [setDropHint, readOnly]);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     const taskId = event.active.data.current?.taskId as string | undefined;
@@ -1958,14 +1967,14 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
         className="stage-kanban__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
       >
         No tasks
-        <button
+        {!readOnly && <button
           type="button"
           className="stage-kanban__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
           onClick={() => void handleAddCard("todo")}
         >
           <Plus size={14} />
           Add task
-        </button>
+        </button>}
       </div>
     );
   }
@@ -2014,7 +2023,7 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
               onOpen={onOpen}
               liveTitleMap={liveTitleMap}
               onNewLabel={onNewLabel}
-              onAddCard={handleAddCard}
+              onAddCard={readOnly ? undefined : handleAddCard}
               isDropTarget={!!hint && hint.status === status}
               dropHint={hint?.kind === "card" && hint.status === status ? { taskId: hint.taskId, place: hint.place } : null}
               onEnter={enter}
@@ -2112,7 +2121,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [dropError, setDropError] = useState<string | null>(null);
   const [showLabelModal, setShowLabelModal] = useState(false);
   const [editingLabel, setEditingLabel] = useState<Label | null>(null);
-  const [taskCtxMenu, setTaskCtxMenu] = useState<ContextMenuState | null>(null);
+  const readOnly = useReadOnly();
+  const [taskCtxMenu, setAnyMenu] = useState<ContextMenuState | null>(null);
+  // Every menu of the page comes through here: who may only look gets what changes nothing.
+  const setTaskCtxMenu = useCallback((menu: ContextMenuState | null) => {
+    const items = menu ? menuFor(readOnly, menu.items) : [];
+    setAnyMenu(menu && items.length > 0 ? { ...menu, items } : null);
+  }, [readOnly]);
   const taskStore = useResourceDbStore(activeRef?.projectId ?? "", activeRef?.stageId ?? "");
   // Groups are shared by every view: Table, List and Board show the selected group.
   // Pipelines: a section of the board (owner, 2026-12-19), in the sidebar beside the groups.
@@ -2120,7 +2135,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const pipelineApi = useBoundStageApi();
   const confirmPipeline = useConfirm();
   const [pipelineSource, setPipelineSource] = useState<PipelineSource | null>(null);
-  const pipelineActions = useMemo<PipelineActions>(() => ({ start: setPipelineSource }), []);
+  const pipelineActions = useMemo<PipelineActions | null>(() => readOnly ? null : { start: setPipelineSource }, [readOnly]);
   // "New pipeline": the selected tickets, else the group shown, else the person picks tickets (set below).
   const newPipelineRef = useRef<() => void>(() => setPipelineSource({ title: "Pipeline" }));
   const { copyPipeline } = useCopyContext();
@@ -2188,14 +2203,14 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       const row = pipelines.list.find((entry) => entry.id === id);
       if (!row) return [];
       return [
-        { label: groupStrings.copyContext, icon: SidebarCopyContextIcon, onAction: () => copyPipeline(row.id, row.title) },
+        { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyPipeline(row.id, row.title) },
         ...pipelineRemovalItems(row, pipelineApi, confirmPipeline, () => { if (pipelines.selectedId === id) pipelines.select(null); void pipelines.refresh(); }, () => void pipelines.refresh()),
       ];
     },
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
-    onReorder: pipelines.reorder,
+    ...(readOnly ? {} : { onReorder: pipelines.reorder }),
     loading: !pipelines.loaded,
-  }), [pipelineRows, pipelines, copyPipeline]);
+  }), [pipelineRows, pipelines, copyPipeline, readOnly]);
   // A ticket picked in the sidebar's search opens over whatever is shown (openTask is made below).
   const openTaskRef = useRef<(id: string) => void>(() => {});
   const ticketSearch = useMemo(() => ({ ticketPrefix: stage?.ticketPrefix, onOpenTask: (id: string) => openTaskRef.current(id) }), [stage?.ticketPrefix]);
@@ -2610,14 +2625,14 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   }, [activeRef, unsaved, reload, placeInGroup, addTaskUnified, updateTaskUnified, deleteTaskUnified]);
   // Calendar and Gantt: a drag or a drop sets dates; a refused change (a due before the start) keeps the old ones.
   const changeDates = useCallback(async (taskId: string, input: UpdateTaskInput) => {
-    if (!activeRef) return;
+    if (!activeRef || readOnly) return;
     try {
       await updateTaskUnified(activeRef.projectId, activeRef.stageId, taskId, input);
     } catch (error) {
       console.warn("task dates not saved", error);
     }
     await reload();
-  }, [activeRef, updateTaskUnified, reload]);
+  }, [activeRef, updateTaskUnified, reload, readOnly]);
 
   // The multi-selection keeps only tasks the current view still shows (group, filters, deletes).
   const { keepOnly: keepSelection } = selection;
@@ -2651,7 +2666,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     const resourceId = ctx.resourceId;
     if (!resourceId) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+      if (readOnly || event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       const redo = (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey && !event.metaKey);
       if (key !== "z" && !redo) return;
@@ -2665,7 +2680,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     window.addEventListener("keydown", onKey);
     window.addEventListener(HISTORY_APPLIED_EVENT, onApplied);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener(HISTORY_APPLIED_EVENT, onApplied); };
-  }, [ctx.resourceId, reload]);
+  }, [ctx.resourceId, reload, readOnly]);
   const bulkStatus = useCallback((status: string) => {
     void runBulk((id) => taskStore.updateTask(id, { status: status as Task["status"] }));
   }, [runBulk, taskStore]);
@@ -2772,7 +2787,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Save task content from editor (debounced via onBlur or onChange)
   const handleContentChange = useCallback(
     (html: string) => {
-      if (!focusedTaskId || !activeRef) return;
+      if (!focusedTaskId || !activeRef || readOnly) return;
       if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
       const doSave = async () => {
         pendingContentSaveRef.current = null;
@@ -2782,7 +2797,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       pendingContentSaveRef.current = doSave;
       contentSaveTimerRef.current = setTimeout(doSave, 500);
     },
-    [focusedTaskId, activeRef, reload],
+    [focusedTaskId, activeRef, reload, readOnly],
   );
 
   // Exact display URL to saved relative path for editor serialization.
@@ -2792,7 +2807,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   // ── Image handling for TipTapEditor (task detail) ──
   const handleEditorImage = useCallback(async (file: File): Promise<string | null> => {
-    if (!activeRef) return null;
+    if (!activeRef || readOnly) return null;
     const ext = file.name.split(".").pop()?.toLowerCase() || "png";
     const filename = `img-${Date.now()}.${ext}`;
     const buf = new Uint8Array(await file.arrayBuffer());
@@ -2808,10 +2823,10 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     const url = await stageFileUrl(relPath);
     editorImagePaths.current.set(url, relPath);
     return url;
-  }, [activeRef, ctx, focusedTaskId, refreshAttachmentCounts]);
+  }, [activeRef, ctx, focusedTaskId, refreshAttachmentCounts, readOnly]);
 
   const handleEditorNativeDrop = useCallback(async (receiptId: string, names: string[]) => {
-    if (!activeRef || !focusedTaskId) return [];
+    if (!activeRef || !focusedTaskId || readOnly) return [];
     let imported: Array<{ relativePath: string; name: string; byteLength: number }>;
     try {
       imported = await importDrop(receiptId);
@@ -2841,15 +2856,15 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     }
     void refreshAttachmentCounts();
     return output;
-  }, [activeRef, focusedTaskId, ctx, refreshAttachmentCounts, resolveStageFilePathUnified]);
+  }, [activeRef, focusedTaskId, ctx, refreshAttachmentCounts, resolveStageFilePathUnified, readOnly]);
 
   // Web drag-drop of a non-image file → upload (hash-dedup) + register, return chip meta.
   const handleEditorFileDrop = useCallback(async (file: File) => {
-    if (!activeRef || !focusedTaskId) return null;
+    if (!activeRef || !focusedTaskId || readOnly) return null;
     const att = await uploadFileToTask(ctx, { taskId: focusedTaskId, projectId: activeRef.projectId, stageId: activeRef.stageId, file });
     void refreshAttachmentCounts();
     return { relPath: att.relPath, name: att.name, size: att.size, mime: att.mime };
-  }, [activeRef, focusedTaskId, ctx, refreshAttachmentCounts]);
+  }, [activeRef, focusedTaskId, ctx, refreshAttachmentCounts, readOnly]);
 
 
   // Insert a stored attachment into the task body (image → <img>, other → file-chip).
@@ -3021,6 +3036,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         rememberImage: (url, relPath) => { editorImagePaths.current.set(url, relPath); },
         unresolveImageSrc,
         onNativeDrop: handleEditorNativeDrop,
+        readOnly,
       }}
       relationsSlot={stage ? (
         <>
@@ -3157,7 +3173,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                 {/* The views above, the shown pipeline's panel below: the panel takes its own room, never covers a view. */}
                 <div className="stage-task-views__column flex flex-col flex-1 min-w-0 min-h-0">
                 <div ref={selection.rootRef} className="stage-task-views__main relative flex-1 min-w-0 min-h-0">
-                  {selectedIds.size > 0 && (
+                  {!readOnly && selectedIds.size > 0 && (
                     <TaskSelectionBar count={selectedIds.size} archive={viewGroups.archive} statuses={STATUS_OPTIONS}
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
@@ -3709,6 +3725,7 @@ interface StageSettingsSectionProps {
 
 export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDeleted, labelDisplayMode, onLabelDisplayModeChange, onLabelsChanged }: StageSettingsSectionProps) {
   const { updateStageUnified, deleteStageUnified } = useBoundStageApi();
+  const readOnly = useReadOnly();
   const [title, setTitle] = useState(stage.title);
   const [description, setDescription] = useState(stage.description || "");
   const [ticketPrefix, setTicketPrefix] = useState(stage.ticketPrefix || "");
@@ -3789,6 +3806,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
           <label className="comp-stage-settings__label">Board name</label>
           <Input
             value={title}
+            readOnly={readOnly}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Board name"
           />
@@ -3798,6 +3816,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
           <TextareaAutosize
             className="comp-stage-settings__textarea flex w-full rounded-md border border-input bg-background px-3 py-2 ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 resize-none"
             value={description}
+            readOnly={readOnly}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="What are you working on?"
             minRows={3}
@@ -3814,6 +3833,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
             id="comp-stage-settings-ticket-prefix"
             className="comp-stage-settings__ticket-prefix w-48"
             value={ticketPrefix}
+            readOnly={readOnly}
             onChange={(e) => setTicketPrefix(e.target.value.toUpperCase())}
             placeholder="TASK"
             maxLength={12}
@@ -3831,12 +3851,12 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
         </div>
         {error && <p className="comp-stage-settings__error" role="alert">{error}</p>}
         {success && <p className="comp-stage-settings__success" role="status">Settings saved.</p>}
-        <div className="comp-stage-settings__actions">
+        {!readOnly && <div className="comp-stage-settings__actions">
           <Button size="sm" disabled={!isDirty || !title.trim() || !prefixValid || saving} onClick={handleSave}>
             {saving ? <Loader2 size={13} className="animate-spin" /> : null}
             {saving ? "Saving..." : "Save"}
           </Button>
-        </div>
+        </div>}
         <dl className="comp-stage-settings__facts">
           <div className="comp-stage-settings__fact"><dt>Created</dt><dd>{createdDate}</dd></div>
           <div className="comp-stage-settings__fact"><dt>Last updated</dt><dd>{updatedDate}</dd></div>
@@ -3865,7 +3885,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
         </div>
       </section>
 
-      <section className="comp-stage-settings__section comp-stage-settings__danger">
+      {!readOnly && <section className="comp-stage-settings__section comp-stage-settings__danger">
         <h3 className="comp-stage-settings__heading comp-stage-settings__heading--danger">Danger zone</h3>
         <p className="comp-stage-settings__hint">Permanently delete this board and all its tasks.</p>
         <Button
@@ -3878,7 +3898,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
           {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
           {deleting ? "Deleting..." : "Delete board"}
         </Button>
-      </section>
+      </section>}
     </div>
   );
 }

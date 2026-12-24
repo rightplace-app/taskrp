@@ -3,13 +3,12 @@ import { Bot, User, UserX } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../../compat/appletCtx.js";
-import { usePicture } from "../../lib/people";
+import { ActorAvatar, usePeople } from "../../lib/people";
 import type { Task, TaskAssignee } from "../../compat/stageAtoms";
 
 /**
- * The person using this device, as an assignee. RightPlace does not tell an Applet's page who
- * is signed in yet, so the name is asked once and kept on this device; its id is the name, as
- * for any typed name. Empty until the person gave it.
+ * The person using this device, as an assignee, where RightPlace does not say who is signed in: the name is asked once
+ * and kept on this device; its id is the name, as for any typed name. Empty until the person gave it.
  */
 const ME_KEY = "rp:taskAssigneeMe";
 const meOf = (name: string): TaskAssignee | null => (name.trim() ? { kind: "user", id: name.trim(), name: name.trim() } : null);
@@ -36,20 +35,20 @@ export function assigneesOf(tasks: Task[]): TaskAssignee[] {
 }
 
 export function AssigneeIcon({ assignee, size = 13 }: { assignee?: TaskAssignee; size?: number }) {
-  const name = useAppletUiState<string>(useAppletCtx(), ME_KEY, "")[0].trim();
-  // An assignee has a typed name, not an account: it is the person at this computer when it is the name they gave.
-  const picture = usePicture(assignee?.kind === "user" && (!assignee.id || assignee.id === name) ? { kind: "user" } : null);
+  const typed = useAppletUiState<string>(useAppletCtx(), ME_KEY, "")[0].trim();
+  const { me, people } = usePeople();
   if (!assignee) return <UserX size={size} className="comp-task-assignee__icon opacity-50" />;
-  if (picture) return <img src={picture} width={size + 3} height={size + 3} alt="" className="comp-task-assignee__icon comp-task-assignee__icon--picture rounded-full object-cover" draggable={false} />;
-  return assignee.kind === "agent"
-    ? <Bot size={size} className="comp-task-assignee__icon text-blue-500" />
-    : <User size={size} className="comp-task-assignee__icon" />;
+  if (assignee.kind === "agent") return <Bot size={size} className="comp-task-assignee__icon text-blue-500" />;
+  // Older tickets have a typed name: it is the person at this computer when it is the name they gave.
+  const known = people.some((person) => person.accountId === assignee.id);
+  return <ActorAvatar className="comp-task-assignee__icon" size={size + 3}
+    actor={{ kind: "user", name: assignee.name, accountId: known ? assignee.id : !assignee.id || (typed !== "" && assignee.id === typed) ? me : undefined }} />;
 }
 
 /**
  * The menu that sets a ticket's assignee: nobody, the person themself ("Me"), a person or agent
- * the board already knows, a known agent, or a typed name. A typed name's id is the name itself until RightPlace tells the
- * page who its people are.
+ * the board already knows, a known agent, or a typed name. A person's id is their account,
+ * a typed name's the name itself.
  */
 export function AssigneePicker({ value, known, onChange, children }: {
   value?: TaskAssignee;
@@ -61,12 +60,15 @@ export function AssigneePicker({ value, known, onChange, children }: {
 }) {
   const ctx = useAppletCtx();
   const [myName, setMyName] = useAppletUiState<string>(ctx, ME_KEY, "");
-  const me = meOf(myName);
+  // Everybody who can use the board, by account; a typed name only where RightPlace cannot say who they are.
+  const { people } = usePeople();
+  const persons = people.map(({ accountId, name }): TaskAssignee => ({ kind: "user", id: accountId, name }));
+  const me = persons[people.findIndex((person) => person.me)] ?? meOf(myName);
   const [askingMe, setAskingMe] = useState(false);
   const [meDraft, setMeDraft] = useState("");
   const [name, setName] = useState("");
   const [open, setOpen] = useState(false);
-  const options = [...known, ...AGENTS.filter((agent) => !known.some((entry) => keyOf(entry) === keyOf(agent)))]
+  const options = [...new Map([...persons, ...known, ...AGENTS].map((entry) => [keyOf(entry), entry] as const)).values()]
     .filter((option) => !me || keyOf(option) !== keyOf(me));
   const saveMe = () => {
     const next = meOf(meDraft);

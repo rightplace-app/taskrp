@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Archive, Plus, CircleDot, Pencil, Tag, MessageSquare, Activity, Loader2, History } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
-import { actorLabel, listLog, type TaskLogEntry } from "../../lib/taskActivity";
+import { useWho } from "../../lib/people";
+import { listLog, type TaskLogEntry } from "../../lib/taskActivity";
 import { useFocusEntry } from "../../lib/focusEntry";
 
 function relTime(ms: number): string {
@@ -80,6 +81,7 @@ function CreatedLine({ taskId, where }: { taskId: string; where: LogWhere }) {
 }
 
 export default function LogPanel({ taskId, refreshSignal, focusId, where }: LogPanelProps) {
+  const who = useWho();
   const ctx = useAppletCtx();
   const [entries, setEntries] = useState<TaskLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -131,7 +133,7 @@ export default function LogPanel({ taskId, refreshSignal, focusId, where }: LogP
                         <span className="comp-task-log__icon" aria-hidden="true"><Icon size={12} /></span>
                         <div className="comp-task-log__body">
                           <span className="comp-task-log__text">
-                            <span className="comp-task-log__author">{actorLabel(e)}</span>{" "}
+                            <span className="comp-task-log__author">{who(e)}</span>{" "}
                             {e.action === "created" && where ? <CreatedLine taskId={taskId} where={where} /> : <span className="comp-task-log__message">{e.message}</span>}
                           </span>
                           <time className="comp-task-log__time" dateTime={new Date(e.createdAt).toISOString()} title={new Date(e.createdAt).toLocaleString()}>

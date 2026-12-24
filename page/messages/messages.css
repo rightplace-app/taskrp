@@ -30,13 +30,13 @@
 .comp-task-messages__row--selected, .comp-task-messages__row--selected:hover { background: color-mix(in oklch, var(--primary) 14%, transparent); }
 .comp-task-messages__row:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: -2px; }
 .comp-task-messages__dot { position: absolute; top: 16px; left: 5px; width: 7px; height: 7px; border-radius: 50%; background: #3b82f6; }
-.comp-task-messages__avatar { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+/* A person is drawn by RightPlace, size and corners included. */
+.comp-task-messages__avatar:not(.comp-task-messages__avatar--person) { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
 .comp-task-messages__avatar--app { background: none; }
 .comp-task-messages__avatar--app svg { width: 18px; height: 18px; }
 .comp-task-messages__row > .comp-task-messages__avatar, .comp-task-messages__pick { grid-row: 1 / span 1; align-self: start; }
 /* Under the avatar: how many answered. The number alone (owner, 2026-12-23): with an icon a longer one has no room. */
 .comp-task-messages__answers { grid-column: 1; grid-row: 2 / span 2; justify-self: center; align-self: start; margin: 3px -8px 0; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.comp-task-messages__avatar--picture { object-fit: cover; }
 /* The sender's icon is the row's checkbox: under the pointer, and in every row while some are selected. */
 .comp-task-messages__box { display: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 3px; border: 1px solid var(--muted-foreground); border-radius: 4px; }
 .comp-task-messages__box svg { width: 12px; height: 12px; }
@@ -73,7 +73,7 @@
 .comp-task-messages__label { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 /* One thread: a line runs from the place to answer down from avatar to avatar, the newest first. */
 .comp-task-messages__message { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 0 0 26px; }
-.comp-task-messages__message > .comp-task-messages__avatar { width: 28px; height: 28px; }
+.comp-task-messages__message > .comp-task-messages__avatar:not(.comp-task-messages__avatar--person) { width: 28px; height: 28px; }
 .comp-task-messages__message > .comp-task-messages__avatar--app svg { width: 24px; height: 24px; }
 .comp-task-messages__message:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: 6px; left: 13px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 13%, transparent); }
 /* A message came while the person reads further down. */
@@ -103,7 +103,7 @@
 .comp-task-messages__to { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 12px 0; }
 .comp-task-messages__to-label { color: var(--muted-foreground); }
 .comp-task-messages__chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 24px; padding: 0 4px 0 5px; border-radius: 12px; background: color-mix(in srgb, var(--foreground) 8%, transparent); white-space: nowrap; }
-.comp-task-messages__chip .comp-task-messages__avatar, .comp-task-messages__contact .comp-task-messages__avatar { flex: none; width: 16px; height: 16px; background: none; }
+:is(.comp-task-messages__chip, .comp-task-messages__contact) .comp-task-messages__avatar:not(.comp-task-messages__avatar--person) { flex: none; width: 16px; height: 16px; background: none; }
 .comp-task-messages__chip .comp-task-messages__avatar svg, .comp-task-messages__contact .comp-task-messages__avatar svg { width: 14px; height: 14px; }
 .comp-task-messages__chip-remove { display: flex; padding: 2px; border-radius: 50%; color: var(--muted-foreground); }
 .comp-task-messages__chip-remove:hover { color: var(--foreground); }

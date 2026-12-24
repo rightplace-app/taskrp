@@ -18,20 +18,24 @@ const KIND_OPTIONS: { value: FeedKindFilter; label: string; title: string }[] = 
 export interface FeedToolbarState {
   kind: FeedKindFilter;
   groupId: string | null;
-  /** "user", "agent" or "name:<actor name>"; null = everyone. */
+  /** "user", "agent", "account:<a person's account>" or "name:<actor name>"; null = everyone. */
   who: string | null;
   ticket: { taskId: string; label: string } | null;
 }
 
 export const EMPTY_FEED_TOOLBAR: FeedToolbarState = { kind: "all", groupId: null, who: null, ticket: null };
 
-export function toFilters(state: FeedToolbarState): FeedFilters {
+/** `me`: the account of the person at this computer, whose older entries say "You" and no account. */
+export function toFilters(state: FeedToolbarState, me?: string): FeedFilters {
   const filters: FeedFilters = {};
   if (state.kind !== "all") filters.kinds = [state.kind as FeedKind];
   if (state.groupId) filters.groupIds = [state.groupId];
   if (state.ticket) filters.taskIds = [state.ticket.taskId];
   if (state.who === "user" || state.who === "agent") filters.actor = { kind: state.who };
-  else if (state.who?.startsWith("name:")) filters.actor = { name: state.who.slice(5) };
+  else if (state.who?.startsWith("account:")) {
+    const accountId = state.who.slice(8);
+    filters.actor = { accountId, ...(accountId === me ? { name: "You" } : {}) };
+  } else if (state.who?.startsWith("name:")) filters.actor = { name: state.who.slice(5) };
   return filters;
 }
 
@@ -43,8 +47,8 @@ export interface FeedToolbarProps {
   state: FeedToolbarState;
   onChange: (next: FeedToolbarState) => void;
   groups: readonly { id: string; title: string }[];
-  /** Names seen in the loaded items, for the Who menu. */
-  names: readonly string[];
+  /** Who made the loaded items, and the people of the board, for the Who menu. */
+  names: readonly { value: string; label: string }[];
   /** The ticket of the item opened last: offered as "Only <ticket>". */
   openTicket?: { taskId: string; label: string } | null;
 }
@@ -79,7 +83,7 @@ function Menu({ label, active, value, options, onChange, className }: {
 
 export function FeedToolbar({ state, onChange, groups, names, openTicket }: FeedToolbarProps) {
   const group = groups.find((entry) => entry.id === state.groupId);
-  const whoLabel = state.who === "user" ? "People" : state.who === "agent" ? "Agents" : state.who?.startsWith("name:") ? state.who.slice(5) : "Everyone";
+  const whoLabel = state.who === "user" ? "People" : state.who === "agent" ? "Agents" : state.who ? names.find((one) => one.value === state.who)?.label ?? (state.who.startsWith("name:") ? state.who.slice(5) : "One person") : "Everyone";
   return (
     <div className="comp-task-feed__toolbar" style={{ height: "var(--toolbar-height)" }}>
       <SegmentedToggle
@@ -107,7 +111,7 @@ export function FeedToolbar({ state, onChange, groups, names, openTicket }: Feed
           { value: "", label: "Everyone" },
           { value: "user", label: "People", separatorBefore: true },
           { value: "agent", label: "Agents" },
-          ...names.map((name, i) => ({ value: `name:${name}`, label: name, separatorBefore: i === 0 })),
+          ...names.map((one, i) => ({ ...one, separatorBefore: i === 0 })),
         ]}
         onChange={(who) => onChange({ ...state, who: who || null })}
       />

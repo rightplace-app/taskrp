@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, Input } from "@rightplace/ui";
 import { addDays, dayNumber, localeWeekStart, shortDate, todayString } from "../../lib/taskDates";
+import { useReadOnly } from "../../lib/readOnly";
 
 interface TaskDateFieldProps {
   /** "Start" or "Due", for labels. */
@@ -50,6 +51,7 @@ export function normalizeTime(text: string): string | null {
 
 export function TaskDateField({ name, date, time, icon, onChange, danger }: TaskDateFieldProps) {
   const today = todayString();
+  const readOnly = useReadOnly();
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState((date ?? today).slice(0, 7));
   const [timeText, setTimeText] = useState(time ?? "");
@@ -66,7 +68,7 @@ export function TaskDateField({ name, date, time, icon, onChange, danger }: Task
   return (
     <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (next) { setMonth((date ?? today).slice(0, 7)); setTimeText(time ?? ""); } }}>
       <DropdownMenuTrigger asChild>
-        <button type="button" className={`comp-task-overview__chip comp-task-date${date ? "" : " comp-task-overview__chip--empty"}${danger ? " comp-task-date--overdue" : ""}`}
+        <button type="button" disabled={readOnly} className={`comp-task-overview__chip comp-task-date${date ? "" : " comp-task-overview__chip--empty"}${danger ? " comp-task-date--overdue" : ""}`}
           aria-label={`${name}: ${label}`}>
           {icon}{label}
         </button>

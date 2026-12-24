@@ -117,9 +117,20 @@ of today.
 
 ### People and their pictures
 Owner, 2026-12-23: a person is always shown with their RightPlace profile picture, also somebody who was invited. `page/lib/people.tsx` draws
-every person and agent of the page (messages, Feed, comments, assignees). RightPlace gives the picture of the person at this computer
-(`ctx.sdk.avatars.own`, scope `media:read`; needs a Core UI build that is not made yet, until then the first letter shows). It has none of
-other people yet: they show their letter, by their own account id, never the picture of whoever is looking.
+and names every person and agent of the page (messages, Feed, comments, Log, decisions, assignees); nothing else does either.
+
+- **Who.** Every record keeps `actor: {kind, name, accountId}` as Core names the caller (`backend/src/actor.rs`); a parameter cannot make an
+  agent a person. People are told apart by account, never by name. "You" is written on the screen only.
+- **Picture and name.** RightPlace's `PersonAvatar` and `usePeople` (Core UI 0.87) give the ones people have now, and follow a change by
+  themselves. The page takes them from the whole `@rightplace/ui` module, since a named import would keep the page from loading on an older
+  Core UI; there a letter shows.
+- **Older entries** have no account. They count as the board owner's, who had the board alone before it could be shared.
+- **To.** A new message offers everybody who can use the board. An answer goes to whoever wrote last, person or agent.
+
+### A Viewer
+Somebody with read access only (`ctx.resource.access === "read"`, `page/lib/readOnly.ts`) sees no control that changes the board: no adding,
+renaming, dragging, deleting, commenting, reacting, answering or starting. What shows a value stays and cannot be opened; menus keep Copy
+context and Open. RightPlace refuses their writes in any case.
 
 ## 4. Who may write to whom
 

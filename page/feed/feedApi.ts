@@ -7,7 +7,7 @@ import type { TaskActor } from "../lib/taskActivity";
 export const FEED = "feed";
 
 /** A comment's reactions, grouped by emoji (F11). */
-export interface Reaction { emoji: string; count: number; mine: boolean; names: string[] }
+export interface Reaction { emoji: string; count: number; mine: boolean; names: string[]; /** Who, beside `names`. */ actors?: { kind: "user" | "agent"; name: string; accountId?: string | null }[] }
 
 export const REACTION_EMOJI = ["👍", "🎉", "👀", "✅", "❤️"] as const;
 
@@ -57,7 +57,7 @@ export interface FeedFilters {
   kinds?: FeedKind[];
   groupIds?: string[];
   taskIds?: string[];
-  actor?: { kind?: "user" | "agent"; name?: string };
+  actor?: { kind?: "user" | "agent"; name?: string; accountId?: string };
 }
 
 export interface FeedPage { items: FeedItem[]; next: FeedCursor | null }
@@ -70,7 +70,7 @@ export function listFeed(ctx: unknown, filters: FeedFilters, before?: FeedCursor
   if (filters.kinds?.length) params.kinds = filters.kinds;
   if (filters.groupIds?.length) params.groupIds = filters.groupIds;
   if (filters.taskIds?.length) params.taskIds = filters.taskIds;
-  if (filters.actor && (filters.actor.kind || filters.actor.name)) params.actor = filters.actor;
+  if (filters.actor && (filters.actor.kind || filters.actor.name || filters.actor.accountId)) params.actor = filters.actor;
   return (ctx as MethodCtx).methods["@rightplace/task.listFeed"](params) as Promise<FeedPage>;
 }
 

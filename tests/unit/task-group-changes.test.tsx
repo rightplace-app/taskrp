@@ -21,7 +21,7 @@ vi.mock("@rightplace/applet-sdk/v2", async () => {
     useAppletUiState: <T,>(_ctx: unknown, _key: string, initial: T) => React.useState<T>(initial),
   };
 });
-vi.mock("../../page/compat/appletCtx.js", () => ({ useAppletCtx: () => app.ctx }));
+vi.mock("../../page/compat/appletCtx.js", () => ({ useAppletCtx: () => app, useMaybeAppletCtx: () => app.ctx }));
 
 import type { GroupStore } from "../../page/table/GroupStore";
 import { useTaskGroups } from "../../page/table/useTaskGroups";

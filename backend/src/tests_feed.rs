@@ -247,12 +247,13 @@ fn reactions_toggle_per_actor_and_leave_the_comment_unedited() {
     react("👍", true, me.clone());
     react("🎉", true, codex.clone());
     let r = react("👍", true, codex.clone());
+    let r = without_actors(r);
     assert_eq!(r, json!([
         {"emoji":"👍","count":2,"mine":true,"names":["You","Codex"]},
         {"emoji":"🎉","count":1,"mine":false,"names":["Codex"]},
     ]), "one per emoji per actor, in the picker's order");
     let r = react("👍", false, me.clone());
-    assert_eq!(r[0], json!({"emoji":"👍","count":1,"mine":false,"names":["Codex"]}));
+    assert_eq!(without_actors(r)[0], json!({"emoji":"👍","count":1,"mine":false,"names":["Codex"]}));
     assert!(call("reactComment", json!({"taskId":"t","commentId":"c1","emoji":"🙂"})).is_err(), "only the picker's emoji");
     assert!(call("reactComment", json!({"taskId":"t","commentId":"nope","emoji":"👍"})).is_err());
     let listed = &call("listComments", json!({"taskId":"t"})).unwrap()[0];
@@ -261,4 +262,55 @@ fn reactions_toggle_per_actor_and_leave_the_comment_unedited() {
     let item = &feed(json!({"kinds":["comment"]}))["items"][0];
     assert_eq!(item["comment"]["edited"], false);
     assert_eq!(item["comment"]["reactions"][0]["count"], 1);
+}
+
+fn without_actors(mut reactions: Value) -> Value {
+    for r in reactions.as_array_mut().unwrap() {
+        r.as_object_mut().unwrap().remove("actors").unwrap();
+    }
+    reactions
+}
+
+fn as_person(account: &str, name: &str) {
+    rp_applet_guest::testing::set_caller(Some(rp_applet_guest::Caller { kind: "user".into(), name: name.into(), via: "page".into(), account_id: Some(account.into()), ..Default::default() }));
+}
+
+/// Two people on one board, on the same page that says "You" for both.
+#[test]
+fn what_two_people_do_stays_apart() {
+    board();
+    add("t");
+    let you = |mut p: Value| {
+        p["author"] = json!("You");
+        p["authorKind"] = json!("user");
+        p
+    };
+    as_person("ryan", "Ryan");
+    at(1_000);
+    uuid("c1");
+    let made = call("addComment", you(json!({"taskId":"t","body":"mine"}))).unwrap();
+    assert_eq!(made["actor"], json!({"kind":"user","name":"Ryan","accountId":"ryan"}));
+    let react = |on: bool| call("reactComment", you(json!({"taskId":"t","commentId":"c1","emoji":"👍","on":on}))).unwrap()["reactions"][0].clone();
+    react(true);
+    as_person("jay", "Jay");
+    let both = react(true);
+    assert_eq!((&both["count"], &both["mine"], &both["names"]), (&json!(2), &json!(true), &json!(["Ryan", "Jay"])));
+    assert_eq!(both["actors"][0]["accountId"], "ryan");
+    let left = react(false);
+    assert_eq!((&left["count"], &left["mine"]), (&json!(1), &json!(false)), "taking mine away leaves the other's");
+    at(2_000);
+    call("updateTask", you(json!({"taskId":"t","input":{"title":"Jay's title"}}))).unwrap();
+
+    let all = feed(json!({}));
+    let who = |kind: &str| all["items"].as_array().unwrap().iter().find(|i| i["kind"] == kind && i["log"]["action"] != "created").unwrap()["actor"].clone();
+    assert_eq!(who("comment"), json!({"kind":"user","name":"Ryan","accountId":"ryan"}));
+    assert_eq!(who("log"), json!({"kind":"user","name":"Jay","accountId":"jay"}));
+    let of = |actor: Value| feed(json!({"actor": actor}))["items"].as_array().unwrap().iter().map(|i| i["actor"]["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert!(of(json!({"accountId":"jay"})).iter().all(|n| n == "Jay"));
+    assert!(!of(json!({"accountId":"jay"})).is_empty());
+    // An agent is one, whatever it says it is.
+    rp_applet_guest::testing::set_caller(Some(rp_applet_guest::Caller { kind: "agent".into(), name: "Session".into(), via: "cli".into(), account_id: Some("jay".into()), ..Default::default() }));
+    let agent = call("addComment", you(json!({"taskId":"t","body":"not a person"}))).unwrap();
+    assert_eq!((&agent["actor"]["kind"], &agent["actor"]["name"], &agent["authorKind"]), (&json!("agent"), &json!("Session"), &json!("agent")));
+    rp_applet_guest::testing::set_caller(None);
 }

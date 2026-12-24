@@ -29,6 +29,7 @@ import { AssigneeIcon, AssigneePicker, assigneesOf } from "../pages/stages/Assig
 import { TaskDateField } from "../pages/stages/TaskDateField";
 import { datePatch, isOverdue } from "../lib/taskDates";
 import { startPipelineItem, usePipelineActions } from "../pipelines/pipelineActions";
+import { useReadOnly } from "../lib/readOnly";
 
 export interface StatusVisual {
   value: Task["status"];
@@ -94,6 +95,7 @@ export function TaskTableView(props: Props) {
   const [savedViews, setSavedViews] = useAppletUiState<TableView[] | null>(ctx, `rp:stageTableViews:${ctx.resourceId}`, null);
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr]);
   const confirm = useConfirm();
+  const readOnly = useReadOnly();
   const { copyTask } = useCopyContext();
   const contextRecipe = useContextRecipes();
   const { groupStore, groupsState, moveTask, setGroupError, groupFor, inGroup } = groups;
@@ -122,8 +124,8 @@ export function TaskTableView(props: Props) {
       ? buildStatusSections(groupTasks, collapsed, statusSections, filtering, titleOf)
       : buildRows(groupTasks, collapsed, filtering, titleOf))
       .filter((row) => row.id !== draftTaskId);
-    return tableNarrowed || filtering || groups.archive ? built : [...built, draftRow()];
-  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed, groups.archive, statusSections]);
+    return tableNarrowed || filtering || groups.archive || readOnly ? built : [...built, draftRow()];
+  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed, groups.archive, statusSections, readOnly]);
   const [taskById, parentOf] = useMemo(() => {
     const map = new Map<string, Task>();
     const parents = new Map<string, string>();
@@ -257,7 +259,7 @@ export function TaskTableView(props: Props) {
   const knownAssignees = useMemo(() => assigneesOf(allTasks), [allTasks]);
   const columns = useMemo<ColumnDef<TaskRow>[]>(() => [
     {
-      id: "title", header: "Title", accessorKey: "title", width: 380, editable: true, editType: "text",
+      id: "title", header: "Title", accessorKey: "title", width: 380, editable: !readOnly, editType: "text",
       // The editor starts where the title text starts: past the indentation and the chevron space.
       renderEditor: ({ value, row, onChange, onCommit, onCancel }) => row.section ? <CancelEdit onCancel={onCancel} /> : (
         <TitleCellEditor value={value} depth={row.depth} onChange={onChange} onCommit={onCommit} onCancel={onCancel} />
@@ -282,7 +284,7 @@ export function TaskTableView(props: Props) {
             </button>
           ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
           <span className={"comp-task-table__title" + (row.status === "done" ? " comp-task-table__title--done" : "")}>{row.title || "Untitled"}</span>
-          {typeof taskById.get(row.id)?.archivedAt === "number" && <RestoreTaskButton onRestore={() => restoreTask(row.id)} />}
+          {!readOnly && typeof taskById.get(row.id)?.archivedAt === "number" && <RestoreTaskButton onRestore={() => restoreTask(row.id)} />}
           <OpenTaskButton taskId={row.id} onOpen={onOpen} />
         </span>
       ),
@@ -298,7 +300,7 @@ export function TaskTableView(props: Props) {
         return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className="comp-task-table__status" aria-label={`Status: ${visual?.label ?? row.status}`}>
+              <button type="button" disabled={readOnly} className="comp-task-table__status" aria-label={`Status: ${visual?.label ?? row.status}`}>
                 <StatusIcon visual={visual} />{visual?.label ?? row.status}
               </button>
             </DropdownMenuTrigger>
@@ -328,7 +330,7 @@ export function TaskTableView(props: Props) {
         return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className="comp-task-table__priority" aria-label={`Priority: ${label}`}>
+              <button type="button" disabled={readOnly} className="comp-task-table__priority" aria-label={`Priority: ${label}`}>
                 <Icon size={13} className={PRIORITY_CLASS[value]} />{row.priority ? label : ""}
               </button>
             </DropdownMenuTrigger>
@@ -354,7 +356,7 @@ export function TaskTableView(props: Props) {
         if (row.draft || row.section) return null;
         return (
           <AssigneePicker value={row.assignee} known={knownAssignees} onChange={(assignee) => editCell(row.id, "assignee", assignee)}>
-            <button type="button" className="comp-task-table__assignee" aria-label={`Assignee: ${row.assignee?.name ?? "None"}`}>
+            <button type="button" disabled={readOnly} className="comp-task-table__assignee" aria-label={`Assignee: ${row.assignee?.name ?? "None"}`}>
               {row.assignee ? <><AssigneeIcon assignee={row.assignee} /><span className="comp-task-table__assignee-name">{row.assignee.name}</span></> : null}
             </button>
           </AssigneePicker>
@@ -379,7 +381,7 @@ export function TaskTableView(props: Props) {
       id: "labels", header: "Labels", accessorFn: (row) => row.labels.map((id) => labelsMap[id]?.name ?? "").join(", "), width: 240,
       filterType: "multi-select", filterOptions: labels.map((label) => label.name),
       filterValueFn: (value) => String(value ?? "").split(", ").filter(Boolean),
-      editable: true, editType: "custom", editAccessorFn: (row) => row.labels,
+      editable: !readOnly, editType: "custom", editAccessorFn: (row) => row.labels,
       renderEditor: ({ value, onChange, onCommit, onCancel }) => (
         <LabelCellEditor value={value} labels={labels} onChange={onChange} onCommit={onCommit} onCancel={onCancel} />
       ),
@@ -398,7 +400,7 @@ export function TaskTableView(props: Props) {
       cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__number">{ticketLabel(ticketPrefix, row.number)}</span>,
     },
     { id: "updated", header: "Updated", accessorFn: (row) => row.updatedAt, width: 130, filterable: false, editable: false, cell: ({ row }) => row.draft || row.section ? null : <span className="comp-task-table__updated">{relativeTime(row.updatedAt)}</span> },
-  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask, ticketPrefix, knownAssignees, store, onReload]);
+  ], [toggle, statusByValue, statuses, labels, labelsMap, onOpen, createDraft, renameDraft, draftChanged, editCell, taskById, restoreTask, ticketPrefix, knownAssignees, store, onReload, readOnly]);
 
   const rowKeyOf = (event: MouseEvent) => (event.target instanceof Element ? event.target.closest<HTMLElement>("td[data-row-key]")?.dataset.rowKey : undefined);
   // A task row anywhere in it, the checkbox column included (its cell has no data-row-key).
@@ -442,7 +444,7 @@ export function TaskTableView(props: Props) {
             data={rows} columns={columns} rowKey="id"
             showToolbar showFooter showFooterStats={false} borderless
             views initialViews={savedViews ?? undefined} onViewsChange={setSavedViews} fitParent resizable rowHeight={32}
-            editable trackChanges={false} resetChangesKey={resetChangesKey}
+            editable={!readOnly} trackChanges={false} resetChangesKey={resetChangesKey}
             onCellEdit={(rowKey, columnId, value) => void editCell(rowKey, columnId, value)}
             filterable onFilterChange={setTableFilters} onSortChange={setTableSort} onSearchChange={setTableSearch}
             selectable={!!selection} selectedKeys={selection ? selectedKeys : undefined} onSelectionChange={selection ? selectionChanged : undefined}

@@ -15,7 +15,7 @@ export function toWhom(message: Pick<Message, "to">, account: string | undefined
   const one = (party: Party) => {
     if (party.kind === "everyone") return "everyone";
     if (party.kind === "user" && party.accountId === account) return "you";
-    return party.name || names.get(partyKey(party)) || "someone else";
+    return names.get(partyKey(party)) || party.name || "someone else";
   };
   return `to ${[...new Set(message.to.map(one))].join(", ")}`;
 }

@@ -11,6 +11,7 @@ import {
   uploadFileToTask,
   type TaskAttachment,
 } from "../../lib/taskAttachments";
+import { useReadOnly } from "../../lib/readOnly";
 
 function humanSize(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -30,6 +31,7 @@ interface AttachmentPanelProps {
 
 export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, onChange }: AttachmentPanelProps) {
   const { resolveStageFilePathUnified } = useBoundStageApi();
+  const readOnly = useReadOnly();
   const ctx = useAppletCtx();
   const [items, setItems] = useState<TaskAttachment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -90,9 +92,9 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
       <div className="comp-task-attachments__bar shrink-0 flex items-center justify-between px-3 py-2 border-b border-border/50">
         <span className="opacity-70">{items.length} file{items.length === 1 ? "" : "s"}</span>
         <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => void onPick(e.target.files)} />
-        <Button size="sm" onClick={() => fileRef.current?.click()} disabled={busy}>
+        {!readOnly && <Button size="sm" onClick={() => fileRef.current?.click()} disabled={busy}>
           {busy ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Upload
-        </Button>
+        </Button>}
       </div>
       <div className="comp-task-attachments__list flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-2">
         {loading ? (
@@ -128,9 +130,9 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
               <button type="button" title="Open" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08]" onClick={() => void open(a)}>
                 <ExternalLink size={12} />
               </button>
-              <button type="button" title="Remove" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08] text-destructive" onClick={() => void remove(a)}>
+              {!readOnly && <button type="button" title="Remove" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08] text-destructive" onClick={() => void remove(a)}>
                 <Trash2 size={12} />
-              </button>
+              </button>}
             </span>
           </div>
         ))}

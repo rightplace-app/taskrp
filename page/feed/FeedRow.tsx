@@ -2,12 +2,11 @@
 // time, the ticket, the body); a Log entry, pipeline event or progress report is one light line
 // with no panel and no actions.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { actorLabel } from "../lib/taskActivity";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import type { FeedItem } from "./feedApi";
 import { agoLabel, pipelineText, ticketKey } from "./feedText";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
-import { ActorAvatar } from "../lib/people";
+import { ActorAvatar, useWho } from "../lib/people";
 
 export interface FeedRowProps {
   item: FeedItem;
@@ -50,7 +49,7 @@ export function FeedRow(props: FeedRowProps) {
 
 function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: FeedRowProps) {
   const now = useNow();
-  const name = actorLabel({ author: item.actor.name, actor: item.actor });
+  const name = useWho()({ author: item.actor.name, actor: item.actor });
   const agent = item.actor.kind === "agent";
   const ticket = ticketText(item, ticketPrefix);
   const body = useRef<HTMLDivElement>(null);
@@ -67,7 +66,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
       data-rp-type="task.feed.comment"
     >
       {/* An agent's comment shows its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes), a person's their picture. */}
-      <ActorAvatar actor={{ ...item.actor, name }} className="comp-task-feed__avatar" />
+      <ActorAvatar actor={item.actor} size={28} className="comp-task-feed__avatar" />
       <div className="comp-task-feed__head">
         <span className="comp-task-feed__actor">{name}</span>
         {agent && <span className="comp-task-feed__muted">· agent</span>}
@@ -97,7 +96,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
 
 function LogLine({ item, ticketPrefix, selected, onOpen, fold, summary }: FeedRowProps) {
   const now = useNow();
-  const name = actorLabel({ author: item.actor.name, actor: item.actor });
+  const name = useWho()({ author: item.actor.name, actor: item.actor });
   const key = summary ? null : ticketKey(ticketPrefix, item.task?.number);
   // On the timeline an agent's line carries its app's icon instead of the dot.
   const logIcon = agentIconSvg(agentApp(item.actor));

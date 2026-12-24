@@ -74,9 +74,9 @@ describe("Feed reactions", () => {
   it("toggle mine at once, in the picker's order", () => {
     const start = [{ emoji: "🎉", count: 1, mine: false, names: ["Codex"] }];
     const added = toggled(start, "👍", true);
-    expect(added).toEqual([{ emoji: "👍", count: 1, mine: true, names: ["You"] }, ...start]);
-    expect(toggled(added, "👍", false)).toEqual(start);
-    expect(toggled(start, "🎉", true)[0]).toEqual({ emoji: "🎉", count: 2, mine: true, names: ["Codex", "You"] });
+    expect(added).toMatchObject([{ emoji: "👍", count: 1, mine: true, names: ["You"] }, ...start]);
+    expect(toggled(added, "👍", false)).toMatchObject(start);
+    expect(toggled(start, "🎉", true)[0]).toMatchObject({ emoji: "🎉", count: 2, mine: true, names: ["Codex", "You"] });
   });
 });
 

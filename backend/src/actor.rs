@@ -1,24 +1,46 @@
-//! Who made a change. Core is to pass the caller of every method call (`scope.caller`:
-//! rightplace-project docs/proposals/2026-12-19-applet-method-caller-identity.md). Until the
-//! guest crate carries it, the caller's own `author` / `authorKind` params are used: the page
-//! sends "You" / "user", everything else is an agent.
+//! Who made a change, as Core names the caller of each call: a parameter must not make an agent a person, and on a
+//! shared board "You" would be somebody else (owner, 2026-12-24). A Core that passes no caller leaves the call's own
+//! `author` / `authorKind`.
 use super::*;
 
-/// The actor of this call: `{kind, name}`, later also `accountId`, `deviceId`, `via`, `agent`.
+/// The person or agent Core names as the caller; `None` for its own schedules, other Applets and an older Core.
+fn caller() -> Option<rp_applet_guest::Caller> {
+    rp_applet_guest::caller().filter(|c| c.kind == "user" || c.kind == "agent")
+}
+
+/// The actor of this call: `{kind, name}`, of a person with `accountId`, of an agent with `agent`. An agent may say
+/// which name its entries show (`author`).
 pub fn of(o: &Obj) -> Result<Value, MethodError> {
-    let name = opt_str(o, "author")?.filter(|a| !a.is_empty());
+    let said = opt_str(o, "author")?.filter(|a| !a.is_empty());
     let kind = opt_enum(o, "authorKind", &["user", "agent"])?;
-    let mut actor = json!({
-        "kind": kind.unwrap_or_else(|| "agent".into()),
-        "name": name.unwrap_or_else(|| "Agent".into()),
-    });
-    if actor["kind"] == "agent" {
-        with_agent(&mut actor);
-    } else if let Some(account) = rp_applet_guest::caller().filter(|c| c.kind == "user").and_then(|c| c.account_id) {
-        // Whose picture a shared board shows beside it.
-        actor["accountId"] = json!(account);
+    let caller = caller();
+    let kind = caller.as_ref().map_or_else(|| kind.clone().unwrap_or_else(|| "agent".into()), |c| c.kind.clone());
+    let own = caller.as_ref().map(|c| c.name.trim().to_owned()).filter(|n| !n.is_empty());
+    if kind == "user" {
+        // No name: a RightPlace nobody signed in to, which has one person.
+        let mut actor = json!({"kind": "user", "name": own.or(said).unwrap_or_else(|| "You".into())});
+        if let Some(account) = caller.and_then(|c| c.account_id) {
+            actor["accountId"] = json!(account);
+        }
+        return Ok(actor);
     }
+    // An agent that drives the page sends what the page sends.
+    let said = said.filter(|name| caller.is_none() || name != "You");
+    let mut actor = json!({"kind": "agent", "name": said.or(own).unwrap_or_else(|| "Agent".into())});
+    with_agent(&mut actor);
     Ok(actor)
+}
+
+/// Whether two records name one person or agent. People by their account, never by a name: two can have one. An older
+/// record without an account counts as the caller's, so that its maker can still take it back.
+pub fn same(a: &Value, b: &Value) -> bool {
+    if a["kind"] != b["kind"] {
+        return false;
+    }
+    if a["kind"] != "user" {
+        return a["name"] == b["name"];
+    }
+    a["accountId"].is_null() || b["accountId"].is_null() || a["accountId"] == b["accountId"]
 }
 
 /// Adds which agent Core says is calling. `product` ("claude-code", "codex", ...): Insights counts work by it (owner,

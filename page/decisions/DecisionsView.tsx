@@ -11,6 +11,7 @@ import { DecisionCards } from "./DecisionCards";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
 import { answerDecisions, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
 import "./decisions.css";
+import { useReadOnly } from "../lib/readOnly";
 
 export interface DecisionsViewProps {
   ctx: unknown;
@@ -36,6 +37,7 @@ const LISTS: { value: DecisionList; label: string }[] = [
 ];
 
 export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, focusId, onOpenTicket, onOpenPipeline }: DecisionsViewProps) {
+  const readOnly = useReadOnly();
   const [list, setList] = useAppletUiState<DecisionList>(ctx as never, `rp:decisionsList:${resourceId ?? ""}`, "open");
   // A list kept from before (the removed "All") reads as Open.
   const shown = list === "closed" || list === "waiting" ? list : "open";
@@ -85,7 +87,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   }, []);
   const onEdit = useCallback((id: string) => setFailures((all) => without(all, id)), []);
   const submit = async () => {
-    if (submitting || answers.size === 0) return;
+    if (readOnly || submitting || answers.size === 0) return;
     setSubmitting(true);
     setFailures(new Map());
     // In the order shown; one refused answer does not stop the others.
@@ -160,7 +162,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
           onChange={(value) => setList(value as DecisionList)}
           options={LISTS.map((l) => ({ value: l.value, label: `${l.label} (${counts[l.value as keyof typeof counts]})`, title: l.label }))}
         />
-        {shown === "open" && openItems.length > 0 && (
+        {!readOnly && shown === "open" && openItems.length > 0 && (
           <div className="comp-task-decisions__submit">
             {failed > 0 && <span className="comp-task-decisions__progress" role="status">{failed} not sent</span>}
             <Button size="sm" className={submitting ? "comp-task-decision__sending" : undefined} aria-busy={submitting} disabled={ready === 0 || submitting} title="Send every answer you chose (⌘ Enter)" onClick={() => void submit()}>

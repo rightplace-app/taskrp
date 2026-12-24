@@ -10,6 +10,7 @@ import type { Task, TaskRelation, UpdateTaskInput } from "../compat/stageAtoms";
 import { scheduleOf } from "../lib/taskDates";
 import { ticketLabel } from "../lib/ticketNumber";
 import { buildGanttModel } from "./ganttModel";
+import { useReadOnly } from "../lib/readOnly";
 
 export interface TaskGanttViewProps {
   /** The shown root tasks (with children). */
@@ -41,6 +42,7 @@ const ZOOMS: { value: GanttZoom; label: string }[] = [
 ];
 
 export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, ticketPrefix, showArchived, selectedTaskId, onOpen, onDatesChange }: TaskGanttViewProps) {
+  const readOnly = useReadOnly();
   const ctx = useAppletCtx();
   const [view, setView] = useAppletUiState<GanttViewState>(ctx, stateKey, { range: null });
   const today = todayString();
@@ -100,8 +102,8 @@ export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, tic
         onRangeChange={setRange}
         selectedItemId={selectedTaskId}
         onItemClick={(id) => { const taskId = id.replace(/^summary:/, ""); if (model.taskById.has(taskId)) onOpen(taskId); }}
-        onItemChange={onItemChange}
-        onCreateRange={onCreateRange}
+        onItemChange={readOnly ? undefined : onItemChange}
+        onCreateRange={readOnly ? undefined : onCreateRange}
         onRowToggle={onRowToggle}
         onRowClick={(rowId) => { if (model.taskById.has(rowId)) onOpen(rowId); }}
         emptyLabel="No tasks"

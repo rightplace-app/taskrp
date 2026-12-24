@@ -1,6 +1,7 @@
 // The To line of a message: whom it goes to as chips, and a field that finds agents and people of the board.
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
+import { personName, usePeople } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { partyKey, type Contact, type Contacts, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
@@ -21,6 +22,8 @@ export function ContactPicker({ to, contacts, onChange, onOpen, autoFocus }: Con
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const field = useRef<HTMLInputElement>(null);
+  const all = usePeople();
+  const name = (party: Party) => party.kind === "user" ? personName(all, party) : party.name ?? "Everyone";
   const listId = useId();
   const chosen = useMemo(() => new Set(to.map(partyKey)), [to]);
   const groups = useMemo(() => {
@@ -56,8 +59,8 @@ export function ContactPicker({ to, contacts, onChange, onOpen, autoFocus }: Con
       <span className="comp-task-messages__to-label">To</span>
       {to.map((party) => (
         <span key={partyKey(party)} className="comp-task-messages__chip">
-          <ActorIcon actor={party} />{party.name ?? "Everyone"}
-          <button type="button" className="comp-task-messages__chip-remove" aria-label={`Remove ${party.name}`} onClick={() => onChange(to.filter((other) => other !== party))}><X size={12} aria-hidden /></button>
+          <ActorIcon actor={party} size={16} />{name(party)}
+          <button type="button" className="comp-task-messages__chip-remove" aria-label={`Remove ${name(party)}`} onClick={() => onChange(to.filter((other) => other !== party))}><X size={12} aria-hidden /></button>
         </span>
       ))}
       <input ref={field} className="comp-task-messages__to-input" value={text} placeholder={to.length === 0 ? "An agent or a person" : "Add"} aria-label="To" autoFocus={autoFocus}
@@ -76,7 +79,7 @@ export function ContactPicker({ to, contacts, onChange, onOpen, autoFocus }: Con
                 return (
                   <button type="button" key={partyKey(contact)} id={`${listId}-${index}`} role="option" tabIndex={-1} aria-selected={index === at}
                     className={`comp-task-messages__contact${index === at ? " comp-task-messages__contact--at" : ""}`} onMouseMove={() => setAt(index)} onClick={() => add(contact)}>
-                    <ActorIcon actor={contact} />
+                    <ActorIcon actor={contact} size={16} />
                     <span className="comp-task-messages__contact-name">{contact.name}</span>
                     {contact.kind === "agent" && <span className="comp-task-messages__contact-reach">{REACH[String(contact.reach ?? null)]}</span>}
                   </button>

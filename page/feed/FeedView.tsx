@@ -15,6 +15,8 @@ import { groupFeed, sweepText, type FeedEntry } from "./groupFeed";
 import { FeedSkeleton } from "./FeedSkeleton";
 import { useFeed } from "./useFeed";
 import { FeedReply, replyQuote } from "./FeedReply";
+import { isMe, usePeople, useWho, writtenName } from "../lib/people";
+import { useReadOnly } from "../lib/readOnly";
 import { FeedReactions, toggled } from "./FeedReactions";
 import { reactComment, type Reaction } from "./feedApi";
 import { addComment } from "../lib/taskActivity";
@@ -42,7 +44,10 @@ const ARRIVE_SLIDE_MS = 320;
 export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: FeedViewProps) {
   // The filters are view state of this board (UI state, not board data).
   const [toolbar, setToolbar] = useAppletUiState<FeedToolbarState>(ctx as never, `rp:feedFilters:${resourceId ?? ""}`, EMPTY_FEED_TOOLBAR);
-  const filters = useMemo(() => toFilters(toolbar ?? EMPTY_FEED_TOOLBAR), [toolbar]);
+  const board = usePeople();
+  const who = useWho();
+  const readOnly = useReadOnly();
+  const filters = useMemo(() => toFilters(toolbar ?? EMPTY_FEED_TOOLBAR, board.me), [toolbar, board.me]);
   // Where the Feed was (first row in view, offset, items loaded): read before the first load, so
   // the Feed loads that far and opens there again after switching tabs or views.
   const placeKey = `rp:feedPlace:${resourceId ?? ""}`;
@@ -104,8 +109,8 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const startReply = useCallback((item: FeedItem) => {
     setReplyOpen(item.id);
-    setDrafts((all) => all[item.id] !== undefined ? all : { ...all, [item.id]: replyQuote(item.actor.name, item.comment?.body ?? "") });
-  }, []);
+    setDrafts((all) => all[item.id] !== undefined ? all : { ...all, [item.id]: replyQuote(writtenName(board, item.actor), item.comment?.body ?? "") });
+  }, [board]);
   const sendReply = useCallback(async (item: FeedItem, text: string) => {
     if (!item.taskId) return;
     await addComment(ctx, { taskId: item.taskId, body: text });
@@ -119,11 +124,11 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
   const react = useCallback((item: FeedItem, emoji: string, on: boolean) => {
     if (!item.taskId) return;
     const before = reacted[item.id] ?? item.comment?.reactions ?? [];
-    setReacted((all) => ({ ...all, [item.id]: toggled(before, emoji, on) }));
+    setReacted((all) => ({ ...all, [item.id]: toggled(before, emoji, on, board.me) }));
     void reactComment(ctx, item.taskId, item.id, emoji, on)
       .then((res) => setReacted((all) => ({ ...all, [item.id]: res.reactions })))
       .catch(() => setReacted(({ [item.id]: _failed, ...rest }) => rest));
-  }, [ctx, reacted]);
+  }, [ctx, reacted, board.me]);
 
   const renderEntry = ({ item, folded, mode }: FeedEntry) => (
     <div key={item.id} className={`comp-task-feed__entry${arrived.has(item.id) ? " is-arriving" : ""}`}>
@@ -136,7 +141,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
         actions={item.kind === "comment" && item.taskId ? (
           <>
             <FeedReactions reactions={reacted[item.id] ?? item.comment?.reactions ?? []} onToggle={(emoji, on) => react(item, emoji, on)} />
-            <button type="button" className="comp-task-feed__action" aria-expanded={replyOpen === item.id} onClick={() => startReply(item)}>Reply</button>
+            {!readOnly && <button type="button" className="comp-task-feed__action" aria-expanded={replyOpen === item.id} onClick={() => startReply(item)}>Reply</button>}
           </>
         ) : undefined}
         after={replyOpen === item.id ? (
@@ -238,7 +243,17 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
   useEffect(() => { if (atTop && feed.newCount > 0) feed.markSeenTop(); }, [atTop, feed.newCount, feed]);
 
   const [openTicket, setOpenTicket] = useState<{ taskId: string; label: string } | null>(null);
-  const names = useMemo(() => [...new Set(feed.items.map((item) => item.actor.name))].sort((a, b) => a.localeCompare(b)), [feed.items]);
+  // People by account, everybody of the board first; the rest by the name in the loaded items.
+  const names = useMemo(() => {
+    const found = new Map<string, string>();
+    const add = (actor: FeedItem["actor"]) => {
+      const account = actor.kind === "user" ? actor.accountId ?? (isMe(board, actor) ? board.me : undefined) : undefined;
+      found.set(account ? `account:${account}` : `name:${actor.name}`, who({ author: actor.name, actor }));
+    };
+    if (board.shared) board.people.forEach(({ accountId, name }) => add({ kind: "user", accountId, name }));
+    feed.items.forEach((item) => add(item.actor));
+    return [...found].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [feed.items, board, who]);
   const open = useCallback((item: FeedItem) => {
     setSelected(item.id);
     const key = ticketKey(ticketPrefix, item.task?.number);

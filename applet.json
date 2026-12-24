@@ -1476,10 +1476,13 @@
               },
               "name": {
                 "type": "string"
+              },
+              "accountId": {
+                "type": "string"
               }
             },
             "additionalProperties": false,
-            "description": "Only items by people or agents (kind) or by one name."
+            "description": "Only items by people or agents (kind), by one name, or by one person (accountId; name beside it adds that name's entries from before accounts were kept)."
           }
         },
         "additionalProperties": false
@@ -4101,6 +4104,10 @@
                     },
                     "accountId": {
                       "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "A person's name, kept to show it."
                     },
                     "connectionId": {
                       "type": "string"

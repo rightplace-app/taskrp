@@ -35,7 +35,7 @@ vi.mock("@rightplace/applet-sdk/v2", async () => {
 // The Feed and Decisions rows read the board too; these reads never answer here.
 vi.mock("../../page/compat/appletCtx.js", () => {
   const ctx = { resourceId: "res-1", methods: new Proxy({}, { get: () => () => new Promise(() => {}) }) };
-  return { useAppletCtx: () => ctx };
+  return { useAppletCtx: () => ctx, useMaybeAppletCtx: () => ctx };
 });
 vi.mock("../../page/pages/stages/TaskDetailEditor", () => ({ relativeTime: () => "2h ago" }));
 vi.mock("@rightplace/smart-table", () => ({

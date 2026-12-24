@@ -8,6 +8,7 @@ import { Pencil, Plus } from "lucide-react";
 import { useBoundStageApi } from "../../compat/useBoundStageApi";
 import type { Label } from "../../compat/stageAtoms";
 import LabelModal from "./LabelModal";
+import { useReadOnly } from "../../lib/readOnly";
 
 interface LabelsSettingsProps {
   projectId: string;
@@ -16,6 +17,7 @@ interface LabelsSettingsProps {
 }
 
 export default function LabelsSettings({ projectId, onChanged }: LabelsSettingsProps) {
+  const readOnly = useReadOnly();
   const { listLabelsUnified, createLabelUnified, updateLabelUnified, deleteLabelUnified } = useBoundStageApi();
   const [labels, setLabels] = useState<Label[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,22 +56,22 @@ export default function LabelsSettings({ projectId, onChanged }: LabelsSettingsP
             >
               <span className="comp-stage-labels-settings__dot" style={{ backgroundColor: label.color }} />
               <span className="comp-stage-labels-settings__name">{label.name}</span>
-              <button
+              {!readOnly && <button
                 type="button"
                 className="comp-stage-labels-settings__edit"
                 aria-label={`Edit label ${label.name}`}
                 onClick={() => openEdit(label)}
               >
                 <Pencil size={13} />
-              </button>
+              </button>}
             </li>
           ))}
         </ul>
       )}
-      <Button variant="outline" size="sm" className="comp-stage-labels-settings__add" onClick={openNew}>
+      {!readOnly && <Button variant="outline" size="sm" className="comp-stage-labels-settings__add" onClick={openNew}>
         <Plus size={13} />
         New label
-      </Button>
+      </Button>}
       <LabelModal
         open={modalOpen}
         label={editing}

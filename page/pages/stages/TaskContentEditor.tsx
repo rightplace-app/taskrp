@@ -46,6 +46,7 @@ export interface TaskContentEditorProps {
   /** Applet UI state key for scroll and cursor (`ui:live:<stateId>`). */
   stateId: string;
   onChange: (markdown: string) => void;
+  readOnly?: boolean;
   /** Saves a pasted or dropped image; the URL to show it with. */
   onImage: (file: File) => Promise<string | null>;
   /** A board file path to a URL that shows it. */
@@ -127,6 +128,7 @@ export function TaskContentEditor(props: TaskContentEditorProps) {
         ref={editor}
         className="comp-task-content-editor__live"
         stateId={stateId}
+        readOnly={props.readOnly}
         onChange={(markdown) => {
           saved.current = markdown;
           propsRef.current.onChange(markdown);

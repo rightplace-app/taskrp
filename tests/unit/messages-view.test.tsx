@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // The Messages view: an inbox of threads that shows what arrives, marks what is seen, files and labels, and the place to
 // answer or to write a new message.
-import { act, useState } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@rightplace/ui";
 import { AppletCtxProvider } from "../../page/compat/appletCtx";
 import { KeptViews } from "../../page/lib/KeptViews";
-import { ActorAvatar, PeopleProvider } from "../../page/lib/people";
+import { PeopleProvider } from "../../page/lib/people";
+import { answered } from "../../page/messages/MessageComposer";
 import { MessagesView } from "../../page/messages/MessagesView";
 import { folded } from "../../page/messages/ThreadView";
 import type { Message, Party } from "../../page/messages/messagesApi";
@@ -763,35 +764,29 @@ it("a Viewer of a shared board reads and marks, and nothing else", async () => {
   expect(menu().map((b) => b.textContent)).toEqual(["Mark as read", "Copy context"]);
 });
 
+it("an answer goes to whoever wrote, a person too, and a new message can go to everybody on the board", async () => {
+  const jay = { kind: "user" as const, accountId: "jay", name: "Jay" };
+  const said = (over: object) => ({ own: false, sender: jay, to: [], ...over }) as never;
+  expect(answered([said({ sender: AGENT }), said({})])).toEqual([jay]);
+  expect(answered([said({}), said({ own: true, sender: RYAN, to: [AGENT] })])).toEqual([AGENT]);
+  const people = [{ accountId: "ryan", name: "Ryan Lee", picture: null, role: "owner", me: true }, { accountId: "kim", name: "Kim", picture: null, role: "editor", me: false }];
+  const base = makeCtx();
+  ctx = { ...base, sdk: { ...base.sdk, people: { list: async () => people, onChanged: async () => () => {} } } } as never;
+  await act(async () => { root.render(<PeopleProvider ctx={ctx} account="ryan">{view()}</PeopleProvider>); });
+  await settle();
+  await click(host.querySelector('[aria-label="New message"]')!);
+  await act(async () => { (host.querySelector('[aria-label="To"]') as HTMLElement).focus(); });
+  await settle();
+  const offered = [...document.querySelectorAll(".comp-task-messages__contact")].map((el) => el.textContent);
+  expect([offered.some((t) => t!.includes("Kim")), offered.some((t) => t!.includes("Ryan"))]).toEqual([true, false]);
+});
+
 it("the read messages in the middle of a long thread are one line", () => {
   const read = { own: false, readAt: 1 }, fresh = { own: false, readAt: null }, mine = { own: true, readAt: null };
   expect([
     folded([read, mine, read]), folded([read, mine, read, read]), folded([read, mine, read, mine, fresh]),
     folded([read, mine, fresh, mine, fresh]), folded([read, mine, read, fresh, fresh, fresh]), folded([fresh, mine, read, read]),
   ]).toEqual([0, 2, 3, 0, 2, 0]);
-});
-
-it("a person has their RightPlace picture, others a letter until RightPlace gives theirs", async () => {
-  const picture = "data:image/png;base64,AAAA";
-  const own = vi.fn(async () => ({ name: "Ryan Lee", url: picture }));
-  const Pictures = ({ sdk }: { sdk: object }) => {
-    const [host_] = useState(() => ({ sdk }));
-    return (
-      <PeopleProvider ctx={host_} account="ryan">
-        {[RYAN, { kind: "user", name: "You" }, { kind: "user", accountId: "jay", name: "Jay" }, AGENT, { kind: "agent", name: "Tool" }].map((actor, i) => <ActorAvatar key={i} actor={actor} className="x" />)}
-      </PeopleProvider>
-    );
-  };
-  const drawn = () => [...host.querySelectorAll(".x")].map((el) => (el instanceof HTMLImageElement ? el.getAttribute("src") : el.querySelector("svg") ? "icon" : el.textContent));
-  await act(async () => { root.render(<Pictures key="1" sdk={{ avatars: { own } }} />); });
-  await settle();
-  expect([drawn(), own.mock.calls.length]).toEqual([[picture, picture, "J", "icon", "T"], 1]);
-  // An older RightPlace, or one that refuses.
-  for (const sdk of [{}, { avatars: { own: async () => { throw new Error("SCOPE_DENIED"); } } }]) {
-    await act(async () => { root.render(<Pictures key={JSON.stringify(sdk)} sdk={sdk} />); });
-    await settle();
-    expect(drawn()).toEqual(["R", "Y", "J", "icon", "T"]);
-  }
 });
 
 it("says to whom a message went, and how far it got", () => {

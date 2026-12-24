@@ -8,6 +8,7 @@ import { copyText } from "../compat/copyContext";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { Tip } from "../lib/Tip";
+import { usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
 import { Attachments } from "./Attachments";
@@ -75,7 +76,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
               )}
               {messages && !readOnly && (
                 <div className="comp-task-messages__message comp-task-messages__message--write">
-                  <ActorIcon actor={{ kind: "user", name: ownName(messages), accountId: page.account }} />
+                  <ActorIcon actor={{ kind: "user", name: ownName(messages), accountId: page.account }} size={28} />
                   <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages, send }} onSent={onSent} />
                 </div>
               )}
@@ -171,13 +172,16 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
     const count = folded(messages);
     return count > 0 ? new Set(messages.slice(1, 1 + count).map((m) => m.id)) : null;
   });
+  const { people } = usePeople();
   const names = useMemo(() => {
     const known = new Map<string, string>();
     for (const message of messages) {
       for (const party of [message.sender as Party, ...message.to]) if (party.name) known.set(partyKey(party), party.name);
     }
+    // The name somebody has now comes before the one in the record.
+    for (const { accountId, name } of people) known.set(partyKey({ kind: "user", accountId }), name);
     return known;
-  }, [messages]);
+  }, [messages, people]);
   const shown = useMemo(() => [...messages].reverse(), [messages]);
   // Who reads further down keeps their place when a message arrives above it, and is told; else it slides in.
   const newest = messages.at(-1)?.id;
@@ -242,6 +246,7 @@ interface MessageItemProps {
 }
 
 function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpenLink, onChange, smooth }: MessageItemProps) {
+  const who = useWho();
   /** The text that is changed, and why it was not stored. */
   const [editing, setEditing] = useState<{ body: string; error?: string } | null>(null);
   const save = async () => {
@@ -253,10 +258,10 @@ function MessageItem({ ctx, resourceId, title, message, now, to, scroller, onOpe
   };
   return (
     <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
-      <ActorIcon actor={message.sender} />
+      <ActorIcon actor={message.sender} size={28} />
       <div className="comp-task-messages__content">
         <div className="comp-task-messages__meta">
-          <span className="comp-task-messages__sender">{message.own ? "You" : nameOf(message.sender)}</span>
+          <span className="comp-task-messages__sender">{message.own ? "You" : who({ author: message.sender.name, actor: message.sender })}</span>
           {message.writer && <span>written by {message.writer.name}</span>}
           <span className="comp-task-messages__whom" title={to}>{to}</span>
           {message.editedAt && <span>edited</span>}

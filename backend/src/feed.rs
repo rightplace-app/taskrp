@@ -30,7 +30,9 @@ feed AS (
   SELECT i.*, t.number AS number, t.title AS title, t.status AS status, t.archived_at AS archived_at,
          CASE WHEN g.id IS NULL THEN 'tasks' ELSE g.id END AS group_id,
          coalesce(json_extract(i.record,'$.actor.kind'), json_extract(i.record,'$.authorKind'), 'agent') AS actor_kind,
-         coalesce(json_extract(i.record,'$.actor.name'), json_extract(i.record,'$.author'), 'Agent') AS actor_name
+         coalesce(json_extract(i.record,'$.actor.name'), json_extract(i.record,'$.author'), 'Agent') AS actor_name,
+         json_extract(i.record,'$.actor.accountId') AS actor_account,
+         coalesce(json_extract(i.record,'$.actor.agent.product'), json_extract(i.record,'$.agent.product')) AS actor_product
     FROM items i
     LEFT JOIN tasks t ON t.id = i.task_id
     LEFT JOIN root r ON r.id = i.task_id
@@ -39,13 +41,14 @@ feed AS (
    WHERE i.task_id IS NULL OR t.id IS NOT NULL
 )
 SELECT kind, task_id, id, at, record, pipeline_id, pipeline_title, step_rank, number, title, status, archived_at,
-       group_id, actor_kind, actor_name
+       group_id, actor_kind, actor_name, actor_account, actor_product
   FROM feed
  WHERE kind IN (SELECT value FROM json_each(?1))
    AND (?2 IS NULL OR group_id IN (SELECT value FROM json_each(?2)))
    AND (?3 IS NULL OR task_id IN (SELECT value FROM json_each(?3)))
    AND (?4 IS NULL OR actor_kind = ?4)
-   AND (?5 IS NULL OR actor_name = ?5)
+   AND CASE WHEN ?9 IS NULL THEN ?5 IS NULL OR actor_name = ?5
+       ELSE actor_kind = 'user' AND (actor_account = ?9 OR (actor_account IS NULL AND ?5 IS NOT NULL AND actor_name = ?5)) END
    AND (?6 IS NULL OR at < ?6 OR (at = ?6 AND id < ?7))
  ORDER BY at DESC, id DESC
  LIMIT ?8";
@@ -83,15 +86,17 @@ pub fn list_feed(ctx: &Ctx, params: Value) -> R {
         Ok(if o.contains_key(key) { json!(json!(str_list(&o, key)?).to_string()) } else { Value::Null })
     };
     let (group_ids, task_ids) = (list_param("groupIds")?, list_param("taskIds")?);
-    let (actor_kind, actor_name) = match o.get("actor") {
-        None | Some(Value::Null) => (Value::Null, Value::Null),
+    // A person by `accountId`; `name` beside it adds the entries of that name from before accounts were kept.
+    let (actor_kind, actor_name, actor_account) = match o.get("actor") {
+        None | Some(Value::Null) => (Value::Null, Value::Null, Value::Null),
         Some(Value::Object(a)) => {
             let kind = opt_enum(a, "kind", &["user", "agent"])?;
             let name = opt_str(a, "name")?.filter(|n| !n.is_empty());
-            if a.keys().any(|k| k != "kind" && k != "name") || (kind.is_none() && name.is_none()) {
+            let account = opt_str(a, "accountId")?.filter(|n| !n.is_empty());
+            if a.keys().any(|k| k != "kind" && k != "name" && k != "accountId") || (kind.is_none() && name.is_none() && account.is_none()) {
                 return Err(params_invalid());
             }
-            (json!(kind), json!(name))
+            (json!(kind), json!(name), json!(account))
         }
         Some(_) => return Err(params_invalid()),
     };
@@ -100,7 +105,7 @@ pub fn list_feed(ctx: &Ctx, params: Value) -> R {
         let mut rows = query(
             ctx,
             FEED_SQL,
-            json!([json!(kinds).to_string(), group_ids, task_ids, actor_kind, actor_name, before_at, before_id, limit + 1]),
+            json!([json!(kinds).to_string(), group_ids, task_ids, actor_kind, actor_name, before_at, before_id, limit + 1, actor_account]),
         )?;
         let more = rows.len() as i64 > limit;
         rows.truncate(limit as usize);
@@ -130,6 +135,13 @@ fn item(row: &Value) -> Res<Value> {
         "kind": kind, "id": row["id"], "at": row["at"], "taskId": row["task_id"], "task": task,
         "actor": {"kind": row["actor_kind"], "name": row["actor_name"]},
     });
+    // Whose picture it shows, and which program an agent is.
+    if row["actor_account"].is_string() {
+        out["actor"]["accountId"] = row["actor_account"].clone();
+    }
+    if row["actor_product"].is_string() {
+        out["actor"]["agent"] = json!({"product": row["actor_product"]});
+    }
     match kind.as_str() {
         "comment" => {
             let edited = record["updatedAt"].as_i64().zip(record["createdAt"].as_i64()).is_some_and(|(u, c)| u > c);

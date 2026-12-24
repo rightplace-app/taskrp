@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent,
 import { Loader2, Paperclip, X } from "lucide-react";
 import { Button } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { personName, usePeople } from "../lib/people";
 import { FileIcon } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
 import { GrowingText } from "./GrowingText";
@@ -51,12 +52,12 @@ function useDraft(ctx: unknown, resourceId: string | null | undefined, of: strin
   return { draft: typed ?? kept ?? EMPTY, set, leave, done, back };
 }
 
-/** The agents an answer goes to when the person names none: who wrote last, or whom one's own last message went to. */
-export function answeredAgents(messages: readonly Message[]): Party[] {
+/** Whom an answer goes to when the person names nobody: who wrote last, person or agent; under one's own message,
+ *  whoever that one went to. */
+export function answered(messages: readonly Message[]): Party[] {
   for (const message of [...messages].reverse()) {
-    if (message.sender.kind === "agent") return [message.sender as Party];
-    const agents = message.own ? message.to.filter((party) => party.kind === "agent") : [];
-    if (agents.length > 0) return agents;
+    if (!message.own) return [message.sender as Party];
+    if (message.to.length > 0) return message.to;
   }
   return [];
 }
@@ -75,14 +76,19 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
   const { draft, set, leave, done, back } = useDraft(ctx, resourceId, thread?.id ?? "new");
   const attached = useStagedFiles(ctx, `${resourceId ?? ""}:${thread?.id ?? "new"}`);
   const { files, add } = attached;
-  const contacts = useContacts(ctx, resourceId);
+  const written = useContacts(ctx, resourceId);
+  // Everybody who can use the board, also before they wrote anything; the board's own records where RightPlace cannot say.
+  const all = usePeople();
+  const contacts = useMemo(() => all.people.length === 0 ? written : {
+    ...written, people: all.people.filter((person) => !person.me).map(({ accountId, name }) => ({ kind: "user" as const, accountId, name })),
+  }, [written, all.people]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Once open it stays so until it is sent: closing under a click further down would move what is clicked.
   const [open, setOpen] = useState(!thread);
   const known = useCallback((party: Party) => contacts.agents.find((agent) => sameAgent(agent, party)), [contacts.agents]);
   // An agent of an old message is written to under the connection it has now.
-  const usual = useMemo(() => (thread ? answeredAgents(thread.messages).flatMap((party) => known(party) ?? (party.agent?.connectionId ? party : [])) : []), [thread, known]);
+  const usual = useMemo(() => (thread ? answered(thread.messages).flatMap((party) => party.kind !== "agent" ? party : known(party) ?? (party.agent?.connectionId ? party : [])) : []), [thread, known]);
   const to = draft.to ?? usual;
   const ready = !attached.adding && (draft.body.trim() !== "" || files.length > 0) && (thread !== undefined || (draft.title.trim() !== "" && to.length > 0));
   // One key for one text: a second try after an error sends nothing twice.
@@ -158,7 +164,7 @@ export function MessageComposer({ ctx, resourceId, thread, onSent, onClose }: Me
         <input className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, title: event.target.value })} />
       )}
-      <GrowingText closed={!whole} minRows={thread ? 2 : 8} value={draft.body} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].name}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
+      <GrowingText closed={!whole} minRows={thread ? 2 : 8} value={draft.body} placeholder={!thread ? "Message" : !whole && to.length === 1 ? `Reply to ${to[0].kind === "user" ? personName(all, to[0]) : to[0].name ?? "everyone"}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
         onChange={(event) => set({ ...draft, body: event.target.value })} />
       {(files.length > 0 || attached.adding) && (
         <div className="comp-task-messages__staged">

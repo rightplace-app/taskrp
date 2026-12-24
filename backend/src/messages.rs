@@ -107,7 +107,8 @@ fn addressed(o: &Obj) -> Result<Option<Vec<Value>>, MethodError> {
             let id = |key: &str| item[key].as_str().filter(|x| !x.is_empty()).ok_or_else(params_invalid);
             Ok(match item["kind"].as_str() {
                 Some("everyone") => json!({"kind": "everyone"}),
-                Some("user") => json!({"kind": "user", "accountId": id("accountId")?}),
+                // The name is shown for somebody who has not written here; RightPlace's own list decides where there is one.
+                Some("user") => json!({"kind": "user", "accountId": id("accountId")?, "name": item["name"].as_str().map(one_line).filter(|n| !n.is_empty() && n.chars().count() <= NAME_MAX)}),
                 Some("agent") => json!({"kind": "agent", "agent": {"connectionId": id("connectionId")?}}),
                 _ => return Err(params_invalid()),
             })
@@ -368,13 +369,14 @@ pub fn agents(ctx: &Ctx) -> Res<Vec<Value>> {
     Ok(out)
 }
 
-/// The people that wrote or answered on this board.
+/// The people that did something on this board. RightPlace knows who else can use it, but tells only a page.
 fn people(ctx: &Ctx) -> Res<Vec<Value>> {
     let rows = query(
         ctx,
         "SELECT account, name, max(at) AS at FROM ( \
            SELECT json_extract(record,'$.sender.accountId') AS account, json_extract(record,'$.sender.name') AS name, sent_at AS at FROM messages WHERE author>='user:' \
-           UNION ALL SELECT json_extract(record,'$.answeredBy.accountId'), json_extract(record,'$.answeredBy.name'), json_extract(record,'$.answeredAt') FROM decisions WHERE json_extract(record,'$.answeredBy.kind')='user') \
+           UNION ALL SELECT json_extract(record,'$.answeredBy.accountId'), json_extract(record,'$.answeredBy.name'), json_extract(record,'$.answeredAt') FROM decisions WHERE json_extract(record,'$.answeredBy.kind')='user' \
+           UNION ALL SELECT json_extract(record,'$.actor.accountId'), json_extract(record,'$.actor.name'), json_extract(record,'$.createdAt') FROM activity WHERE json_extract(record,'$.actor.kind')='user' AND json_extract(record,'$.actor.name')<>'You') \
          WHERE account IS NOT NULL GROUP BY account ORDER BY name",
         json!([]),
     )?;

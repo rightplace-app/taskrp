@@ -17,7 +17,9 @@
 .comp-task-decision--highlight { border-color: var(--primary); }
 .comp-task-decision--closed { margin: 8px 0; padding: 10px 16px; }
 .comp-task-decision > :not(.comp-task-decision__avatar) { grid-column: 2; min-width: 0; }
-.comp-task-decision__avatar { grid-row: 1; align-self: center; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.comp-task-decision__avatar { grid-row: 1; align-self: center; }
+/* A person is drawn by RightPlace, size and corners included. */
+.comp-task-decision__avatar:not(.comp-task-decision__avatar--person) { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
 .comp-task-decision__avatar--agent { background: color-mix(in srgb, #3b82f6 14%, transparent); color: #3b82f6; }
 .comp-task-decision__avatar--app svg { width: 28px; height: 28px; }
 .comp-task-decision__head { display: flex; align-items: baseline; gap: 6px; line-height: 1.3; }

@@ -9,6 +9,7 @@ import { pipelineOfTask } from "../../pipelines/usePipelines";
 import type { Pipeline } from "../../pipelines/pipelineTypes";
 import { runnerChip, pipelineOverlay } from "../../graph/pipelineOverlay";
 import "./task-relations.css";
+import { useReadOnly } from "../../lib/readOnly";
 
 export interface TaskRelationsSectionProps {
   task: Task;
@@ -79,6 +80,7 @@ export function TicketPicker({ open, title, tasks, exclude, ticketOf, onPick, on
 
 export function TaskRelationsSection({ task, stage, pipelines, ticketOf, onOpenTask, onSelectPipeline }: TaskRelationsSectionProps) {
   const api = useBoundStageApi();
+  const readOnly = useReadOnly();
   const [adding, setAdding] = useState<AddKind | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draftOption, setDraftOption] = useState("");
@@ -151,7 +153,7 @@ export function TaskRelationsSection({ task, stage, pipelines, ticketOf, onOpenT
                 <Icon size={12} className="shrink-0 comp-task-relations__line-icon" />
                 <span className="comp-task-relations__line-kind">{text}</span>
                 <button type="button" className="comp-task-relations__link" onClick={() => onOpenTask(other)}>{label(other)}</button>
-                <button type="button" className="comp-task-relations__remove" aria-label="Remove line" title="Remove line" onClick={() => run(api.removeRelation(relation.id))}><X size={12} /></button>
+                {!readOnly && <button type="button" className="comp-task-relations__remove" aria-label="Remove line" title="Remove line" onClick={() => run(api.removeRelation(relation.id))}><X size={12} /></button>}
               </li>
             );
           })}
@@ -169,11 +171,11 @@ export function TaskRelationsSection({ task, stage, pipelines, ticketOf, onOpenT
             {options.map((option) => (
               <span key={option.id} className={`comp-task-relations__option${task.outcome === option.id ? " is-chosen" : ""}`}>
                 {option.label}
-                <button type="button" className="comp-task-relations__remove" aria-label={`Remove ${option.label}`}
-                  onClick={() => saveOptions(options.filter((entry) => entry.id !== option.id))}><X size={11} /></button>
+                {!readOnly && <button type="button" className="comp-task-relations__remove" aria-label={`Remove ${option.label}`}
+                  onClick={() => saveOptions(options.filter((entry) => entry.id !== option.id))}><X size={11} /></button>}
               </span>
             ))}
-            <form className="comp-task-relations__option-add" onSubmit={(event) => {
+            {!readOnly && <form className="comp-task-relations__option-add" onSubmit={(event) => {
               event.preventDefault();
               const text = draftOption.trim();
               if (!text) return;
@@ -181,12 +183,12 @@ export function TaskRelationsSection({ task, stage, pipelines, ticketOf, onOpenT
               saveOptions([...options, { label: text }]);
             }}>
               <Input size="sm" placeholder="Add option" value={draftOption} onChange={(event) => setDraftOption(event.target.value)} />
-            </form>
+            </form>}
           </div>
         </div>
       )}
 
-      <div className="comp-task-relations__actions">
+      {!readOnly && <div className="comp-task-relations__actions">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="comp-task-relations__add"><Plus size={12} /> Line</Button>
@@ -203,7 +205,7 @@ export function TaskRelationsSection({ task, stage, pipelines, ticketOf, onOpenT
             <GitBranch size={12} /> Make it a decision
           </Button>
         )}
-      </div>
+      </div>}
       {error && <div className="comp-task-relations__error" role="alert">{error}</div>}
       <TicketPicker open={adding !== null} title={adding ? ADD_LABEL[adding].replace("…", "") : ""} tasks={all} exclude={exclude}
         ticketOf={ticketOf} onPick={add} onClose={() => setAdding(null)} />

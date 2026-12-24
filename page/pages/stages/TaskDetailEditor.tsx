@@ -27,6 +27,7 @@ import { datePatch, isOverdue } from "../../lib/taskDates";
 import LogPanel, { type LogWhere } from "./LogPanel";
 import AttachmentPanel from "./AttachmentPanel";
 import type { TaskAttachment } from "../../lib/taskAttachments";
+import { useReadOnly } from "../../lib/readOnly";
 
 /** Darken pastel label colors in light mode so they're readable as text. */
 export function labelTextColor(hex: string): string {
@@ -263,6 +264,7 @@ export default function TaskDetailEditor({
   knownAssignees = [],
 }: TaskDetailEditorProps) {
   const { updateTaskUnified } = useBoundStageApi();
+  const readOnly = useReadOnly();
   const StatusIcon = STATUS_ICON[task.status] ?? Circle;
   const statusLabel = STATUS_OPTIONS.find((opt) => opt.value === task.status)?.label ?? task.status;
   const PriorityIcon = PRIORITY_ICON[task.priority ?? "none"] ?? Circle;
@@ -285,6 +287,7 @@ export default function TaskDetailEditor({
           <TextareaAutosize
             className="comp-task-detail-editor__title flex-1 min-w-0 w-full bg-transparent border-none outline-none font-medium resize-none placeholder:text-muted-foreground"
             value={titleValue}
+            readOnly={readOnly}
             onChange={(e) => onTitleChange(e.target.value)}
             onBlur={() => void onTitleBlur()}
             placeholder="Untitled"
@@ -339,7 +342,7 @@ export default function TaskDetailEditor({
               <dd className="comp-task-overview__value">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button type="button" className="comp-task-overview__chip" aria-label={`Status: ${statusLabel}`}>
+                    <button type="button" disabled={readOnly} className="comp-task-overview__chip" aria-label={`Status: ${statusLabel}`}>
                       <StatusIcon size={13} className={STATUS_COLOR[task.status] ?? ""} />{statusLabel}
                     </button>
                   </DropdownMenuTrigger>
@@ -360,7 +363,7 @@ export default function TaskDetailEditor({
               <dd className="comp-task-overview__value">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button type="button" className={`comp-task-overview__chip${task.priority ? "" : " comp-task-overview__chip--empty"}`} aria-label={`Priority: ${priorityLabel}`}>
+                    <button type="button" disabled={readOnly} className={`comp-task-overview__chip${task.priority ? "" : " comp-task-overview__chip--empty"}`} aria-label={`Priority: ${priorityLabel}`}>
                       <PriorityIcon size={13} className={PRIORITY_CLASS[task.priority ?? "none"]} />{task.priority ? priorityLabel : "None"}
                     </button>
                   </DropdownMenuTrigger>
@@ -381,7 +384,7 @@ export default function TaskDetailEditor({
               <dd className="comp-task-overview__value">
                 <AssigneePicker value={task.assignee} known={knownAssignees}
                   onChange={async (assignee) => { await updateTaskUnified(projectId, stageId, task.id, { assignee }); reload(); }}>
-                  <button type="button" className={`comp-task-overview__chip${task.assignee ? "" : " comp-task-overview__chip--empty"}`}
+                  <button type="button" disabled={readOnly} className={`comp-task-overview__chip${task.assignee ? "" : " comp-task-overview__chip--empty"}`}
                     aria-label={`Assignee: ${task.assignee?.name ?? "None"}`}>
                     <AssigneeIcon assignee={task.assignee} />{task.assignee?.name ?? "None"}
                   </button>
@@ -438,7 +441,7 @@ export default function TaskDetailEditor({
                 </span>
               );
             })}
-            <TaskLabelDropdown
+            {!readOnly && <TaskLabelDropdown
               labels={labels}
               taskLabels={task.labels ?? []}
               projectId={projectId}
@@ -447,7 +450,7 @@ export default function TaskDetailEditor({
               onReload={reload}
               onNewLabel={onNewLabel}
               onEditLabel={onEditLabel}
-            />
+            />}
               </dd>
               {task.createdAt ? (
                 <>
@@ -542,7 +545,7 @@ export default function TaskDetailEditor({
               taskId={task.id}
               projectId={projectId}
               stageId={stageId}
-              onInsert={onInsertAttachment}
+              onInsert={readOnly ? undefined : onInsertAttachment}
               onChange={onAttachmentsChange}
             />
           </TabsContent>

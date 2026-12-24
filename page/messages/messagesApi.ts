@@ -329,7 +329,7 @@ export interface NewMessage { title?: string; replyTo?: string; body: string; to
 
 /** Sends as the person. The key makes a second try of the same text send nothing twice. */
 export function sendMessage(ctx: unknown, { to, attachments, ...message }: NewMessage): Promise<{ id: string; threadId: string }> {
-  const address = ({ kind, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId } : { kind });
+  const address = ({ kind, name, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId, ...(name ? { name } : {}) } : { kind });
   const files = attachments?.map(({ size: _size, ...file }) => file);
   return call(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}), ...(files && files.length > 0 ? { attachments: files } : {}) });
 }

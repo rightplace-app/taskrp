@@ -1,6 +1,6 @@
 //! Reactions on comments (Feed F11, owner 2026-12-19): kept inside the comment's own record as
-//! `reactions: [{emoji, actor:{kind,name}, at}]`, so no new table. A reaction never changes the
-//! comment's `updatedAt` (no "edited" mark). One reaction per emoji per actor name.
+//! `reactions: [{emoji, actor, at}]`, so no new table. A reaction never changes the comment's
+//! `updatedAt` (no "edited" mark). One reaction per emoji for each person (by account) and agent.
 use super::*;
 
 pub const EMOJI: [&str; 5] = ["👍", "🎉", "👀", "✅", "❤️"];
@@ -23,7 +23,7 @@ pub fn react_comment(ctx: &Ctx, params: Value) -> R {
             return fail_with("NOT_FOUND", json!({ "commentId": comment_id }));
         };
         let mut list: Vec<Value> = rec["reactions"].as_array().cloned().unwrap_or_default();
-        list.retain(|r| !(r["emoji"] == emoji.as_str() && r["actor"]["name"] == who["name"]));
+        list.retain(|r| !(r["emoji"] == emoji.as_str() && actor::same(&r["actor"], &who)));
         if on {
             list.push(json!({"emoji": emoji, "actor": who, "at": now()}));
         }
@@ -32,10 +32,11 @@ pub fn react_comment(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// A comment record's reactions as `[{emoji, count, mine, names}]` in the picker's order; `mine` is
-/// a reaction by the person (`actor.kind == "user"`) until Core passes the caller's account.
+/// A comment record's reactions as `[{emoji, count, mine, names, actors}]` in the picker's order; `mine`
+/// is one of the person who asks. An agent that asks sees its person's.
 pub fn grouped(rec: &Value) -> Value {
     let list = rec["reactions"].as_array().cloned().unwrap_or_default();
+    let me = json!({"kind": "user", "accountId": rp_applet_guest::caller().and_then(|c| c.account_id)});
     Value::Array(
         EMOJI
             .iter()
@@ -45,7 +46,8 @@ pub fn grouped(rec: &Value) -> Value {
                     return None;
                 }
                 let names: Vec<Value> = of.iter().map(|r| r["actor"]["name"].clone()).collect();
-                Some(json!({"emoji": e, "count": of.len(), "mine": of.iter().any(|r| r["actor"]["kind"] == "user"), "names": names}))
+                Some(json!({"emoji": e, "count": of.len(), "mine": of.iter().any(|r| actor::same(&r["actor"], &me)), "names": names,
+                    "actors": of.iter().map(|r| json!({"kind": r["actor"]["kind"], "name": r["actor"]["name"], "accountId": r["actor"]["accountId"]})).collect::<Vec<_>>()}))
             })
             .collect(),
     )

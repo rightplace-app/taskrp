@@ -141,19 +141,21 @@ fn event(ctx: &Ctx, pipeline: &str, record: Value) -> Res<Value> {
 struct Author {
     name: String,
     kind: String,
+    /// As `actor::of`.
+    actor: Value,
 }
 
 fn author(o: &Obj) -> Result<Author, MethodError> {
-    Ok(Author {
-        name: opt_str(o, "author")?.filter(|a| !a.is_empty()).unwrap_or_else(|| "Agent".into()),
-        kind: opt_enum(o, "authorKind", &["user", "agent"])?.unwrap_or_else(|| "agent".into()),
-    })
+    let actor = actor::of(o)?;
+    Ok(Author { name: to_js_string(&actor["name"]), kind: to_js_string(&actor["kind"]), actor })
 }
 
 fn record(kind: &str, who: &Author, extra: Value) -> Value {
     let mut r = json!({"kind": kind, "author": who.name, "authorKind": who.kind});
     if who.kind == "agent" {
         actor::with_agent(&mut r);
+    } else {
+        r["actor"] = who.actor.clone();
     }
     if let Value::Object(extra) = extra {
         for (k, v) in extra {
@@ -176,10 +178,7 @@ fn status_log(ctx: &Ctx, board: &Value, task: &str, status: &str, outcome: Optio
         return Ok(Vec::new());
     }
     let options = if outcome.is_some() { relations::load_options(ctx, task)? } else { Vec::new() };
-    let mut actor = json!({"kind": who.kind, "name": who.name});
-    if who.kind == "agent" {
-        actor::with_agent(&mut actor);
-    }
+    let actor = who.actor.clone();
     Ok(actor::changes(&before, &after, &[], &options)
         .into_iter()
         .map(|(action, message)| {
@@ -545,7 +544,7 @@ fn transition(ctx: &Ctx, params: Value, from: &[&str], to: &str, kind: &str) -> 
             ));
             writes.push(clear_waits(&id));
             // Their open decisions are no longer needed.
-            let actor = json!({"kind": who.kind, "name": who.name});
+            let actor = who.actor.clone();
             writes.extend(crate::decisions::cancel_linked(ctx, &id, None, &actor, "pipeline canceled")?);
             // Its unfinished sub-pipelines are canceled with it.
             for sub in descendants(ctx, &id)? {
@@ -986,7 +985,7 @@ pub fn reopen_step(ctx: &Ctx, params: Value) -> R {
         if relations::nodes(&board["tasks"]).iter().any(|n| n.id == task && n.status == "in-progress") {
             writes.extend(status_log(ctx, &board, &task, "todo", None, &c.who)?);
         }
-        let actor = json!({"kind": c.who.kind, "name": c.who.name});
+        let actor = c.who.actor.clone();
         writes.extend(crate::decisions::cancel_linked(ctx, &c.pipeline, Some(&[c.step.clone()]), &actor, &format!("step reopened: {reason}"))?);
         writes.push(event(ctx, &c.pipeline, record("step_reopened", &c.who, json!({"stepId": c.step, "reason": reason})))?);
         db::commit_with(ctx, entry, writes, None)?;
@@ -1031,7 +1030,7 @@ pub fn fail_step(ctx: &Ctx, params: Value) -> R {
         // The steps sent back start over: their open decisions are canceled.
         let sent_back: Vec<String> =
             steps.iter().filter(|s| (lo..=hi).contains(&s["rank"].as_i64().unwrap_or(-1))).map(|s| to_js_string(&s["step_id"])).collect();
-        let actor = json!({"kind": c.who.kind, "name": c.who.name});
+        let actor = c.who.actor.clone();
         writes.extend(crate::decisions::cancel_linked(ctx, &c.pipeline, Some(&sent_back), &actor, &format!("sent back: {reason}"))?);
         writes.push(event(ctx, &c.pipeline, record("went_back", &c.who, json!({"stepId": c.step, "backTo": back, "reason": reason})))?);
         db::commit_with(ctx, entry, writes, None)?;

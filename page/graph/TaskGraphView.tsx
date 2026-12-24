@@ -20,6 +20,7 @@ import { buildGraph, groupNodeId, layoutGraph, taskNodeId, type GraphEdge, type 
 import { formatDuration, pipelineOverlay, quietLevel, runnerChip, STEP_STATE_LABEL, type PipelineOverlay, type StepMark } from "./pipelineOverlay";
 import type { Pipeline } from "../pipelines/pipelineTypes";
 import "./task-graph.css";
+import { useReadOnly } from "../lib/readOnly";
 
 export interface TaskGraphViewProps {
   stage: Stage;
@@ -280,6 +281,7 @@ function errorText(error: unknown): string {
 }
 
 function Graph(props: TaskGraphViewProps) {
+  const readOnly = useReadOnly();
   const { stage, groups, groupOf, focusGroup, pipeline, ticketPrefix, selectedTaskId, onSelect, onOpen, onContextMenu, onStartPipeline, onCopyTask, onOpenSub, onMakeSub, trail, hasOpenSubtasks } = props;
   const ctx = useAppletCtx();
   const api = useBoundStageApi();
@@ -469,6 +471,7 @@ function Graph(props: TaskGraphViewProps) {
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
         onConnect={onConnect}
+        nodesConnectable={!readOnly}
         onNodeClick={(_, node) => { if (node.id.startsWith("t:")) onOpen(node.id.slice(2)); }}
         onNodeContextMenu={nodeMenu}
         onNodeDoubleClick={(_, node) => {

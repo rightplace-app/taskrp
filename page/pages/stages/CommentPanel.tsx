@@ -4,7 +4,6 @@ import { Send, Pencil, Trash2, Check, X, MessageSquare, Loader2 } from "lucide-r
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { useBoardChanges } from "../../lib/boardChanges";
 import {
-  actorLabel,
   listComments,
   addComment as addCommentApi,
   editComment as editCommentApi,
@@ -14,7 +13,8 @@ import {
 } from "../../lib/taskActivity";
 import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdown";
 import { useFocusEntry } from "../../lib/focusEntry";
-import { ActorAvatar } from "../../lib/people";
+import { ActorAvatar, usePeople, useWho } from "../../lib/people";
+import { useReadOnly } from "../../lib/readOnly";
 import { FeedReactions, toggled } from "../../feed/FeedReactions";
 import { reactComment } from "../../feed/feedApi";
 
@@ -42,6 +42,9 @@ interface CommentPanelProps {
 const MAX_ROWS = 7;
 
 export default function CommentPanel({ taskId, projectId, stageId, onChange, focusId }: CommentPanelProps) {
+  const who = useWho();
+  const { me } = usePeople();
+  const readOnly = useReadOnly();
   const ctx = useAppletCtx();
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -148,17 +151,17 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
               data-rp-label={c.body}
               data-rp-source={stageId}
             >
-              <ActorAvatar actor={{ ...(c.actor ?? { kind: c.authorKind }), name: actorLabel(c) }} title={actorLabel(c)} className="comp-task-comments__avatar"
+              <ActorAvatar actor={{ kind: c.authorKind, name: c.author, ...c.actor }} title={who(c)} size={24} className="comp-task-comments__avatar"
                 extra={`shrink-0 flex items-center justify-center w-6 h-6 rounded-full mt-0.5 object-cover [&>svg]:w-3.5 [&>svg]:h-3.5 ${c.authorKind === "agent" ? "bg-foreground/[0.05]" : "bg-foreground/[0.08]"}`}
                 letterClass={`text-[10px] font-semibold${c.authorKind === "agent" ? " bg-blue-500/15 text-blue-500" : ""}`} />
               <div className="comp-task-comments__body flex-1 min-w-0">
                 <div className="comp-task-comments__meta flex items-center gap-1.5">
-                  <span className="comp-task-comments__author font-medium">{actorLabel(c)}</span>
+                  <span className="comp-task-comments__author font-medium">{who(c)}</span>
                   <span className="comp-task-comments__time text-muted-foreground opacity-70 text-[11px]">{relTime(c.createdAt)}</span>
                   {c.updatedAt > c.createdAt && (
                     <span className="comp-task-comments__edited text-muted-foreground opacity-50 text-[10px]">(edited)</span>
                   )}
-                  <span className="comp-task-comments__actions ml-auto flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                  {!readOnly && <span className="comp-task-comments__actions ml-auto flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
                     <button
                       type="button"
                       className="flex items-center justify-center w-5 h-5 rounded opacity-60 hover:opacity-100 hover:bg-foreground/[0.08]"
@@ -175,7 +178,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                     >
                       <Trash2 size={11} />
                     </button>
-                  </span>
+                  </span>}
                 </div>
                 {editingId === c.id ? (
                   <div className="comp-task-comments__edit mt-1 flex flex-col gap-1.5">
@@ -204,7 +207,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                   <FeedReactions
                     reactions={c.reactions ?? []}
                     onToggle={(emoji, on) => {
-                      setComments((all) => all.map((x) => x.id === c.id ? { ...x, reactions: toggled(x.reactions ?? [], emoji, on) } : x));
+                      setComments((all) => all.map((x) => x.id === c.id ? { ...x, reactions: toggled(x.reactions ?? [], emoji, on, me) } : x));
                       void reactComment(ctx, taskId, c.id, emoji, on).then(() => reload()).catch(() => reload());
                     }}
                   />
@@ -214,7 +217,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
           ))
         )}
       </div>
-      <div className="comp-task-comments__composer shrink-0 border-t border-border/50 p-2.5">
+      {!readOnly && <div className="comp-task-comments__composer shrink-0 border-t border-border/50 p-2.5">
         <Textarea
           ref={composerRef}
           value={draft}
@@ -231,7 +234,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
             Comment
           </Button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

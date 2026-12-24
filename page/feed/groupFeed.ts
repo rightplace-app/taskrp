@@ -19,6 +19,9 @@ export interface FeedEntry {
   mode?: "burst" | "sweep";
 }
 
+/** People by their account: two can have one name, and one can change theirs. */
+const sameActor = (a: FeedItem["actor"], b: FeedItem["actor"]) => a.kind === b.kind && (a.accountId && b.accountId ? a.accountId === b.accountId : a.name === b.name);
+
 /** What a sweep did, without the actor: "set priority on 22 tickets". */
 export function sweepText(entry: FeedEntry): string {
   const tickets = new Set([entry.item, ...entry.folded].map((item) => item.taskId)).size;
@@ -65,7 +68,7 @@ export function groupFeed(items: readonly FeedItem[], { foldProgress = true }: {
       continue;
     }
     const last: FeedItem | undefined = burst ? (burst.folded[burst.folded.length - 1] ?? burst.item) : undefined;
-    const near = !!burst && !!last && item.actor.name === burst.item.actor.name && last.at - item.at <= BURST_GAP_MS;
+    const near = !!burst && !!last && sameActor(item.actor, burst.item.actor) && last.at - item.at <= BURST_GAP_MS;
     if (
       burst && near && burst.mode !== "sweep" && item.taskId !== null && item.taskId === burst.item.taskId
     ) {

@@ -2,9 +2,9 @@
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, Mail, MessageCircleQuestion, Play, Rows3, Send, SquarePen } from "lucide-react";
-import { SidebarCopyContextIcon } from "../compat/CopyContextIcon";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
-import { useAppletUiState, useSidebarHost } from "@rightplace/applet-sdk/v2";
+import { useAppletUiState, useSidebarHost, type SidebarHostMenuPresenter } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
@@ -27,6 +27,7 @@ import { FolderNameModal } from "../messages/FolderNameModal";
 import { deleteFolder, isFolder, isMessagesRow, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
 import type { GroupStore } from "./GroupStore";
 import { boardSearchEntries, SEARCH_BLOCK, searchBoard, searchTarget } from "./boardSearch";
+import { menuFor, useReadOnly } from "../lib/readOnly";
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
@@ -91,8 +92,11 @@ export interface TicketSearch {
   onOpenTask(id: string): void;
 }
 
-export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar, tickets?: TicketSearch): TaskGroups {
+export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar, tickets?: TicketSearch): TaskGroups {
   const ctx = useAppletCtx();
+  // Who may only look reads the groups; the store that changes them is not there for them.
+  const readOnly = useReadOnly();
+  const groupStore = readOnly ? undefined : storedGroups;
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
   // Choosing a group or view ends a shown pipeline (one selection in the sidebar).
   const selectGroup = useCallback((id: string) => {
@@ -120,8 +124,8 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
   /** The store shown now: a read of an earlier one is dropped. */
-  const shownStore = useRef(groupStore);
-  shownStore.current = groupStore;
+  const shownStore = useRef(storedGroups);
+  shownStore.current = storedGroups;
   /** The groups as last read, and the changes not in them yet. */
   const readGroups = useRef<GroupsState>(EMPTY_GROUPS);
   const [moves] = useState(() => new PendingChanges<GroupsState>());
@@ -129,16 +133,16 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   const refreshGroups = useMemo(() => oneAtATime(async () => {
     const stored = moves.readBegins();
     try {
-      const loaded = groupStore ? await groupStore.load() : EMPTY_GROUPS;
-      if (shownStore.current !== groupStore) return;
+      const loaded = storedGroups ? await storedGroups.load() : EMPTY_GROUPS;
+      if (shownStore.current !== storedGroups) return;
       stored();
       readGroups.current = loaded;
       setGroupsState(moves.over(loaded));
       setGroupError(null);
     } catch (error) {
-      if (shownStore.current === groupStore) setGroupError(String(error));
+      if (shownStore.current === storedGroups) setGroupError(String(error));
     }
-  }), [groupStore, moves]);
+  }), [storedGroups, moves]);
   /** Shows a change at once and stores it; a refused one goes back. */
   const showThenStore = useCallback((apply: (state: GroupsState) => GroupsState, store: () => Promise<unknown>) => {
     const move = moves.add(apply);
@@ -258,7 +262,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
   }, [groupStore, groupItems, groupsState, confirm, savedGroup, setSavedGroup, showThenStore]);
 
   const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
-    { label: groupStrings.copyContext, icon: SidebarCopyContextIcon, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
+    { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
     ...(pipelines ? [{ label: "Start pipeline", icon: Play, onAction: () => pipelines.startFromGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "Pipeline") }] : []),
     ...(groupId !== DEFAULT_GROUP.id || deletionTarget(groupsState, groupId) ? [separator] : []),
     ...(groupId !== DEFAULT_GROUP.id ? [{ label: groupStrings.rename, onAction: () => setRenamingId(groupId) }] : []),
@@ -365,7 +369,7 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       unreadDot: hostFeatures?.includes("itemUnread") === true,
       countBadge: hostFeatures?.includes("itemCount") === true,
       nested: hostFeatures?.includes("itemIndent") === true && hostFeatures.includes("itemToggle"),
-      ...(groupStore ? { folders: { block: folders.block, editing: folders.editing } } : {}),
+      ...(storedGroups ? { folders: { block: folders.block, editing: folders.editing } } : {}),
       ...(pipelines ? { pipelines: {
         rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, closed: pipelineClosed, loading: pipelines.loading === true,
         flat: flatPipelines, flyout: hostFeatures?.includes("itemFlyout") === true,
@@ -374,6 +378,10 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
     }),
     [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines],
   );
+  const menu = (host: SidebarHostMenuPresenter, token: string, items: Parameters<SidebarHostMenuPresenter["presentMenu"]>[1]) => {
+    const shown = menuFor(readOnly, items);
+    if (shown.length > 0) host.presentMenu(token, shown);
+  };
   const { hostSidebar } = useSidebarHost({
     ctx,
     model: sidebarModel,
@@ -389,9 +397,9 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
           return;
         }
         const label = search?.results?.find((item) => item.id === action.id)?.label ?? "";
-        if (found.kind === "ticket") host.presentMenu(action.token, [{ label: groupStrings.copyContext, icon: SidebarCopyContextIcon, onAction: () => copyTask({ id: found.id, title: label }) }]);
-        else if (found.kind === "pipeline" && pipelines) host.presentMenu(action.token, pipelines.menuItems(found.id));
-        else if (found.kind === "group" && groupStore) host.presentMenu(action.token, groupMenuItems(found.id));
+        if (found.kind === "ticket") menu(host, action.token, [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask({ id: found.id, title: label }) }]);
+        else if (found.kind === "pipeline" && pipelines) menu(host, action.token, pipelines.menuItems(found.id));
+        else if (found.kind === "group" && storedGroups) menu(host, action.token, groupMenuItems(found.id));
         return;
       }
       // Folder rows, their menus, drops and inline edits.
@@ -411,13 +419,13 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
       }
       if (pipelines && action.type === "sectionAction" && action.id === NEW_PIPELINE_ACTION) { pipelines.onNew(); return; }
       if (pipelines && action.type === "contextMenu" && action.blockId === PIPELINES_BLOCK) {
-        if (action.id) host.presentMenu(action.token, pipelines.menuItems(action.id));
+        if (action.id) menu(host, action.token, pipelines.menuItems(action.id));
         return;
       }
       if (action.type === "toggle" && action.blockId === VIEWS_BLOCK) { setMessagesOpen(action.open); return; }
       if (action.type === "contextMenu" && action.blockId === VIEWS_BLOCK) {
         const items = action.id ? messageMenuItems(action.id) : [];
-        if (items.length > 0) host.presentMenu(action.token, items);
+        if (items.length > 0) menu(host, action.token, items);
         return;
       }
       if (pipelines?.onReorder && action.type === "reorder" && action.blockId === PIPELINES_BLOCK) { pipelines.onReorder(action.ids, action.beforeId); return; }
@@ -426,18 +434,19 @@ export function useTaskGroups(allTasks: Task[], groupStore: GroupStore | undefin
         reorderGroupRows(action.ids, action.beforeId, action.parentId ?? null);
         return;
       }
-      if (groupStore && folders.handleAction(action, host)) return;
+      // Opening, closing and picking a folder is looking; every other folder action changes the board.
+      if ((groupStore || (storedGroups && (action.type === "expand" || action.type === "select"))) && folders.handleAction(action, host)) return;
       if (action.type === "select") selectGroup(action.id);
       else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();
       else if (action.type === "sectionAction" && action.id === ADD_FOLDER_ACTION) folders.startNewFolder(null);
       else if (action.type === "contextMenu" && groupStore && action.blockId === GROUPS_BLOCK && action.id === null) {
-        host.presentMenu(action.token, [folders.newFolderMenuItem()]);
+        menu(host, action.token, [folders.newFolderMenuItem()]);
       }
       else if (action.type === "rename") commitRename(action.id, action.name);
       else if (action.type === "editCancel") setRenamingId(null);
-      else if (action.type === "contextMenu" && groupStore && groupItems.some((item) => item.id === action.id && !item.view)) {
-        const moveTo = folders.moveToMenuItem([action.id as string]);
-        host.presentMenu(action.token, [...groupMenuItems(action.id as string), ...(moveTo ? [separator, moveTo] : [])]);
+      else if (action.type === "contextMenu" && storedGroups && groupItems.some((item) => item.id === action.id && !item.view)) {
+        const moveTo = readOnly ? null : folders.moveToMenuItem([action.id as string]);
+        menu(host, action.token, [...groupMenuItems(action.id as string), ...(moveTo ? [separator, moveTo] : [])]);
       }
     },
   });

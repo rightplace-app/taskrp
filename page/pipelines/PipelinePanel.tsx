@@ -11,6 +11,7 @@ import { askOutcome } from "../lib/outcomePrompt";
 import { agoText, formatDuration, pipelineOverlay, quietLevel, STEP_STATE_LABEL, type StepMark } from "../graph/pipelineOverlay";
 import type { Pipeline } from "./pipelineTypes";
 import "./pipelines.css";
+import { useReadOnly } from "../lib/readOnly";
 
 const STATE_LABEL: Record<string, string> = { draft: "Draft", running: "Running", paused: "Paused", done: "Done", failed: "Failed", canceled: "Canceled" };
 const STEP_LABEL = STEP_STATE_LABEL;
@@ -47,6 +48,7 @@ export interface PipelinePanelProps {
 }
 
 export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDecision }: PipelinePanelProps) {
+  const readOnly = useReadOnly();
   const api = useBoundStageApi();
   const confirm = useConfirm();
   const reducedMotion = useReducedMotion();
@@ -113,6 +115,7 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
           </span>
         )}
         <span className="comp-task-pipeline__spacer" />
+        {!readOnly && <>
         {state === "draft" && <Button size="sm" onClick={() => run(api.startPipeline(pipeline.id))}><Play size={12} /> Start</Button>}
         {state === "running" && <Button size="sm" variant="outline" onClick={() => run(api.pausePipeline(pipeline.id))}><Pause size={12} /> Pause</Button>}
         {state === "paused" && <Button size="sm" onClick={() => run(api.resumePipeline(pipeline.id))}><Play size={12} /> Resume</Button>}
@@ -134,6 +137,7 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
             })}
           </DropdownMenuContent>
         </DropdownMenu>
+        </>}
         <button type="button" className="comp-task-pipeline__close" aria-label="Close pipeline" title="Close" onClick={onClose}><X size={14} /></button>
       </header>
       {error && <div className="comp-task-pipeline__error" role="alert">{error}</div>}
@@ -167,13 +171,13 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
               )}
               {mark.attempt > 1 && <span className="comp-task-pipeline__attempt" title={`Attempt ${mark.attempt}`}>×{mark.attempt}</span>}
               {/* Actions show on hover only. */}
-              <div className="comp-task-pipeline__step-actions">
+              {!readOnly && <div className="comp-task-pipeline__step-actions">
                 {live && mark.state === "pending" && stepReady(mark.stepId) && !overlay.running && (
                   <button type="button" className="comp-task-pipeline__icon" title="Start this step" aria-label="Start" onClick={() => run(api.startStep(pipeline.id, mark.stepId))}><Play size={12} /></button>
                 )}
                 {running && <button type="button" className="comp-task-pipeline__icon" title="Mark done: its ticket goes to Done and the pipeline moves on" aria-label="Mark done" onClick={() => void pass(mark)}><Check size={13} /></button>}
                 {running && <button type="button" className="comp-task-pipeline__icon" title="Send back: redo from this or an earlier step" aria-label="Send back" onClick={() => setFailing(mark)}><RotateCcw size={12} /></button>}
-              </div>
+              </div>}
             </li>
           );
         })}

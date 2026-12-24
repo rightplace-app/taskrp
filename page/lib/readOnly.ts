@@ -1,0 +1,15 @@
+import { useMaybeAppletCtx } from "../compat/appletCtx";
+
+/** Whether the person may only look at this board (a Viewer of a shared one). RightPlace refuses their changes, so what
+ *  changes something is not offered. Read whenever a view is drawn: the role can change while the page is open. */
+export const isReadOnly = (ctx: unknown): boolean => (ctx as { resource?: { access?: string } } | null)?.resource?.access === "read";
+
+export function useReadOnly(): boolean {
+  return isReadOnly(useMaybeAppletCtx());
+}
+
+/** The items of a menu that change nothing on the board. */
+const LOOKING = new Set(["Copy context", "Open", "Open sub-pipeline"]);
+
+export const menuFor = <Item extends { label?: string }>(readOnly: boolean, items: Item[]): Item[] =>
+  readOnly ? items.filter((item) => LOOKING.has(item.label ?? "")) : items;
