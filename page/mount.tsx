@@ -18,20 +18,31 @@ export interface MountReturn {
 }
 interface MountCtxLike extends AppletCtx { tabPath?: string }
 
+/** Refusals before the person sees one: after 1, 2 and 4 seconds. */
+const QUIET_TRIES = 3;
+
 function StageResource({ ctx }: { ctx: MountCtxLike }) {
   const [stageId, setStageId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Read the stored view while the board starts, so the placeholder has its shape.
   const viewMode = useStoredViewMode(ctx as unknown as Parameters<typeof useStoredViewMode>[0]);
   useEffect(() => {
-    let current = true;
     if (!ctx.resourceId) { setError("Task applet is unavailable."); return; }
-    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId: ctx.resourceId, texts: false }).then((result) => {
-      const stage = result as { id?: string };
-      if (current && stage.id) setStageId(stage.id);
-      else if (current) setError("Task initialization returned no board ID.");
-    }).catch((cause) => { if (current) setError(String(cause)); });
-    return () => { current = false; };
+    let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A board that was just shared can open before its rows have arrived (seen 2026-12-24: a Viewer got
+    // `resource_read_only` and stayed there), so a refusal is tried again and said only when it lasts.
+    const open = (tries: number) => void ctx.methods["@rightplace/task.bootstrap"]({ resourceId: ctx.resourceId, texts: false }).then((result) => {
+      const id = (result as { id?: string }).id;
+      if (!id) throw new Error("Task initialization returned no board ID.");
+      if (current) { setError(null); setStageId(id); }
+    }).catch((cause) => {
+      if (!current) return;
+      if (tries >= QUIET_TRIES) setError(String(cause));
+      timer = setTimeout(() => open(tries + 1), Math.min(1000 * 2 ** tries, 30_000));
+    });
+    open(0);
+    return () => { current = false; clearTimeout(timer); };
   }, [ctx]);
   if (error) return <div className="comp-stage-applet__error" role="alert">{error}</div>;
   if (!stageId) return <TaskSkeleton mode={viewMode} />;
