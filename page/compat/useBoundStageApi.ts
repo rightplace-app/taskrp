@@ -19,6 +19,9 @@ export function useBoundStageApi() {
       return ctx.methods[`@rightplace/task.${name}`]({ resourceId, ...args }) as Promise<T>;
     };
     let lastRead: Stage | null = null;
+    /** The board without the tickets' texts, which are most of a large one: only an opened ticket shows its own
+     *  (`useTaskText`), and nothing here may take a missing text for an empty one. */
+    const readBoard = () => call<Stage>("getStage", { texts: false });
     const findTask = (tasks: Task[], id: string): Task | undefined => {
       for (const task of tasks) {
         if (task.id === id) return task;
@@ -42,7 +45,7 @@ export function useBoundStageApi() {
       const tracked = input.title !== undefined || input.status !== undefined || input.labels !== undefined || input.archived !== undefined || input.priority !== undefined || input.assignee !== undefined || DATE_KEYS.some((key) => input[key] !== undefined);
       // A title's undo needs the old one only: the board as last read has it, without a read of the whole board.
       const known = input.title !== undefined && Object.keys(input).length === 1 && lastRead ? findTask(lastRead.tasks, taskId) : undefined;
-      const old = known ?? (tracked ? findTask((await call<Stage>("getStage")).tasks, taskId) : undefined);
+      const old = known ?? (tracked ? findTask((await readBoard()).tasks, taskId) : undefined);
       if (tracked && !old) throw new Error("task_not_found");
       // A decision ticket is finished with its outcome; closing the picker changes nothing.
       if (old && input.status === "done" && old.status !== "done" && input.outcome === undefined && (old.outcomeOptions?.length ?? 0) > 0) {
@@ -122,10 +125,10 @@ export function useBoundStageApi() {
       return undefined;
     };
     const moveTask = async (input: MoveTaskInput, remember: boolean): Promise<void> => {
-      const old = remember && resourceId ? placeOf((await call<Stage>("getStage")).tasks, input.taskId) : undefined;
+      const old = remember && resourceId ? placeOf((await readBoard()).tasks, input.taskId) : undefined;
       await call<void>("moveTask", { input: moveInput(input) });
       if (!old || !resourceId) return;
-      const after = placeOf((await call<Stage>("getStage")).tasks, input.taskId);
+      const after = placeOf((await readBoard()).tasks, input.taskId);
       if (after && after.parentId === old.parentId && after.afterId === old.afterId && after.beforeId === old.beforeId) return;
       pushHistory(resourceId, {
         undo: () => moveTask({ taskId: input.taskId, newParentId: old.parentId, afterId: old.afterId, beforeId: old.beforeId }, false),
@@ -133,7 +136,9 @@ export function useBoundStageApi() {
       });
     };
     return {
-      loadStageUnified: async (_projectId: string, _stageId: string) => (lastRead = await call<Stage>("getStage")),
+      /** With every ticket's text, for an export. */
+      loadWholeStage: () => call<Stage>("getStage"),
+      loadStageUnified: async (_projectId: string, _stageId: string) => (lastRead = await readBoard()),
       updateStageUnified: (_projectId: string, _stageId: string, input: UpdateStageInput) => call<void>("update", { input }),
       deleteStageUnified: (_projectId: string, _stageId: string) => call<void>("delete"),
       addTaskUnified: async (_projectId: string, _stageId: string, input: CreateTaskInput) => {

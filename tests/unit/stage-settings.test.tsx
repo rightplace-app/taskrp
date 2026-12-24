@@ -92,7 +92,7 @@ describe("Task settings in the resource settings screen", () => {
     const ctx = fakeCtx();
     await renderPage(ctx);
     expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/task.bootstrap"]).toHaveBeenCalledWith({ resourceId: "r1" });
-    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/task.getStage"]).toHaveBeenCalledWith({ resourceId: "r1" });
+    expect((ctx as never as { methods: Record<string, ReturnType<typeof vi.fn>> }).methods["@rightplace/task.getStage"]).toHaveBeenCalledWith({ resourceId: "r1", texts: false });
     expect(container.querySelector(".comp-stage-settings")?.getAttribute("data-title")).toBe("Board");
     expect(container.querySelector(".comp-stage-settings-page")).not.toBeNull();
   });

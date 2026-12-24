@@ -26,7 +26,7 @@ function StageResource({ ctx }: { ctx: MountCtxLike }) {
   useEffect(() => {
     let current = true;
     if (!ctx.resourceId) { setError("Task applet is unavailable."); return; }
-    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId: ctx.resourceId }).then((result) => {
+    void ctx.methods["@rightplace/task.bootstrap"]({ resourceId: ctx.resourceId, texts: false }).then((result) => {
       const stage = result as { id?: string };
       if (current && stage.id) setStageId(stage.id);
       else if (current) setError("Task initialization returned no board ID.");

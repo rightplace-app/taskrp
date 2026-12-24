@@ -83,6 +83,7 @@
       "@rightplace/task.update",
       "@rightplace/task.delete",
       "@rightplace/task.getStage",
+      "@rightplace/task.getTaskText",
       "@rightplace/task.addTask",
       "@rightplace/task.updateTask",
       "@rightplace/task.deleteTask",
@@ -113,6 +114,7 @@
       "@rightplace/task.update",
       "@rightplace/task.delete",
       "@rightplace/task.getStage",
+      "@rightplace/task.getTaskText",
       "@rightplace/task.addTask",
       "@rightplace/task.updateTask",
       "@rightplace/task.deleteTask",
@@ -494,8 +496,40 @@
         "properties": {
           "resourceId": {
             "type": "string"
+          },
+          "texts": {
+            "type": "boolean",
+            "description": "false leaves out every ticket's content, which is most of a large board. Read one with getTaskText."
           }
         },
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/task.getTaskText",
+      "category": "tasks",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The text (content) of one ticket. Cheaper than getStage when only one is needed.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
         "additionalProperties": false
       },
       "returnsSchema": {},
@@ -2887,6 +2921,10 @@
         "properties": {
           "resourceId": {
             "type": "string"
+          },
+          "texts": {
+            "type": "boolean",
+            "description": "As in getStage."
           }
         },
         "required": [

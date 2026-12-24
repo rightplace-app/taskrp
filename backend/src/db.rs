@@ -217,13 +217,19 @@ fn decode(value: &Value) -> Res<Value> {
 }
 
 pub fn load(ctx: &Ctx, entry: &Bound) -> Res<Value> {
+    load_with(ctx, entry, true)
+}
+
+/// The board; without `texts` its tickets have no `content`, which is more than half of a large board.
+pub fn load_with(ctx: &Ctx, entry: &Bound, texts: bool) -> Res<Value> {
     let mut board=query(ctx,"SELECT id,title,slug,description,canvas AS canvasJson,archived,version,created_at AS createdAt,updated_at AS updatedAt,ticket_prefix AS ticketPrefix FROM board WHERE id=?",json!([entry.resource_id()]))?
         .pop().ok_or_else(||E::Msg("task_board_missing".into()))?;
     board["archived"] = json!(board["archived"] == 1);
     if board["ticketPrefix"].is_null() {
         board.as_object_mut().unwrap().remove("ticketPrefix");
     }
-    let rows=query(ctx,"SELECT id,title,status,content,created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number,priority,outcome,assignee,start_date AS startDate,start_time AS startTime,due_date AS dueDate,due_time AS dueTime FROM tasks ORDER BY rank,id",json!([]))?;
+    let content = if texts { "content," } else { "" };
+    let rows=query(ctx,&format!("SELECT id,title,status,{content}created_at AS createdAt,updated_at AS updatedAt,archived_at AS archivedAt,parent_id,group_id,number,priority,outcome,assignee,start_date AS startDate,start_time AS startTime,due_date AS dueDate,due_time AS dueTime FROM tasks ORDER BY rank,id"),json!([]))?;
     let mut options = crate::relations::all_options(ctx)?;
     let mut aliases: HashMap<String, Vec<Value>> = HashMap::new();
     for row in query(ctx, "SELECT task_id, number FROM task_number_aliases ORDER BY task_id, number", json!([]))? {

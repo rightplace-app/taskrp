@@ -160,6 +160,7 @@ rp_applet_guest::methods! {
     update => checked_update,
     delete => checked_delete_stage,
     getStage => get_stage,
+    getTaskText => get_task_text,
     addTask => checked_add_task,
     updateTask => checked_update_task,
     deleteTask => checked_delete_task,
@@ -594,11 +595,26 @@ fn read_board(ctx: &Ctx, rid: &str) -> Res<(Value, Value)> {
 fn get_stage(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
+    let texts = o.get("texts") != Some(&Value::Bool(false));
     let rid = bound_resource(ctx, &o)?;
-    Ok(with_bound_stage(ctx, &rid, |_, mut board| {
+    Ok(db::locked(ctx, &rid, |entry| {
+        let mut board = db::load_with(ctx, entry, texts)?;
         relations::decorate(ctx, &mut board)?;
         Ok(board)
     })?)
+}
+
+/// `getTaskText {taskId}` → `{taskId, content}`: one ticket's text, beside a board read without them.
+fn get_task_text(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "taskId")?;
+    bound_resource(ctx, &o)?;
+    // One row, so it needs no turn at the board's lock, where a busy board makes readers wait.
+    match query(ctx, "SELECT content FROM tasks WHERE id=?", json!([id]))?.pop() {
+        Some(row) => Ok(json!({ "taskId": id, "content": row["content"] })),
+        None => Ok(fail_with("task_not_found", json!({ "taskId": id }))?),
+    }
 }
 
 /// As `new_uuid` makes them: lower-case hex in groups of 8-4-4-4-12.

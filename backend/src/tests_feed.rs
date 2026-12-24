@@ -340,3 +340,18 @@ fn a_toast_says_which_item_it_is_about_and_leads_there() {
     assert_eq!(got.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>(), ["Group \"Core b\" created", "\"t\" moved to another group", "Group renamed to \"Engine\"", "Task group deleted"]);
     assert_eq!(got.iter().map(|(_, place)| place.clone()).collect::<Vec<_>>(), [at("group", &group), at("task", "t"), at("group", &group), None]);
 }
+
+/// The page reads a large board without the tickets' texts, and the one it shows by itself.
+#[test]
+fn a_board_is_read_without_texts_and_one_text_alone() {
+    board();
+    let id = call("addTask", json!({"input":{"title":"T"}})).unwrap()["id"].as_str().unwrap().to_owned();
+    call("updateTask", json!({"taskId":id,"input":{"content":"The text"}})).unwrap();
+    assert_eq!(call("getStage", json!({})).unwrap()["tasks"][0]["content"], "The text");
+    for method in ["getStage", "bootstrap"] {
+        let light = call(method, json!({"resourceId":"R1","texts":false})).unwrap();
+        assert!(light["tasks"][0].get("content").is_none() && light["tasks"][0]["title"] == "T", "{method}: absent, not empty");
+    }
+    assert_eq!(call("getTaskText", json!({"taskId":id})).unwrap(), json!({"taskId":id,"content":"The text"}));
+    assert!(call("getTaskText", json!({"taskId":"gone"})).is_err());
+}

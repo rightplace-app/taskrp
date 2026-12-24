@@ -493,8 +493,9 @@ export default function TaskDetailEditor({
           </TabsContent>
           {/* Details tab — TipTap editor */}
           <TabsContent value="details" className={DETAIL_TAB_CONTENT_CLASS} forceMount>
-            {contentEditor ? (
-              <TaskContentEditor {...contentEditor} taskId={task.id} content={task.content ?? ""} fallback={
+            {/* Its text is not read yet: an editor would open empty. */}
+            {task.content === undefined ? null : contentEditor ? (
+              <TaskContentEditor {...contentEditor} taskId={task.id} content={task.content} fallback={
               <TipTapEditor
                 key={task.id}
                 content={resolvedContent}

@@ -98,6 +98,7 @@ import { TaskGanttView } from "../gantt/TaskGanttView";
 import type { PipelineSidebar } from "../table/useTaskGroups";
 import type { PipelineSidebarRow } from "../table/task-host-sidebar";
 import { menuFor, useReadOnly } from "../lib/readOnly";
+import { useTaskText } from "../lib/taskText";
 
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -2730,10 +2731,11 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
   // Focused task data for right panel
   const knownAssignees = useMemo(() => assigneesOf(stage?.tasks ?? EMPTY_TASKS), [stage]);
+  const focusedText = useTaskText(ctx, focusedTaskId);
   const focusedTask = useMemo(() => {
-    if (!focusedTaskId || !stage) return null;
-    return findTaskById(stage.tasks, focusedTaskId);
-  }, [focusedTaskId, stage]);
+    const task = focusedTaskId && stage ? findTaskById(stage.tasks, focusedTaskId) : null;
+    return task && focusedText !== undefined ? { ...task, content: focusedText } : task;
+  }, [focusedTaskId, stage, focusedText]);
 
   // ── Comment summaries (unread badges on cards across all view modes) ──
   const [commentSummaryMap, setCommentSummaryMap] = useState<Map<string, CommentInfo>>(new Map());
@@ -2873,7 +2875,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Insert a stored attachment into the task body (image → <img>, other → file-chip).
   const handleInsertAttachment = useCallback((att: TaskAttachment) => {
     if (!focusedTaskId || !activeRef) return;
-    const current = focusedTask?.content || "";
+    // Not read yet: adding to it would replace what is there.
+    if (focusedTask?.content === undefined) return;
+    const current = focusedTask.content;
     if (markdownKit) {
       const line = att.mime.startsWith("image/") ? `![${att.name}](${att.relPath})` : `[${att.name}](${att.relPath})`;
       void updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, { content: current ? `${current.trimEnd()}\n\n${line}` : line }).then(reload);
@@ -3667,7 +3671,7 @@ interface StageHeaderProps {
 }
 
 function StageHeader({ stage, projectId, projects }: StageHeaderProps) {
-  const { resolveStageFilePathUnified } = useBoundStageApi();
+  const { resolveStageFilePathUnified, loadWholeStage } = useBoundStageApi();
   const project = useMemo(
     () => (projectId !== DEFAULT_PROJECT_ID ? projects.find((p) => p.id === projectId) : null),
     [projects, projectId],
@@ -3695,8 +3699,9 @@ function StageHeader({ stage, projectId, projects }: StageHeaderProps) {
     if (templateId !== STAGE_STAGE_TEMPLATE.id) return null; // default → engine fallback
     const statuses = EXPORT_STATUS_ORDER.filter((s) => state.fields[`status:${s}`] === true);
     const ds = String(state.fields.doneStatus ?? "review") as Task["status"] | "none";
-    const refMap = await resolveStageRefMap(projectId, stage.id, stage.tasks ?? [], resolveStageFilePathUnified);
-    return generateStageMarkdown(stage.id, stage.title, projectId, project?.name ?? "", stage.tasks ?? [], statuses, ds, refMap);
+    const { tasks } = await loadWholeStage();
+    const refMap = await resolveStageRefMap(projectId, stage.id, tasks ?? [], resolveStageFilePathUnified);
+    return generateStageMarkdown(stage.id, stage.title, projectId, project?.name ?? "", tasks ?? [], statuses, ds, refMap);
   };
 
   return (
