@@ -1,5 +1,5 @@
 // The To line of a message: whom it goes to as chips, and a field that finds agents and people of the board.
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { personName, usePeople } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
@@ -7,6 +7,8 @@ import { partyKey, type Contact, type Contacts, type Party } from "./messagesApi
 import { REACH } from "./messageText";
 
 const EVERYONE: Contact = { kind: "everyone", name: "Everyone on this board" };
+/** With less room than this over the row of buttons, the list keeps its own height. */
+const LIST_MIN_PX = 120;
 
 export interface ContactPickerProps {
   to: readonly Party[];
@@ -24,6 +26,14 @@ export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocu
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const field = useRef<HTMLInputElement>(null);
+  // The list ends over the row with Close and Send: a press aimed at one of them added a recipient (seen 2026-12-24).
+  const list = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = open ? list.current : null;
+    const row = el?.closest(".comp-task-messages__composer")?.querySelector(".comp-task-messages__send");
+    setRoom(el && row ? Math.floor(row.getBoundingClientRect().top - el.getBoundingClientRect().top) - 4 : null);
+  }, [open, to.length]);
   const all = usePeople();
   const name = (party: Party) => party.kind === "user" ? personName(all, party) : party.name ?? "Everyone";
   const listId = useId();
@@ -74,7 +84,7 @@ export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocu
         onFocus={() => { setOpen(true); setAt(0); onOpen(); }} onClick={() => setOpen(true)} onBlur={() => { setOpen(false); setText(""); }}
         onChange={(event) => { setText(event.target.value); setAt(0); setOpen(true); }} onKeyDown={onKey} />
       {open && (
-        <div id={listId} className="comp-task-messages__contacts" role="listbox" aria-label="Agents and people" onMouseDown={(event) => event.preventDefault()}>
+        <div ref={list} id={listId} className="comp-task-messages__contacts" role="listbox" aria-label="Agents and people" style={room !== null && room >= LIST_MIN_PX ? { maxHeight: room } : undefined} onMouseDown={(event) => event.preventDefault()}>
           {flat.length === 0 && <div className="comp-task-messages__contacts-title">Nobody found</div>}
           {groups.map((group) => (
             <div key={group.title} role="group" aria-label={group.title}>
