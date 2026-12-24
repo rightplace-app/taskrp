@@ -270,8 +270,10 @@ fn waiting_messages(ctx: &Ctx, me: &Value, rid: &str) -> Option<(String, Value)>
     let each = (1500 / rows.len()).max(60);
     let title = |row: &Value| row["title"].as_str().unwrap_or_default().to_owned();
     let lines: Vec<String> = rows.iter().map(|row| format!("- in \"{}\", {}: {}", cut(&title(row), 120), writer_of(&parsed(row, "message"), me), cut(row["body"].as_str().unwrap_or_default().trim(), each))).collect();
-    let many = if rows.len() == 1 { "a message".to_owned() } else { format!("{} messages", rows.len()) };
-    let text = format!("{many} waits for you and you have not picked it up. Run {}, act on it, then repeat this call if it still fits.\n{}", call_line(rid), lines.join("\n"));
+    let text = match rows.len() {
+        1 => format!("a message waits for you and you have not picked it up. Run {}, act on it, then repeat this call if it still fits.\n{}", call_line(rid), lines[0]),
+        n => format!("{n} messages wait for you and you have not picked them up. Run {}, act on them, then repeat this call if it still fits.\n{}", call_line(rid), lines.join("\n")),
+    };
     let data = rows.iter().map(|row| json!({"id": row["id"], "title": row["title"]})).collect::<Vec<_>>();
     Some((text, json!({"messages": data, "run": call_line(rid)})))
 }

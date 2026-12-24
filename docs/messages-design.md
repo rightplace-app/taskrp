@@ -268,7 +268,13 @@ deleting a label and a board leaves no rows. **Page tests:** collapsing, compose
 filing, label, archive and its return, search, the notification and its end, refusal of agent to agent, a repeated send. In a browser under
 Core's frame policy: hostile HTML ran nothing and requested nothing, while the same HTML without our policy ran three ways.
 
-**Still to be seen:** a person's answer that an idle Claude Code gets and answers in the thread; the same with the agent busy; a reply given
+The owner answered a message on the page: the idle Claude Code was woken, its changes were refused until it picked the answer up (15 s after it
+was sent), and it answered in the thread.
+
+**In Dev mode the new tables do not sync.** Core reads which tables a board syncs when an Applet is installed, when the app starts and when a
+sync switch changes, not when a Dev session builds a new manifest (`sync_v4/resource_dbs.rs`, `resume`). A release brings them.
+
+**Still to be seen:** the same with the agent busy; a reply given
 on a second computer; a new message to an agent; a closed conversation that is opened later; read marks and folders on two computers. An
 agent that drives the page counts as an agent, so the first ones need the person.
 
