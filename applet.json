@@ -3984,11 +3984,7 @@
           "resourceId": { "type": "string", "minLength": 1 },
           "utcOffsetMinutes": { "type": "integer", "minimum": -840, "maximum": 840, "description": "The person's offset from UTC, for the days (default 0)." },
           "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Items per list (default 5)." },
-          "reports": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
-          "messages": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
-          "message_deliveries": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
-          "message_links": { "type": "boolean", "description": "Also the last report of each pipeline's current step." },
-          "message_mine": { "type": "boolean", "description": "Also the last report of each pipeline's current step." }
+          "reports": { "type": "boolean", "description": "Also the last report of each pipeline's current step." }
         },
         "required": [],
         "additionalProperties": false
@@ -6068,6 +6064,22 @@
               "merge": "field-lww-preserve-loser"
             },
             "reports": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "messages": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "message_deliveries": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "message_links": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "message_mine": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

@@ -463,4 +463,6 @@ fn every_table_of_a_board_is_declared_for_sync() {
     let listed = |key: &str, name: &str| declared[key].as_array().unwrap().iter().any(|t| t == name);
     let missing: Vec<&String> = tables.iter().filter(|t| !listed("include", t) && !listed("exclude", t)).collect();
     assert!(missing.is_empty(), "not declared in applet.json sync.databases: {missing:?}");
+    let loose: Vec<&Value> = declared["include"].as_array().unwrap().iter().filter(|t| declared["policies"][t.as_str().unwrap()]["merge"].is_null()).collect();
+    assert!(loose.is_empty(), "no merge policy in applet.json sync.databases: {loose:?}");
 }
