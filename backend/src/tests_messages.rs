@@ -2114,3 +2114,63 @@ fn the_filter_of_a_folder_for_everybody_shows_nothing_of_others() {
     relay_reads();
     assert_eq!(within("S").len(), 3);
 }
+
+#[test]
+fn who_takes_over_the_filter_of_a_folder_for_everybody_starts_with_what_comes_from_then_on() {
+    board();
+    shared_folder("S");
+    ryan();
+    let release = json!({"folderId": "S", "filter": {"subject": ["release"]}});
+    call("saveMessageFilter", release.clone()).unwrap();
+    // Jay's own conversation, which Ryan's filter does not look at.
+    at(1);
+    agent_of("jay", "jays", "c9", "conn-9");
+    send("P", json!({"title": "Release P"})).unwrap();
+    at(2);
+    jay();
+    call("saveMessageFilter", release.clone()).unwrap();
+    relay_reads();
+    assert!(within("S").is_empty(), "Jay did not ask for what is there already");
+    // His next one goes there, also when it came past the filter; his own change of the filter keeps that.
+    at(3);
+    agent_of("jay", "jays", "c9", "conn-9");
+    send("Q", json!({"title": "Release Q"})).unwrap();
+    from_elsewhere("DELETE FROM message_mine WHERE id='Q:S'; UPDATE messages SET record=json_remove(record,'$.filters') WHERE id='Q'");
+    at(4);
+    jay();
+    call("saveMessageFilter", release).unwrap();
+    relay_reads();
+    assert_eq!(within("S"), ["Q"]);
+}
+
+#[test]
+fn a_label_of_somebody_else_opens_no_conversation_to_everybody() {
+    board();
+    shared_folder("S");
+    ryan();
+    for (id, name) in [("L1", "Bug"), ("L2", "Idea")] {
+        TEST_UUID.with(|x| *x.borrow_mut() = id.into());
+        call("createLabel", json!({"name": name, "color": "red"})).unwrap();
+    }
+    call("saveMessageFilter", json!({"folderId": "S", "filter": {"labels": ["L1"]}})).unwrap();
+    at(1);
+    agent(1);
+    send("A", json!({})).unwrap();
+    jay();
+    let label = |label: &str| call("labelMessages", json!({"threadIds": ["A"], "add": [label]}));
+    assert!(code(label("L1")).contains("message_not_yours"));
+    label("L2").unwrap();
+    // Nor with the next message.
+    at(2);
+    agent(1);
+    reply("A2", "A");
+    jay();
+    assert!(within("S").is_empty());
+    // Who takes part can, and then everybody has it there and can label it as they like.
+    ryan();
+    label("L1").unwrap();
+    jay();
+    assert_eq!(within("S"), ["A"]);
+    call("labelMessages", json!({"threadIds": ["A"], "remove": ["L1"]})).unwrap();
+    label("L1").unwrap();
+}

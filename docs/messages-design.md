@@ -457,7 +457,9 @@ Owner, 2026-12-24 (message 72322d2d, Decision e917cc1d): a folder can be for eve
   who does it by hand, and only until somebody takes it out of the folder. "Move to Inbox" and "Move to" another folder leave it there for everybody; the check mark under Folders takes it out for all.
 - **Its filter** works for the folder as those of section 13 do, without the boxes for inbox and importance. It looks only at threads that the
   person who saved it takes part in: they could put them there by hand, and what others write to each other is not theirs to show.
+  Whoever saves it over somebody else's starts with what comes from then on; what is there already only with the box for it.
 - By hand, too, only somebody who takes part in a thread can put it there (`message_not_yours`), or move it on from another such folder.
+  The same for a label that the filter of such a folder names: else a label would open the conversation of others to all.
 - Somebody who takes no part in a thread is not told of it (section 14) and has it in no other place.
 
 **Storage**: the rows of a folder (`folder`, `filter`, `in`) under the account `*`, which nobody has; the filter with `savedBy`. Who put a thread

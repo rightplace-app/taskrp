@@ -320,7 +320,8 @@ fn threads(ctx: &Ctx, ids: &[String]) -> Res<Vec<(String, Thread)>> {
 
 /// What the filters that name one of the labels `added` make of the threads `ids`, which get them now. `by`: whose hand it
 /// was. Labels are everybody's, so one that somebody else puts on takes nothing out of a person's inbox and
-/// says nothing about its importance.
+/// says nothing about its importance. One that a folder for everybody waits for can only be put there by who takes part in the
+/// thread, as they alone could file it by hand: refused, as the label would open the thread later too.
 pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Vec<Value>> {
     let names_one = |f: &Filter| f.values("labels").iter().any(|v| v.as_str().is_some_and(|l| added.iter().any(|a| a == l)));
     let filters: Vec<Filter> = if added.is_empty() { Vec::new() } else { filters(ctx)?.into_iter().filter(names_one).collect() };
@@ -335,6 +336,12 @@ pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Ve
             continue;
         }
         let new: HashSet<String> = new.into_iter().cloned().collect();
+        if filters.iter().any(|f| f.shared() && f.values("labels").iter().any(|v| v.as_str().is_some_and(|l| new.contains(l))))
+            && !takes_part(&thread.messages, by)
+            && !mailbox::among_shared(ctx, std::slice::from_ref(&id))?.contains_key(&id)
+        {
+            return Err(E::Method(refuse("message_not_yours", "This label puts a conversation into a folder for everyone. Only somebody who takes part in it can add the label.".into(), json!({ "threadId": id }))));
+        }
         thread.labels.extend(new.iter().cloned());
         for filter in &filters {
             let fresh = filter.values("labels").iter().any(|v| v.as_str().is_some_and(|l| new.contains(l)));
@@ -370,7 +377,9 @@ pub fn save_message_filter(ctx: &Ctx, params: Value) -> R {
             return Err(E::Method(refuse("message_filters_too_many", format!("At most {FILTERS_MAX} folders can have a filter."), json!({ "max": FILTERS_MAX }))));
         }
         let filter = filter.map(|mut filter| {
-            let first = [&row["filter"]["since"], &row["filter"]["savedAt"], &filter["savedAt"]].into_iter().find(|v| v.is_number()).cloned();
+            // Who takes over the filter of a folder for everybody has other threads: it starts with what comes from now on.
+            let before = if shared && row["filter"]["savedBy"] != box_.account.as_str() { &Value::Null } else { &row["filter"] };
+            let first = [&before["since"], &before["savedAt"], &filter["savedAt"]].into_iter().find(|v| v.is_number()).cloned();
             filter["since"] = json!(first);
             if shared {
                 filter["savedBy"] = json!(box_.account);

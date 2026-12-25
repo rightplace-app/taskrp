@@ -195,11 +195,7 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
         let everybody = everybody();
         let is_shared = |folder: &str| shared.iter().any(|f| f == folder);
         // In a folder for everybody, and that this person has it out of their inbox for that.
-        let mut among: HashMap<String, Vec<String>> = HashMap::new();
-        for row in query(ctx, "SELECT record FROM message_mine WHERE account='*' AND kind='in' AND json_extract(record,'$.out') IS NULL AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?1))", json!([ids]))? {
-            let rec = parsed(&row, "record");
-            among.entry(to_js_string(&rec["threadId"])).or_default().push(to_js_string(&rec["folderId"]));
-        }
+        let mut among = among_shared(ctx, &threads.iter().map(|t| to_js_string(&t["thread_id"])).collect::<Vec<_>>())?;
         // What others write to each other is not this person's to show to all.
         if to.iter().chain(&add).any(|f| is_shared(f)) {
             if let Some(t) = threads.iter().find(|t| t["part"] != 1 && !among.contains_key(t["thread_id"].as_str().unwrap_or_default())) {
@@ -340,6 +336,18 @@ pub fn flag_messages(ctx: &Ctx, params: Value) -> R {
         notices::sync(ctx, &rid);
         Ok(json!({"changed": threads.len()}))
     })?)
+}
+
+/// Of `threads`, those in folders for everybody that are still there, with the folders: what everybody can read already.
+pub fn among_shared(ctx: &Ctx, threads: &[String]) -> Res<HashMap<String, Vec<String>>> {
+    let mut among: HashMap<String, Vec<String>> = HashMap::new();
+    let sql = "SELECT x.record FROM message_mine x JOIN message_mine d ON d.account='*' AND d.kind='folder' AND d.id=json_extract(x.record,'$.folderId') \
+       WHERE x.account='*' AND x.kind='in' AND json_extract(x.record,'$.out') IS NULL AND json_extract(x.record,'$.threadId') IN (SELECT value FROM json_each(?1))";
+    for row in query(ctx, sql, json!([json!(threads).to_string()]))? {
+        let rec = parsed(&row, "record");
+        among.entry(to_js_string(&rec["threadId"])).or_default().push(to_js_string(&rec["folderId"]));
+    }
+    Ok(among)
 }
 
 /// `labelMessages {threadIds, add?, remove?}` → `{changed}`: labels of the board, seen by everyone.
