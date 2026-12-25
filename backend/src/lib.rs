@@ -862,7 +862,7 @@ fn delete_task(ctx: &Ctx, params: Value) -> R {
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now_sec());
         let title = removed["title"].as_str().unwrap_or_default();
-        let what = format!("task \"{}\" deleted", title);
+        let what = format!("ticket \"{}\" deleted", title);
         db::save(ctx, entry, &original, &stage, &what)?;
         let mut left = vec![&removed];
         while let Some(task) = left.pop() {
