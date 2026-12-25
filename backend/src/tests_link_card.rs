@@ -65,13 +65,13 @@ fn a_ticket_with_its_place_people_and_text() {
     assert_eq!(fact(&shown, "Assignee").as_deref(), Some("Claude Code"));
     assert_eq!(fact(&shown, "Priority").as_deref(), Some("High"));
     assert_eq!(fact(&shown, "Due").as_deref(), Some("4 Dec 2026, 14:00"));
-    assert_eq!(fact(&shown, "Subtasks").as_deref(), Some("1 of 2 done"));
+    assert_eq!(fact(&shown, "Sub-tickets").as_deref(), Some("1 of 2 done"));
     assert_eq!(shown["text"], "Cause Two machines stop after a restart.");
 
     // A subtask is in its parent's group; what is not set is left out.
     let sub = card("task:b");
     assert_eq!(fact(&sub, "Group").as_deref(), Some("Core"));
-    for label in ["Assignee", "Priority", "Due", "Subtasks"] {
+    for label in ["Assignee", "Priority", "Due", "Sub-tickets"] {
         assert_eq!(fact(&sub, label), None, "{label}");
     }
     call("update", json!({"input":{"ticketPrefix":"TASK"}})).unwrap();

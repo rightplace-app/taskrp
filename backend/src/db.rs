@@ -145,9 +145,21 @@ pub struct Notice<'a> {
     pub item: Option<(&'a str, &'a str)>,
 }
 
-/// A name inside the text of a notice: Core reads tags there.
+/// A name as text: Core reads tags in a notice.
+fn plain(name: &str) -> String {
+    name.replace(['<', '>'], "")
+}
+
+/// A name inside the text of a notice, in quotes.
 pub fn named(name: &str) -> String {
-    format!("\"{}\"", name.replace(['<', '>'], ""))
+    format!("\"{}\"", plain(name))
+}
+
+/// The text of a notice about the board: its link followed by `what`, so a click opens the board. A name in `what` goes
+/// through `named`.
+pub fn board_notice(entry: &Bound, what: &str) -> String {
+    let board = Some(plain(entry.resource["name"].as_str().unwrap_or_default())).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Tasks".into());
+    format!("<applink id=\"rightplace://app/resource/{}\">{board}</applink>: {what}", entry.resource_id())
 }
 
 /// Saves the writes. `notice` is the app notification (shown as a toast); routine task edits
@@ -384,16 +396,9 @@ fn rows<'a>(tasks: &'a Value, parent: Option<&'a str>, out: &mut BTreeMap<&'a st
     }
 }
 
-/// `save` with an app notification saying what happened (`what`): the title is
-/// the board's link followed by `what`, so a click opens the board.
+/// `save` with an app notification saying what happened (`board_notice`).
 pub fn save(ctx: &Ctx, entry: &Bound, old: &Value, next: &Value, what: &str) -> Res<()> {
-    let board = entry.resource["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Tasks");
-    let title = format!(
-        "<applink id=\"rightplace://app/resource/{}\">{}</applink>: {what}",
-        entry.resource_id(),
-        board
-    );
-    save_with(ctx, entry, old, next, Some(&title), &[])
+    save_with(ctx, entry, old, next, Some(&board_notice(entry, what)), &[])
 }
 
 /// `save` for routine task edits: no app notification (see `commit_with`).

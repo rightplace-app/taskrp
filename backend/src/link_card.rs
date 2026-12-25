@@ -114,7 +114,7 @@ fn ticket(ctx: &Ctx, id: &str) -> Res<Option<Value>> {
             ("Assignee", str_of(&assignee, "name").to_owned()),
             ("Priority", if matches!(priority, "" | "none") { String::new() } else { actor::priority_label(priority).to_owned() }),
             ("Due", day(str_of(&row, "due_date"), str_of(&row, "due_time"))),
-            ("Subtasks", if subs == 0 { String::new() } else { format!("{} of {subs} done", row["subs_done"]) }),
+            ("Sub-tickets", if subs == 0 { String::new() } else { format!("{} of {subs} done", row["subs_done"]) }),
         ]),
         "text": text(str_of(&row, "content")),
     })))

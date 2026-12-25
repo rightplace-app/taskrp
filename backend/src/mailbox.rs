@@ -419,12 +419,11 @@ pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
         let messages = query(ctx, "SELECT id, thread_id, json_extract(record,'$.title') AS title FROM messages WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([threads]))?;
         let found = messages::unique(messages.iter().map(|m| to_js_string(&m["thread_id"])));
         let Some(first) = messages.first() else { return Ok(json!({"deleted": 0})) };
-        let board = entry.resource["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Tasks");
         let what = match found.len() {
-            1 => format!("message \"{}\" deleted", first["title"].as_str().unwrap_or_default().replace(['<', '>'], "")),
+            1 => format!("message {} deleted", db::named(first["title"].as_str().unwrap_or_default())),
             n => format!("{n} messages deleted"),
         };
-        let notice = format!("<applink id=\"rightplace://app/resource/{rid}\">{board}</applink>: {what}");
+        let notice = db::board_notice(entry, &what);
         let ids: Vec<&Value> = messages.iter().map(|m| &m["id"]).collect();
         erase(ctx, entry, &ids, &found.iter().map(String::as_str).collect::<Vec<_>>(), Vec::new(), Some(&notice))?;
         Ok(json!({"deleted": found.len()}))

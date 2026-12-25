@@ -861,8 +861,7 @@ fn delete_task(ctx: &Ctx, params: Value) -> R {
         };
         stage["tasks"] = Value::Array(tasks);
         stage["updatedAt"] = json!(now_sec());
-        let title = removed["title"].as_str().unwrap_or_default();
-        let what = format!("ticket \"{}\" deleted", title);
+        let what = format!("ticket {} deleted", db::named(removed["title"].as_str().unwrap_or_default()));
         db::save(ctx, entry, &original, &stage, &what)?;
         let mut left = vec![&removed];
         while let Some(task) = left.pop() {
@@ -903,7 +902,7 @@ fn update(ctx: &Ctx, params: Value) -> R {
         for (k, v) in patch {
             if stage[&k] != v {
                 changes.push(match k.as_str() {
-                    "title" => format!("renamed to \"{}\"", v.as_str().unwrap_or_default()),
+                    "title" => format!("renamed to {}", db::named(v.as_str().unwrap_or_default())),
                     "description" => "description updated".to_string(),
                     "canvasJson" => "canvas updated".to_string(),
                     "ticketPrefix" => "ticket prefix changed".to_string(),
@@ -1533,3 +1532,5 @@ mod tests_decisions;
 mod tests_stored;
 #[cfg(test)]
 mod tests_messages;
+#[cfg(test)]
+mod tests_notices;
