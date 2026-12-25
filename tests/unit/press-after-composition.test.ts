@@ -85,3 +85,14 @@ it("is there once for a page that is mounted twice, until both are gone", () => 
   fire(button, "mouseup");
   expect(clicks).toBe(2);
 });
+
+it("stays out of a document that RightPlace repairs itself", () => {
+  document.documentElement.setAttribute("data-rp-press-repair", "");
+  endComposition();
+  fire(button, "mouseup");
+  expect(clicks).toBe(0);
+  document.documentElement.removeAttribute("data-rp-press-repair");
+  endComposition();
+  fire(button, "mouseup");
+  expect(clicks).toBe(1);
+});

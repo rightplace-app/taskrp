@@ -7,6 +7,10 @@
 
 /** A release this long after a composition ended belongs to the press that ended it. */
 const WITHIN_MS = 500;
+/** RightPlace puts this on the root element of a document it repairs itself, for every page alike (Core UI from the
+ *  build after 2026-12-24). There this page's own repair does nothing, so that no press is clicked twice. An older
+ *  RightPlace has no such mark, and the page repairs its own presses. */
+const HOST_REPAIRS = "data-rp-press-repair";
 
 /** Repairs such presses inside `root`. Returns what takes it away again. */
 export function installPressAfterComposition(root: HTMLElement): () => void {
@@ -20,7 +24,7 @@ export function installPressAfterComposition(root: HTMLElement): () => void {
     const lost = !pressed && event.button === 0 && performance.now() - endedAt < WITHIN_MS;
     pressed = false;
     endedAt = -Infinity;
-    if (!lost) return;
+    if (!lost || doc.documentElement.hasAttribute(HOST_REPAIRS)) return;
     let target = event.target instanceof Element ? event.target : null;
     // A drawing inside a button has no click of its own.
     while (target && !(target instanceof HTMLElement)) target = target.parentElement;
