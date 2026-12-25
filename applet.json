@@ -6653,8 +6653,8 @@
   "skills": [
     {
       "id": "update-task",
-      "title": "Update or rename a ticket",
-      "description": "Use when the user says \"rename this task\", \"rename the task in <project> to X\", \"mark this task done\", \"change the task status\", or \"update the task's notes\". Changes a stage task's title, status, or body. Calls @rightplace/task.updateTask with the task fields nested under `input` — NOT the project-level rightplace_update_task tool.",
+      "title": "Rename a task or change its status",
+      "description": "Changes an existing to-do's title, status, text, labels or priority on the Task board. Use for \"rename this task\", \"mark it as done\", \"move the login ticket to review\", \"rewrite the task description\".",
       "path": "skills/update-task.md",
       "requires": [
         {
@@ -6670,8 +6670,8 @@
     },
     {
       "id": "add-content-block",
-      "title": "Add a content block to a ticket",
-      "description": "Use when the user says \"add notes to this task\", \"link a doc to this task\", \"attach the place/tab to the task\", or \"put a card body on the task\". Appends rich content to a stage task — TipTap HTML, attached resource references, place pointers, or open-tab references.",
+      "title": "Add notes or attachments to a task",
+      "description": "Writes notes, links a doc or attaches a tab, place or other item inside a to-do on the Task board. Use for \"add these notes to the task\", \"link the spec doc to this card\", \"attach this tab to my to-do\".",
       "path": "skills/add-content-block.md",
       "requires": [
         {
@@ -6681,8 +6681,8 @@
     },
     {
       "id": "compose-stage-workflow",
-      "title": "Compose a workflow",
-      "description": "Use when the user asks to \"set up a board for X\", \"scaffold a workflow with tasks\", \"create a kanban for <project>\", or \"build a stage with these tasks\". Builds a kanban-style stage that orchestrates a multi-step workflow — creates the stage, adds the structural tasks (parents + children), and seeds initial labels.",
+      "title": "Set up a new task board with tasks",
+      "description": "Creates a new kanban board in a project and fills it with tasks, subtasks and labels. Use for \"set up a board for the launch\", \"make a kanban for my new project\", \"scaffold these steps as tasks\".",
       "path": "skills/compose-stage-workflow.md",
       "requires": [
         {
@@ -6704,8 +6704,8 @@
     },
     {
       "id": "read-stage-tasks",
-      "title": "Read tickets on a board",
-      "description": "Use when the user asks \"what tasks do I have\", \"what tasks do I have in stage X\", \"show me the kanban\", \"list my tasks in <project>\", \"what's open in <stage>\", or \"list pending work\". Inspects what tasks live in a stage — titles, statuses, child tasks, attached tabs/resources. THE default read-path for the word \"task\" in RightPlace.",
+      "title": "See the list of tasks on a board",
+      "description": "Lists each to-do on a project's board with its title, status, subtasks and attachments; changes nothing. Use for \"what tasks do I have\", \"show me the kanban\", \"what's open in this project\".",
       "path": "skills/read-stage-tasks.md",
       "requires": [
         {
@@ -6718,8 +6718,8 @@
     },
     {
       "id": "inspect-stage-events",
-      "title": "Inspect ticket events",
-      "description": "Use when the user asks \"why did the stage just refresh?\", \"what is this stage applet listening for?\", \"what events trigger a stage reload?\", or \"trace the stage event flow\". Surfaces what the stage applet is observing — `resource-updated` and `stage-changed` events flow into the panel and trigger reload paths.",
+      "title": "Find out why a task board refreshed",
+      "description": "Explains which live events make the Task board reload and traces what changed in its activity log. Use for \"why did the board just refresh\", \"what made my tasks reload\", \"what is the board listening for\".",
       "path": "skills/inspect-stage-events.md",
       "requires": [
         {
@@ -6750,8 +6750,8 @@
     },
     {
       "id": "manage-task-activity",
-      "title": "Comment on a ticket and record activity",
-      "description": "Use whenever you work on a ticket, and when the user says \"comment on this task\", \"log what you did\" or asks what happened on the board. State goes through updateTask status (the backend writes the Log); comments only for meaningful results and blockers (addComment); reactComment to acknowledge; listFeed reads the board's Feed (comments, Log, pipeline events).",
+      "title": "Comment on a task and report progress",
+      "description": "Posts comments, logs what was done, sets a ticket's status or assignee and reads the board's Feed. Use for \"leave a comment on this task\", \"log what you did\", \"what happened on the board today\", \"assign this ticket to me\".",
       "path": "skills/manage-task-activity.md",
       "requires": [
         {
@@ -6779,8 +6779,8 @@
     },
     {
       "id": "work-by-message",
-      "title": "Work with the Person by Message",
-      "description": "Use when a person's message arrives or a change is refused with messages_waiting; when the person says to work by message instead of in chat; when a larger piece of work is finished or reached a milestone; and when the person asks for a report (\"write me a report\", \"where are we with X\"). Picking a message up, answering in its thread, what a report says, when to use a comment, reportStep or a Decision instead, and what HTML may contain.",
+      "title": "Send and answer messages on the Task board",
+      "description": "Picks up the person's messages in the board inbox, replies, and sends finished results or reports. Use for \"send me a report when done\", \"check my messages\", \"let's work by message, not chat\", \"where are we with the import\".",
       "path": "skills/work-by-message.md",
       "requires": [
         {
@@ -6799,8 +6799,8 @@
     },
     {
       "id": "ask-decision",
-      "title": "Ask the Person to Decide",
-      "description": "Use when the next step needs the person's judgement (\"do A or B?\", a value, a design pick) that you cannot settle from the request, the code or a sensible default: ask a Decision on the ticket (choice when the options exclude each other, multi when more than one can go together, form or text; recommended option first; at most 4 options), wait for the answer without spending tokens, then continue. Also for decision tickets in a pipeline (fromOutcome).",
+      "title": "Ask the person to choose before continuing",
+      "description": "Puts a question with options, pictures or fields on a Task board ticket and waits for the person's answer. Use for \"ask me which one to pick\", \"let me choose between these designs\", \"put that question on the ticket\".",
       "path": "skills/ask-decision.md",
       "requires": [
         {
@@ -6822,8 +6822,8 @@
     },
     {
       "id": "report-group-status",
-      "title": "Report what is left on a Task board",
-      "description": "Use when asked what is left, open or done in a board or group, how far a group or a big ticket is, or for a status overview. One call (groupStatus) returns the counts by status per group and each big ticket with its open sub-tickets; present it to the owner as a table with ✅/🟡/⬜ marks.",
+      "title": "Summarize what is left on a task board",
+      "description": "Gives a progress table of done, partly done and not started work per group and big ticket. Use for \"how far is the Core group\", \"what's left on this board\", \"give me a status overview\".",
       "path": "skills/report-group-status.md",
       "requires": [
         {
@@ -6836,8 +6836,8 @@
     },
     {
       "id": "manage-task-groups",
-      "title": "Manage ticket groups",
-      "description": "Create a group, rename it, list its members, move a task to a group or organize groups in folders on a Task board.",
+      "title": "Organize Task board groups and folders",
+      "description": "Creates, renames, reorders or deletes groups of tickets and their folders, and moves tickets between groups. Use for \"make a Finance group\", \"move this ticket to Reports\", \"put these groups in a Clients folder\".",
       "path": "skills/manage-task-groups.md",
       "requires": [
         {
@@ -6856,8 +6856,8 @@
     },
     {
       "id": "manage-task-relations",
-      "title": "Manage ticket relations, decisions and priority",
-      "description": "Use when the user says \"this ticket blocks that one\", \"X depends on Y\", \"only do this if we choose Rust\", \"mark it a duplicate\", \"make this a decision\" or \"set the priority\". Adds and removes relations (blocks, conditional blocks, related, duplicate), sets a decision's options and outcome, reads readiness (ready, blocked, skipped) and sets priority.",
+      "title": "Set ticket dependencies, decisions and priority",
+      "description": "Marks tickets as blocking, related or duplicate, sets decision choices and priority, and shows which are ready or waiting. Use for \"this ticket blocks that one\", \"only do this if we pick Rust\", \"make it urgent\".",
       "path": "skills/manage-task-relations.md",
       "requires": [
         {
@@ -6885,8 +6885,8 @@
     },
     {
       "id": "run-task-pipeline",
-      "title": "Make and run a pipeline of tickets",
-      "description": "Use when the user hands over a plan to carry out across several tickets (\"run the release\", \"work through this group step by step\") or asks for a pipeline, and whenever you work on a ticket that is a step of a running pipeline (start, report and pass it as you go). Creates a pipeline from tickets or groups in blocking order, starts it, then runs it step by step: nextStep, startStep, reportStep while working, passStep (with the decision's outcome) or failStep going back to an earlier step.",
+      "title": "Run a plan across tickets step by step",
+      "description": "Makes and runs a pipeline: an ordered chain of Task board tickets, reporting each step live. Use for \"work through this group in order\", \"make a pipeline for the release\", \"carry out this plan ticket by ticket\".",
       "path": "skills/run-task-pipeline.md",
       "requires": [
         {
