@@ -164,7 +164,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 
 export interface GroupSidebarInput {
   /** "Decisions", "Feed", "Messages" with the rows under it, "Insights", "All tasks" and "Archive" first, then the default group and the user's groups. */
-  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean; hint?: string; toggle?: "open" | "closed" }[];
+  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean; hint?: string; shared?: boolean; toggle?: "open" | "closed" }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
   /** Whether the store offers groups. */

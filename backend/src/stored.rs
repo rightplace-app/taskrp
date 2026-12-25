@@ -169,10 +169,12 @@ pub fn looks_in(rows: &[Value]) -> Looks {
 }
 
 /// One run: `work` is what `work_read` found. Outside the board's lock, so that a slow answer of the server holds up nobody;
-/// every row is written by its own id.
-pub fn carry(ctx: &Ctx, entry: &Bound, device: &str, work: &[Value], wanted: &[String]) -> Res<()> {
+/// every row is written by its own id. Whether to come back soon: something is on its way, or there was work. What another
+/// computer has not stored yet is no reason: its change runs this again.
+pub fn carry(ctx: &Ctx, entry: &Bound, device: &str, work: &[Value], wanted: &[String]) -> Res<bool> {
+    let mut soon = !work.is_empty();
     for path in wanted {
-        fetch(ctx, entry, path)?;
+        soon |= fetch(ctx, entry, path)?;
     }
     if work.iter().any(|row| row["what"] == "revoke") {
         db::locked(ctx, entry.resource_id(), |_| revoke_unnamed(ctx))?;
@@ -189,16 +191,16 @@ pub fn carry(ctx: &Ctx, entry: &Bound, device: &str, work: &[Value], wanted: &[S
                 // Not now, and not for any file: sync is off, the day's amount is used up, the server does not answer, or this
                 // person may only read.
                 Some(code @ ("attachments_not_synced" | "attachments_upload_limited" | "attachments_unavailable" | "attachments_closed" | "resource_read_only")) => {
-                    return batch_in(ctx, DEVICE_DB, vec![look("*", "rest", Some(code))]);
+                    return batch_in(ctx, DEVICE_DB, vec![look("*", "rest", Some(code))]).map(|_| false);
                 }
                 Some(code) => batch_in(ctx, DEVICE_DB, vec![look(text("path"), "failed", Some(code))])?,
                 // Core did not take the call at all: not granted, or not known to it.
-                None if matches!(error, E::Op(_)) => return batch_in(ctx, DEVICE_DB, vec![look("*", "rest", None)]),
+                None if matches!(error, E::Op(_)) => return batch_in(ctx, DEVICE_DB, vec![look("*", "rest", None)]).map(|_| false),
                 None => return Err(error),
             }
         }
     }
-    Ok(())
+    Ok(soon)
 }
 
 fn offer(ctx: &Ctx, entry: &Bound, device: &str, path: &str) -> Res<()> {
@@ -239,12 +241,14 @@ fn best(ctx: &Ctx, path: &str) -> Res<Option<Value>> {
     Ok(query(ctx, "SELECT id, reference, uploaded FROM stored_files WHERE path=? ORDER BY uploaded DESC, id LIMIT 1", json!([path]))?.into_iter().next())
 }
 
-/// A file somebody here waits for: begun, gone on with after a restart, or done, which the open pages are told.
-fn fetch(ctx: &Ctx, entry: &Bound, path: &str) -> Res<()> {
-    if get(ctx, entry, path)?.is_some_and(|found| found["state"] == "here") {
+/// A file somebody here waits for: begun, gone on with after a restart, or done, which the open pages are told. Whether it is on
+/// its way.
+fn fetch(ctx: &Ctx, entry: &Bound, path: &str) -> Res<bool> {
+    let found = get(ctx, entry, path)?.unwrap_or(Value::Null);
+    if found["state"] == "here" {
         notify_stage_updated(ctx, entry.resource_id(), entry.resource_id())?;
     }
-    Ok(())
+    Ok(found["state"] == "coming")
 }
 
 /// The file at `path` for somebody who wants it: `{state, bytesDone?, bytesTotal?, reason?}` with `state`

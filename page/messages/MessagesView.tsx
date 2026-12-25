@@ -261,7 +261,9 @@ interface MenuContext {
   readOnly: boolean;
 }
 
-function menuItems(threads: readonly ThreadItem[], { actions, folders, labels, readOnly }: MenuContext): ContextMenuItem[] {
+function menuItems(threads: readonly ThreadItem[], { actions, folders: all, labels, readOnly }: MenuContext): ContextMenuItem[] {
+  // A conversation of others that a link opened is not the person's to show to everybody.
+  const folders = threads.some((thread) => thread.place === null) ? all.filter((folder) => !folder.shared) : all;
   const item = (text: string, icon: ContextMenuItem["icon"], onAction: () => void, more?: Partial<ContextMenuItem>): ContextMenuItem => ({ label: text, icon, onAction, ...more });
   const allIn = (place: string) => threads.every((thread) => thread.place === place);
   const allOnlyIn = (folder: string) => threads.every((thread) => thread.place === folder && thread.folders.length === 1);

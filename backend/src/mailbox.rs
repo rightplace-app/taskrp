@@ -182,9 +182,10 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
         let ids = json!(ids).to_string();
         let threads = query(
             ctx,
-            "SELECT t.thread_id, t.n, p.record AS place FROM (SELECT thread_id, count(*) AS n FROM messages WHERE thread_id IN (SELECT value FROM json_each(?1)) GROUP BY thread_id) t \
+            "SELECT t.thread_id, t.n, p.record AS place, EXISTS(SELECT 1 FROM messages m WHERE m.thread_id=t.thread_id AND (m.author=?3 OR EXISTS(SELECT 1 FROM json_each(m.record,'$.to') x \
+               WHERE json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?2)))) AS part FROM (SELECT thread_id, count(*) AS n FROM messages WHERE thread_id IN (SELECT value FROM json_each(?1)) GROUP BY thread_id) t \
              LEFT JOIN message_mine p ON p.account=?2 AND p.kind='place' AND p.id=t.thread_id",
-            json!([ids, box_.account]),
+            json!([ids, box_.account, box_.author]),
         )?;
         let mut within: HashMap<String, Vec<String>> = HashMap::new();
         for row in query(ctx, "SELECT record FROM message_mine WHERE account=?1 AND kind='in' AND json_extract(record,'$.out') IS NULL AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?2))", json!([box_.account, ids]))? {
@@ -198,6 +199,12 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
         for row in query(ctx, "SELECT record FROM message_mine WHERE account='*' AND kind='in' AND json_extract(record,'$.out') IS NULL AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?1))", json!([ids]))? {
             let rec = parsed(&row, "record");
             among.entry(to_js_string(&rec["threadId"])).or_default().push(to_js_string(&rec["folderId"]));
+        }
+        // What others write to each other is not this person's to show to all.
+        if to.iter().chain(&add).any(|f| is_shared(f)) {
+            if let Some(t) = threads.iter().find(|t| t["part"] != 1 && !among.contains_key(t["thread_id"].as_str().unwrap_or_default())) {
+                return Err(E::Method(refuse("message_not_yours", "Only somebody who takes part in a conversation can put it into a folder for everyone.".into(), json!({ "threadId": t["thread_id"] }))));
+            }
         }
         let mut writes = Vec::new();
         for t in &threads {
@@ -221,7 +228,15 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
             let for_all = |folder: &str| vec![filed(&everybody, folder, true), filed(&box_, folder, true)];
             let out_of = |folder: &str| -> Vec<Value> {
                 if is_shared(folder) {
-                    return if among.iter().any(|f| f == folder) { vec![filed(&everybody, folder, false), filed(&box_, folder, false)] } else { Vec::new() };
+                    // For all, and with it ends what each of them had out of their inbox for it: put there again by somebody
+                    // else it is not out of theirs, and what they have not read does not call after the fact.
+                    let row = filters::in_id(&id, folder);
+                    let over = json!({"threadId": id, "folderId": folder, "out": true, "at": now()}).to_string();
+                    return if among.iter().any(|f| f == folder) {
+                        vec![stmt("UPDATE message_mine SET record=? WHERE kind='in' AND id=? AND json_extract(record,'$.out') IS NULL", json!([over, row]))]
+                    } else {
+                        Vec::new()
+                    };
                 }
                 let there = first == Some(folder);
                 let mut writes = if there { vec![nowhere()] } else { Vec::new() };
@@ -454,8 +469,12 @@ pub fn delete_message_folder(ctx: &Ctx, params: Value) -> R {
         // One for everybody goes for everybody, with what each of them had out of the inbox for it.
         if folders(ctx, &box_)?.iter().any(|f| f["id"] == id.as_str() && f["shared"] == true) {
             let writes = vec![
-                stmt("DELETE FROM message_mine WHERE kind='in' AND json_extract(record,'$.folderId')=?", json!([id])),
-                stmt("DELETE FROM message_mine WHERE account='*' AND kind IN ('folder','filter') AND id=?", json!([id])),
+                stmt(
+                    "UPDATE message_mine SET record=json_object('threadId',json_extract(record,'$.threadId'),'folderId',?1,'out',json('true'),'at',?2) \
+                     WHERE kind='in' AND account<>'*' AND json_extract(record,'$.folderId')=?1 AND json_extract(record,'$.out') IS NULL",
+                    json!([id, now()]),
+                ),
+                stmt("DELETE FROM message_mine WHERE account='*' AND ((kind='in' AND json_extract(record,'$.folderId')=?1) OR (kind IN ('folder','filter') AND id=?1))", json!([id])),
             ];
             db::commit_with(ctx, entry, writes, None)?;
             return Ok(Value::Null);

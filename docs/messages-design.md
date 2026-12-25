@@ -454,9 +454,10 @@ Owner, 2026-12-24 (message 72322d2d, Decision e917cc1d): a folder can be for eve
 - **Everybody sees every thread in it**, also people who take no part in it. The page says so before the first one is put there. Whoever may
   edit the board can make, rename, fill, empty and delete it, as with labels; a Viewer reads.
 - **What is each person's own stays so:** read marks, inbox, archive, importance. Putting a thread there takes it out of the inbox only for
-  who does it by hand. "Move to Inbox" and "Move to" another folder leave it there for everybody; the check mark under Folders takes it out for all.
+  who does it by hand, and only until somebody takes it out of the folder. "Move to Inbox" and "Move to" another folder leave it there for everybody; the check mark under Folders takes it out for all.
 - **Its filter** works for the folder as those of section 13 do, without the boxes for inbox and importance. It looks only at threads that the
   person who saved it takes part in: they could put them there by hand, and what others write to each other is not theirs to show.
+- By hand, too, only somebody who takes part in a thread can put it there (`message_not_yours`), or move it on from another such folder.
 - Somebody who takes no part in a thread is not told of it (section 14) and has it in no other place.
 
 **Storage**: the rows of a folder (`folder`, `filter`, `in`) under the account `*`, which nobody has; the filter with `savedBy`. Who put a thread

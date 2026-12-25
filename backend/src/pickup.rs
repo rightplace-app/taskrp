@@ -475,8 +475,20 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     if !asked?.is_empty() {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
     }
-    // Work for files is not done with one run: the next one comes soon (`pending`, for a Core that runs it on changes only).
-    let pending = !looks.resting && (files.as_ref().is_ok_and(|files| !files.is_empty()) || !looks.wanted.is_empty());
+    // Never fails the run either. A lock of its own: what the server takes its time for holds up no edit of the board. `pending`:
+    // files are under way, so the next run comes soon also from a Core that runs it on changes only.
+    let pending = if read_here.is_err() {
+        // What this device knows could not be read: nothing is sent, and nothing taken for new.
+        false
+    } else if !looks.begun {
+        let _ = resolve_bound_stage(ctx, &rid).and_then(|entry| stored::begin(ctx, &entry, &here));
+        // What it is about is looked at with the next run.
+        true
+    } else if let Some(files) = files.ok().filter(|files| !looks.resting && !(files.is_empty() && looks.wanted.is_empty())) {
+        bound::queued(ctx, &format!("task-files:{rid}"), || stored::carry(ctx, &resolve_bound_stage(ctx, &rid)?, &here, &files, &looks.wanted)).unwrap_or(false)
+    } else {
+        false
+    };
     let answer = |sent: usize| {
         let mut out = json!({ "sent": sent, "announced": announced });
         if pending {
@@ -484,14 +496,6 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         }
         out
     };
-    // Never fails the run either. A lock of its own: what the server takes its time for holds up no edit of the board.
-    if read_here.is_err() {
-        // What this device knows could not be read: nothing is sent, and nothing taken for new.
-    } else if !looks.begun {
-        let _ = resolve_bound_stage(ctx, &rid).and_then(|entry| stored::begin(ctx, &entry, &here));
-    } else if let Some(files) = files.ok().filter(|files| !looks.resting && !(files.is_empty() && looks.wanted.is_empty())) {
-        let _ = bound::queued(ctx, &format!("task-files:{rid}"), || stored::carry(ctx, &resolve_bound_stage(ctx, &rid)?, &here, &files, &looks.wanted));
-    }
     let mut waiting: Vec<String> = decisions::answers_in(&answers?).iter().map(|r| to_js_string(&r["id"])).collect();
     waiting.extend(mail_in(mail?).into_iter().map(|(id, _)| id));
     if untold(ctx, &waiting)?.is_empty() {

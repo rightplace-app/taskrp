@@ -2022,6 +2022,65 @@ fn ones_own_filing_leaves_a_folder_for_everybody_alone() {
 }
 
 #[test]
+fn what_somebody_else_does_with_a_folder_for_everybody_leaves_my_inbox_and_my_peace() {
+    board();
+    shared_folder("S");
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    ryan();
+    move_a(json!({"add": ["S"]}));
+    at(1);
+    agent(1);
+    reply("A2", "A");
+    NOTICES.with(|n| n.borrow_mut().clear());
+    at(2);
+    jay();
+    move_a(json!({"remove": ["S"]}));
+    ryan();
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!((inbox(), waiting_notices()), (vec!["A".to_owned()], vec![]), "back in the inbox, without a call for what is old");
+    jay();
+    move_a(json!({"add": ["S"]}));
+    ryan();
+    assert_eq!((within("S"), inbox()), (vec!["A".to_owned()], vec!["A".to_owned()]), "Jay's hand, not Ryan's");
+    // The same when the folder goes.
+    move_a(json!({"to": "S"}));
+    at(3);
+    agent(1);
+    reply("A3", "A");
+    NOTICES.with(|n| n.borrow_mut().clear());
+    at(4);
+    jay();
+    call("deleteMessageFolder", json!({"id": "S"})).unwrap();
+    ryan();
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!((inbox(), waiting_notices()), (vec!["A".to_owned()], vec![]));
+}
+
+#[test]
+fn nobody_shows_a_conversation_of_others_to_all_and_everybody_sees_their_own_there() {
+    board();
+    shared_folder("S");
+    agent(1);
+    send("A", json!({})).unwrap();
+    jay();
+    for change in [json!({"threadIds": ["A"], "add": ["S"]}), json!({"threadIds": ["A"], "to": "S"})] {
+        assert!(code(call("moveMessages", change)).contains("message_not_yours"));
+    }
+    assert!(within("S").is_empty());
+    // One's own thread that nobody has answered yet is open to all there, so its author sees that too.
+    ryan();
+    call("saveMessageFilter", json!({"folderId": "S", "filter": {"subject": ["plan"]}})).unwrap();
+    at(1);
+    send("M", json!({"title": "Release plan", "to": [{"kind": "agent", "connectionId": "conn-1"}]})).unwrap();
+    let sent = list(json!({"view": "sent"}));
+    assert_eq!((within("S"), sent["items"][0]["place"].as_str(), sent["items"][0]["folders"].clone(), sent["counts"]["S"]["threads"].as_i64()), (vec!["M".to_owned()], Some("sent"), json!(["S"]), Some(1)));
+    call("moveMessages", json!({"threadIds": ["M"], "remove": ["S"]})).unwrap();
+    jay();
+    assert!(within("S").is_empty());
+}
+
+#[test]
 fn the_filter_of_a_folder_for_everybody_shows_nothing_of_others() {
     board();
     shared_folder("S");

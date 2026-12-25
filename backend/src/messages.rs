@@ -553,7 +553,7 @@ pub const THREADS: &str = concat!(
 
 /// The threads of each place, a thread in several folders in each of them; `folders` those that are in folders only, once.
 const COUNTS: &str = "SELECT place, count(*) AS threads, sum(fresh>0) AS unread FROM mine WHERE place IN ('inbox','archive','sent') GROUP BY place \
- UNION ALL SELECT folder, count(*), sum(fresh>0) FROM (SELECT mine.thread_id, w.folder, mine.fresh FROM within w JOIN mine ON mine.thread_id=w.thread_id WHERE w.tier<2 OR mine.heard IS NOT NULL GROUP BY mine.thread_id, w.folder) GROUP BY folder \
+ UNION ALL SELECT folder, count(*), sum(fresh>0) FROM (SELECT mine.thread_id, w.folder, mine.fresh FROM within w JOIN mine ON mine.thread_id=w.thread_id WHERE w.tier NOT IN (2,3) OR mine.heard IS NOT NULL GROUP BY mine.thread_id, w.folder) GROUP BY folder \
  UNION ALL SELECT 'folders', count(*), sum(fresh>0) FROM mine WHERE place NOT IN ('inbox','archive','sent') HAVING count(*)>0";
 
 /// Whether the thread `{thread}` is important to the person ?1: their own word or a filter's, else that of a sender.
@@ -575,7 +575,7 @@ const LIST: &str = concat!(
     "SELECT * FROM (SELECT thread_id, n, fresh, place, said, heard, CASE WHEN ?6='sent' THEN said ELSE coalesce(heard,said) END AS at FROM mine) listed \
    WHERE (?4 IS NULL OR at<?4 OR (at=?4 AND thread_id<?5)) \
    AND (?6='all' OR (?6='sent' AND said IS NOT NULL) OR (?6<>'sent' AND place=?6) \
-     OR thread_id IN (SELECT thread_id FROM within WHERE folder=?6 AND tier<2) OR (heard IS NOT NULL AND thread_id IN (SELECT thread_id FROM within WHERE folder=?6))) \
+     OR thread_id IN (SELECT thread_id FROM within WHERE folder=?6 AND tier NOT IN (2,3)) OR (heard IS NOT NULL AND thread_id IN (SELECT thread_id FROM within WHERE folder=?6))) \
    AND (?7 IS NULL OR EXISTS(SELECT 1 FROM message_links l WHERE l.thread_id=listed.thread_id AND l.kind='label' AND l.ref=?7)) \
    AND (?8=0 OR fresh>0) AND (?11=0 OR ",
     important!("listed.thread_id"),
@@ -708,7 +708,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
     }
     let mut folders: HashMap<String, Vec<(Value, bool)>> = HashMap::new();
     for row in query(ctx, concat!("SELECT thread_id, folder, min(tier) AS tier FROM (", within!(), ") WHERE thread_id IN (SELECT value FROM json_each(?2)) GROUP BY thread_id, folder ORDER BY tier, folder"), json!([box_.account, ids[0]]))? {
-        folders.entry(to_js_string(&row["thread_id"])).or_default().push((row["folder"].clone(), row["tier"].as_i64() < Some(2)));
+        folders.entry(to_js_string(&row["thread_id"])).or_default().push((row["folder"].clone(), !matches!(row["tier"].as_i64(), Some(2 | 3))));
     }
     let said: HashMap<String, bool> = query(ctx, "SELECT id, json_extract(record,'$.on') AS said FROM message_mine WHERE account=?1 AND kind='important' AND id IN (SELECT value FROM json_each(?2))", json!([box_.account, ids[0]]))?
         .iter()
@@ -734,7 +734,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
             let last = if thread.theirs.is_null() || (own && !thread.mine.is_null()) { &thread.mine } else { &thread.theirs };
             json!({
                 "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"],
-                "folders": folders.remove(&id).unwrap_or_default().into_iter().filter(|(_, by_hand)| *by_hand || thread.others > 0).map(|(folder, _)| folder).collect::<Vec<_>>(), "labels": labels.remove(&id).unwrap_or_default(), "important": said.get(&id).copied().unwrap_or(thread.important), "edited": thread.edited, "reacted": reacted.remove(&id),
+                "folders": folders.remove(&id).unwrap_or_default().into_iter().filter(|(_, at_once)| *at_once || thread.others > 0).map(|(folder, _)| folder).collect::<Vec<_>>(), "labels": labels.remove(&id).unwrap_or_default(), "important": said.get(&id).copied().unwrap_or(thread.important), "edited": thread.edited, "reacted": reacted.remove(&id),
                 // Since when it waits: changed, it starts again.
                 "deliverySince": got.map(|_| thread.mine["editedAt"].as_i64().or(thread.mine["sentAt"].as_i64())),
                 "delivery": got.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
