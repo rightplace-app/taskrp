@@ -2197,10 +2197,22 @@ fn a_message_says_whether_its_agent_runs_on_the_device_that_reads_it() {
     reply("B", "A");
     ryan();
     reply("C", "A");
-    // Ryan reads on "mac": the first agent runs there, the second on "studio", and a person has no such mark.
+    // An agent whose record names no computer, as older ones and those of an older RightPlace are.
+    set_caller(Some(Caller {
+        kind: "agent".into(),
+        name: "Work c3".into(),
+        via: "cli".into(),
+        account_id: Some("ryan".into()),
+        agent: Some(CallerAgent { product: "claude-code".into(), conversation: "c3".into(), connection_id: Some("conn-3".into()) }),
+        ..Default::default()
+    }));
+    reply("D", "A");
+    ryan();
+    // Ryan reads on "mac": the first agent runs there, the second on "studio", a person has no such mark, and
+    // an agent of no known computer is not here.
     let read = thread("A");
     let here = |i: usize| read["messages"][i]["senderHere"].clone();
-    assert_eq!((here(0), here(1), here(2)), (json!(true), json!(false), Value::Null));
+    assert_eq!((here(0), here(1), here(2), here(3)), (json!(true), json!(false), Value::Null, json!(false)));
     // Read on the other computer it is the other way round.
     set_caller(Some(Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), account_id: Some("ryan".into()), device_id: Some("studio".into()), ..Default::default() }));
     let read = thread("A");

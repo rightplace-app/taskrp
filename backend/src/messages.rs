@@ -852,10 +852,11 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
                 let id = to_js_string(&m["id"]);
                 m["body"] = row["body"].clone();
                 m["own"] = json!(party_key(&m["sender"]) == box_.author);
-                // Whether the agent that sent it runs on the device that reads this, as a decision says of its
-                // asker (`decisions::shaped`): null for a person, and when either device is not known.
-                m["senderHere"] = match (m["sender"]["kind"].as_str(), m["sender"]["deviceId"].as_str(), this_device.as_deref()) {
-                    (Some("agent"), Some(device), Some(here)) => json!(device == here),
+                // Whether the agent that sent it runs on the device that reads this: null for a person, and when
+                // the reader's device is not known. An agent whose record names no device does not run here, as
+                // `pickup::reach` takes it (owner, 2026-12-24: such a message says "Another computer" too).
+                m["senderHere"] = match (m["sender"]["kind"].as_str(), this_device.as_deref()) {
+                    (Some("agent"), Some(here)) => json!(m["sender"]["deviceId"].as_str() == Some(here)),
                     _ => Value::Null,
                 };
                 m["readAt"] = read.get(&id).cloned().unwrap_or(Value::Null);
