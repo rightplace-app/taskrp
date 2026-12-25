@@ -207,7 +207,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); }
           }}
-          placeholder="Leave a comment… (@ names a person or agent, / a ticket or Resource)"
+          placeholder="Leave a comment… (@ names a person or agent, / an item of the board or a Resource)"
           aria-label="Comment"
           minRows={2}
         /></div>

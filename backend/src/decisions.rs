@@ -610,8 +610,14 @@ fn add_reach(ctx: &Ctx, items: &mut [Value]) -> Res<()> {
     Ok(())
 }
 
-/// `listDecisions {state?, taskId?, pipelineId?, mine?, limit?, offset?}` → `{items, next, total,
-/// counts}`, newest first. `counts` `{open, waiting, settled}` is the whole board's, so its page needs one call. `waiting` = closed by a person and not picked up by its agent yet, `settled` = the
+/// Whether each word of `wanted` (lower case) is in `text`.
+fn has_words(text: &str, wanted: &str) -> bool {
+    let text = text.to_lowercase();
+    wanted.split_whitespace().all(|word| text.contains(word))
+}
+
+/// `listDecisions {state?, taskId?, pipelineId?, mine?, query?, limit?, offset?}` → `{items, next, total,
+/// counts}`, newest first. `query`: each of its words is in the question. `counts` `{open, waiting, settled}` is the whole board's, so its page needs one call. `waiting` = closed by a person and not picked up by its agent yet, `settled` = the
 /// other closed ones; `state: "all"` lists open ones first.
 pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -620,6 +626,7 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
     let task = opt_str(&o, "taskId")?;
     let pipeline = opt_str(&o, "pipelineId")?;
     let mine = opt_bool(&o, "mine")?.unwrap_or(false);
+    let wanted = opt_str(&o, "query")?.unwrap_or_default().to_lowercase();
     let limit = match o.get("limit") {
         None => LIMIT_DEFAULT,
         Some(v) => v.as_i64().filter(|n| (1..=LIMIT_MAX).contains(n)).ok_or_else(params_invalid)?,
@@ -654,6 +661,7 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
                     "settled" => s != "open" && !waits_for_pickup(rec),
                     st => s == st,
                 }) && me.as_ref().is_none_or(|m| asked_by(rec, m) || same_actor(&rec["askedBy"], m))
+                    && has_words(rec["question"].as_str().unwrap_or_default(), &wanted)
             })
             .collect();
         // Newest first (owner, 2026-12-21): open by when it was asked, then closed by when it closed.

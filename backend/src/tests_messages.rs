@@ -662,6 +662,18 @@ fn whom_a_message_names_gets_it_and_an_agent_reads_the_named_tickets_with_it() {
     send("L", json!({"to": [{"kind": "agent", "connectionId": "conn-2"}], "body": format!("[TASK-1](https://rightplace.app/open#/resource/R1?item=task:{ticket})")})).unwrap();
     agent(2);
     assert!(pickup()["text"].as_str().unwrap().contains(&format!("… (all of it: @rightplace/task.getTaskText {{\"resourceId\":\"R1\",\"taskId\":\"{ticket}\"}})")));
+    // What else the board holds comes by its name, with the call that reads it.
+    ryan();
+    let group = call("addGroup", json!({"input": {"title": "Banking"}})).unwrap()["id"].as_str().unwrap().to_owned();
+    let run = call("createPipeline", json!({"title": "Release", "taskIds": [ticket]})).unwrap()["id"].as_str().unwrap().to_owned();
+    let at = |item: &str| format!("[x](https://rightplace.app/open#/resource/R1?item={item})");
+    let body = [format!("group:{group}"), "group:tasks".to_owned(), format!("pipeline:{run}"), "decision:gone".to_owned()].map(|item| at(&item)).join(" ");
+    send("P", json!({"to": [{"kind": "agent", "connectionId": "conn-2"}], "body": body})).unwrap();
+    agent(2);
+    let text = pickup()["text"].as_str().unwrap().to_owned();
+    for said in ["- Group \"Banking\". Read it: @rightplace/task.groupStatus {", "- Group \"Tasks\"", "- Pipeline \"Release\", ", "@rightplace/task.getPipeline {", &format!("\"pipelineId\":\"{run}\""), "- A decision that was deleted, id gone"] {
+        assert!(text.contains(said), "{said}: {text}");
+    }
     // An agent names a person, never an agent.
     let sent = send("N", json!({"body": "[@Work 1](mention:agent/conn-1) [@Jay](mention:user/jay) done"})).unwrap();
     assert_eq!(sent["to"].as_array().unwrap().iter().map(|p| p["kind"].clone()).collect::<Vec<_>>(), ["user", "user"]);
@@ -2173,4 +2185,27 @@ fn a_label_of_somebody_else_opens_no_conversation_to_everybody() {
     assert_eq!(within("S"), ["A"]);
     call("labelMessages", json!({"threadIds": ["A"], "remove": ["L1"]})).unwrap();
     label("L1").unwrap();
+}
+
+
+#[test]
+fn a_message_says_whether_its_agent_runs_on_the_device_that_reads_it() {
+    board();
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    agent_of("ryan", "studio", "c2", "conn-2");
+    reply("B", "A");
+    ryan();
+    reply("C", "A");
+    // Ryan reads on "mac": the first agent runs there, the second on "studio", and a person has no such mark.
+    let read = thread("A");
+    let here = |i: usize| read["messages"][i]["senderHere"].clone();
+    assert_eq!((here(0), here(1), here(2)), (json!(true), json!(false), Value::Null));
+    // Read on the other computer it is the other way round.
+    set_caller(Some(Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), account_id: Some("ryan".into()), device_id: Some("studio".into()), ..Default::default() }));
+    let read = thread("A");
+    assert_eq!((read["messages"][0]["senderHere"].clone(), read["messages"][1]["senderHere"].clone()), (json!(false), json!(true)));
+    // A reader whose device is not known learns nothing.
+    set_caller(Some(Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), account_id: Some("ryan".into()), ..Default::default() }));
+    assert_eq!(thread("A")["messages"][0]["senderHere"], Value::Null);
 }

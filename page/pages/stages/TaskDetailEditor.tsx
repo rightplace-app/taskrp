@@ -28,6 +28,8 @@ import LogPanel, { type LogWhere } from "./LogPanel";
 import AttachmentPanel from "./AttachmentPanel";
 import type { TaskAttachment } from "../../lib/taskAttachments";
 import { useReadOnly } from "../../lib/readOnly";
+import { CopyContextIcon } from "../../compat/CopyContextIcon";
+import { useCopyContext } from "../../compat/copyContext";
 
 /** Darken pastel label colors in light mode so they're readable as text. */
 export function labelTextColor(hex: string): string {
@@ -264,6 +266,7 @@ export default function TaskDetailEditor({
   knownAssignees = [],
 }: TaskDetailEditorProps) {
   const { updateTaskUnified } = useBoundStageApi();
+  const { copyLabel } = useCopyContext();
   const readOnly = useReadOnly();
   const StatusIcon = STATUS_ICON[task.status] ?? Circle;
   const statusLabel = STATUS_OPTIONS.find((opt) => opt.value === task.status)?.label ?? task.status;
@@ -274,7 +277,7 @@ export default function TaskDetailEditor({
   const childPercent = childTasks.length ? Math.round((childDone / childTasks.length) * 100) : 0;
   return (
     <>
-      <div className="comp-task-detail-editor__header px-3 py-2 shrink-0 space-y-2">
+      <div className="comp-task-detail-editor__header px-3 py-2 shrink-0 space-y-2" data-context-task={task.id} data-context-title={task.title}>
         <div className="comp-task-detail-editor__context">
           {breadcrumb}
           {ticketId && (
@@ -316,7 +319,7 @@ export default function TaskDetailEditor({
         </div>
       </div>
       {/* ── Tabbed content (Details + embedded resource tabs) ── */}
-      <Tabs value={tab} onValueChange={onTabChange} className="comp-task-detail-editor__tabs flex-1 flex flex-col min-h-0">
+      <Tabs value={tab} onValueChange={onTabChange} className="comp-task-detail-editor__tabs flex-1 flex flex-col min-h-0" data-context-task={task.id} data-context-title={task.title}>
         <TabsList className="comp-task-detail-editor__tab-list flex h-7 gap-0 rounded-none bg-transparent p-0 items-stretch justify-start border-b border-border/50 px-3 shrink-0">
           <TabsTrigger value="overview" className={DETAIL_TAB_TRIGGER_CLASS}>Overview</TabsTrigger>
           <TabsTrigger value="details" className={DETAIL_TAB_TRIGGER_CLASS}>Details</TabsTrigger>
@@ -419,6 +422,8 @@ export default function TaskDetailEditor({
                     onTaskCtxMenu({
                       x: e.clientX, y: e.clientY,
                       items: [
+                        { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyLabel(lbl.id, lbl.name) },
+                        { label: "", separator: true, onAction: () => {} },
                         {
                           label: "Remove",
                           danger: true,

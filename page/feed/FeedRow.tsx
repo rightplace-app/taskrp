@@ -66,6 +66,8 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
       className={`comp-task-feed__comment${selected ? " comp-task-feed__comment--selected" : ""}`}
       data-rp-id={item.id}
       data-rp-type="task.feed.comment"
+      data-rp-label={item.comment?.body}
+      data-context-task={item.taskId ?? undefined}
     >
       {/* An agent's comment shows its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes), a person's their picture. */}
       <ActorAvatar actor={item.actor} size={28} className="comp-task-feed__avatar" />
@@ -113,6 +115,9 @@ function LogLine({ item, ticketPrefix, selected, onOpen, fold, summary }: FeedRo
       className={`comp-task-feed__log${selected ? " comp-task-feed__log--selected" : ""}`}
       data-rp-id={item.id}
       data-rp-type={`task.feed.${item.kind}`}
+      data-rp-label={item.kind === "log" ? item.log?.message || what : item.pipeline?.title ?? what}
+      data-context-task={item.taskId ?? undefined}
+      data-context-pipeline={item.pipeline?.id}
       role="button"
       tabIndex={0}
       title={full}

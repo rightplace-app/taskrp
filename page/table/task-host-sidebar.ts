@@ -2,7 +2,7 @@
 // (`ctx.sdk.workspaces.setSidebar`). Pure: the state and every action stay in TaskTableView.
 import type { ContextRequest } from "../compat/copyContext";
 import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
-import type { SidebarFoldersResult } from "../compat/sidebarFolders";
+import { SIDEBAR_FOLDER_ID_PREFIX, type SidebarFoldersResult } from "../compat/sidebarFolders";
 import { ALL_TASKS } from "./buildRows";
 import { ARCHIVE } from "./archive";
 import { FEED } from "../feed/feedApi";
@@ -209,7 +209,23 @@ function ringOf(item: GroupSidebarInput["items"][number]) {
 export interface SidebarContexts {
   group: (id: string, title: string) => ContextRequest;
   pipeline: (id: string, title: string) => ContextRequest;
+  /** A folder with groups. */
+  folder: (id: string, title: string) => ContextRequest;
+  /** "inbox", "sent", "archive" or a folder of messages. */
+  messages: (place: string, title: string) => ContextRequest;
+  view: (id: string, title: string) => ContextRequest | null;
 }
+
+/** What a view row hands an agent: a place of messages, or the view. */
+export const viewRequest = (contexts: SidebarContexts, id: string, label: string): ContextRequest | null =>
+  isMessagesRow(id) ? contexts.messages(placeOfRow(id), label) : contexts.view(id, label);
+
+/** The folder rows of the groups' tree, with their contexts. */
+export const withFolderContexts = (rows: readonly SidebarItem[], contexts: SidebarContexts): SidebarItem[] => rows.map((row) => (
+  row.id.startsWith(SIDEBAR_FOLDER_ID_PREFIX)
+    ? { ...row, context: contexts.folder(row.id.slice(SIDEBAR_FOLDER_ID_PREFIX.length), row.label), ...(row.children ? { children: withFolderContexts(row.children, contexts) } : {}) }
+    : row
+));
 
 const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarContexts): SidebarItem => {
   if (isView(item.id)) {
@@ -255,7 +271,8 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
     return indent ? { ...plain, label: `↳ ${row.label}` } : plain;
   };
   const viewItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
-    const shown = toItem(item);
+    const context = contexts && viewRequest(contexts, item.id, item.label);
+    const shown = { ...toItem(item), ...(context ? { context } : {}) };
     const { count, ...plain } = shown as SidebarItem & { count?: number };
     const row = count !== undefined && !countBadge ? { ...plain, trailing: String(count) } : shown;
     if (unreadDot || !row.unread) return row;
@@ -317,6 +334,7 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           id: GROUPS_BLOCK,
           items: groupSidebarItems(items, contexts),
           ...folders?.block,
+          ...(folders && contexts ? { items: withFolderContexts(folders.block.items, contexts) } : {}),
           selected: isView(selected) || !selected ? [] : [selected],
         },
       },

@@ -18,7 +18,7 @@ import { moveRows, oneAtATime, PendingChanges } from "../lib/pendingChanges";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
-import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, openPipelines, pipelineAncestors, PIPELINES_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
+import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, viewRequest, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, openPipelines, pipelineAncestors, PIPELINES_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, decisionListKey, useDecisionCounts } from "../decisions/decisionsApi";
@@ -31,6 +31,8 @@ import { boardSearchEntries, SEARCH_BLOCK, searchBoard, searchTarget } from "./b
 import { menuFor, useReadOnly } from "../lib/readOnly";
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
+/** Before the id of a folder's row in the in-page rail. */
+const RAIL_FOLDER = "folder:";
 
 export interface TaskGroups {
   /** The selected group id, ALL_TASKS or ARCHIVE. */
@@ -122,7 +124,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
   const navPanel = useRef<HTMLElement>(null);
   const confirm = useConfirm();
-  const { copyGroup, copyTask } = useCopyContext();
+  const { copyGroup, copyTask, copy } = useCopyContext();
   const { requests: contexts } = useContextRecipes();
   const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -280,16 +282,28 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       : []),
   ], [removeGroup, copyGroup, groupItems, groupsState, pipelines]);
 
-  /** The menu of Messages, and of a folder under it. */
-  const messageMenuItems = useCallback((row: string): ContextMenuItem[] => {
+  /** Copy context of a folder of groups. */
+  const folderContextItem = useCallback((folderId: string): ContextMenuItem => ({
+    label: groupStrings.copyContext, icon: CopyContextIcon,
+    onAction: () => void copy(contexts.folder(folderId, groupsState.folders?.find((entry) => entry.id === folderId)?.title ?? "Folder")),
+  }), [copy, contexts, groupsState.folders]);
+
+  /** The menu of a view: Messages and what is under it, the Feed, Insights, Decisions, All tasks, Archive. */
+  const viewMenuItems = useCallback((row: string): ContextMenuItem[] => {
+    const request = viewRequest(contexts, row, groupItems.find((item) => item.id === row)?.label ?? "");
+    const own: ContextMenuItem[] = request ? [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => void copy(request) }] : [];
     const folder = mailbox.folders.find((entry) => placeRow(entry.id) === row);
     if (!folder) {
-      return row !== MESSAGES ? [] : [
+      return row !== MESSAGES ? own : [
+        ...own,
+        separator,
         { label: "New message", icon: SquarePen, onAction: () => { selectGroup(MESSAGES); setComposeMessage((n) => n + 1); } },
         { label: "New folder", icon: FolderPlus, onAction: () => setNamedFolder({}) },
       ];
     }
     return [
+      ...own,
+      separator,
       { label: groupStrings.rename, onAction: () => setNamedFolder(folder) },
       { label: "Filter…", icon: ListFilter, onAction: () => setFilteredFolder(folder) },
       { label: "Delete folder", danger: true, onAction: async () => {
@@ -297,11 +311,14 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         if (ok) await deleteFolder(ctx, folder.id).then(mailbox.reload, (error) => setGroupError(String(error)));
       } },
     ];
-  }, [mailbox, selectGroup, confirm, ctx]);
+  }, [mailbox, selectGroup, confirm, ctx, contexts, copy, groupItems]);
 
-  const openGroupMenu = useCallback((groupId: string, event: MouseEvent) => {
-    onContextMenu({ x: event.clientX, y: event.clientY, items: isMessagesRow(groupId) ? messageMenuItems(groupId) : groupMenuItems(groupId) });
-  }, [onContextMenu, groupMenuItems, messageMenuItems]);
+  const openGroupMenu = useCallback((id: string, event: MouseEvent) => {
+    const items = id.startsWith(RAIL_FOLDER) ? [folderContextItem(id.slice(RAIL_FOLDER.length))]
+      : groupItems.find((item) => item.id === id)?.view ? viewMenuItems(id)
+      : storedGroups ? groupMenuItems(id) : [];
+    onContextMenu({ x: event.clientX, y: event.clientY, items });
+  }, [onContextMenu, groupMenuItems, viewMenuItems, folderContextItem, groupItems, storedGroups]);
 
   const startAddGroup = () => void addGroup().catch((error) => setGroupError(String(error)));
 
@@ -409,6 +426,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         if (found.kind === "ticket") menu(host, action.token, [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask({ id: found.id, title: label }) }]);
         else if (found.kind === "pipeline" && pipelines) menu(host, action.token, pipelines.menuItems(found.id));
         else if (found.kind === "group" && storedGroups) menu(host, action.token, groupMenuItems(found.id));
+        else if (found.kind === "view") menu(host, action.token, viewMenuItems(found.id));
         return;
       }
       // Folder rows, their menus, drops and inline edits.
@@ -433,7 +451,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       }
       if (action.type === "toggle" && action.blockId === VIEWS_BLOCK) { setMessagesOpen(action.open); return; }
       if (action.type === "contextMenu" && action.blockId === VIEWS_BLOCK) {
-        const items = action.id ? messageMenuItems(action.id) : [];
+        const items = action.id ? viewMenuItems(action.id) : [];
         if (items.length > 0) menu(host, action.token, items);
         return;
       }
@@ -441,6 +459,13 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       // Group rows; a drag of folders only is the hook's.
       if (groupStore && action.type === "reorder" && action.blockId === GROUPS_BLOCK && action.ids.some((id) => !folders.isFolderRow(id))) {
         reorderGroupRows(action.ids, action.beforeId, action.parentId ?? null);
+        return;
+      }
+      // A folder's own menu is the hook's, with Copy context before it.
+      if (action.type === "contextMenu" && action.blockId === GROUPS_BLOCK && action.id && folders.isFolderRow(action.id)) {
+        const own = folderContextItem(action.id.slice(SIDEBAR_FOLDER_ID_PREFIX.length));
+        const shown = groupStore && folders.handleAction(action, { presentMenu: (token, items) => menu(host, token, [own, separator, ...items]) });
+        if (!shown) menu(host, action.token, [own]);
         return;
       }
       // Opening, closing and picking a folder is looking; every other folder action changes the board.
@@ -465,7 +490,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     const flat = (nodes: SidebarFolderNode<RailItem>[], depth: number): RailItem[] => nodes.flatMap((node) => (
       node.kind === "item"
         ? [{ ...node.item, depth }]
-        : [{ id: `folder:${node.folder.id}`, label: node.folder.name, count: 0, Icon: Folder, folder: true, depth }, ...flat(node.children, depth + 1)]
+        : [{ id: `${RAIL_FOLDER}${node.folder.id}`, label: node.folder.name, count: 0, Icon: Folder, folder: true, depth }, ...flat(node.children, depth + 1)]
     ));
     return [
       ...groupItems.filter((item) => item.view),
@@ -476,8 +501,8 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const rail = hostSidebar ? null : (
     <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
       {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
-      <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : group} onSelect={selectGroup}
-        actions={groupStore ? { renamingId, onAdd: startAddGroup, onMenu: openGroupMenu, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
+      <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : group} onSelect={selectGroup} onMenu={openGroupMenu}
+        actions={groupStore ? { renamingId, onAdd: startAddGroup, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
       <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
         setLiveNavWidth(save ? null : width);
         if (save) setSavedNavWidth(width);

@@ -53,6 +53,7 @@ import { groupIdOfRoot, listGroups } from "../table/groups";
 import { ARCHIVE } from "../table/archive";
 import { groupStrings } from "../table/groupStrings";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
+import { useItemMenu } from "../lib/itemMenu";
 import { insidePage } from "../compat/pageDrag";
 import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttachment } from "../lib/taskAttachments";
 import "./stages/task-detail.css";
@@ -2132,6 +2133,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     const items = menu ? menuFor(readOnly, menu.items) : [];
     setAnyMenu(menu && items.length > 0 ? { ...menu, items } : null);
   }, [readOnly]);
+  const itemMenu = useItemMenu(setTaskCtxMenu);
   const taskStore = useResourceDbStore(activeRef?.projectId ?? "", activeRef?.stageId ?? "");
   // Groups are shared by every view: Table, List and Board show the selected group.
   // Pipelines: a section of the board (owner, 2026-12-19), in the sidebar beside the groups.
@@ -2520,9 +2522,12 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     markMentionsRead(ctx, id);
   }, [ctx, selectTask, setFocusedTaskId, setRecentTickets]);
   openTaskRef.current = openTask;
+  const openPlaceRef = useRef<MentionBoard["openPlace"]>(() => {});
   const mentionBoard = useMemo<MentionBoard>(() => ({
     ctx, resourceId: ctx.resourceId ?? "", projectId: activeRef?.projectId ?? null, tasks: stage?.tasks ?? EMPTY_TASKS, groups: taskGroups.groupsState, prefix: stage?.ticketPrefix, recent: recentTickets ?? [], openTicket: openTask,
-  }), [ctx, activeRef?.projectId, stage?.tasks, stage?.ticketPrefix, taskGroups.groupsState, recentTickets, openTask]);
+    pipelines: pipelines.loaded ? pipelines.list.filter((row) => !row.archived_at && row.state !== "canceled") : undefined,
+    openPlace: (kind, id) => openPlaceRef.current(kind, id),
+  }), [ctx, activeRef?.projectId, stage?.tasks, stage?.ticketPrefix, taskGroups.groupsState, recentTickets, openTask, pipelines.loaded, pipelines.list]);
   // A link to one item of the board (`item=<kind>:<id>`). A ticket opens over whatever is shown, as from the search.
   const linksReady = !!stage && pipelines.loaded;
   useLinkedItem(ctx, "task", ctx.resourceId, linksReady, openTask);
@@ -2561,6 +2566,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     selectedTaskIdRef.current = null;
     setSelectedTaskId(null);
   }, [flushContentSave, setFocusedTaskId]);
+  // A group, a pipeline or a decision named in a text: the board itself shows it, so the ticket over it closes.
+  openPlaceRef.current = (kind, id) => {
+    closeDetail();
+    if (kind === "decision") openDecision(id);
+    else if (kind === "group") taskGroups.select(id);
+    else pipelines.select(id);
+  };
 
   // Open the new-label modal from a task context menu. LabelModal's onSave
   // auto-assigns the created label to the focused task, so the menu focuses the
@@ -3154,7 +3166,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     <OpenCommentsContext.Provider value={openComments}>
     <PipelineActionsContext.Provider value={pipelineActions}>
     <AttachmentCountContext.Provider value={attachmentCountMap}>
-    <div className="page-stages flex flex-col h-full bg-background">
+    <div className="page-stages flex flex-col h-full bg-background" {...itemMenu}>
       {stage && loadError && <div className="page-stages__load-error" role="alert">{loadError}</div>}
       {dropError && <div className="page-stages__drop-error" role="alert">{dropError}</div>}
       {activityError && <div className="page-stages__activity-error" role="alert">{activityError}</div>}
@@ -3419,7 +3431,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         }}
       />
 
-      <ContextMenu state={taskCtxMenu} onClose={() => setTaskCtxMenu(null)} />
+      {/* Over a dialog and an open list too: their items have a menu as well. */}
+      <ContextMenu className="z-[200]" state={taskCtxMenu} onClose={() => setTaskCtxMenu(null)} />
       {taskGroups.dialogs}
       <OutcomePicker />
       <SubtaskPicker />

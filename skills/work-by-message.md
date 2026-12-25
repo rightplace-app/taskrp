@@ -55,6 +55,7 @@ You can name them too, in messages, comments and a ticket's text. Each is a link
 | | Write |
 |---|---|
 | A ticket | `[TASK-12 Title](https://rightplace.app/open#/resource/<resourceId of the board>?item=task:<task id>)` |
+| A group, a pipeline, a decision | the same address with `?item=group:<id>`, `?item=pipeline:<id>` or `?item=decision:<id>`, its name as the text |
 | A Resource | `[Name](https://rightplace.app/open#/resource/<resource id>)` |
 | A person | `[@Name](mention:user/<accountId>)`: they get the message, or a notification that opens the ticket |
 

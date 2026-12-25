@@ -119,3 +119,18 @@ describe("buildGroupSidebarModel", () => {
     expect(groups[1]).not.toHaveProperty("iconProgress.segments");
   });
 });
+
+it("a view, a folder of messages and a folder of groups each carry their context, for a drag onto an agent", () => {
+  const made = (kind: string) => (id: string, title: string) => ({ kind, id, title }) as never;
+  const contexts = { group: made("group"), pipeline: made("pipeline"), folder: made("folder"), messages: made("messages"), view: made("view") };
+  const items = [{ id: "feed", label: "Feed", count: 0 }, { id: "messages", label: "Messages", count: 0 }, { id: "messages:F1", label: "Bills", count: 0 }, { id: "g1", label: "HQ", count: 0 }];
+  const groups = [{ id: "g1", label: "HQ", context: contexts.group("g1", "HQ") }];
+  const tree = [{ id: "rp-folder:d1", label: "Work", kind: "group" as const, children: [{ id: "rp-folder:d2", label: "Inner", kind: "group" as const, children: groups }] }];
+  const model = buildGroupSidebarModel({ items, selected: "", canAdd: false, renamingId: null, error: null, contexts, folders: { block: { items: tree }, editing: null } as never });
+  const of = (row: SidebarRow) => (row as { context?: unknown }).context;
+  const views = model.body[0] as { items: SidebarRow[] };
+  expect(views.items.map(of)).toEqual([contexts.view("feed", "Feed"), contexts.messages("inbox", "Messages"), contexts.messages("F1", "Bills")]);
+  const outer = (model.body.at(-1) as unknown as { content: { items: { children: { children: SidebarRow[] }[] }[] } }).content.items[0];
+  const inner = outer.children[0];
+  expect([outer, inner, inner.children[0]].map((row) => of(row as never))).toEqual([contexts.folder("d1", "Work"), contexts.folder("d2", "Inner"), contexts.group("g1", "HQ")]);
+});

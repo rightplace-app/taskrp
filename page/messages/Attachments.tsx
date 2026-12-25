@@ -63,7 +63,7 @@ function PictureButton({ ctx, file, onOpen }: { ctx: unknown; file: Attachment; 
   const [original, setOriginal] = useState<false | { width: number; height: number } | null>(null);
   if (original === false && !file.picture) return <FileButton ctx={ctx} file={file} />;
   return (
-    <button type="button" className="comp-task-messages__picture" style={boxOf(file.width ? file : original || file)} aria-label={`Open ${file.name}`} onClick={onOpen}>
+    <button type="button" className="comp-task-messages__picture" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} style={boxOf(file.width ? file : original || file)} aria-label={`Open ${file.name}`} onClick={onOpen}>
       <Picture ctx={ctx} file={file} className="comp-task-messages__picture-img" onShown={setOriginal} />
     </button>
   );
@@ -103,7 +103,7 @@ function FileButton({ ctx, file }: { ctx: unknown; file: Attachment }) {
   };
   const said = waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
   return (
-    <button type="button" className="comp-task-messages__file" aria-label={`Open ${file.name}`} onClick={() => void open()}>
+    <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} aria-label={`Open ${file.name}`} onClick={() => void open()}>
       {waiting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <FileIcon mime={file.mime} />}
       <span className="comp-task-messages__file-text"><span className="comp-task-messages__file-name">{file.name}</span><span className="comp-task-messages__file-size">{said}</span></span>
     </button>

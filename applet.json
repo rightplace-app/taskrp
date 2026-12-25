@@ -2205,7 +2205,7 @@
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "The board's decisions: newest first, open ones before the others (default state open). Filter by state (open|answered|canceled|expired|closed|all; waiting = closed by a person and not picked up by its agent yet, settled = the other closed ones), taskId, pipelineId, mine (asked by you). Page with offset = the previous result's next. reach on one asked on this device: listening (an answer reaches the agent at once), contact (at its next call), none (not connected).",
+      "description": "The board's decisions: newest first, open ones before the others (default state open). Filter by state (open|answered|canceled|expired|closed|all; waiting = closed by a person and not picked up by its agent yet, settled = the other closed ones), taskId, pipelineId, mine (asked by you), query (words of the question). Page with offset = the previous result's next. reach on one asked on this device: listening (an answer reaches the agent at once), contact (at its next call), none (not connected).",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2234,6 +2234,10 @@
           },
           "mine": {
             "type": "boolean"
+          },
+          "query": {
+            "type": "string",
+            "description": "Words that are all in the question."
           },
           "limit": {
             "type": "integer"

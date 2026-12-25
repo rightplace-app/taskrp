@@ -483,7 +483,7 @@ it("@ names an agent, / a ticket: the field shows the words, the board gets link
   const options = () => [...document.querySelectorAll(".comp-mention-menu [role=option]")].map((el) => el.querySelector(".comp-mention-menu__label")!.textContent);
   await write("/");
   // The ticket that was looked at last comes first; the board itself is not offered.
-  expect(options()).toEqual(["Export", "Import of banks", "Bank notes"]);
+  expect(options()).toEqual(["Export", "Import of banks", "Tasks", "Bank notes"]);
   await write("Do /bank");
   expect(options()).toEqual(["Import of banks", "Bank notes"]);
   await key("ArrowDown");
@@ -1084,4 +1084,24 @@ it("the sidebar has the inbox with its unread number and the folders under it", 
   expect(model(true)).toMatchObject({ selected: ["messages:F1"], items: [
     { icon: "Mail", count: 2, toggle: "open" }, { icon: "Folder", label: "Releases", indent: 1, trailing: "1" }, { icon: "Send", label: "Sent", indent: 1, badges: [{ text: "3", tone: "muted", title: "Not picked up yet" }] }, { icon: "Archive", indent: 1 }] });
   expect(model(false).items.map((row) => [row.label, row.indent, row.toggle])).toEqual([["Messages", undefined, undefined], ["↳ Releases", undefined, undefined], ["↳ Sent", undefined, undefined], ["↳ Archive", undefined, undefined]]);
+});
+
+it("names the computer of an agent that runs on another one, after a cloud, and of no other sender", async () => {
+  const studio = { ...AGENT, deviceId: "studio", deviceName: "Studio Mac" } as Message["sender"];
+  board = [{ ...make("T1"), messages: [
+    message("T1", { readAt: 1, sender: studio, senderHere: false }),
+    message("T2", { readAt: 1, replyTo: "T1", sender: studio, senderHere: true }),
+    message("T3", { readAt: 1, replyTo: "T1", sender: { ...AGENT, deviceId: "elsewhere" } as Message["sender"], senderHere: false }),
+    message("T4", { readAt: 1, replyTo: "T1", senderHere: null }),
+    own("T5", { replyTo: "T1" }),
+  ] }];
+  await again();
+  await click(rows()[0]);
+  const marked = (id: string) => {
+    const at = host.querySelector(`[data-message="${id}"] .comp-task-messages__elsewhere`);
+    return at ? [at.textContent, at.getAttribute("title"), at.querySelector("svg") !== null] : null;
+  };
+  expect(marked("T1")).toEqual(["Studio Mac", "On another computer (Studio Mac)", true]);
+  expect(marked("T3")).toEqual(["Another computer", "On another computer", true]);
+  expect([marked("T2"), marked("T4"), marked("T5")]).toEqual([null, null, null]);
 });

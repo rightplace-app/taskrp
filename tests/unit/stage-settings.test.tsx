@@ -33,6 +33,7 @@ vi.mock("../../page/pages/StagesPage", () => ({
   },
 }));
 
+import { ConfirmProvider } from "@rightplace/ui";
 import StageSettingsPage from "../../page/pages/StageSettingsPage";
 import { mount } from "../../page/mount";
 import { AppletCtxProvider } from "../../page/compat/appletCtx.js";
@@ -70,7 +71,7 @@ afterEach(() => {
 
 async function renderPage(ctx: ReturnType<typeof fakeCtx>) {
   await act(async () => {
-    root.render(createElement(AppletCtxProvider, { value: ctx, children: createElement(StageSettingsPage) }));
+    root.render(createElement(ConfirmProvider, null, createElement(AppletCtxProvider, { value: ctx, children: createElement(StageSettingsPage) })));
   });
   await act(async () => { await Promise.resolve(); });
 }

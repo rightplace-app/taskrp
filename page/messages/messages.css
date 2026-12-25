@@ -81,6 +81,9 @@
 .comp-task-messages__arrived button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: 14px; background: var(--primary); color: var(--primary-foreground); box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
 .comp-task-messages__meta { display: flex; align-items: center; gap: 0 8px; min-height: 28px; color: var(--muted-foreground); white-space: nowrap; }
 .comp-task-messages__sender { color: var(--foreground); font-weight: 600; }
+/* The agent runs on another computer: a cloud and that computer's name, after the agent's name. */
+.comp-task-messages__elsewhere { display: inline-flex; flex: none; align-items: center; gap: 4px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.comp-task-messages__elsewhere svg { flex: none; }
 .comp-task-messages__sender, .comp-task-messages__whom { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .comp-task-messages__sent { display: inline-flex; flex: none; align-items: center; margin-left: auto; }
 .comp-task-messages__body { padding-top: 2px; line-height: 1.6; overflow-wrap: anywhere; user-select: text; }

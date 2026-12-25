@@ -95,8 +95,8 @@ const call = (ctx: unknown, name: string, params: Record<string, unknown>): Prom
 };
 const ME = { author: "You", authorKind: "user" } as const;
 
-export function listDecisions(ctx: unknown, state: DecisionList | "settled", extra: { taskId?: string; limit?: number; offset?: number } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
-  return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
+export function listDecisions(ctx: unknown, state: DecisionList | "settled", extra: { taskId?: string; limit?: number; offset?: number; query?: string } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
+  return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.query ? { query: extra.query } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
 }
 
 /** Always saved; it then waits until the asking agent picks it up. */

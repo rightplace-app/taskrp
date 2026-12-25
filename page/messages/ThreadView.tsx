@@ -1,7 +1,7 @@
 // An opened thread: its title, the place to answer, and the messages with the newest on top, as an inbox has them (owner,
 // 2026-12-23: a new message must not be somewhere to scroll to). No bar over it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { ArrowLeft, ArrowUp, Copy, MoreHorizontal, Reply } from "lucide-react";
+import { ArrowLeft, ArrowUp, Cloud, Copy, MoreHorizontal, Reply } from "lucide-react";
 import { Button, useConfirm } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
@@ -88,7 +88,9 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   const board = useMentionBoard();
   const openLink = useCallback((url: string) => {
     const place = placeOf(url);
-    if (board && place?.taskId && place.resourceId === board.resourceId) board.openTicket(place.taskId);
+    const ours = board && place?.resourceId === board.resourceId;
+    if (ours && place.taskId) board.openTicket(place.taskId);
+    else if (ours && place.item) board.openPlace(place.item.kind, place.item.id);
     else void openWebLink(ctx, url);
   }, [ctx, board]);
   useMarkShown(thread, messages, scroller, onShown);
@@ -338,6 +340,12 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
       <div className="comp-task-messages__content">
         <div className="comp-task-messages__meta">
           <span className="comp-task-messages__sender">{message.own ? "You" : who({ author: message.sender.name, actor: message.sender })}</span>
+          {/* An agent on another computer: a cloud and that computer's name (owner, 2026-12-24), judged as a decision judges its asker. */}
+          {message.senderHere === false && (
+            <span className="comp-task-messages__elsewhere" title={`On another computer${message.sender.deviceName ? ` (${message.sender.deviceName})` : ""}`}>
+              <Cloud size={13} aria-hidden />{message.sender.deviceName || "Another computer"}
+            </span>
+          )}
           {message.writer && <span>written by {message.writer.name}</span>}
           <span className="comp-task-messages__whom" title={to}>{to}</span>
           {message.editedAt && <span>edited</span>}

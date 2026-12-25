@@ -452,12 +452,11 @@ describe("group actions (only when the store offers groups)", () => {
     expect(groupStore.state().groups).toHaveLength(1);
   });
 
-  it("the only group offers Copy context alone; All tasks has no menu", async () => {
+  it("the only group offers Copy context alone, and so does All tasks", async () => {
     await show();
     await act(async () => { host.querySelector('[data-rp-id="group:tasks"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     await act(async () => { host.querySelector('[data-rp-id="group:all"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-    expect(handlers.onContextMenu).toHaveBeenCalledTimes(1);
-    expect(menuOf(handlers.onContextMenu.mock.calls[0][0]).map((item) => item.label)).toEqual(["Copy context"]);
+    expect(handlers.onContextMenu.mock.calls.map(([state]) => menuOf(state).map((item) => item.label))).toEqual([["Copy context"], ["Copy context"]]);
   });
 
   it("Tasks can be deleted when there is another group: its tasks move there and it leaves the list", async () => {

@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
+import { ContextMenu, type ContextMenuState } from "@rightplace/ui";
+import { useItemMenu } from "../lib/itemMenu";
 import { StageSettingsSection } from "./StagesPage";
 import { StageSettingsSkeleton } from "./stages/StageSettingsSkeleton";
 import "./stages/stage-settings.css";
@@ -25,6 +27,8 @@ export default function StageSettingsPage() {
   const [labelDisplayMode, setLabelDisplayModeRaw] = useState<LabelMode>("dots");
   const [error, setError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const itemMenu = useItemMenu(setMenu);
   const labelKey = stageId && resourceId ? `rp:labelDisplay:${stageId}:resource:${resourceId}` : null;
 
   useEffect(() => {
@@ -96,7 +100,7 @@ export default function StageSettingsPage() {
   if (deleted) return <div className="comp-stage-settings-page__deleted" role="status">This Task was deleted.</div>;
   if (!stageId || !stage) return <div className="comp-stage-settings-page"><div className="comp-stage-settings-page__content"><StageSettingsSkeleton /></div></div>;
   return (
-    <div className="comp-stage-settings-page">
+    <div className="comp-stage-settings-page" {...itemMenu}>
       <div className="comp-stage-settings-page__content">
         <StageSettingsSection
           projectId={projectId}
@@ -109,6 +113,7 @@ export default function StageSettingsPage() {
           onLabelsChanged={onLabelsChanged}
         />
       </div>
+      <ContextMenu className="z-[200]" state={menu} onClose={() => setMenu(null)} />
     </div>
   );
 }

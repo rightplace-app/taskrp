@@ -3,6 +3,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { ConfirmProvider } from "@rightplace/ui";
+import { AppletCtxProvider } from "../../page/compat/appletCtx";
 import { DecisionCard } from "../../page/decisions/DecisionCard";
 import { answerPrompt, type Decision } from "../../page/decisions/decisionsApi";
 
@@ -15,7 +17,8 @@ const base = (patch: Partial<Decision>): Decision => ({
 });
 const answered: Partial<Decision> = { state: "answered", answeredAt: Date.now(), answer: { optionIds: ["o2"] }, waitsForPickup: true };
 let root: Root, host: HTMLDivElement;
-const show = (d: Decision) => act(async () => { root.render(<DecisionCard ctx={{ resourceId: "r1", methods: {} }} decision={d} />); });
+const ctx = { resourceId: "r1", methods: {} };
+const show = (d: Decision) => act(async () => { root.render(<ConfirmProvider><AppletCtxProvider value={ctx as never}><DecisionCard ctx={ctx} decision={d} /></AppletCtxProvider></ConfirmProvider>); });
 const copy = () => [...host.querySelectorAll("button")].some((b) => b.textContent?.includes("Copy answer"));
 
 beforeEach(() => { host = document.body.appendChild(document.createElement("div")); root = createRoot(host); });

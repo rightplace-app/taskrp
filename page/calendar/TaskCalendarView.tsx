@@ -151,7 +151,8 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
   };
 
   const startDrag = (event: ReactPointerEvent, entry: CalendarEntry, kind: "move" | "start" | "end") => {
-    if (event.button !== 0) return;
+    // A Control-click asks for the menu.
+    if (event.button !== 0 || event.ctrlKey) return;
     event.stopPropagation();
     event.preventDefault();
     const origin = dayAt(event.clientX, event.clientY) ?? entry.first;
@@ -266,7 +267,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
                 <div key={task.id}
                   className={`comp-task-calendar__nodate-item flex items-center gap-1.5 px-2 h-7 rounded cursor-grab hover:bg-foreground/[0.05] ${statusClass(task)} ${selectedTaskId === task.id ? "bg-foreground/[0.06]" : ""}`}
                   data-rp-id={task.id} data-rp-type="task.item" data-rp-label={task.title}
-                  onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); begin({ kind: "place", task, day: null, x: e.clientX, y: e.clientY, moved: false }); }}
+                  onPointerDown={(e) => { if (e.button !== 0 || e.ctrlKey) return; e.preventDefault(); begin({ kind: "place", task, day: null, x: e.clientX, y: e.clientY, moved: false }); }}
 >
                   <span className="comp-task-calendar__dot shrink-0" />
                   <span className="comp-task-calendar__title truncate">{task.title || "Untitled"}</span>

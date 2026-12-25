@@ -246,6 +246,12 @@ fn list_puts_open_first_newest_first_and_filters() {
     assert_eq!(ids(json!({"state": "all"})), ["D2", "D1", "D3"]);
     assert_eq!(ids(json!({"state": "canceled"})), ["D3"]);
     assert_eq!(ids(json!({"taskId": "T2"})), ["D2"]);
+    // By the words of the question, in any order and case.
+    let question = call("getDecision", json!({"id": "D2"})).unwrap()["question"].as_str().unwrap().to_owned();
+    let mut words: Vec<String> = question.split_whitespace().map(str::to_uppercase).collect();
+    words.reverse();
+    assert_eq!(ids(json!({"state": "all", "query": words.join(" ")})), ["D2", "D1", "D3"]);
+    assert!(ids(json!({"state": "all", "query": format!("{question} zebra")})).is_empty());
     let page = call("listDecisions", json!({"limit": 1})).unwrap();
     assert_eq!(page["next"], 1);
     assert_eq!(page["total"], 2);

@@ -145,7 +145,7 @@ function Pie({ slices, unit, tip, onOpen }: { slices: Slices; unit: string; tip:
           const inside = <><span className="comp-task-insights__swatch" style={{ background: s.tone }} /><span className="comp-task-insights__name-text">{s.title}</span><span className="comp-task-insights__share">{s.percent}%</span></>;
           const id = s.id;
           return onOpen && id
-            ? <button key={id} type="button" className="comp-task-insights__name" title={s.title} onClick={() => onOpen(id)}>{inside}</button>
+            ? <button key={id} type="button" className="comp-task-insights__name" title={s.title} data-rp-id={id} data-rp-type="task.group" data-rp-label={s.title} onClick={() => onOpen(id)}>{inside}</button>
             : <div key={id ?? "other"} className="comp-task-insights__name" title={s.title}>{inside}</div>;
         })}
       </div>
@@ -171,7 +171,7 @@ function Answers({ data, height, tip, onOpen }: { data: InsightsHistory; height:
         ))}
         <TimeAxis from={data.from} to={data.to} x={x} height={height} />
         {data.answers.map((a) => (
-          <circle key={a.id} className="comp-task-insights__dot" cx={x(a.at)} cy={y(a.ms)} r={4.5} style={{ fill: "var(--insights-s0)", fillOpacity: 0.75, stroke: "var(--background)" }}
+          <circle key={a.id} className="comp-task-insights__dot" data-rp-id={a.id} data-rp-type="task.decision" data-rp-label={a.question} cx={x(a.at)} cy={y(a.ms)} r={4.5} style={{ fill: "var(--insights-s0)", fillOpacity: 0.75, stroke: "var(--background)" }}
             onClick={() => onOpen(a.id)} {...over(tip, `${a.question}\n${a.who}\n${howLong(a.ms)}, ${moment(a.at)}`)} />
         ))}
       </svg>

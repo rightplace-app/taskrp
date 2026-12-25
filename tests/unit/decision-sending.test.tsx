@@ -3,6 +3,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ConfirmProvider } from "@rightplace/ui";
+import { AppletCtxProvider } from "../../page/compat/appletCtx";
 import { DecisionCard, forgetDraft } from "../../page/decisions/DecisionCard";
 import type { Decision } from "../../page/decisions/decisionsApi";
 
@@ -28,7 +30,7 @@ beforeEach(async () => {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const ctx = { resourceId: "r1", methods: { "@rightplace/task.answerDecision": answerDecision } };
-  await act(async () => root.render(<DecisionCard ctx={ctx} decision={d} onDone={() => new Promise<void>((resolve) => { read = resolve; })} />));
+  await act(async () => root.render(<ConfirmProvider><AppletCtxProvider value={ctx as never}><DecisionCard ctx={ctx} decision={d} onDone={() => new Promise<void>((resolve) => { read = resolve; })} /></AppletCtxProvider></ConfirmProvider>));
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
 

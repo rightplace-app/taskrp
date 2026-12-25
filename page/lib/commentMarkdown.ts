@@ -27,6 +27,13 @@ function mention(label: string, address: string, link: string): string {
   if (address.startsWith("mention:")) return isMention(address) ? `<span class="rp-mention" data-mention="${address.slice("mention:".length)}">${label}</span>` : link;
   const place = placeOf(address);
   if (!place) return `<a href="${address}" target="_blank" rel="noreferrer" class="underline opacity-80 hover:opacity-100">${label}</a>`;
+  if (place.item) {
+    const title = look?.place?.(place.resourceId, place.item.kind, place.item.id);
+    if (title === null) return `<span class="rp-mention rp-mention--gone">${label}</span>`;
+    // The label is escaped already, a title of now is not.
+    const [head, rest] = headOf({ label: null, title: title === undefined ? label : escapeHtml(title) });
+    return `<a class="rp-mention" href="${address}"><span class="rp-mention__head"><i class="rp-mention__kind" data-kind="${place.item.kind}"></i>${head}</span>${rest}</a>`;
+  }
   const now = place.taskId === undefined ? undefined : look?.(place.resourceId, place.taskId);
   if (now === null) return `<span class="rp-mention rp-mention--gone">${label}</span>`;
   if (!now) return `<a class="rp-mention" href="${address}">${label}</a>`;

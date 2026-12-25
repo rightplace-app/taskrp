@@ -12,7 +12,8 @@ import { useTicketLook } from "../mentions/mentionBoard";
 import { ActorAvatar } from "../lib/people";
 import { ticketKey } from "../feed/feedText";
 import { actorName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, closedOn, errorCode, errorField, SKIPPED, type Decision, type DecisionAnswer } from "./decisionsApi";
-import { copyText } from "../compat/copyContext";
+import { copyText, useCopyContext } from "../compat/copyContext";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 import { useReadOnly } from "../lib/readOnly";
 
@@ -116,6 +117,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const latest = useRef(d);
   latest.current = d;
   useEffect(() => () => report?.(latest.current, null), [report]);
+  const { copyDecision } = useCopyContext();
   const agent = d.askedBy?.kind === "agent";
   const name = actorName(d.askedBy);
   const machine = agent ? askedOn(d) : null;
@@ -205,6 +207,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       className={`comp-task-decision${open ? "" : " comp-task-decision--closed"}${batch && ready ? " comp-task-decision--ready" : ""}${highlighted ? " comp-task-decision--highlight" : ""}`}
       data-rp-id={d.id}
       data-rp-type="task.decision"
+      data-rp-label={d.question}
       id={`decision-${d.id}`}
     >
       <ActorAvatar actor={d.askedBy ?? { kind: "agent", name }} size={28} className="comp-task-decision__avatar" />
@@ -216,16 +219,15 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         <time className="comp-task-decision__time" title={[closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt), d.pickedUpAt ? `Picked up ${fullTime(d.pickedUpAt)}` : ""].filter(Boolean).join("\n")}>
           {ago(open ? d.askedAt : closedAt)}
         </time>
-        {open && !readOnly && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className="comp-task-decision__menu" aria-label="More">⋯</button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => void cancel()}>Cancel question</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="comp-task-decision__menu" aria-label="More">⋯</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => void copyDecision(d.id, d.question)}><CopyContextIcon size={13} />Copy context</DropdownMenuItem>
+            {open && !readOnly && <DropdownMenuItem onSelect={() => void cancel()}>Cancel question</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {ticketTitle && !hideTicket && (
         <button type="button" className="comp-task-decision__link comp-task-decision__place" title={`Open ${ticketTitle}`} onClick={() => onOpenTicket?.(d.taskId)}>

@@ -844,6 +844,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
         let files = message_files::of(ctx, &ids, person)?;
         let mut reactions = message_reactions::of(ctx, &ids, &party_key(&who))?;
         let rows = query(ctx, "SELECT record, body FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([json!(ids).to_string()]))?;
+        let this_device = decisions::this_device();
         let messages: Vec<Value> = rows
             .iter()
             .map(|row| {
@@ -851,6 +852,12 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
                 let id = to_js_string(&m["id"]);
                 m["body"] = row["body"].clone();
                 m["own"] = json!(party_key(&m["sender"]) == box_.author);
+                // Whether the agent that sent it runs on the device that reads this, as a decision says of its
+                // asker (`decisions::shaped`): null for a person, and when either device is not known.
+                m["senderHere"] = match (m["sender"]["kind"].as_str(), m["sender"]["deviceId"].as_str(), this_device.as_deref()) {
+                    (Some("agent"), Some(device), Some(here)) => json!(device == here),
+                    _ => Value::Null,
+                };
                 m["readAt"] = read.get(&id).cloned().unwrap_or(Value::Null);
                 m["deliveries"] = json!(deliveries.get(&id).cloned().unwrap_or_default());
                 m["attachments"] = json!(files.get(&id).cloned().unwrap_or_default());

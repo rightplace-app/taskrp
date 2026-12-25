@@ -21,6 +21,7 @@ import { formatDuration, pipelineOverlay, quietLevel, runnerChip, STEP_STATE_LAB
 import type { Pipeline } from "../pipelines/pipelineTypes";
 import "./task-graph.css";
 import { useReadOnly } from "../lib/readOnly";
+import { useCopyContext } from "../compat/copyContext";
 
 export interface TaskGraphViewProps {
   stage: Stage;
@@ -284,6 +285,7 @@ function Graph(props: TaskGraphViewProps) {
   const readOnly = useReadOnly();
   const { stage, groups, groupOf, focusGroup, pipeline, ticketPrefix, selectedTaskId, onSelect, onOpen, onContextMenu, onStartPipeline, onCopyTask, onOpenSub, onMakeSub, trail, hasOpenSubtasks } = props;
   const ctx = useAppletCtx();
+  const { copyGroup, copy, itemRequest } = useCopyContext();
   const api = useBoundStageApi();
   const flow = useReactFlow();
   const markers = useId().replace(/:/g, "");
@@ -416,7 +418,9 @@ function Graph(props: TaskGraphViewProps) {
     event.preventDefault();
     const relationId = relation.relationId;
     const run = (work: Promise<unknown>) => void work.then(() => setError(null)).catch((cause) => setError(errorText(cause)));
-    const items: ContextMenuItem[] = [];
+    const name = (id: string) => (id.startsWith("g:") ? groups.find((entry) => entry.id === id.slice(2))?.title : findTask(stage.tasks, id.slice(2))?.title) || "Untitled";
+    const context = itemRequest({ type: "task.relation", id: relationId, label: `${name(relation.source)} → ${name(relation.target)}` });
+    const items: ContextMenuItem[] = context ? [{ label: "Copy context", icon: CopyContextIcon, onAction: () => void copy(context) }, { label: "", separator: true, onAction: () => {} }] : [];
     const source = relation.source.startsWith("t:") ? findTask(stage.tasks, relation.source.slice(2)) : undefined;
     const stored = (stage.relations ?? []).find((entry) => entry.id === relationId);
     if (stored?.kind === "blocks" && stored.scope === "task" && (source?.outcomeOptions?.length ?? 0) > 0) {
@@ -435,7 +439,7 @@ function Graph(props: TaskGraphViewProps) {
     }
     items.push({ label: "Remove line", icon: Trash2, danger: true, onAction: () => run(api.removeRelation(relationId)) });
     onContextMenu({ x: event.clientX, y: event.clientY, items });
-  }, [api, onContextMenu, stage]);
+  }, [api, onContextMenu, stage, groups, copy, itemRequest]);
 
   /** A step of the shown pipeline: open its sub-pipeline, or make one from its ticket's open subtasks. */
   const subPipelineItems = useCallback((taskId: string): ContextMenuItem[] => {
@@ -450,7 +454,10 @@ function Graph(props: TaskGraphViewProps) {
     event.preventDefault();
     const raw = node.id.slice(2);
     const items: ContextMenuItem[] = node.id.startsWith("g:")
-      ? [{ label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ groupIds: [raw] }) }]
+      ? [
+          { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyGroup(raw, groups.find((entry) => entry.id === raw)?.title ?? "Group") },
+          { label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ groupIds: [raw] }) },
+        ]
       : [
           { label: "Open", onAction: () => onOpen(raw) },
           ...subPipelineItems(raw),
@@ -458,7 +465,7 @@ function Graph(props: TaskGraphViewProps) {
           ...(onCopyTask ? [{ label: "Copy context", icon: CopyContextIcon, onAction: () => onCopyTask(raw) }] : []),
         ];
     onContextMenu({ x: event.clientX, y: event.clientY, items });
-  }, [onContextMenu, onOpen, onStartPipeline, onCopyTask, pipeline, subPipelineItems]);
+  }, [onContextMenu, onOpen, onStartPipeline, onCopyTask, copyGroup, groups, pipeline, subPipelineItems]);
 
   const empty = model.nodes.length === 0;
   return (

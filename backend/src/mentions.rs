@@ -1,6 +1,6 @@
-//! Mentions (docs/mentions-design.md; owner, 2026-12-24): `@` people and agents, `/` tickets and Resources, in messages, in
-//! the text of a ticket and in comments. Each is an ordinary link, so markdown and the ticket's HTML hold the same:
-//! `mention:agent/<connection>`, `mention:user/<account>`, or RightPlace's address of a Resource or of a ticket in it.
+//! Mentions (docs/mentions-design.md; owner, 2026-12-24): `@` people and agents, `/` tickets, groups, pipelines, decisions
+//! and Resources, in messages, in the text of a ticket and in comments. Each is an ordinary link, so markdown and the ticket's HTML hold the same:
+//! `mention:agent/<connection>`, `mention:user/<account>`, or RightPlace's address of a Resource or of an item in it.
 //!
 //! Naming somebody in a ticket is a message to them that no list shows: a row of `messages` in the thread
 //! `ticket:<task id>` (`source` in its record), so that it waits, wakes its agent and is picked up like any other.
@@ -73,12 +73,42 @@ fn ticket(ctx: &Ctx, id: &str) -> Res<Option<Value>> {
     Ok(query(ctx, "SELECT number, title, status, content, (SELECT ticket_prefix FROM board LIMIT 1) AS prefix FROM tasks WHERE id=?", json!([id]))?.pop())
 }
 
-/// What an agent needs of the tickets and Resources that `text` names, so that it never asks which one. `first`: the ticket the text
+/// A group, a pipeline or a decision of this board as an agent needs it: its name and the call that reads it. None for another kind.
+/// A decision comes without its answer: who asked it has to pick that up.
+fn item(ctx: &Ctx, rid: &str, kind: &str, id: &str) -> Res<Option<String>> {
+    let (name, sql, key, call) = match kind {
+        "group" => ("group", "SELECT title FROM groups WHERE id=?", "groupId", "groupStatus"),
+        "pipeline" => ("pipeline", "SELECT title,state FROM pipelines WHERE id=?", "pipelineId", "getPipeline"),
+        "decision" => ("decision", "SELECT record FROM decisions WHERE id=?", "id", "getDecision"),
+        _ => return Ok(None),
+    };
+    let (title, state) = match query(ctx, sql, json!([id]))?.pop() {
+        Some(row) if kind == "decision" => {
+            let rec = parsed(&row, "record");
+            (to_js_string(&rec["question"]), decisions::state_now(&rec).to_string())
+        }
+        Some(row) => (to_js_string(&row["title"]), row["state"].as_str().unwrap_or_default().to_owned()),
+        // The first group has no row while it keeps its own name.
+        None if kind == "group" && id == "tasks" => ("Tasks".to_owned(), String::new()),
+        None => return Ok(Some(format!("- A {name} that was deleted, {key} {id}"))),
+    };
+    let state = if state.is_empty() { state } else { format!(", {state}") };
+    let args = json!({ "resourceId": rid, key: id });
+    Ok(Some(format!("- {}{} \"{title}\"{state}. Read it: @rightplace/task.{call} {args}", name[..1].to_uppercase(), &name[1..])))
+}
+
+/// What an agent needs of the tickets, other items and Resources that `text` names, so that it never asks which one. `first`: the ticket the text
 /// itself stands on. Empty when there is none.
 pub fn explained(ctx: &Ctx, rid: &str, text: &str, first: Option<&str>) -> Res<String> {
     let mut lines = Vec::new();
     let named = first.map(|task| format!("{rid}?item=task:{task}")).into_iter().chain(after(text, OPEN));
     for address in messages::unique(named).into_iter().take(NAMED_MOST) {
+        if let Some((kind, id)) = address.strip_prefix(rid).and_then(|rest| rest.strip_prefix("?item=")).and_then(|rest| rest.split_once(':')) {
+            if let Some(line) = item(ctx, rid, kind, id)? {
+                lines.push(line);
+                continue;
+            }
+        }
         let (resource, task) = match address.split_once("?item=task:") {
             Some((resource, task)) => (resource, Some(task)),
             None => (address.split(['?', '#']).next().unwrap_or_default(), None),

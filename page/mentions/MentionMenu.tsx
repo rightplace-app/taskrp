@@ -1,4 +1,4 @@
-// The menu of "@" (agents and people) and "/" (tickets and Resources) over a text field, where it is typed.
+// The menu of "@" (agents and people) and "/" (tickets, groups, pipelines, Resources and decisions) over a text field, where it is typed.
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Box } from "lucide-react";
@@ -8,14 +8,21 @@ import { ticketLabel } from "../lib/ticketNumber";
 import { ActorIcon } from "../messages/ActorIcon";
 import { useAddressees } from "../messages/MessageComposer";
 import { REACH } from "../messages/messageText";
+import { listDecisions, type Decision } from "../decisions/decisionsApi";
 import { boardSearchEntries, searchBoard, searchTarget } from "../table/boardSearch";
+import { listGroups } from "../table/groups";
 import { useMentionBoard, useTicketLook, type MentionBoard } from "./mentionBoard";
-import { agentAddress, personAddress, resourceAddress, ticketAddress, ticketToken, type Mention, type Trigger } from "./mentionText";
+import { agentAddress, itemAddress, personAddress, resourceAddress, ticketAddress, ticketToken, titleToken, type Mention, type PlaceKind, type Trigger } from "./mentionText";
 import "./mentions.css";
 
 const MOST = 8;
 const WIDTH = 380;
 const HEIGHT = 300;
+/** Decisions are asked of the board once the typing rests so long. */
+const REST_MS = 150;
+/** Of each kind before anything is typed. */
+const FIRST = { ticket: 6, group: 3, pipeline: 3, resource: 4, decision: 3 };
+const TITLES = { ticket: "Tickets", group: "Groups", pipeline: "Pipelines" } as const;
 
 interface Item { key: string; group: string; mention: Mention; icon: ReactNode; lead?: string | null; label: string; detail?: string }
 export interface MenuKeys { /** True when the key was the menu's. */ key(name: string): boolean }
@@ -52,11 +59,28 @@ function People({ board, trigger, ...menu }: MentionMenuProps & { board: Mention
   return <Menu {...menu} items={items} />;
 }
 
+const DECISION_STATE: Record<Decision["state"], string> = { open: "Open", answered: "Answered", canceled: "Canceled", expired: "Expired" };
+/** The decisions whose question has the words of `query`, open ones first; before anything is typed, only open ones. */
+function useDecisions(ctx: unknown, query: string): readonly Decision[] {
+  const [found, setFound] = useState<readonly Decision[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = () => listDecisions(ctx, query ? "all" : "open", { limit: query ? MOST : FIRST.decision, ...(query ? { query } : {}) }).then((page) => { if (live) setFound(page.items); }, () => { if (live) setFound([]); });
+    const timer = setTimeout(() => void read(), query ? REST_MS : 0);
+    return () => { live = false; clearTimeout(timer); };
+  }, [ctx, query]);
+  // What was found for the words before these may not fit them any more.
+  return useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/);
+    return found.filter((one) => words.every((word) => one.question.toLowerCase().includes(word)));
+  }, [found, query]);
+}
+
 interface Row { id: string; name: string; type: string }
 function Places({ board, trigger, ...menu }: MentionMenuProps & { board: MentionBoard }) {
-  const { tasks, groups, prefix, resourceId, projectId, recent, ctx } = board;
+  const { tasks, groups, pipelines, prefix, resourceId, projectId, recent, ctx } = board;
   const look = useTicketLook()!;
-  const entries = useMemo(() => boardSearchEntries({ tasks, groupsState: groups, views: [], pipelines: [] }, prefix), [tasks, groups, prefix]);
+  const entries = useMemo(() => boardSearchEntries({ tasks, groupsState: groups, views: [], pipelines: pipelines ?? [] }, prefix), [tasks, groups, pipelines, prefix]);
   const [resources, setResources] = useState<readonly Row[]>([]);
   useEffect(() => {
     let live = true;
@@ -65,20 +89,32 @@ function Places({ board, trigger, ...menu }: MentionMenuProps & { board: Mention
     return () => { live = false; };
   }, [ctx, projectId, resourceId]);
   const query = trigger.query.trim();
+  const decisions = useDecisions(ctx, query);
   const items = useMemo<Item[]>(() => {
-    const ids = query
-      ? (searchBoard(entries, query, { ticketPrefix: prefix }) ?? []).map((row) => searchTarget(row.id)).filter((row) => row?.kind === "ticket").map((row) => row!.id)
-      : [...recent, ...[...tasks].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map((task) => task.id)];
+    // Best match first, also between the kinds: a group that is called what was typed stands over tickets that only hold the words.
+    const hits = query ? (searchBoard(entries, query, { ticketPrefix: prefix }) ?? []).flatMap((row) => searchTarget(row.id) ?? []) : [];
+    const ids = query ? hits.filter((hit) => hit.kind === "ticket").map((hit) => hit.id) : [...recent, ...[...tasks].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map((task) => task.id)];
+    const place = (kind: PlaceKind, id: string, title: string, detail?: string): Item => ({
+      key: `${kind}:${id}`, group: kind === "decision" ? "Decisions" : TITLES[kind], icon: <i className="rp-mention__kind" data-kind={kind} />, label: title, ...(detail ? { detail } : {}),
+      mention: { token: titleToken(title), address: itemAddress(resourceId, kind, id) },
+    });
+    const named = new Map<string, string>([...listGroups(groups).map((one) => [`group:${one.id}`, one.title] as const), ...(pipelines ?? []).map((one) => [`pipeline:${one.id}`, one.title] as const)]);
+    const places = (kind: "group" | "pipeline") => (query ? hits.filter((hit) => hit.kind === kind).map((hit) => hit.id) : [...named.keys()].filter((key) => key.startsWith(`${kind}:`)).map((key) => key.slice(kind.length + 1)))
+      .slice(0, query ? MOST : FIRST[kind]).map((id) => place(kind, id, named.get(`${kind}:${id}`) ?? ""));
     const tickets = [...new Set(ids)].flatMap((id): Item[] => {
       const now = look(resourceId, id);
       return now ? [{ key: `ticket:${id}`, group: "Tickets", icon: <i className="rp-mention__status" data-status={now.status} />, lead: now.label, label: now.title, mention: { token: ticketToken(now.label, now.title), address: ticketAddress(resourceId, id) } }] : [];
-    });
+    }).slice(0, query ? MOST : FIRST.ticket);
+    const first = (kind: string) => { const at = hits.findIndex((hit) => hit.kind === kind); return at < 0 ? hits.length : at; };
+    const board = [{ kind: "ticket", items: tickets }, { kind: "group", items: places("group") }, { kind: "pipeline", items: places("pipeline") }].sort((a, b) => first(a.kind) - first(b.kind));
     const found = resources.map((row) => ({ row, score: query ? fuzzyMatchText(row.name, query)?.score ?? null : 0 })).filter((one) => one.score !== null).sort((a, b) => b.score! - a.score!);
     return [
-      ...tickets.slice(0, query ? MOST : 6),
-      ...found.slice(0, query ? MOST : 4).map(({ row }): Item => ({ key: `resource:${row.id}`, group: "Resources", icon: <Box size={14} aria-hidden />, label: row.name, detail: kindName(row.type), mention: { token: row.name.replace(/\s+/g, " ").trim(), address: resourceAddress(row.id) } })),
+      ...board.flatMap((one) => one.items),
+      ...found.slice(0, query ? MOST : FIRST.resource).map(({ row }): Item => ({ key: `resource:${row.id}`, group: "Resources", icon: <Box size={14} aria-hidden />, label: row.name, detail: kindName(row.type), mention: { token: row.name.replace(/\s+/g, " ").trim(), address: resourceAddress(row.id) } })),
+      // Last: they come a moment later, and nothing above may move under the finger.
+      ...decisions.map((one) => place("decision", one.id, one.question, DECISION_STATE[one.state])),
     ];
-  }, [entries, query, prefix, recent, tasks, look, resourceId, resources]);
+  }, [entries, query, prefix, recent, tasks, look, resourceId, resources, groups, pipelines, decisions]);
   return <Menu {...menu} items={items} />;
 }
 

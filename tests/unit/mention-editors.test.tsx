@@ -15,18 +15,20 @@ const task = (id: string, number: number, title: string) => ({ id, number, title
 const addComment = vi.fn(async (_: unknown) => ({}));
 const editComment = vi.fn(async (_: unknown) => ({}));
 let comments: unknown[] = [];
+const question = { id: "d1", question: "Ship the bank import?", state: "open" };
+const listDecisions = vi.fn(async (p: unknown) => ({ items: !(p as { query?: string }).query || question.question.toLowerCase().includes((p as { query: string }).query) ? [question] : [], next: null, total: 1 }));
 const ctx = {
   resourceId: "r1", projectId: "p1",
   sdk: { resources: { list: async () => [{ id: "n1", name: "Bank notes", type: "docs" }] }, appletState: { get: async () => null, set: async () => {} } },
   methods: Object.fromEntries(Object.entries({
     listMessageContacts: async () => ({ agents: [{ kind: "agent", name: "Release work", agent: { connectionId: "conn-1" }, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
-    listComments: async () => comments, markRead: async () => ({}), addComment, editComment,
+    listDecisions, listComments: async () => comments, markRead: async () => ({}), addComment, editComment,
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
 };
 const opened: string[] = [];
 let host: HTMLDivElement, root: Root;
 const show = async (page: ReactNode) => {
-  const board = { ctx, resourceId: "r1", projectId: "p1", tasks: [task("t7", 7, "Import of banks"), task("t8", 8, "Export")], groups: { groups: [], assignment: {} }, prefix: "TASK", recent: [], openTicket: (id: string) => { opened.push(id); } };
+  const board = { ctx, resourceId: "r1", projectId: "p1", tasks: [task("t7", 7, "Import of banks"), task("t8", 8, "Export")], groups: { groups: [{ id: "g1", title: "Banking" }], assignment: {} }, pipelines: [{ id: "p1", title: "Bank release", state: "running" }], openPlace: (kind: string, id: string) => opened.push(`${kind}:${id}`), prefix: "TASK", recent: [], openTicket: (id: string) => { opened.push(id); } };
   await act(async () => { root.render(<ConfirmProvider><AppletCtxProvider value={ctx as never}><MentionBoardProvider board={board as never}>{page}</MentionBoardProvider></AppletCtxProvider></ConfirmProvider>); await new Promise((done) => setTimeout(done, 30)); });
 };
 const options = () => [...document.querySelectorAll(".comp-mention-menu [role=option] .comp-mention-menu__label")].map((el) => el.textContent);
@@ -86,4 +88,33 @@ it("a comment: Enter takes from the menu first, and only then sends", async () =
   await write(edit, "@Jay look at TASK-8 Export now");
   await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Save"))!.click(); await new Promise((done) => setTimeout(done, 10)); });
   expect(editComment.mock.lastCall![0]).toMatchObject({ body: `[@Jay](mention:user/jay) look at [TASK-8 Export](${OPEN}r1?item=task:t8) now` });
+});
+
+it("a slash finds groups, pipelines and decisions too, and a click opens each", async () => {
+  await show(<CommentPanel taskId="t7" projectId="p1" stageId="r1" />);
+  const box = host.querySelector<HTMLTextAreaElement>('[aria-label="Comment"]')!;
+  const write = (value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value); box.setSelectionRange(value.length, value.length); box.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((done) => setTimeout(done, 220)); });
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".comp-mention-menu [data-rp-type]")].map((el) => [el.dataset.rpType, el.querySelector(".comp-mention-menu__label")!.textContent]);
+  await write("/");
+  expect(listDecisions.mock.lastCall![0]).toMatchObject({ state: "open", limit: 3 });
+  expect(rows().map(([kind]) => kind!.split(".").pop())).toEqual(["ticket", "ticket", "group", "group", "pipeline", "resource", "decision"]);
+  await write("/bank");
+  expect(listDecisions.mock.lastCall![0]).toMatchObject({ state: "all", query: "bank" });
+  expect(rows()).toHaveLength(5);
+  expect(rows().at(-1)).toEqual(["task.mention.decision", "Ship the bank import?"]);
+  for (const [query, token, address] of [["/banking", "Banking", "group:g1"], ["/bank rel", "Bank release", "pipeline:p1"], ["/ship", "Ship the bank import?", "decision:d1"]]) {
+    await write(query);
+    await key(box, "Enter");
+    expect(box.value).toBe(`${token} `);
+    await key(box, "Enter");
+    expect(addComment.mock.lastCall![0]).toMatchObject({ body: `[${token}](${OPEN}r1?item=${address})` });
+  }
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  comments = [{ id: "c1", taskId: "t7", body: `[Old name](${OPEN}r1?item=group:g1) [Bank release](${OPEN}r1?item=pipeline:p1) [Ship?](${OPEN}r1?item=decision:d1)`, author: "Ryan", authorKind: "user", createdAt: 1, updatedAt: 1 }];
+  await show(<CommentPanel taskId="t7" projectId="p1" stageId="r1" />);
+  const chips = [...host.querySelectorAll<HTMLElement>(".comp-task-comments__text a.rp-mention")];
+  expect(chips.map((chip) => chip.textContent)).toEqual(["Banking", "Bank release", "Ship?"]);
+  await act(async () => { chips.forEach((chip) => chip.click()); });
+  expect(opened).toEqual(["group:g1", "pipeline:p1", "decision:d1"]);
 });

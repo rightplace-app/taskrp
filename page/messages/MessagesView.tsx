@@ -118,7 +118,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   const open = useCallback((thread: ThreadItem) => { clearSelection(); setWriting(false); setOpenId(thread.id); }, [clearSelection, setOpenId]);
   const markShown = useCallback((thread: ThreadItem, messageIds: string[]) => mark([thread.id], true, messageIds), [mark]);
   const confirm = useConfirm();
-  const { copyMessages } = useCopyContext();
+  const { copyMessages, copyMessage } = useCopyContext();
   /** The threads a new folder is made for. */
   const [folderFor, setFolderFor] = useState<readonly string[] | null>(null);
   const actions = useMemo<ThreadActions & { label(threads: readonly ThreadItem[], id: string, on: boolean): void; newFolder(threads: readonly ThreadItem[]): void; flag(threads: readonly ThreadItem[], important: boolean): void }>(() => {
@@ -173,10 +173,10 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     };
     setMenu({ x: at.left, y: at.bottom + 4, items: [
       { label: "Create ticket", icon: SquarePlus, onAction: () => void ticket() },
-      { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyMessages([{ id: message.id, title }]) },
+      { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyMessage({ id: message.id, title }) },
       ...(isOwn(thread) ? [] : [{ label: "Mark as unread", icon: Mail, onAction: () => actions.mark([thread], false) }]),
     ] });
-  }, [ctx, resourceId, board, confirm, copyMessages, actions]);
+  }, [ctx, resourceId, board, confirm, copyMessage, actions]);
   const showMenu = (about: readonly ThreadItem[], event: MouseEvent, only?: "move") => {
     event.preventDefault();
     const all = menuItems(about, { actions, folders, labels, readOnly });

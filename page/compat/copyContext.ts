@@ -1,13 +1,18 @@
-// "Copy context": hands a task or a group to the user's agent as a short rpid
+// "Copy context": hands an item of the board (a ticket, a group, a message, a decision …) to the user's agent as a short rpid
 // (`ctx.sdk.contextIds`), read with `rprp context`. Copying the same item again
 // answers the same rpid (`reuse`), so nothing here may put a name in `text`:
 // the match is on kind, text and references, and a renamed task is the same task.
 import { useMemo } from "react";
 import { useConfirm } from "@rightplace/ui";
 import { useAppletCtx } from "./appletCtx.js";
+import { withoutLinks } from "../mentions/mentionText";
 
 const TTL_SECONDS = 30 * 86_400;
-const run = (method: string, args: Record<string, unknown>) => `rprp execute --id @rightplace/task.${method} --args '${JSON.stringify(args)}'`;
+/** A command for the agent's shell. An id can come from somebody else on the board, so nothing in it may end the quotes; without
+ *  `--json` rprp prints a list inside an answer as bare ids. */
+const run = (method: string, args: Record<string, unknown>) => `rprp execute --id @rightplace/task.${method} --args '${JSON.stringify(args).replace(/'/g, "\\u0027")}' --json`;
+/** A name, not the whole text of an item: that is read from the board. Cut between characters, never inside an emoji. */
+const short = (name: string) => Array.from(name).slice(0, 100).join("");
 
 export interface ContextRequest {
   kind: string;
@@ -22,9 +27,9 @@ interface Board { resourceId: string; projectId?: string }
 
 const request = ({ resourceId, projectId }: Board, kind: string, type: string, id: string, name: string, text: string): ContextRequest => ({
   kind,
-  title: name.slice(0, 100),
+  title: short(name),
   refs: [
-    { type, id, resourceId, label: name },
+    { type, id, resourceId, label: short(name) },
     { type: "resource", id: resourceId, ...(projectId ? { projectId } : {}) },
   ],
   text,
@@ -66,6 +71,126 @@ export function pipelineContext(board: Board, pipeline: { id: string; title: str
   ].join("\n"));
 }
 
+/** The views of the board beside its groups and folders, by the id of their sidebar row, and how an agent reads them. */
+const VIEWS: Record<string, { what: string; read: (resourceId: string) => string }> = {
+  all: { what: "All tickets", read: (resourceId) => `${run("getStage", { resourceId, texts: false })} (without the archived ones: those with archivedAt, and their subtasks). A ticket's text: getTaskText.` },
+  archive: { what: "The archived tickets", read: (resourceId) => `${run("getStage", { resourceId, texts: false })}: the tickets with archivedAt, with their subtasks.` },
+  feed: { what: "The Feed (comments, changes and pipeline events, newest first)", read: (resourceId) => run("listFeed", { resourceId }) },
+  insights: { what: "Insights (what waits, what moves, the numbers of the last days)", read: (resourceId) => `${run("insights", { resourceId, limit: 200 })}. Add utcOffsetMinutes, the person's offset from UTC (540 for Seoul), or its days are UTC days.` },
+  decisions: { what: "The Decisions (questions for the person)", read: (resourceId) => `${run("listDecisions", { resourceId, state: "open" })} for the open ones; state "all" for all. The answers are the person's: give none for them.` },
+};
+
+/** A view: Feed, Insights, Decisions, All tasks, Archive. `null` for a row that is none. */
+export function viewContext(board: Board, view: { id: string; title: string }): ContextRequest | null {
+  const known = VIEWS[view.id];
+  return known ? request(board, "task.view", "task.view", view.id, view.title, [`${known.what} of a RightPlace Task board.`, `Read it: ${known.read(board.resourceId)}`].join("\n")) : null;
+}
+
+/** A place of messages: "inbox", "sent", "archive" or a folder's id. */
+export function messagePlaceContext(board: Board, place: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  const folder = !["inbox", "sent", "archive"].includes(place.id);
+  return request(board, "task.messages", "task.messages", place.id, place.title, [
+    `${folder ? "A folder of messages" : `The ${place.id === "inbox" ? "inbox" : place.id === "sent" ? "sent messages" : "archived messages"}`} on a RightPlace Task board, in the mailbox of the person who hands you this.`,
+    `Its threads: ${run("listMessageThreads", { resourceId, ...(folder ? { folderId: place.id } : { view: place.id }) })} (more with before: next). One thread: getMessageThread with its id.`,
+    "Reading marks nothing as read. To answer in a thread: sendMessage with replyTo (skill work-by-message). File, label or delete messages only when asked.",
+  ].join("\n"));
+}
+
+/** A folder of the sidebar with groups in it. */
+export function groupFolderContext(board: Board, folder: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  return request(board, "task.group-folder", "task.group-folder", folder.id, folder.title, [
+    "A folder of groups on a RightPlace Task board.",
+    `What is in it: ${run("listGroups", { resourceId })}. Its groups are the ones \`placement\` maps to ${folder.id}; the folders with it as parentId are in it too, with their groups.`,
+    `The tickets of a group: ${run("getStage", { resourceId, texts: false })}; \`assignment\` of listGroups says which root ticket is in which group (none for a root ticket of the built-in group \`tasks\`).`,
+  ].join("\n"));
+}
+
+export function decisionContext(board: Board, decision: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  return request(board, "task.decision", "task.decision", decision.id, decision.title, [
+    "A Decision on a RightPlace Task board: a question that an agent asked the person.",
+    `Read it (question, options, answer, its ticket): ${run("getDecision", { resourceId, id: decision.id })}`,
+    "The answer is the person's: never answer it for them. If you asked it yourself, take the answer with pickUpDecisions (skill ask-decision).",
+  ].join("\n"));
+}
+
+/** What stands on a ticket: a comment, a line of its log, a file. */
+const PARTS = {
+  comment: { what: "A comment on a ticket", method: "listComments", more: "To answer it, add a comment to the same ticket: addComment." },
+  log: { what: "A line of a ticket's log", method: "listLog", more: "" },
+  attachment: { what: "A file attached to a ticket", method: "listAttachments", more: "" },
+} as const;
+
+export function partContext(board: Board, kind: keyof typeof PARTS, part: { id: string; title: string; taskId: string }): ContextRequest {
+  const { resourceId } = board;
+  const { what, method, more } = PARTS[kind];
+  const { taskId, id } = part;
+  const made = request(board, `task.${kind}`, `task.${kind}`, id, part.title, [
+    `${what} on a RightPlace Task board.`,
+    `Read it: ${run(method, { resourceId, taskId })}, the one with ${kind === "attachment" ? "hash" : "id"} ${id}.`,
+    ...(kind === "attachment" ? [`The file itself: ${run("getAttachmentFile", { resourceId, taskId, hash: id })}. While it comes from another computer, call again after about 30 seconds.`] : []),
+    `Its ticket: ${run("getTaskText", { resourceId, taskId })}`,
+    ...(more ? [more] : []),
+  ].join("\n"));
+  const [ref, resource] = made.refs;
+  return { ...made, refs: [ref, { type: "task", id: taskId, resourceId }, resource] };
+}
+
+/** A file sent with a message. */
+export function messageFileContext(board: Board, file: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  return request(board, "task.message-file", "task.message-file", file.id, file.title, [
+    "A file sent with a message on a RightPlace Task board.",
+    `Get it: ${run("getMessageFile", { resourceId, id: file.id })}. While it comes from another computer, call again after about 30 seconds.`,
+  ].join("\n"));
+}
+
+export function labelContext(board: Board, label: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  return request(board, "task.label", "task.label", label.id, label.title, [
+    "A label of a RightPlace Task board.",
+    `Its name and color: ${run("listLabels", { resourceId })}, the one with id ${label.id}.`,
+    `The tickets with it: ${run("getStage", { resourceId, texts: false })}, those whose labels hold the id. The person's messages with it: ${run("listMessageThreads", { resourceId, view: "all", label: label.id })}`,
+  ].join("\n"));
+}
+
+export function relationContext(board: Board, relation: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  return request(board, "task.relation", "task.relation", relation.id, relation.title, [
+    "A relation between two tickets of a RightPlace Task board (what waits on what).",
+    `Read it: ${run("listRelations", { resourceId })}, the one with id ${relation.id}; skill manage-task-relations.`,
+  ].join("\n"));
+}
+
+/** What an element of the page says about its item: `data-rp-type`, `-id` and `-label`, and the ticket or pipeline it belongs to. */
+export interface ItemFacts { type: string; id: string; label: string; taskId?: string; pipelineId?: string }
+
+/** The context of the item an element shows; `null` when there is nothing an agent could read by it. */
+export function itemContext(board: Board, { type, id, label, taskId, pipelineId }: ItemFacts): ContextRequest | null {
+  const item = (fallback: string) => ({ id, title: withoutLinks(label).text.replace(/\s+/g, " ").trim() || fallback });
+  const part = (kind: keyof typeof PARTS, fallback: string) => (taskId ? partContext(board, kind, { ...item(fallback), taskId }) : null);
+  switch (type) {
+    case "task.item": case "task.ticket": case "stage.task": return taskContext(board, item("Untitled"));
+    case "task.group": return groupContext(board, item("Group"));
+    case "task.pipeline": return pipelineContext(board, item("Pipeline"));
+    case "task.message": return messagesContext(board, [item("Message")]);
+    case "task.message.part": return messageContext(board, item("Message"));
+    case "task.message.file": return messageFileContext(board, item("File"));
+    case "task.decision": return decisionContext(board, item("Decision"));
+    case "stage.comment": case "task.feed.comment": return part("comment", "Comment");
+    case "stage.log": case "task.feed.log": return part("log", "Log entry");
+    // Its hash stands in the text too: only one that is a hash.
+    case "stage.attachment": return /^[\w-]+$/.test(id) ? part("attachment", "File") : null;
+    case "task.label": return labelContext(board, item("Label"));
+    case "task.relation": return relationContext(board, item("Relation"));
+    default:
+      // The other lines of the Feed are events of a pipeline.
+      return type.startsWith("task.feed.") && pipelineId ? pipelineContext(board, { id: pipelineId, title: label }) : null;
+  }
+}
+
 /** The most items one context may name (Core's `context_ids::REFS_MAX`). */
 const REFS_MAX = 50;
 
@@ -83,7 +208,17 @@ export function messagesContext(board: Board, threads: readonly { id: string; ti
   if (one) return made;
   const [ref, resource] = made.refs;
   // The text names them all; the references as many as fit beside the board.
-  return { ...made, title: `${threads.length} messages`, refs: [...threads.slice(0, REFS_MAX - 1).map(({ id, title }) => ({ ...ref, id, label: title })), resource] };
+  return { ...made, title: `${threads.length} messages`, refs: [...threads.slice(0, REFS_MAX - 1).map(({ id, title }) => ({ ...ref, id, label: short(title) })), resource] };
+}
+
+/** One message of a thread, by the thread's name. */
+export function messageContext(board: Board, message: { id: string; title: string }): ContextRequest {
+  const { resourceId } = board;
+  return request(board, "task.message-part", "task.message-part", message.id, message.title, [
+    "One message on a RightPlace Task board, in the mailbox of the person who hands you this.",
+    `Read it with its thread: ${run("getMessageThread", { resourceId, id: message.id })}. The person means the one with id ${message.id} in messages; if it is not there, read earlier ones with before: next.`,
+    "Reading marks nothing as read. To answer it: sendMessage with replyTo (skill work-by-message). File, label or delete one only when asked.",
+  ].join("\n"));
 }
 
 /** What goes on the clipboard: readable inside a sentence, and clear to an agent that never saw an rpid. */
@@ -107,6 +242,9 @@ export function useContextRecipes() {
         task: (id: string, title: string) => taskContext(board(), { id, title }),
         group: (id: string, title: string) => groupContext(board(), { id, title }),
         pipeline: (id: string, title: string) => pipelineContext(board(), { id, title }),
+        folder: (id: string, title: string) => groupFolderContext(board(), { id, title }),
+        messages: (place: string, title: string) => messagePlaceContext(board(), { id: place, title }),
+        view: (id: string, title: string) => viewContext(board(), { id, title }),
       },
     };
   }, [ctx]);
@@ -130,6 +268,12 @@ export function useCopyContext() {
       copyGroup: (id: string, title: string) => copy(groupContext(board(), { id, title })),
       copyPipeline: (id: string, title: string) => copy(pipelineContext(board(), { id, title })),
       copyMessages: (threads: readonly { id: string; title: string }[]) => copy(messagesContext(board(), threads)),
+      copyMessage: (message: { id: string; title: string }) => copy(messageContext(board(), message)),
+      copyDecision: (id: string, question: string) => copy(decisionContext(board(), { id, title: question })),
+      copyLabel: (id: string, name: string) => copy(labelContext(board(), { id, title: name })),
+      /** The context of the item an element shows; `null` when it has none. */
+      itemRequest: (facts: ItemFacts) => itemContext(board(), facts),
+      copy: (input: ContextRequest) => copy(input),
     };
   }, [ctx, confirm]);
 }

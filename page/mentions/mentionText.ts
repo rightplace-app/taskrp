@@ -9,23 +9,30 @@ const OPEN = "https://rightplace.app/open#/resource/";
 const TITLE_MAX = 80;
 
 export const ticketAddress = (board: string, id: string) => `${OPEN}${board}?item=task:${id}`;
+/** What else of a board can be named beside its tickets. */
+export type PlaceKind = "group" | "pipeline" | "decision";
+export const itemAddress = (board: string, kind: PlaceKind, id: string) => `${OPEN}${board}?item=${kind}:${id}`;
 export const messageAddress = (board: string, id: string) => `${OPEN}${board}?item=message:${id}`;
 export const resourceAddress = (id: string) => `${OPEN}${id}`;
 export const personAddress = (accountId: string) => `mention:user/${accountId}`;
 export const agentAddress = (connectionId: string) => `mention:agent/${connectionId}`;
 
 /** Where an address of RightPlace leads; null for any other. */
-export function placeOf(address: string): { resourceId: string; taskId?: string } | null {
-  const found = /^https:\/\/rightplace\.app\/open#\/resource\/([^/?#&]+)(?:\?item=task:([^&#]+))?/.exec(address);
-  return found && { resourceId: found[1], ...(found[2] ? { taskId: found[2] } : {}) };
+export function placeOf(address: string): { resourceId: string; taskId?: string; item?: { kind: PlaceKind; id: string } } | null {
+  const found = /^https:\/\/rightplace\.app\/open#\/resource\/([^/?#&]+)(?:\?item=(task|group|pipeline|decision):([^&#]+))?/.exec(address);
+  if (!found) return null;
+  const [, resourceId, kind, id] = found;
+  return { resourceId, ...(!kind ? {} : kind === "task" ? { taskId: id } : { item: { kind: kind as PlaceKind, id } }) };
 }
 export const isMention = (address: string) => /^mention:(agent|user)\/./.test(address);
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-export function ticketToken(label: string | null, title: string): string {
+/** The words that stand for a group, a pipeline or a decision. */
+export function titleToken(title: string): string {
   const whole = oneLine(title) || "Untitled";
-  return [label, whole.length > TITLE_MAX ? `${whole.slice(0, TITLE_MAX - 1).trimEnd()}…` : whole].filter(Boolean).join(" ");
+  return whole.length > TITLE_MAX ? `${whole.slice(0, TITLE_MAX - 1).trimEnd()}…` : whole;
 }
+export const ticketToken = (label: string | null, title: string): string => [label, titleToken(title)].filter(Boolean).join(" ");
 
 /** A ticket's first word, which its status mark stays with at the end of a line, and the rest. */
 export function headOf({ label, title }: { label: string | null; title: string }): [string, string] {

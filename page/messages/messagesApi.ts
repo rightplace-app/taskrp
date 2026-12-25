@@ -77,6 +77,8 @@ export interface Message {
   to: Party[];
   sentAt: number;
   own: boolean;
+  /** The agent that sent it runs on this computer; false: on another one; null or absent: a person, or not known. */
+  senderHere?: boolean | null;
   readAt: number | null;
   deliveries: Delivery[];
   editedAt?: number | null;

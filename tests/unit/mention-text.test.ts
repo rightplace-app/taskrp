@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { renderCommentMarkdown } from "../../page/lib/commentMarkdown";
-import { agentAddress, distinct, resourceAddress, ticketAddress, ticketToken, triggerIn, withLinks, withoutLinks } from "../../page/mentions/mentionText";
+import { agentAddress, distinct, itemAddress, placeOf, resourceAddress, ticketAddress, ticketToken, triggerIn, withLinks, withoutLinks } from "../../page/mentions/mentionText";
 
 describe("what is typed", () => {
   const at = (text: string) => { const found = triggerIn(text); return found && [found.sign, found.query, found.from]; };
@@ -35,12 +35,28 @@ describe("what is stored", () => {
     expect(other.token).toBe("@HQ (2)");
     expect(withLinks("@HQ (2) and @HQ", [{ token: "@HQ", address: "mention:agent/1" }, other])).toBe("[@HQ (2)](mention:agent/2) and [@HQ](mention:agent/1)");
   });
+  it("has an address for what else a board holds", () => {
+    for (const kind of ["group", "pipeline", "decision"] as const) {
+      expect(itemAddress("b", kind, "x-1")).toBe(`https://rightplace.app/open#/resource/b?item=${kind}:x-1`);
+      expect(placeOf(itemAddress("b", kind, "x-1"))).toEqual({ resourceId: "b", item: { kind, id: "x-1" } });
+      expect(withoutLinks(`see [A name](${itemAddress("b", kind, "x-1")})`)).toEqual({ text: "see A name", mentions: [{ token: "A name", address: itemAddress("b", kind, "x-1") }] });
+    }
+    expect([placeOf(ticketAddress("b", "t")), placeOf(resourceAddress("b")), placeOf(`${resourceAddress("b")}?item=message:m`)]).toEqual([{ resourceId: "b", taskId: "t" }, { resourceId: "b" }, { resourceId: "b" }]);
+  });
   it("cuts a long title", () => { expect(ticketToken("#1", "x".repeat(200)).length).toBe(83); });
 });
 
 describe("what is shown", () => {
   const look = (board: string, id: string) => (board !== "b" ? undefined : id === "t" ? { label: "TASK-7", title: "Now <b>", status: "in-progress" as const } : null);
   const show = (md: string) => { const el = document.createElement("div"); el.innerHTML = renderCommentMarkdown(md, look); return el.querySelector("p, div")!.firstElementChild!; };
+  it("a group and a pipeline by their names of now, and a decision by the words it was named with", () => {
+    const places = Object.assign((() => undefined) as typeof look, { place: (_: string, kind: string, id: string) => (kind === "decision" ? undefined : id === "x" ? "Now <b>" : null) });
+    const draw = (md: string) => { const el = document.createElement("div"); el.innerHTML = renderCommentMarkdown(md, places); return el.querySelector("p")!.firstElementChild!; };
+    const shown = (kind: "group" | "pipeline" | "decision", id: string) => { const el = draw(`[Old & <i>](${itemAddress("b", kind, id)})`); return [el.tagName, el.textContent, el.querySelector("i")?.getAttribute("data-kind")]; };
+    expect([shown("group", "x"), shown("pipeline", "x"), shown("group", "gone"), shown("decision", "d")]).toEqual([
+      ["A", "Now <b>", "group"], ["A", "Now <b>", "pipeline"], ["SPAN", "Old & <i>", undefined], ["A", "Old & <i>", "decision"],
+    ]);
+  });
   it("a ticket of the board as it is now, one that is gone, and one of another board", () => {
     const now = show(`[TASK-7 Old](${ticketAddress("b", "t")})`);
     expect([now.textContent, now.getAttribute("data-ticket"), now.querySelector("i")!.getAttribute("data-status")]).toEqual(["TASK-7 Now <b>", "t", "in-progress"]);

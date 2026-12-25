@@ -13,6 +13,16 @@ function View({ node }: NodeViewProps) {
   const now = place?.taskId === undefined ? undefined : look?.(place.resourceId, place.taskId);
   if (now === null) return <NodeViewWrapper as="span" className="rp-mention rp-mention--gone">{label}</NodeViewWrapper>;
   if (!place) return <NodeViewWrapper as="span" className="rp-mention">{label}</NodeViewWrapper>;
+  if (place.item) {
+    const title = look?.place?.(place.resourceId, place.item.kind, place.item.id);
+    if (title === null) return <NodeViewWrapper as="span" className="rp-mention rp-mention--gone">{label}</NodeViewWrapper>;
+    const [head, rest] = headOf({ label: null, title: title ?? label });
+    return (
+      <NodeViewWrapper as="a" className="rp-mention" href={address}>
+        <span className="rp-mention__head"><i className="rp-mention__kind" data-kind={place.item.kind} />{head}</span>{rest}
+      </NodeViewWrapper>
+    );
+  }
   if (!now) return <NodeViewWrapper as="a" className="rp-mention" href={address}>{label}</NodeViewWrapper>;
   const [head, rest] = headOf(now);
   return (
