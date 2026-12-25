@@ -198,12 +198,14 @@ export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }:
           <Field label="Title" hint="Words in the title" entries={(filter.subject ?? []).map(textEntry)} typed={textEntry} onChange={(subject) => put({ subject })} />
           <Field label="Message" hint="Words in the message" entries={(filter.body ?? []).map(textEntry)} typed={textEntry} onChange={(body) => put({ body })} />
           <div className="comp-task-folder-filter__boxes" onMouseDown={stay}>
+            {!folder.shared && <>
             <Box checked={filter.skipInbox !== false} onChange={(skipInbox) => { leave(); put({ skipInbox }); }}>Take them out of the inbox</Box>
             <Box checked={filter.important === true} onChange={(on) => { leave(); put({ important: on ? true : undefined }); }}>Mark them as important</Box>
             <Box checked={filter.important === false} onChange={(on) => { leave(); put({ important: on ? false : undefined }); }}>Never mark them as important</Box>
+            </>}
             <Box checked={also} onChange={(on) => { leave(); setAlso(on); }}>Also apply to messages that are here already{also && !empty && count !== undefined && <span className="comp-task-folder-filter__count" role="status">{count === null ? "Counting…" : count === 1 ? "1 thread" : `${count} threads`}</span>}</Box>
           </div>
-          {all.shared && <p className="comp-task-folder-filter__hint">The filter works for you only. It is stored with the board, so others on it could read it.</p>}
+          {folder.shared ? <p className="comp-task-folder-filter__hint">This folder is for everyone on this board: they can read what the filter puts there. It takes only conversations that you take part in, and leaves everyone’s inbox as it is.</p> : all.shared && <p className="comp-task-folder-filter__hint">The filter works for you only. It is stored with the board, so others on it could read it.</p>}
           {error && <div className="comp-task-folder-filter__error" role="alert">{error}</div>}
         </Modal.Body>
         <Modal.Footer onMouseDown={stay}>

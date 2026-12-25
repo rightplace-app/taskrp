@@ -67,7 +67,15 @@ pub fn added_here(ctx: &Ctx, path: &str) -> Res<()> {
     if !storable(path) {
         return Ok(());
     }
-    batch_in(ctx, DEVICE_DB, vec![stmt("INSERT INTO files_here(path) VALUES(?) ON CONFLICT(path) DO NOTHING", json!([path])), forget(path)])
+    batch_in(ctx, DEVICE_DB, vec![stmt("INSERT INTO files_here(path) VALUES(?) ON CONFLICT(path) DO NOTHING", json!([path])), forget(path)])?;
+    soon(ctx);
+    Ok(())
+}
+
+/// Asks for the regular run now: with nothing new from other computers it can be a minute away. A Core that has no such
+/// thing runs it every ten seconds anyway.
+fn soon(ctx: &Ctx) {
+    let _ = ctx.op("cron.requestTick", json!({ "id": "synced-decisions" }));
 }
 
 /// A file that no ticket and no message names any more is not this computer's to send again, although it can still lie in the
@@ -244,6 +252,9 @@ fn fetch(ctx: &Ctx, entry: &Bound, path: &str) -> Res<()> {
 pub fn get(ctx: &Ctx, entry: &Bound, path: &str) -> Res<Option<Value>> {
     let settle = |state: Value, change: Value| -> Res<Option<Value>> {
         batch_in(ctx, DEVICE_DB, vec![change])?;
+        if matches!(state["state"].as_str(), Some("waiting" | "coming")) {
+            soon(ctx);
+        }
         Ok(Some(state))
     };
     if !storable(path) {

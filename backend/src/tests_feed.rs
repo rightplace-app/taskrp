@@ -20,7 +20,7 @@ fn board() -> std::path::PathBuf {
             NOTICES.with(|n| n.borrow_mut().push((p["title"].as_str().unwrap_or_default().to_owned(), p["openUrl"].as_str().map(str::to_owned))));
             Ok(Value::Null)
         }
-        "lock.release" | "eventEmit" => Ok(Value::Null),
+        "lock.release" | "cron.requestTick" | "eventEmit" => Ok(Value::Null),
         _ => sql(
             &mut Connection::open(if p["database"] == "device" { path.with_extension("device.db") } else { path.clone() }).unwrap(),
             op,

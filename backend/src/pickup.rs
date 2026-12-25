@@ -475,6 +475,15 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     if !asked?.is_empty() {
         db::locked(ctx, &rid, |entry| message_files::hand_over(ctx, entry, &here))?;
     }
+    // Work for files is not done with one run: the next one comes soon (`pending`, for a Core that runs it on changes only).
+    let pending = !looks.resting && (files.as_ref().is_ok_and(|files| !files.is_empty()) || !looks.wanted.is_empty());
+    let answer = |sent: usize| {
+        let mut out = json!({ "sent": sent, "announced": announced });
+        if pending {
+            out["pending"] = json!(true);
+        }
+        out
+    };
     // Never fails the run either. A lock of its own: what the server takes its time for holds up no edit of the board.
     if read_here.is_err() {
         // What this device knows could not be read: nothing is sent, and nothing taken for new.
@@ -486,7 +495,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let mut waiting: Vec<String> = decisions::answers_in(&answers?).iter().map(|r| to_js_string(&r["id"])).collect();
     waiting.extend(mail_in(mail?).into_iter().map(|(id, _)| id));
     if untold(ctx, &waiting)?.is_empty() {
-        return Ok(json!({ "sent": 0, "announced": announced }));
+        return Ok(answer(0));
     }
     Ok(db::locked(ctx, &rid, |_| {
         // Read again under the board's lock: an open page may have done it meanwhile.
@@ -498,6 +507,6 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
             .map(|(id, _)| id.clone())
             .collect();
         mark_told(ctx, &mail.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(), &told)?;
-        Ok(json!({ "sent": answers + told.len(), "announced": announced }))
+        Ok(answer(answers + told.len()))
     })?)
 }

@@ -41,11 +41,26 @@ impl Filter {
         let known = fields.iter().all(|(key, value)| match key.as_str() {
             "skipInbox" | "important" => value.is_boolean(),
             "savedAt" | "since" => value.is_number(),
+            "savedBy" => value.is_string(),
             "from" | "to" => value.as_array().is_some_and(|list| list.iter().all(|v| v["text"].is_string() || v["party"].is_object())),
             _ => FIELDS.contains(&key.as_str()) && value.as_array().is_some_and(|list| list.iter().all(Value::is_string)),
         });
         let filter = Filter { account: to_js_string(&row["account"]), folder: to_js_string(&row["folder"]), rec };
-        (known && FIELDS.iter().any(|key| !filter.values(key).is_empty())).then_some(filter)
+        (known && filter.who().is_some() && FIELDS.iter().any(|key| !filter.values(key).is_empty())).then_some(filter)
+    }
+
+    fn shared(&self) -> bool {
+        self.account == mailbox::SHARED
+    }
+
+    /// Whose threads it looks at. That of a folder for everybody: those of the person who saved it. They could put them there by
+    /// hand; what others write to each other is not theirs to show to all.
+    fn who(&self) -> Option<&str> {
+        if self.shared() { self.rec["savedBy"].as_str() } else { Some(&self.account) }
+    }
+
+    fn takes_part(&self, messages: &[Value]) -> bool {
+        self.who().is_some_and(|who| takes_part(messages, who))
     }
 
     fn values(&self, field: &str) -> &[Value] {
@@ -171,7 +186,7 @@ fn file(account: &str, thread: &str, folder: &str, keep_inbox: bool, by: &Value,
 /// the person asked for it: what came before does not call after the fact (`notices`).
 fn filed(filter: &Filter, thread: &str, keep_inbox: bool, by: &Value, there: There, mark: bool) -> Vec<Value> {
     let at = if matches!(there, There::Asked) { json!(now()) } else { Value::Null };
-    let mark = filter.rec["important"].as_bool().filter(|_| mark).map(|on| {
+    let mark = filter.rec["important"].as_bool().filter(|_| mark && !filter.shared()).map(|on| {
         stmt(
             "INSERT INTO message_mine(account,kind,id,record) VALUES(?,'important',?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record \
              WHERE json_extract(record,'$.hand') IS NULL AND (json_extract(excluded.record,'$.on') OR json_extract(record,'$.by')=json_extract(excluded.record,'$.by'))",
@@ -264,14 +279,14 @@ pub fn arriving(ctx: &Ctx, title: &str, earlier: &[Value], rec: &Value, body: &s
     let names = names(ctx, filters.iter())?;
     let (plain, mut texts) = (words(rec, body), Texts::new(Some(TEXTS_MOST)));
     for filter in &filters {
-        let before = takes_part(earlier, &filter.account);
-        if (edited && before) || !(before || takes_part(std::slice::from_ref(rec), &filter.account)) {
+        let before = filter.takes_part(earlier);
+        if (edited && before) || !(before || filter.takes_part(std::slice::from_ref(rec))) {
             continue;
         }
         texts.cut = false;
         if (filter.head(rec, &thread, &names) && filter.text(&plain)) || (!before && first_match(ctx, filter, &thread, &names, &mut texts)?.is_some()) {
             // Only a new message of somebody else brings back what was taken out by hand.
-            let own = party_key(&rec["sender"]) == format!("user:{}", filter.account);
+            let own = filter.who().is_some_and(|who| party_key(&rec["sender"]) == format!("user:{who}"));
             writes.extend(filed(filter, &id, filter.keeps_inbox(), &rec["id"], if own || edited { There::Keep } else { There::Arrived }, true));
         } else if texts.cut {
             continue;
@@ -323,7 +338,7 @@ pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Ve
         thread.labels.extend(new.iter().cloned());
         for filter in &filters {
             let fresh = filter.values("labels").iter().any(|v| v.as_str().is_some_and(|l| new.contains(l)));
-            if fresh && takes_part(&thread.messages, &filter.account) {
+            if fresh && filter.takes_part(&thread.messages) {
                 if let Some(found) = first_match(ctx, filter, &thread, &names, &mut texts)? {
                     let own = filter.account == by;
                     writes.extend(filed(filter, &id, filter.keeps_inbox() || !own, &found["id"], There::Keep, own));
@@ -345,21 +360,26 @@ pub fn save_message_filter(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
         let known = mailbox::folders(ctx, &box_)?;
-        let of_mine = known.iter().filter(|f| f["filter"].is_object()).count();
-        let Some(mut row) = known.into_iter().find(|f| f["id"] == folder.as_str()) else {
+        let Some(mut row) = known.iter().find(|f| f["id"] == folder.as_str()).cloned() else {
             return fail_with("message_folder_not_found", json!({ "id": folder }));
         };
+        let shared = row["shared"] == true;
+        let of_mine = known.iter().filter(|f| f["filter"].is_object() && (f["shared"] == true) == shared).count();
+        let account = if shared { mailbox::SHARED } else { &box_.account };
         if filter.is_some() && row["filter"].is_null() && of_mine >= FILTERS_MAX {
             return Err(E::Method(refuse("message_filters_too_many", format!("At most {FILTERS_MAX} folders can have a filter."), json!({ "max": FILTERS_MAX }))));
         }
         let filter = filter.map(|mut filter| {
             let first = [&row["filter"]["since"], &row["filter"]["savedAt"], &filter["savedAt"]].into_iter().find(|v| v.is_number()).cloned();
             filter["since"] = json!(first);
+            if shared {
+                filter["savedBy"] = json!(box_.account);
+            }
             filter
         });
         let write = match &filter {
-            Some(filter) => mailbox::put(&box_, "filter", &folder, filter.clone()),
-            None => stmt("DELETE FROM message_mine WHERE account=? AND kind='filter' AND id=?", json!([box_.account, folder])),
+            Some(filter) => mailbox::put_as(account, "filter", &folder, filter.clone()),
+            None => stmt("DELETE FROM message_mine WHERE account=? AND kind='filter' AND id=?", json!([account, folder])),
         };
         db::commit_with(ctx, entry, vec![write], None)?;
         if let Some(fields) = row.as_object_mut() {
@@ -445,9 +465,16 @@ pub fn apply_message_filter(ctx: &Ctx, params: Value) -> R {
     let box_ = Mailbox::of(&decisions::who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
+        let shared = mailbox::folders(ctx, &box_)?.iter().any(|f| f["id"] == folder.as_str() && f["shared"] == true);
+        let account = if shared { mailbox::SHARED } else { &box_.account };
         let filter = match asked {
-            Some(filter) => Filter::new(&json!({"account": box_.account, "folder": folder, "filter": filter.to_string()})),
-            None => filters(ctx)?.into_iter().find(|f| f.account == box_.account && f.folder == folder),
+            Some(mut filter) => {
+                if shared {
+                    filter["savedBy"] = json!(box_.account);
+                }
+                Filter::new(&json!({"account": account, "folder": folder, "filter": filter.to_string()}))
+            }
+            None => filters(ctx)?.into_iter().find(|f| f.account == account && f.folder == folder && f.who() == Some(box_.account.as_str())),
         };
         let Some(filter) = filter else { return Ok(json!({"matched": 0, "next": null})) };
         let here = mailbox::read_here(ctx)?;
@@ -457,11 +484,11 @@ pub fn apply_message_filter(ctx: &Ctx, params: Value) -> R {
             json!([box_.account, box_.author, here, before, PIECE_THREADS]),
         )?;
         let ids: Vec<String> = rows.iter().map(|r| to_js_string(&r["thread_id"])).collect();
-        let out: HashSet<String> = query(ctx, "SELECT id FROM message_mine WHERE account=? AND kind='in' AND json_extract(record,'$.out')=1", json!([box_.account]))?.iter().map(|r| to_js_string(&r["id"])).collect();
+        let out: HashSet<String> = query(ctx, "SELECT id FROM message_mine WHERE account=? AND kind='in' AND json_extract(record,'$.out')=1", json!([account]))?.iter().map(|r| to_js_string(&r["id"])).collect();
         let names = names(ctx, std::iter::once(&filter))?;
         let (mut writes, mut matched, mut texts, mut last) = (Vec::new(), 0, Texts::new(None), None);
         for (id, thread) in threads(ctx, &ids)? {
-            if !out.contains(&in_id(&id, &folder)) {
+            if filter.takes_part(&thread.messages) && !out.contains(&in_id(&id, &folder)) {
                 if let Some(found) = first_match(ctx, &filter, &thread, &names, &mut texts)? {
                     matched += 1;
                     writes.extend(filed(&filter, &id, filter.keeps_inbox(), &found["id"], There::Asked, true));
@@ -487,12 +514,12 @@ pub fn apply_message_filter(ctx: &Ctx, params: Value) -> R {
 pub fn late_read(account: &str, marks: &Value) -> db::Read {
     db::Read {
         sql: format!(
-            "WITH late AS MATERIALIZED (SELECT id, thread_id, sent_at, record FROM messages WHERE sent_at>?2 AND thread_id NOT LIKE 'ticket:%' AND EXISTS(SELECT 1 FROM message_mine WHERE account=?1 AND kind='filter')), \
+            "WITH late AS MATERIALIZED (SELECT id, thread_id, sent_at, record FROM messages WHERE sent_at>?2 AND thread_id NOT LIKE 'ticket:%' AND EXISTS(SELECT 1 FROM message_mine WHERE account IN (?1,'*') AND kind='filter')), \
              wanted AS (SELECT f.account, f.id AS folder, f.record AS filter, m.thread_id AS thread, m.record AS message, m.sent_at, m.sent_at||':'||f.id||':'||m.id AS mark, \
                json_extract(f.record,'$.savedAt') AS saved, coalesce(json_extract(f.record,'$.since'),json_extract(f.record,'$.savedAt')) AS since, \
                coalesce(json_extract(m.record,'$.filters.\"'||f.account||'\".\"'||f.id||'\"'),0) AS sender \
                FROM message_mine f JOIN message_mine d ON d.account=f.account AND d.kind='folder' AND d.id=f.id JOIN late m \
-               WHERE f.account=?1 AND f.kind='filter' AND NOT EXISTS(SELECT 1 FROM message_mine x WHERE x.account=f.account AND x.kind='in' AND x.id=m.thread_id||':'||f.id)) \
+               WHERE (f.account=?1 OR (f.account='*' AND json_extract(f.record,'$.savedBy')=?1)) AND f.kind='filter' AND NOT EXISTS(SELECT 1 FROM message_mine x WHERE x.account=f.account AND x.kind='in' AND x.id=m.thread_id||':'||f.id)) \
              SELECT account, folder, filter, thread, message, mark FROM (SELECT w.*, max(w.sender,coalesce(k.value,0)) AS seen FROM wanted w LEFT JOIN json_each(?3) k ON k.key=w.mark) \
              WHERE (sent_at>saved AND seen<saved) OR (sent_at>since AND seen=0) ORDER BY sent_at DESC LIMIT {LATE_MOST}"
         ),
@@ -530,10 +557,10 @@ pub fn file_late(ctx: &Ctx, rid: &str, found: &[Value]) -> Res<usize> {
                 continue;
             }
             texts.cut = false;
-            if takes_part(&whole.messages, &filter.account) {
+            if filter.takes_part(&whole.messages) {
                 let earlier: Vec<Value> = whole.messages.iter().filter(|m| !new.iter().any(|(_, late, _)| late["id"] == m["id"])).cloned().collect();
                 // Somebody the late ones brought into the thread has all of it checked.
-                let messages = if takes_part(&earlier, &filter.account) { new.iter().map(|(_, m, _)| m.clone()).collect() } else { whole.messages.clone() };
+                let messages = if filter.takes_part(&earlier) { new.iter().map(|(_, m, _)| m.clone()).collect() } else { whole.messages.clone() };
                 let thread = Thread { title: whole.title.clone(), labels: whole.labels.clone(), messages };
                 if let Some(found) = first_match(ctx, filter, &thread, &names, &mut texts)? {
                     writes.extend(filed(filter, id, filter.keeps_inbox(), &found["id"], There::Keep, true));

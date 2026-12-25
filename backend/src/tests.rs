@@ -94,7 +94,7 @@ fn board_survives_reopen_and_group_rollback() {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(Value::Null),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        "lock.release" | "cron.requestTick" | "eventEmit" | "activity.create" => Ok(Value::Null),
         // Each declared database is its own file, as Core keeps them.
         _ => sql(
             &mut Connection::open(if p["database"] == "device" { file.with_extension("device.db") } else { file.clone() }).unwrap(),
@@ -305,7 +305,7 @@ fn read_marks_from_0_9_2_move_once_to_the_device_database() {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(Value::Null),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        "lock.release" | "cron.requestTick" | "eventEmit" | "activity.create" => Ok(Value::Null),
         _ => sql(
             &mut Connection::open(if p["database"] == "device" { file.with_extension("device.db") } else { file.clone() }).unwrap(),
             op,
@@ -354,7 +354,7 @@ fn ticket_numbers_are_assigned_and_repaired_after_sync() {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(Value::Null),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        "lock.release" | "cron.requestTick" | "eventEmit" | "activity.create" => Ok(Value::Null),
         _ => sql(
             &mut Connection::open(if p["database"] == "device" { file.with_extension("device.db") } else { file.clone() }).unwrap(),
             op,
@@ -421,7 +421,7 @@ fn a_copied_board_opens_under_its_new_resource_id() {
         "resources.get" => Ok(json!({"id":p["id"],"resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(Value::Null),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        "lock.release" | "cron.requestTick" | "eventEmit" | "activity.create" => Ok(Value::Null),
         _ => sql(&mut Connection::open(if p["database"] == "device" { &device_file } else { &file }).unwrap(), op, &p, false)
             .map_err(|e| ("failed".into(), e.to_string())),
     });

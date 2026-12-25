@@ -201,7 +201,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     return [
       { id: MESSAGES, label: "Messages", count: waiting, noCount: waiting === 0, waiting: true, Icon: Mail, view: true, toggle: messagesOpen ? "open" : "closed" },
       ...(messagesOpen ? [
-        ...mailbox.folders.map((folder) => row(folder.id, folder.name, Folder, unread(folder.id))),
+        ...mailbox.folders.map((folder) => ({ ...row(folder.id, folder.name, Folder, unread(folder.id)), ...(folder.shared ? { shared: true } : {}) })),
         { ...row("sent", "Sent", Send, mailbox.counts.sent?.waiting ?? 0), hint: "Not picked up yet" },
         row("archive", "Archive", Archive),
       ] : []),
@@ -293,7 +293,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       { label: groupStrings.rename, onAction: () => setNamedFolder(folder) },
       { label: "Filter…", icon: ListFilter, onAction: () => setFilteredFolder(folder) },
       { label: "Delete folder", danger: true, onAction: async () => {
-        const ok = await confirm({ title: `Delete “${folder.name}”?`, description: `${folder.filter ? "Its filter is deleted too. " : ""}Messages that are in no other folder go back to the inbox.`, confirmLabel: "Delete", cancelLabel: "Cancel", variant: "warning" });
+        const ok = await confirm({ title: `Delete “${folder.name}”?`, description: `${folder.shared ? "It is deleted for everyone on this board. " : ""}${folder.filter ? "Its filter is deleted too. " : ""}Messages that are in no other folder go back to the inbox.`, confirmLabel: "Delete", cancelLabel: "Cancel", variant: "warning" });
         if (ok) await deleteFolder(ctx, folder.id).then(mailbox.reload, (error) => setGroupError(String(error)));
       } },
     ];
@@ -487,7 +487,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
 
   const dialogs = <>
     <FolderNameModal open={namedFolder !== null} folder={namedFolder?.id ? namedFolder as MessageFolder : null} onClose={() => setNamedFolder(null)}
-      onSave={async (name) => { await saveFolder(ctx, name, namedFolder?.id); mailbox.reload(); }} />
+      onSave={async (name, shared) => { await saveFolder(ctx, name, namedFolder?.id, shared); mailbox.reload(); }} />
     {filteredFolder && <FolderFilterModal key={filteredFolder.id} ctx={ctx} resourceId={ctx.resourceId} folder={filteredFolder} onSaved={mailbox.reload} onClose={() => setFilteredFolder(null)} />}
   </>;
 

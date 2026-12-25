@@ -34,6 +34,9 @@ it("a thread goes into and out of folders as the board does it", () => {
   expect(where(filed(two, { remove: ["F1"] }))).toEqual(["F2", ["F2"]]);
   expect(where(filed(one, { remove: ["F1"] }))).toEqual(["inbox", []]);
   expect(where(filed(thread({ others: 0, place: "F1", folders: ["F1"] }), { remove: ["F1"] }))).toEqual(["sent", []]);
+  // A folder for everybody keeps it, whatever one does with one's own.
+  const shared = new Set(["S"]), both = thread({ place: "F1", folders: ["F1", "S"] });
+  expect([where(filed(both, { to: "inbox" }, shared)), where(filed(both, { to: "F2" }, shared)), where(filed(both, { remove: ["S"] }, shared))]).toEqual([["inbox", ["S"]], ["F2", ["F2", "S"]], ["F1", ["F1"]]]);
   // In a folder that leaves it in the inbox.
   expect(where(filed(thread({ folders: ["F1"] }), { remove: ["F1"] }))).toEqual(["inbox", []]);
 });

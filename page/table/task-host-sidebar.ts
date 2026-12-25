@@ -220,7 +220,7 @@ const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarCont
     if (item.id === MESSAGES) return { id: item.id, label: item.label, icon: "Mail", ...(item.count > 0 ? { count: item.count } : {}), ...(item.toggle ? { toggle: item.toggle } : {}) };
     if (isMessagesRow(item.id)) {
       const place = placeOfRow(item.id);
-      return { id: item.id, label: item.label, icon: isFolder(place) ? "Folder" : place === "sent" ? "Send" : "Archive", indent: 1, ...(item.count === 0 ? {} : item.hint ? { badges: [{ text: String(item.count), tone: "muted" as const, title: item.hint }] } : { trailing: String(item.count) }) };
+      return { id: item.id, label: item.label, icon: isFolder(place) ? "Folder" : place === "sent" ? "Send" : "Archive", indent: 1, ...(item.count === 0 ? {} : item.hint ? { badges: [{ text: String(item.count), tone: "muted" as const, title: item.hint }] } : { trailing: String(item.count) }), ...(item.shared ? { badges: [{ icon: "Users", title: "For everyone on this board" }] } : {}) };
     }
     // Insights: its numbers are on its page.
     if (item.id === INSIGHTS) return { id: item.id, label: item.label, icon: "ChartColumn" };

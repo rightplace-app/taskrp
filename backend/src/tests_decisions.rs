@@ -54,7 +54,7 @@ fn board() {
             NOTICES.with(|n| n.borrow_mut().iter_mut().filter(|e| e["key"] == p["key"]).for_each(|e| e["waiting"] = json!(false)));
             Ok(json!({"resolved": true}))
         }
-        "lock.release" | "eventEmit" | "activity.create" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
+        "lock.release" | "cron.requestTick" | "eventEmit" | "activity.create" | "project.mkdir" | "project.writeFileBase64" => Ok(Value::Null),
         "agentConnections.status" => STATUS.with(|s| s.borrow().clone()).ok_or(("unknown_operation".into(), "agentConnections.status".into())),
         "agentConnections.withdraw" => {
             WITHDRAWN.with(|w| w.borrow_mut().push(p["seq"].as_i64().unwrap()));

@@ -16,7 +16,7 @@ fn board() -> std::path::PathBuf {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(Value::Null),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "lock.release" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        "lock.release" | "cron.requestTick" | "eventEmit" | "activity.create" => Ok(Value::Null),
         _ => sql(
             &mut Connection::open(if p["database"] == "device" { path.with_extension("device.db") } else { path.clone() }).unwrap(),
             op,

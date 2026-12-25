@@ -110,7 +110,8 @@ export const isOpen = (message: Message) => message.own && !message.sending && m
 export type PartyMatch = { text: string } | { party: Party };
 /** What goes into a folder by itself: every filled field fits, of one field any value. */
 export interface FolderFilter { from?: PartyMatch[]; to?: PartyMatch[]; /** Ids. */ labels?: string[]; subject?: string[]; body?: string[]; skipInbox?: boolean; /** Marks as important, or never; absent: neither. */ important?: boolean }
-export interface Folder { id: string; name: string; filter?: FolderFilter }
+/** `shared`: for everybody on the board, who all see the threads in it. */
+export interface Folder { id: string; name: string; shared?: boolean; filter?: FolderFilter }
 /** `waiting` (Sent): the person's messages that no agent has picked up yet. `folders`: threads that are in folders only, each once. */
 export type Counts = Record<string, { threads?: number; unread?: number; waiting?: number } | undefined>;
 interface Cursor { at: number; id: string }
@@ -155,15 +156,18 @@ export const isOwn = (thread: Pick<ThreadItem, "others">) => thread.others === 0
 /** Threads into a place ("unarchive": back from the archive), or into and out of single folders. */
 export type Filing = { to: string } | { add?: string[]; remove?: string[] };
 
-/** `thread` once it is filed, as the backend does it. */
-export function filed(thread: ThreadItem, filing: Filing): ThreadItem {
+const NONE: ReadonlySet<string> = new Set();
+
+/** `thread` once it is filed, as the backend does it. `shared`: the folders for everybody, which only `add` and `remove` change. */
+export function filed(thread: ThreadItem, filing: Filing, shared: ReadonlySet<string> = NONE): ThreadItem {
   const inbox = isOwn(thread) ? "sent" : "inbox";
   if ("to" in filing) {
     const { to } = filing;
     if (to === "archive") return { ...thread, place: to };
     if (to === "unarchive") return thread.place === "archive" ? { ...thread, place: thread.folders[0] ?? inbox } : thread;
-    if (to === "inbox") return { ...thread, place: inbox, folders: [] };
-    return { ...thread, place: to, folders: [to] };
+    const kept = thread.folders.filter((id) => shared.has(id) && id !== to);
+    if (to === "inbox") return { ...thread, place: inbox, folders: kept };
+    return { ...thread, place: to, folders: [to, ...kept] };
   }
   const { add = [], remove = [] } = filing;
   const folders = [...thread.folders.filter((id) => !remove.includes(id) && !add.includes(id)), ...add];
@@ -279,7 +283,7 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
   const move = useCallback((ids: readonly string[], filing: Filing) => {
     const set = new Set(ids);
     store("change", (state) => changed(state, set, (thread) => {
-      const now = filed(thread, filing);
+      const now = filed(thread, filing, new Set(state.folders.filter((folder) => folder.shared).map((folder) => folder.id)));
       // A search shows threads of every place.
       return query || isIn(now, place) ? now : null;
     }), "moveMessages", { threadIds: ids, ...filing });
@@ -436,7 +440,7 @@ export function sendMessage(ctx: unknown, { to, attachments, ...message }: NewMe
   return call(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}), ...(files && files.length > 0 ? { attachments: files } : {}) });
 }
 
-export const saveFolder = (ctx: unknown, name: string, id?: string) => call<Folder>(ctx, "saveMessageFolder", { name, ...(id ? { id } : {}) });
+export const saveFolder = (ctx: unknown, name: string, id?: string, shared?: boolean) => call<Folder>(ctx, "saveMessageFolder", { name, ...(id ? { id } : shared ? { shared } : {}) });
 export const deleteFolder = (ctx: unknown, id: string) => call<null>(ctx, "deleteMessageFolder", { id });
 
 /** `null`, or a filter without a value, takes the folder's filter away. */

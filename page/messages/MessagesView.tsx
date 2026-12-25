@@ -98,6 +98,8 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     return () => observer.disconnect();
   }, []);
   const narrow = width > 0 && width <= NARROW_PX;
+  /** The person knows what a folder for everybody does with a conversation: said once. */
+  const [toldShared, setToldShared] = useAppletUiState<boolean>(ctx as never, `rp:taskSharedFolderTold:${resourceId ?? ""}`, false);
   const [savedWidth, saveWidth] = useAppletUiState<number>(ctx as never, `rp:taskMessagesList:${resourceId ?? ""}`, LIST_PX);
   const max = Math.max(LIST_MIN_PX, (width || 1000) - READER_MIN_PX);
   const { size, isResizing, handleProps } = useResize({ size: savedWidth, defaultSize: LIST_PX, min: LIST_MIN_PX, max, edge: "right", onResizeEnd: saveWidth });
@@ -125,7 +127,17 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     const close = (some: readonly ThreadItem[]) => { if (openId && ids(some).includes(openId)) setOpenId(null); };
     return {
       mark: (some, read) => { if (!read) close(some); mark(ids(some), read); },
-      move: (some, filing) => { if ("to" in filing && filing.to === "archive") close(some); move(ids(some), filing); },
+      move: async (some, filing) => {
+        const into = "to" in filing ? [filing.to] : filing.add ?? [];
+        const shared = folders.find((folder) => folder.shared && into.includes(folder.id));
+        if (shared && !toldShared) {
+          const ok = await confirm({ title: `Put into “${shared.name}” for everyone?`, description: "Everyone on this board can read the whole conversation there, also those it was not sent to.", confirmLabel: "Put in folder", cancelLabel: "Cancel" });
+          if (!ok) return;
+          setToldShared(true);
+        }
+        if ("to" in filing && filing.to === "archive") close(some);
+        move(ids(some), filing);
+      },
       label: (some, id, on) => label(ids(some), id, on),
       flag: (some, important) => flag(ids(some), important),
       newFolder: (some) => setFolderFor(ids(some)),
@@ -136,7 +148,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         remove(ids(some));
       },
     };
-  }, [openId, setOpenId, mark, move, label, flag, remove, copyMessages, confirm]);
+  }, [openId, setOpenId, mark, move, label, flag, remove, copyMessages, confirm, folders, toldShared, setToldShared]);
   const who = useWho();
   const forward = useCallback((message: Message, title: string) => {
     clearSelection();
@@ -232,8 +244,8 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
           onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
-      <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name) => {
-        const { id } = await saveFolder(ctx, name);
+      <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name, shared) => {
+        const { id } = await saveFolder(ctx, name, undefined, shared);
         if (folderFor && folderFor.length > 0) move(folderFor, { to: id });
       }} />
     </div>

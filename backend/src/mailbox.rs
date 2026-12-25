@@ -8,6 +8,8 @@ use std::collections::HashMap;
 
 /// The person of a RightPlace nobody signed in to.
 pub const LOCAL: &str = "local";
+/// Whose the folders for everybody on the board are, with what is in them and their filters (section 15). No account is called so.
+pub const SHARED: &str = "*";
 const FOLDER_NAME_MAX: usize = 60;
 /// Threads or messages one call changes.
 const IDS_MAX: usize = 1000;
@@ -57,18 +59,26 @@ pub fn read_marks(ctx: &Ctx, box_: &Mailbox, ids: &[&Value]) -> Res<HashMap<Stri
     Ok(marks)
 }
 
-/// The person's folders by name: `{id, name, filter?}`.
+/// The shelf that everybody on the board shares.
+fn everybody() -> Mailbox {
+    Mailbox { account: SHARED.into(), author: String::new() }
+}
+
+/// The person's folders and those for everybody, by name: `{id, name, shared?, filter?}`.
 pub fn folders(ctx: &Ctx, box_: &Mailbox) -> Res<Vec<Value>> {
     let rows = query(
         ctx,
-        "SELECT d.id, json_extract(d.record,'$.name') AS name, f.record AS filter FROM message_mine d LEFT JOIN message_mine f ON f.account=d.account AND f.kind='filter' AND f.id=d.id \
-         WHERE d.account=? AND d.kind='folder' ORDER BY lower(json_extract(d.record,'$.name')), d.id",
+        "SELECT d.id, d.account, json_extract(d.record,'$.name') AS name, f.record AS filter FROM message_mine d LEFT JOIN message_mine f ON f.account=d.account AND f.kind='filter' AND f.id=d.id \
+         WHERE d.account IN (?1,'*') AND d.kind='folder' ORDER BY lower(json_extract(d.record,'$.name')), d.id",
         json!([box_.account]),
     )?;
     Ok(rows
         .iter()
         .map(|r| {
             let (mut folder, filter) = (json!({"id": r["id"], "name": r["name"]}), parsed(r, "filter"));
+            if r["account"] == SHARED {
+                folder["shared"] = json!(true);
+            }
             if filter.is_object() {
                 folder["filter"] = filter;
             }
@@ -82,8 +92,12 @@ pub fn fold(text: &str) -> String {
     one_line(text).to_lowercase()
 }
 
-pub fn put(box_: &Mailbox, kind: &str, id: &str, record: Value) -> Value {
-    stmt("INSERT INTO message_mine(account,kind,id,record) VALUES(?,?,?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record", json!([box_.account, kind, id, record.to_string()]))
+fn put(box_: &Mailbox, kind: &str, id: &str, record: Value) -> Value {
+    put_as(&box_.account, kind, id, record)
+}
+
+pub fn put_as(account: &str, kind: &str, id: &str, record: Value) -> Value {
+    stmt("INSERT INTO message_mine(account,kind,id,record) VALUES(?,?,?,?) ON CONFLICT(account,kind,id) DO UPDATE SET record=excluded.record", json!([account, kind, id, record.to_string()]))
 }
 
 /// 1 to `IDS_MAX` ids. One that is gone is passed over, not an error: another device may have deleted it meanwhile.
@@ -143,6 +157,8 @@ pub fn mark_messages(ctx: &Ctx, params: Value) -> R {
 /// next message (they are archived up to the number of messages they have now, not up to a time, which two computers may
 /// see differently) and leaves them in their folders, `unarchive` ends that; `inbox` takes them out of all folders and the
 /// archive; a folder's id puts them into that one only. `add` and `remove` are for single folders and leave the others.
+/// What is put into a folder for everybody, or taken out of it, is so for everybody, but leaves only the caller's own inbox;
+/// `to` changes no other folder of that kind.
 pub fn move_messages(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -156,9 +172,11 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
     let box_ = Mailbox::of(&decisions::who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
-        let known: Vec<String> = folders(ctx, &box_)?.iter().map(|f| to_js_string(&f["id"])).collect();
+        let (shared, own): (Vec<Value>, Vec<Value>) = folders(ctx, &box_)?.into_iter().partition(|f| f["shared"] == true);
+        let ids_of = |folders: Vec<Value>| -> Vec<String> { folders.iter().map(|f| to_js_string(&f["id"])).collect() };
+        let (shared, known) = (ids_of(shared), ids_of(own));
         let named = to.iter().filter(|to| !["inbox", "archive", "unarchive"].contains(&to.as_str())).chain(&add);
-        if let Some(id) = named.clone().find(|id| !known.contains(id)) {
+        if let Some(id) = named.clone().find(|id| !known.contains(id) && !shared.contains(id)) {
             return fail_with("message_folder_not_found", json!({ "id": id }));
         }
         let ids = json!(ids).to_string();
@@ -173,24 +191,38 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
             let rec = parsed(&row, "record");
             within.entry(to_js_string(&rec["threadId"])).or_default().push(to_js_string(&rec["folderId"]));
         }
+        let everybody = everybody();
+        let is_shared = |folder: &str| shared.iter().any(|f| f == folder);
+        // In a folder for everybody, and that this person has it out of their inbox for that.
+        let mut among: HashMap<String, Vec<String>> = HashMap::new();
+        for row in query(ctx, "SELECT record FROM message_mine WHERE account='*' AND kind='in' AND json_extract(record,'$.out') IS NULL AND json_extract(record,'$.threadId') IN (SELECT value FROM json_each(?1))", json!([ids]))? {
+            let rec = parsed(&row, "record");
+            among.entry(to_js_string(&rec["threadId"])).or_default().push(to_js_string(&rec["folderId"]));
+        }
         let mut writes = Vec::new();
         for t in &threads {
             let id = to_js_string(&t["thread_id"]);
             let place = parsed(t, "place");
             // The one folder it was put into by hand, which a Task before 0.58 reads too.
             let first = place["folderId"].as_str().filter(|f| known.iter().any(|k| k == f));
-            let within = within.remove(&id).unwrap_or_default();
+            let (away, within): (Vec<String>, Vec<String>) = within.remove(&id).unwrap_or_default().into_iter().partition(|f| is_shared(f));
+            let among = among.remove(&id).unwrap_or_default();
             let archived = place["archived"].as_i64() >= t["n"].as_i64();
             let nowhere = || stmt("DELETE FROM message_mine WHERE account=? AND kind='place' AND id=?", json!([box_.account, id]));
-            let by_hand = |folder: &str, inside: bool| {
+            let filed = |whose: &Mailbox, folder: &str, inside: bool| {
                 let mut record = json!({"threadId": id, "folderId": folder});
                 record[if inside { "hand" } else { "out" }] = json!(true);
                 if !inside {
                     record["at"] = json!(now());
                 }
-                put(&box_, "in", &filters::in_id(&id, folder), record)
+                put(whose, "in", &filters::in_id(&id, folder), record)
             };
+            let by_hand = |folder: &str, inside: bool| filed(&box_, folder, inside);
+            let for_all = |folder: &str| vec![filed(&everybody, folder, true), filed(&box_, folder, true)];
             let out_of = |folder: &str| -> Vec<Value> {
+                if is_shared(folder) {
+                    return if among.iter().any(|f| f == folder) { vec![filed(&everybody, folder, false), filed(&box_, folder, false)] } else { Vec::new() };
+                }
                 let there = first == Some(folder);
                 let mut writes = if there { vec![nowhere()] } else { Vec::new() };
                 if there || within.iter().any(|f| f == folder) {
@@ -204,10 +236,17 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
                 Some("inbox") => {
                     writes.push(nowhere());
                     everywhere().into_iter().for_each(|f| writes.extend(out_of(f)));
+                    // It stays there for everybody, and is in this person's inbox again.
+                    writes.extend(away.iter().map(|f| by_hand(f, false)));
                 }
                 Some("archive") => {
                     writes.extend(first.map(|f| by_hand(f, true)));
                     writes.push(put(&box_, "place", &id, json!({"archived": t["n"]})));
+                }
+                Some(folder) if is_shared(folder) => {
+                    writes.push(nowhere());
+                    everywhere().into_iter().for_each(|f| writes.extend(out_of(f)));
+                    writes.extend(for_all(folder));
                 }
                 Some(folder) => {
                     everywhere().into_iter().filter(|f| *f != folder).for_each(|f| writes.extend(out_of(f)));
@@ -217,8 +256,13 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
                 None => {
                     let mut first = first.filter(|f| !remove.iter().any(|r| r == f));
                     remove.iter().for_each(|f| writes.extend(out_of(f)));
+                    if archived && add.iter().any(|f| is_shared(f)) {
+                        writes.push(nowhere());
+                    }
                     for folder in &add {
-                        if first.is_none() {
+                        if is_shared(folder) {
+                            writes.extend(for_all(folder));
+                        } else if first.is_none() {
                             first = Some(folder);
                             writes.push(put(&box_, "place", &id, json!({"folderId": folder})));
                             writes.push(stmt("DELETE FROM message_mine WHERE account=? AND kind='in' AND id=?", json!([box_.account, filters::in_id(&id, folder)])));
@@ -364,11 +408,16 @@ pub fn delete_messages(ctx: &Ctx, params: Value) -> R {
     })?)
 }
 
-/// `saveMessageFolder {id?, name}` → `{id, name}`: a new folder of the person, or a new name.
+/// `saveMessageFolder {id?, name, shared?}` → `{id, name, shared?}`: a new folder of the person, with `shared` one for everybody on
+/// the board, or a new name.
 pub fn save_message_folder(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let id = opt_str(&o, "id")?;
+    let shared = opt_bool(&o, "shared")?;
+    if id.is_some() && shared.is_some() {
+        return Err(params_invalid());
+    }
     let name = one_line(&req_str(&o, "name")?);
     if name.is_empty() || name.chars().count() > FOLDER_NAME_MAX {
         return Err(refuse("message_folder_name_invalid", format!("A folder's name has 1 to {FOLDER_NAME_MAX} characters."), json!({ "field": "name" })));
@@ -376,16 +425,21 @@ pub fn save_message_folder(ctx: &Ctx, params: Value) -> R {
     let box_ = Mailbox::of(&decisions::who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
-        let known = folders(ctx, &box_)?;
+        let (known, everybody) = (folders(ctx, &box_)?, everybody());
         if id.as_ref().is_some_and(|id| !known.iter().any(|f| f["id"] == id.as_str())) {
             return fail_with("message_folder_not_found", json!({ "id": id }));
         }
+        let shared = shared.unwrap_or_else(|| known.iter().any(|f| Some(f["id"].as_str()) == Some(id.as_deref()) && f["shared"] == true));
         let id = id.unwrap_or_else(new_uuid);
         if known.iter().any(|f| f["id"] != id.as_str() && f["name"].as_str().is_some_and(|n| fold(n) == fold(&name))) {
             return Err(E::Method(refuse("message_folder_exists", format!("There is a folder \"{name}\" already."), json!({ "name": name }))));
         }
-        db::commit_with(ctx, entry, vec![put(&box_, "folder", &id, json!({"name": name}))], None)?;
-        Ok(json!({"id": id, "name": name}))
+        db::commit_with(ctx, entry, vec![put(if shared { &everybody } else { &box_ }, "folder", &id, json!({"name": name}))], None)?;
+        let mut folder = json!({"id": id, "name": name});
+        if shared {
+            folder["shared"] = json!(true);
+        }
+        Ok(folder)
     })?)
 }
 
@@ -397,6 +451,15 @@ pub fn delete_message_folder(ctx: &Ctx, params: Value) -> R {
     let box_ = Mailbox::of(&decisions::who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
+        // One for everybody goes for everybody, with what each of them had out of the inbox for it.
+        if folders(ctx, &box_)?.iter().any(|f| f["id"] == id.as_str() && f["shared"] == true) {
+            let writes = vec![
+                stmt("DELETE FROM message_mine WHERE kind='in' AND json_extract(record,'$.folderId')=?", json!([id])),
+                stmt("DELETE FROM message_mine WHERE account='*' AND kind IN ('folder','filter') AND id=?", json!([id])),
+            ];
+            db::commit_with(ctx, entry, writes, None)?;
+            return Ok(Value::Null);
+        }
         let writes = vec![
             stmt("DELETE FROM message_mine WHERE account=?1 AND kind IN ('place','in') AND json_extract(record,'$.folderId')=?2", json!([box_.account, id])),
             // What its filter said about importance goes with it.

@@ -4860,7 +4860,7 @@
           "next": {},
           "folders": {
             "type": "array",
-            "description": "The person's folders: id, name, filter (what goes into it by itself) when it has one."
+            "description": "The person's folders and those for everybody: id, name, shared, filter (what goes into it by itself) when it has one."
           },
           "counts": {
             "type": "object",
@@ -4992,7 +4992,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "File threads for the person: \"archive\" (out of the inbox until the next message; they stay in their folders), \"unarchive\" (back from there), \"inbox\" (out of all folders and the archive), or a folder's id (into that one only). add and remove put them into single folders or take them out, and leave the others. Only when the person asks to have their messages tidied.",
+      "description": "File threads for the person: \"archive\" (out of the inbox until the next message; they stay in their folders), \"unarchive\" (back from there), \"inbox\" (out of all folders and the archive), or a folder's id (into that one only). add and remove put them into single folders or take them out, and leave the others. Only when the person asks to have their messages tidied. A folder for everybody (shared) shows its threads to everyone on the board: put something there only when the person says so.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -5113,7 +5113,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Make a folder for the person's messages, or rename one (id). Only when the person asks.",
+      "description": "Make a folder for the person's messages, with shared one for everybody on the board, or rename one (id). Only when the person asks.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -5128,6 +5128,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 60
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Only for a new one: everybody on the board has it, and can read every thread that is put into it."
           }
         },
         "required": [
@@ -5143,6 +5147,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -5160,7 +5167,7 @@
       "category": "messages",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Delete a folder of the person with its filter; its threads that are in no other folder go back to the inbox. For the board's page.",
+      "description": "Delete a folder of the person with its filter; its threads that are in no other folder go back to the inbox. One for everybody goes for everybody. For the board's page.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

@@ -48,7 +48,7 @@ fn board() {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
-        "activity.create" | "eventEmit" | "lock.release" => Ok(Value::Null),
+        "activity.create" | "eventEmit" | "lock.release" | "cron.requestTick" => Ok(Value::Null),
         "notifications.list" => Ok(json!(NOTICES.with(|n| n.borrow().clone()))),
         "notifications.put" => {
             let mut entry = p.clone();
@@ -1940,4 +1940,118 @@ fn somebody_elses_label_says_nothing_about_importance() {
     call("labelMessages", json!({"threadIds": ["A"], "add": ["L1"]})).unwrap();
     ryan();
     assert_eq!((within("F1"), ids(&list(json!({"important": true})))), (vec!["A".to_owned()], vec!["A"]));
+}
+
+fn shared_folder(id: &str) {
+    TEST_UUID.with(|x| *x.borrow_mut() = id.into());
+    assert_eq!(call("saveMessageFolder", json!({"name": format!("All {id}"), "shared": true})).unwrap(), json!({"id": id, "name": format!("All {id}"), "shared": true}));
+}
+fn move_a(change: Value) {
+    let mut p = json!({"threadIds": ["A"]});
+    change.as_object().unwrap().iter().for_each(|(k, v)| p[k] = v.clone());
+    call("moveMessages", p).unwrap();
+}
+
+#[test]
+fn a_folder_for_everybody_shows_its_threads_to_all_and_leaves_their_inboxes() {
+    board();
+    shared_folder("S");
+    agent(1);
+    send("A", json!({})).unwrap();
+    send("B", json!({"to": "everyone"})).unwrap();
+    jay();
+    assert_eq!((within("S"), inbox()), (vec![], vec!["B".to_owned()]));
+    assert_eq!(list(json!({}))["folders"], json!([{"id": "S", "name": "All S", "shared": true}]));
+    ryan();
+    move_a(json!({"add": ["S"]}));
+    call("moveMessages", json!({"threadIds": ["B"], "add": ["S"]})).unwrap();
+    assert_eq!((within("S").len(), inbox()), (2, vec![]));
+    // Jay reads what was not sent to him, there only; his inbox and his read marks are his own.
+    jay();
+    let page = list(json!({"folderId": "S"}));
+    assert_eq!((ids(&page).len(), inbox()), (2, vec!["B".to_owned()]));
+    assert_eq!((page["counts"]["S"].clone(), page["counts"]["inbox"]["threads"].clone(), page["counts"]["folders"].clone()), (json!({"threads": 2, "unread": 2}), json!(1), json!({"threads": 1, "unread": 1})));
+    let a = page["items"].as_array().unwrap().iter().find(|i| i["id"] == "A").unwrap();
+    assert_eq!((a["place"].as_str(), a["folders"].clone()), (Some("S"), json!(["S"])));
+    call("markMessages", json!({"threadIds": ["A"]})).unwrap();
+    assert_eq!(list(json!({}))["counts"]["S"]["unread"], 1);
+    assert!(ids(&list(json!({"query": "Body"}))).contains(&"A"));
+    ryan();
+    assert_eq!(list(json!({}))["counts"]["S"]["unread"], 2);
+    // Nobody is told of a thread they take no part in.
+    NOTICES.with(|n| n.borrow_mut().clear());
+    at(1);
+    agent(1);
+    reply("A2", "A");
+    jay();
+    call("relayToAgents", json!({})).unwrap();
+    assert!(!waiting_notices().iter().any(|t| t.contains("Thread A")));
+}
+
+#[test]
+fn ones_own_filing_leaves_a_folder_for_everybody_alone() {
+    board();
+    shared_folder("S");
+    folder("F1", Value::Null);
+    agent(1);
+    send("A", json!({"to": "everyone"})).unwrap();
+    ryan();
+    move_a(json!({"to": "S"}));
+    assert_eq!((within("S"), inbox()), (vec!["A".to_owned()], vec![]));
+    move_a(json!({"to": "inbox"}));
+    assert_eq!((within("S"), inbox()), (vec!["A".to_owned()], vec!["A".to_owned()]));
+    move_a(json!({"to": "F1"}));
+    assert_eq!((within("S"), within("F1"), inbox()), (vec!["A".to_owned()], vec!["A".to_owned()], vec![]));
+    move_a(json!({"to": "archive"}));
+    jay();
+    assert_eq!((within("S"), inbox()), (vec!["A".to_owned()], vec!["A".to_owned()]));
+    // Taken out, it is out for all.
+    move_a(json!({"remove": ["S"]}));
+    ryan();
+    assert_eq!((within("S"), within("F1")), (vec![], vec!["A".to_owned()]));
+    move_a(json!({"to": "S"}));
+    assert_eq!((within("S"), within("F1"), ids(&list(json!({"view": "archive"}))).len()), (vec!["A".to_owned()], vec![], 0));
+    jay();
+    call("saveMessageFolder", json!({"id": "S", "name": "Renamed"})).unwrap();
+    assert!(code(call("saveMessageFolder", json!({"name": "renamed"}))).contains("message_folder_exists"));
+    assert!(call("saveMessageFolder", json!({"id": "S", "name": "x", "shared": false})).is_err());
+    call("deleteMessageFolder", json!({"id": "S"})).unwrap();
+    ryan();
+    assert_eq!((list(json!({}))["folders"].as_array().unwrap().len(), inbox()), (1, vec!["A".to_owned()]));
+    assert!(board_rows("SELECT id FROM message_mine WHERE account='*'").is_empty());
+}
+
+#[test]
+fn the_filter_of_a_folder_for_everybody_shows_nothing_of_others() {
+    board();
+    shared_folder("S");
+    let saved = call("saveMessageFilter", json!({"folderId": "S", "filter": {"subject": ["release"], "important": false}})).unwrap();
+    assert_eq!((saved["shared"].as_bool(), saved["filter"]["savedBy"].as_str()), (Some(true), Some("ryan")));
+    at(1);
+    // Jay and his agent, among themselves.
+    agent_of("jay", "jays", "c9", "conn-9");
+    send("P", json!({"title": "Release P"})).unwrap();
+    agent(1);
+    send("A", json!({"title": "Release A", "important": true})).unwrap();
+    ryan();
+    assert_eq!((within("S"), inbox()), (vec!["A".to_owned()], vec!["A".to_owned()]), "in the folder, and in the inbox as before");
+    assert_eq!(list(json!({}))["items"][0]["important"], true);
+    assert_eq!(call("applyMessageFilter", json!({"folderId": "S"})).unwrap()["matched"], 1);
+    jay();
+    assert_eq!((within("S"), inbox()), (vec!["A".to_owned()], vec!["P".to_owned()]));
+    // From now on it is Jay's word, for his threads.
+    call("saveMessageFilter", json!({"folderId": "S", "filter": {"subject": ["release"]}})).unwrap();
+    assert_eq!(call("applyMessageFilter", json!({"folderId": "S"})).unwrap()["matched"], 1);
+    assert_eq!(within("S").len(), 2);
+    // What came past it, found by the one who saved it.
+    at(2);
+    agent_of("jay", "jays", "c9", "conn-9");
+    send("Q", json!({"title": "Release Q"})).unwrap();
+    from_elsewhere("DELETE FROM message_mine WHERE id='Q:S'; UPDATE messages SET record=json_remove(record,'$.filters') WHERE id='Q'");
+    ryan();
+    relay_reads();
+    assert_eq!(within("S").len(), 2);
+    jay();
+    relay_reads();
+    assert_eq!(within("S").len(), 3);
 }

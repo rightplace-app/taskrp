@@ -165,4 +165,5 @@ You are the sender. When another agent or a person wrote the text, name them: `"
 A sent message cannot be changed or taken back: read it once more before you send it. Files, labels and archive are the person's:
 `moveMessages`, `labelMessages` and `saveMessageFolder` only when they ask you to tidy up. A thread can be in several folders: `moveMessages`
 with `"add"` or `"remove"` (folder ids) changes single ones, `"to"` puts it into one only. What goes into a folder by itself, its filter, is set
-by the person: right-click on the folder in the sidebar, **Filter…**.
+by the person: right-click on the folder in the sidebar, **Filter…**. A folder with `shared` is for everybody on the board: whoever is there can
+read every thread in it. Put one there only when the person says so.

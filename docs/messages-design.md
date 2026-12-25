@@ -57,7 +57,8 @@ itself is the inbox. Its chevron opens the rows under it: the folders by name, e
 `Archive`. They are indented rows of `VIEWS_BLOCK` (`indent`, `toggle`, as the pipelines use). A host without those features
 gets them as plain rows that start with "↳".
 
-Menu of `Messages`: New message, New folder. Menu of a folder: Rename, Filter… (section 13), Delete (its
+Menu of `Messages`: New message, New folder (for oneself, or for everybody on the board: section 15; those have two people beside the
+number). Menu of a folder: Rename, Filter… (section 13), Delete (its
 filter goes too; its threads that are in no other folder go back to the inbox). With the rows closed, the number at `Messages` counts
 unread threads in folders too, each once. A folder's name is
 typed in a small modal: the sidebar offers inline input only in a tree block. No folder inside a folder.
@@ -192,6 +193,7 @@ Who somebody is comes from Core (`caller()`), never from a parameter. A call by 
 | `moveMessages` | `stage:write` | `{threadIds, to: "inbox" \| "archive" \| "unarchive" \| <folderId>}`, or `{threadIds, add?, remove?}` with folder ids (section 13) |
 | `labelMessages` | `stage:write` | `{threadIds, add?, remove?}` |
 | `listMessageContacts` | `stage:read` | → `{people, agents}`; an agent has `reach` |
+| `saveMessageFolder` | `stage:write` | `{id?, name, shared?}` → `{id, name, shared?}` |
 | `markMessages`, `deleteMessages`, `deleteMessageFolder`, `saveMessageFilter`, `applyMessageFilter` | `stage:write`, delete ones `stage:delete` | page only, not tools |
 
 - `sendReport`, `listReports`, `getReport`, `markReports` and `deleteReports` go away with no second name (rule 27). Skills ship in the
@@ -445,3 +447,18 @@ inbox, or marked, calls with its next message only.
 
 **Storage**: rows of `message_mine`, no table and no migration: `important` (id of the thread, `{on, by: <folder of the filter>}` or `{on, hand}`, `at` when asked for by hand), `setting`
 (id `messages`, `{notify, since}`); a filter's `important`; `important` in the record of a message. A Task before 0.58 passes them over and notifies of all.
+
+## 15. Folders for everybody
+Owner, 2026-12-24 (message 72322d2d, Decision e917cc1d): a folder can be for everybody on the board, made so when it is new.
+
+- **Everybody sees every thread in it**, also people who take no part in it. The page says so before the first one is put there. Whoever may
+  edit the board can make, rename, fill, empty and delete it, as with labels; a Viewer reads.
+- **What is each person's own stays so:** read marks, inbox, archive, importance. Putting a thread there takes it out of the inbox only for
+  who does it by hand. "Move to Inbox" and "Move to" another folder leave it there for everybody; the check mark under Folders takes it out for all.
+- **Its filter** works for the folder as those of section 13 do, without the boxes for inbox and importance. It looks only at threads that the
+  person who saved it takes part in: they could put them there by hand, and what others write to each other is not theirs to show.
+- Somebody who takes no part in a thread is not told of it (section 14) and has it in no other place.
+
+**Storage**: the rows of a folder (`folder`, `filter`, `in`) under the account `*`, which nobody has; the filter with `savedBy`. Who put a thread
+there by hand has an `in` row of their own for it, with `hand`, which takes it out of their inbox. No table and no migration; a Task before 0.58
+reads only its own account's rows and shows none of these folders.

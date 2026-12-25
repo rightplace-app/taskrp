@@ -21,3 +21,7 @@
 .comp-task-folder-filter__box { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .comp-task-folder-filter__count { margin-left: 8px; color: var(--muted-foreground); }
 .comp-task-folder-filter__error { color: var(--destructive, var(--foreground)); }
+/* The window that names a folder. */
+.comp-task-folder-name__shared { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; cursor: pointer; }
+.comp-task-folder-name__shared > button { margin-top: 3px; }
+.comp-task-folder-name__hint { display: block; margin: 2px 0 0; color: var(--muted-foreground); }

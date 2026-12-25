@@ -516,17 +516,23 @@ pub fn list_message_contacts(ctx: &Ctx, params: Value) -> R {
 
 /// The folders of the person ?1 with their threads: `tier` 0 is the one chosen by hand (`place`), 1 another one by hand,
 /// 2 by a filter, 3 by a filter that leaves the thread in the inbox too. A thread may stand in a folder twice (0 and 2).
+/// `shared`: a folder for everybody (section 15), with tier 1 when this person put the thread there, else 4: it leaves their inbox alone.
 macro_rules! within {
     () => {
-        "SELECT id AS thread_id, json_extract(record,'$.folderId') AS folder, 0 AS tier FROM message_mine WHERE account=?1 AND kind='place' \
+        "SELECT id AS thread_id, json_extract(record,'$.folderId') AS folder, 0 AS tier, 0 AS shared FROM message_mine WHERE account=?1 AND kind='place' \
              AND json_extract(record,'$.folderId') IN (SELECT id FROM message_mine WHERE account=?1 AND kind='folder') \
-           UNION ALL SELECT json_extract(record,'$.threadId'), json_extract(record,'$.folderId'), CASE WHEN json_extract(record,'$.hand') THEN 1 WHEN json_extract(record,'$.keepInbox') THEN 3 ELSE 2 END \
+           UNION ALL SELECT json_extract(record,'$.threadId'), json_extract(record,'$.folderId'), CASE WHEN json_extract(record,'$.hand') THEN 1 WHEN json_extract(record,'$.keepInbox') THEN 3 ELSE 2 END, 0 \
              FROM message_mine WHERE account=?1 AND kind='in' AND json_extract(record,'$.out') IS NULL \
-             AND json_extract(record,'$.folderId') IN (SELECT id FROM message_mine WHERE account=?1 AND kind='folder')"
+             AND json_extract(record,'$.folderId') IN (SELECT id FROM message_mine WHERE account=?1 AND kind='folder') \
+           UNION ALL SELECT json_extract(e.record,'$.threadId'), json_extract(e.record,'$.folderId'), \
+             CASE WHEN EXISTS(SELECT 1 FROM message_mine h WHERE h.account=?1 AND h.kind='in' AND h.id=e.id AND json_extract(h.record,'$.hand')) THEN 1 ELSE 4 END, 1 \
+             FROM message_mine e WHERE e.account='*' AND e.kind='in' AND json_extract(e.record,'$.out') IS NULL \
+             AND json_extract(e.record,'$.folderId') IN (SELECT id FROM message_mine WHERE account='*' AND kind='folder')"
     };
 }
 
-/// The threads the person ?1 (written ?2) takes part in. `heard` and `said`: the time of the last message of others and
+/// The threads the person ?1 (written ?2) takes part in, and those in folders for everybody, which are in no other place of somebody
+/// who takes no part. `heard` and `said`: the time of the last message of others and
 /// of the person; `fresh` how many of others they have not read; `place` is `archive`, the folder that takes it out of the
 /// inbox (one of them, `within` has all), `sent` while nobody else has written in it (owner, 2026-12-23), or `inbox`. A filter
 /// puts nothing into a folder before somebody else has written. ?3: ids read on this device only. Mentions in tickets
@@ -538,12 +544,11 @@ pub const THREADS: &str = concat!(
  within AS (",
     within!(),
     "), \
- filed AS (SELECT thread_id, folder, min(tier) AS tier FROM within GROUP BY thread_id), \
- mine AS (SELECT t.*, CASE WHEN json_extract(p.record,'$.archived')>=t.n THEN 'archive' WHEN f.tier<2 OR (f.tier=2 AND t.heard IS NOT NULL) THEN f.folder \
+ filed AS (SELECT thread_id, folder, min(tier) AS tier, sum(shared) AS shared FROM within GROUP BY thread_id), \
+ mine AS (SELECT * FROM (SELECT t.*, f.shared, CASE WHEN json_extract(p.record,'$.archived')>=t.n THEN 'archive' WHEN f.tier<2 OR (f.tier=2 AND t.heard IS NOT NULL) THEN f.folder WHEN NOT t.part THEN f.folder \
    WHEN t.heard IS NULL THEN 'sent' ELSE 'inbox' END AS place \
-   FROM t LEFT JOIN message_mine p ON p.account=?1 AND p.kind='place' AND p.id=t.thread_id LEFT JOIN filed f ON f.thread_id=t.thread_id \
-   WHERE t.said IS NOT NULL OR EXISTS(SELECT 1 FROM messages m, json_each(m.record,'$.to') x WHERE m.thread_id=t.thread_id \
-     AND (json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?1)))) "
+   FROM (SELECT t.*, (t.said IS NOT NULL OR EXISTS(SELECT 1 FROM messages m, json_each(m.record,'$.to') x WHERE m.thread_id=t.thread_id \
+     AND (json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?1)))) AS part FROM t) t LEFT JOIN message_mine p ON p.account=?1 AND p.kind='place' AND p.id=t.thread_id LEFT JOIN filed f ON f.thread_id=t.thread_id) WHERE part OR shared>0) "
 );
 
 /// The threads of each place, a thread in several folders in each of them; `folders` those that are in folders only, once.
