@@ -21,7 +21,9 @@
 /* As the app draws a sidebar item's `count`. */
 .comp-task-table__count--waiting { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; background: var(--primary); color: var(--primary-foreground); }
 .comp-task-table__workspace { display: flex; flex: 1; min-width: 0; flex-direction: column; container: workspace / inline-size; isolation: isolate; }
-.comp-task-table__table { flex: 1; min-height: 0; overflow: hidden; }
+/* The shared table draws itself in the theme's card colour. The other Task views stand on the window's
+   background, so here the table does too (owner, 2026-12-25): inside it, "card" is the window's colour. */
+.comp-task-table__table { flex: 1; min-height: 0; overflow: hidden; --card: var(--background); }
 .comp-task-table__row--focused td:not(.bg-selection) { background-color: color-mix(in srgb, var(--foreground) 5%, var(--card)); }
 .comp-task-table__row--focused td:first-child { box-shadow: inset 2px 0 var(--muted-foreground); }
 .comp-task-table__title-cell { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
@@ -38,9 +40,6 @@
 .comp-task-table__assignee-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-assignee__option { display: flex; align-items: center; gap: 6px; }
 .comp-task-table__priority-option { display: flex; align-items: center; gap: 6px; }
-.comp-task-table__status-icon { flex: none; }
-.comp-task-table__status-icon--spinning { animation: comp-task-table-spin .5s linear infinite; }
-@keyframes comp-task-table-spin { to { transform: rotate(360deg); } }
 .comp-task-table__status-option { display: flex; align-items: center; gap: 8px; }
 .comp-task-table__title-editor-cell { height: 100%; }
 .comp-task-table__title-editor { flex: 1; min-width: 0; height: 24px; margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--foreground); font: inherit; font-weight: 500; letter-spacing: inherit; }
@@ -81,7 +80,7 @@
 /* The view-tab row (SmartTable) is overflow-x:auto; WebKit reserves a ~10px scrollbar track under it even when the tabs fit. Hide the track; the row still scrolls. */
 .smart-table .overflow-x-auto.overflow-y-hidden { scrollbar-width: none; }
 .smart-table .overflow-x-auto.overflow-y-hidden::-webkit-scrollbar { display: none; }
-.comp-task-table .comp-task-date { margin-left: 0; height: 22px; padding: 0 4px; }
+.comp-task-table .comp-task-date { margin-left: 0; border: 0; height: 22px; padding: 0 4px; }
 .comp-task-table .comp-task-date.comp-task-overview__chip--empty { color: transparent; }
 .comp-task-table .comp-task-date.comp-task-overview__chip--empty:hover { color: var(--muted-foreground); }
-.comp-task-table__fresh { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: #3b82f6; }
+.comp-task-table__fresh { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--primary); }

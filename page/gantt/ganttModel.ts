@@ -56,6 +56,7 @@ export function buildGanttModel({ tasks, groups, groupOf, relations, collapsed, 
   const items: GanttItem[] = [];
   const taskById = new Map<string, Task>();
   let scheduledCount = 0;
+  let hinted = false;
   const shown = (t: Task) => showArchived || typeof t.archivedAt !== "number";
 
   const addTask = (task: Task, parentId: string | null) => {
@@ -67,8 +68,10 @@ export function buildGanttModel({ tasks, groups, groupOf, relations, collapsed, 
     const anchor = { id: task.id, type: "task.item", label: task.title };
     rows.push({
       id: task.id, label: task.title || "Untitled", parentId, collapsed: collapsed.has(task.id), meta: ticketLabel(task.number),
-      dimmed: done, anchor, creatable: s.kind === "none", hint: s.kind === "none" && children.length === 0 ? "Drag to set dates" : undefined,
+      // The sentence stands once, on the first row that has no dates; the other such rows stay empty.
+      dimmed: done, anchor, creatable: s.kind === "none", hint: s.kind === "none" && children.length === 0 && !hinted ? "Drag to set dates" : undefined,
     });
+    if (s.kind === "none" && children.length === 0) hinted = true;
     if (s.kind !== "none") {
       scheduledCount += 1;
       const time = s.kind === "due" ? task.dueTime : task.startTime;
@@ -125,7 +128,7 @@ export function buildGanttModel({ tasks, groups, groupOf, relations, collapsed, 
     const bStart = `${b.start.date} ${b.start.time ?? "00:00"}`;
     const conflict = bStart < aEnd && taskById.get(rel.to)?.status !== "done";
     if (conflict) conflicted.add(rel.to);
-    links.push({ id: rel.id, fromId: rel.from, toId: rel.to, conflict, title: conflict ? "Starts before the task blocking it is due" : undefined });
+    links.push({ id: rel.id, fromId: rel.from, toId: rel.to, conflict, title: conflict ? "Starts before the ticket blocking it is due" : undefined });
   }
   for (const item of items) if (conflicted.has(item.id)) item.conflict = true;
   return { rows, items, links, taskById, scheduledCount, conflictCount: conflicted.size };

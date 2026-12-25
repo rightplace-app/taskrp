@@ -37,7 +37,7 @@ describe("resolveViewMode", () => {
     // The switcher's buttons come from VIEW_MODE_OPTIONS; each stores its mode as is.
     expect(source).toContain('{ mode: "table", label: "Table"');
     expect(source).toContain('{ mode: "list", label: "List"');
-    expect(source).toContain('{ mode: "kanban", label: "Board"');
+    expect(source).toContain('{ mode: "kanban", label: "Kanban"');
     expect(source).not.toContain('mode: "todo"');
     expect(source).not.toContain('onViewModeChange("todo")');
   });

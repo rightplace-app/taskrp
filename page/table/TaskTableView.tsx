@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Archive, ArchiveRestore, ChevronRight, Plus } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
@@ -30,13 +30,7 @@ import { TaskDateField } from "../pages/stages/TaskDateField";
 import { datePatch, isOverdue } from "../lib/taskDates";
 import { startPipelineItem, usePipelineActions } from "../pipelines/pipelineActions";
 import { useReadOnly } from "../lib/readOnly";
-
-export interface StatusVisual {
-  value: Task["status"];
-  label: string;
-  Icon: ComponentType<{ size?: number; className?: string }>;
-  className: string;
-}
+import { STATUS_COLOR, STATUS_ICON, StatusIcon } from "../pages/stages/statusMeta";
 
 interface Props {
   /** Where this group's Table was scrolled to (read before the Table mounts). */
@@ -53,7 +47,7 @@ interface Props {
   focusedTaskId: string | null;
   labels: Label[];
   labelsMap: Record<string, Label>;
-  statuses: StatusVisual[];
+  statuses: readonly { value: Task["status"]; label: string }[];
   liveTitleMap?: Record<string, string>;
   store: TaskStore;
   onFocus(taskId: string): void;
@@ -69,13 +63,6 @@ interface Props {
   groups: TaskGroups;
   /** The multi-selection shared with the List and Board views (the left checkbox column). */
   selection?: TaskSelection;
-}
-
-/** A status icon; In Progress spins, as in the List view. */
-function StatusIcon({ visual }: { visual?: StatusVisual }) {
-  if (!visual) return null;
-  const { Icon } = visual;
-  return <Icon size={14} className={`comp-task-table__status-icon ${visual.className}${visual.value === "in-progress" ? " comp-task-table__status-icon--spinning" : ""}`} />;
 }
 
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
@@ -165,8 +152,6 @@ export function TaskTableView(props: Props) {
     if (!task) return;
     const taskLabels = task.labels ?? [];
     const isDone = task.status === "done";
-    const doneVisual = statusByValue.get("done");
-    const todoVisual = statusByValue.get("todo");
     const change = async (patch: { status?: Task["status"]; labels?: string[]; archived?: boolean }) => { await store.updateTask(taskId, patch); await onReload(); };
     onContextMenu({
       x, y,
@@ -176,8 +161,8 @@ export function TaskTableView(props: Props) {
         separator,
         {
           label: isDone ? "Mark as Todo" : "Mark as Done",
-          icon: (isDone ? todoVisual : doneVisual)?.Icon as ContextMenuItem["icon"],
-          iconClassName: (isDone ? todoVisual : doneVisual)?.className,
+          icon: STATUS_ICON[isDone ? "todo" : "done"] as ContextMenuItem["icon"],
+          iconClassName: STATUS_COLOR[isDone ? "todo" : "done"],
           onAction: () => change({ status: isDone ? "todo" : "done" }),
         },
         {
@@ -185,8 +170,8 @@ export function TaskTableView(props: Props) {
           onAction: () => {},
           children: statuses.filter((status) => status.value !== "done").map((status) => ({
             label: status.label,
-            icon: status.Icon as ContextMenuItem["icon"],
-            iconClassName: status.className,
+            icon: STATUS_ICON[status.value] as ContextMenuItem["icon"],
+            iconClassName: STATUS_COLOR[status.value],
             checked: task.status === status.value,
             onAction: () => change({ status: status.value }),
           })),
@@ -206,8 +191,8 @@ export function TaskTableView(props: Props) {
           ],
         },
         separator,
-        { label: "Add task below", icon: Plus, onAction: () => addTask(parentOf.get(taskId) ?? null, taskId) },
-        { label: "Add subtask", icon: Plus, onAction: () => addTask(taskId) },
+        { label: "Add ticket below", icon: Plus, onAction: () => addTask(parentOf.get(taskId) ?? null, taskId) },
+        { label: "Add sub-ticket", icon: Plus, onAction: () => addTask(taskId) },
         // Only a root task has a group of its own; a subtask follows its root.
         ...(groupStore && allTasks.some((root) => root.id === taskId) ? [{
           label: groupStrings.moveToGroup,
@@ -225,7 +210,7 @@ export function TaskTableView(props: Props) {
         { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, parentOf, statusByValue, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, moveTask, pipelineActions]);
+  }, [taskById, parentOf, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, moveTask, pipelineActions]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.
@@ -266,7 +251,7 @@ export function TaskTableView(props: Props) {
       ),
       cell: ({ row }) => row.section ? (
         <span className="comp-task-table__section">
-          <StatusIcon visual={statusByValue.get(row.section.status)} />
+          <StatusIcon status={row.section.status} />
           <span className="comp-task-table__section-label">{statusByValue.get(row.section.status)?.label ?? row.section.status}</span>
           <span className="comp-task-table__section-count">{row.section.count}</span>
         </span>
@@ -279,7 +264,7 @@ export function TaskTableView(props: Props) {
         <span className="comp-task-table__title-cell" style={{ paddingLeft: row.depth * 20 }}>
           {row.hasChildren ? (
             <button type="button" className="comp-task-table__toggle" aria-expanded={row.expanded}
-              aria-label={row.expanded ? "Collapse subtasks" : "Expand subtasks"} onClick={() => toggle(row.id)}>
+              aria-label={row.expanded ? "Collapse sub-tickets" : "Expand sub-tickets"} onClick={() => toggle(row.id)}>
               <ChevronRight size={12} className={row.expanded ? "comp-task-table__chevron--open" : undefined} />
             </button>
           ) : <span className="comp-task-table__toggle-space" aria-hidden="true" />}
@@ -301,7 +286,7 @@ export function TaskTableView(props: Props) {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" disabled={readOnly} className="comp-task-table__status" aria-label={`Status: ${visual?.label ?? row.status}`}>
-                <StatusIcon visual={visual} />{visual?.label ?? row.status}
+                <StatusIcon status={row.status} taskId={row.id} />{visual?.label ?? row.status}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="comp-task-table__status-menu w-44">
@@ -309,7 +294,7 @@ export function TaskTableView(props: Props) {
                 <DropdownMenuCheckboxItem key={status.value} className="comp-task-table__status-option"
                   checked={row.status === status.value}
                   onCheckedChange={() => void editCell(row.id, "status", status.value)}>
-                  <StatusIcon visual={status} />
+                  <StatusIcon status={status.value} />
                   <span className="comp-task-table__status-option-label">{status.label}</span>
                 </DropdownMenuCheckboxItem>
               ))}
@@ -366,14 +351,14 @@ export function TaskTableView(props: Props) {
     {
       id: "startDate", header: "Start", accessorFn: (row) => row.startDate ? `${row.startDate} ${row.startTime ?? ""}` : "", width: 130, filterable: false, editable: false,
       cell: ({ row }) => row.draft || row.section ? null : (
-        <TaskDateField name="Start" date={row.startDate} time={row.startTime} icon={null}
+        <TaskDateField name="Start" date={row.startDate} time={row.startTime} inCell icon={null}
           onChange={async (date, time) => { await store.updateTask(row.id, datePatch(row, "start", date, time)); await onReload(); }} />
       ),
     },
     {
       id: "dueDate", header: "Due", accessorFn: (row) => row.dueDate ? `${row.dueDate} ${row.dueTime ?? ""}` : "", width: 130, filterable: false, editable: false,
       cell: ({ row }) => row.draft || row.section ? null : (
-        <TaskDateField name="Due" date={row.dueDate} time={row.dueTime} icon={null} danger={isOverdue(row)}
+        <TaskDateField name="Due" date={row.dueDate} time={row.dueTime} inCell icon={null} danger={isOverdue(row)}
           onChange={async (date, time) => { await store.updateTask(row.id, datePatch(row, "due", date, time)); await onReload(); }} />
       ),
     },
@@ -414,7 +399,7 @@ export function TaskTableView(props: Props) {
 
   return (
     <div className="comp-task-table absolute inset-0">
-      <section className="comp-task-table__workspace" aria-label="Tasks"
+      <section className="comp-task-table__workspace" aria-label="Tickets"
         onMouseDownCapture={(event) => {
           // Cmd/Ctrl and Shift select whole tasks here, not a range of cells.
           if (!selection || !hasSelectionModifier(event) || event.button !== 0) return;
@@ -451,8 +436,8 @@ export function TaskTableView(props: Props) {
             rowClassName={(row) => (row.section ? "comp-task-table__row--section" : row.draft ? "comp-task-table__row--draft"
               : selection?.ids.has(row.id) ? "comp-task-table__row--selected"
               : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
-            rowAnchor={(row) => (row.section ? { type: "stage.task-section", label: statusByValue.get(row.section.status)?.label ?? row.section.status } : row.draft ? { type: "stage.task-draft", label: "New task" } : { type: "stage.task", label: row.title, context: contextRecipe.task({ id: row.id, title: row.title }) })}
-            emptyMessage={filtering ? "No tasks match." : "No tasks yet."}
+            rowAnchor={(row) => (row.section ? { type: "task.section", label: statusByValue.get(row.section.status)?.label ?? row.section.status } : row.draft ? { type: "task.draft", label: "New ticket" } : { type: TASK_ITEM_TYPE, label: row.title, context: contextRecipe.task({ id: row.id, title: row.title }) })}
+            emptyMessage={filtering ? "No tickets match." : "No tickets yet."}
             initialScrollTop={initialScroll?.top} initialScrollLeft={initialScroll?.left} onScrollChange={onScrollChange}
           />
         </div>

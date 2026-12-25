@@ -23,7 +23,7 @@
 .stage-kanban__card[data-drop-place="after"]::before { bottom: -3px; }
 
 /* Subtask progress, and the strip at the card's foot that opens its subtasks as the board. */
-.stage-kanban__card-subtasks { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.stage-kanban__card-subtasks { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: calc(var(--rp-text-size, 13px) * .85); font-variant-numeric: tabular-nums; }
 .stage-kanban__card-enter {
   display: flex; align-items: center; gap: 6px; width: calc(100% + 20px); margin: 6px -10px -6px; padding: 5px 10px;
   border: 0; border-top: 1px solid var(--border); border-radius: 0 0 4px 4px; background: color-mix(in srgb, var(--foreground) 3%, transparent);

@@ -1,0 +1,5 @@
+/* A ticket an agent is working on: the slow breath of the app's sync dot (1.6 s), never a spin. */
+.rp-status-icon { flex: none; }
+.rp-status-icon--working { animation: rp-status-breathe 1.6s ease-in-out infinite; }
+@keyframes rp-status-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .rp-status-icon--working { animation: none; } }

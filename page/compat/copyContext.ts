@@ -40,8 +40,8 @@ const request = ({ resourceId, projectId }: Board, kind: string, type: string, i
 export function taskContext(board: Board, task: { id: string; title: string }): ContextRequest {
   const { resourceId } = board;
   return request(board, "task.item", "task", task.id, task.title.trim() || "Untitled", [
-    "A task on a RightPlace Task board.",
-    `Read it: ${run("getStage", { resourceId })} and find the task ${task.id} in the tree (its content is its description, its children are its subtasks).`,
+    "A ticket on a RightPlace Task board.",
+    `Read it: ${run("getStage", { resourceId })} and find the ticket ${task.id} in the tree (its content is its description, its children are its sub-tickets).`,
     `The same read gives its priority, the board's relations (what it waits on, what waits on it) and readiness[${JSON.stringify(task.id)}] (ready, waiting or skipped; the stored value for waiting is "blocked"); skill manage-task-relations.`,
     `Its comments: ${run("listComments", { resourceId, taskId: task.id })}`,
     `If it is a step of a running pipeline (${run("listPipelines", { resourceId })}, then getPipeline: steps[].taskId), work it through the pipeline with skill run-task-pipeline: startStep before you begin, reportStep after every commit or check, passStep the moment it is done.`,
@@ -52,11 +52,11 @@ export function taskContext(board: Board, task: { id: string; title: string }): 
 export function groupContext(board: Board, group: { id: string; title: string }): ContextRequest {
   const { resourceId } = board;
   return request(board, "task.group", "task.group", group.id, group.title, [
-    "A group of tasks on a RightPlace Task board.",
-    `Which tasks are in it: ${run("listGroups", { resourceId })}. ${group.id === "tasks"
-      ? "Its root tasks are the ones with no entry in `assignment`."
-      : `Its root tasks are the ones \`assignment\` maps to ${group.id}.`} Subtasks follow their root task.`,
-    `Read the tasks: ${run("getStage", { resourceId })}`,
+    "A group of tickets on a RightPlace Task board.",
+    `Which tickets are in it: ${run("listGroups", { resourceId })}. ${group.id === "tasks"
+      ? "Its top tickets are the ones with no entry in `assignment`."
+      : `Its top tickets are the ones \`assignment\` maps to ${group.id}.`} Sub-tickets follow their top ticket.`,
+    `Read the tickets: ${run("getStage", { resourceId })}`,
     `To work through it step by step: @rightplace/task.createPipeline with {"resourceId":"${resourceId}","title":"…","groupIds":["${group.id}"]}, then skill run-task-pipeline.`,
   ].join("\n"));
 }
@@ -73,8 +73,8 @@ export function pipelineContext(board: Board, pipeline: { id: string; title: str
 
 /** The views of the board beside its groups and folders, by the id of their sidebar row, and how an agent reads them. */
 const VIEWS: Record<string, { what: string; read: (resourceId: string) => string }> = {
-  all: { what: "All tickets", read: (resourceId) => `${run("getStage", { resourceId, texts: false })} (without the archived ones: those with archivedAt, and their subtasks). A ticket's text: getTaskText.` },
-  archive: { what: "The archived tickets", read: (resourceId) => `${run("getStage", { resourceId, texts: false })}: the tickets with archivedAt, with their subtasks.` },
+  all: { what: "All tickets", read: (resourceId) => `${run("getStage", { resourceId, texts: false })} (without the archived ones: those with archivedAt, and their sub-tickets). A ticket's text: getTaskText.` },
+  archive: { what: "The archived tickets", read: (resourceId) => `${run("getStage", { resourceId, texts: false })}: the tickets with archivedAt, with their sub-tickets.` },
   feed: { what: "The Feed (comments, changes and pipeline events, newest first)", read: (resourceId) => run("listFeed", { resourceId }) },
   insights: { what: "Insights (what waits, what moves, the numbers of the last days)", read: (resourceId) => `${run("insights", { resourceId, limit: 200 })}. Add utcOffsetMinutes, the person's offset from UTC (540 for Seoul), or its days are UTC days.` },
   decisions: { what: "The Decisions (questions for the person)", read: (resourceId) => `${run("listDecisions", { resourceId, state: "open" })} for the open ones; state "all" for all. The answers are the person's: give none for them.` },
@@ -172,17 +172,17 @@ export function itemContext(board: Board, { type, id, label, taskId, pipelineId 
   const item = (fallback: string) => ({ id, title: withoutLinks(label).text.replace(/\s+/g, " ").trim() || fallback });
   const part = (kind: keyof typeof PARTS, fallback: string) => (taskId ? partContext(board, kind, { ...item(fallback), taskId }) : null);
   switch (type) {
-    case "task.item": case "task.ticket": case "stage.task": return taskContext(board, item("Untitled"));
+    case "task.item": case "task.ticket": return taskContext(board, item("Untitled"));
     case "task.group": return groupContext(board, item("Group"));
     case "task.pipeline": return pipelineContext(board, item("Pipeline"));
     case "task.message": return messagesContext(board, [item("Message")]);
     case "task.message.part": return messageContext(board, item("Message"));
     case "task.message.file": return messageFileContext(board, item("File"));
     case "task.decision": return decisionContext(board, item("Decision"));
-    case "stage.comment": case "task.feed.comment": return part("comment", "Comment");
-    case "stage.log": case "task.feed.log": return part("log", "Log entry");
+    case "task.comment": case "task.feed.comment": return part("comment", "Comment");
+    case "task.log": case "task.feed.log": return part("log", "Log entry");
     // Its hash stands in the text too: only one that is a hash.
-    case "stage.attachment": return /^[\w-]+$/.test(id) ? part("attachment", "File") : null;
+    case "task.attachment": return /^[\w-]+$/.test(id) ? part("attachment", "File") : null;
     case "task.label": return labelContext(board, item("Label"));
     case "task.relation": return relationContext(board, item("Relation"));
     default:

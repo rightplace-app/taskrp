@@ -111,7 +111,7 @@ export function CreatePipelineDialog({ source, stage, ticketOf, onClose, onSaved
               ))}
             </ol>
             <div className="flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setPicking(true)}><Plus size={12} /> Add ticket</Button>
+              <Button variant="outline" size="sm" onClick={() => setPicking(true)}><Plus size={12} /> Add ticket</Button>
               <Button variant="outline" size="sm" disabled={chosen.length === 0} onClick={() => propose({ taskIds: chosen })}>Propose order</Button>
             </div>
           </>
@@ -135,7 +135,7 @@ export function CreatePipelineDialog({ source, stage, ticketOf, onClose, onSaved
                 );
               })}
             </ol>
-            <Button variant="ghost" size="sm" onClick={() => setPicking(true)}><Plus size={12} /> Add ticket</Button>
+            <Button variant="outline" size="sm" onClick={() => setPicking(true)}><Plus size={12} /> Add ticket</Button>
           </>
         )}
       </Modal.Body>

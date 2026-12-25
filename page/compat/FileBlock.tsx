@@ -40,7 +40,7 @@ function FileBlockView({ node, extension }: NodeViewProps) {
       <button type="button" className="comp-tiptap-editor__file-block-name font-medium hover:underline" onClick={onOpen} title={mime}>
         {name}
       </button>
-      <span className="comp-tiptap-editor__file-block-size opacity-60">({humanSize(size)})</span>
+      <span className="comp-tiptap-editor__file-block-size opacity-70">({humanSize(size)})</span>
     </NodeViewWrapper>
   );
 }

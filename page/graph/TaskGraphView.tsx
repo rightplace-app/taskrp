@@ -8,14 +8,14 @@ import {
   EdgeLabelRenderer, type Connection, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { Check, ChevronRight, Circle, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, Workflow, X } from "lucide-react";
+import { Check, ChevronRight, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, Workflow, X } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { SegmentedToggle, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import type { Stage, Task } from "../compat/stageAtoms";
-import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, STATUS_CLASS, STATUS_ICON } from "../pages/stages/statusMeta";
+import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, StatusIcon } from "../pages/stages/statusMeta";
 import { buildGraph, groupNodeId, layoutGraph, taskNodeId, type GraphEdge, type GraphGroup, type LaidOutNode } from "./graphModel";
 import { formatDuration, pipelineOverlay, quietLevel, runnerChip, STEP_STATE_LABEL, type PipelineOverlay, type StepMark } from "./pipelineOverlay";
 import type { Pipeline } from "../pipelines/pipelineTypes";
@@ -86,6 +86,21 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** Whether the window's theme is dark. The frame (and Core's own document) marks
+ *  its root `dark` or `light` and changes it when the theme changes. */
+function useDarkTheme(): boolean {
+  const [dark, setDark] = useState(() => typeof document !== "undefined" && document.documentElement.classList.contains("dark"));
+  useEffect(() => {
+    const root = document.documentElement;
+    const read = () => setDark(root.classList.contains("dark"));
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
+  return dark;
+}
+
 /** Seconds now, refreshed every minute (stalled runs are worked out from it). */
 function useMinuteClock(): number {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -108,8 +123,8 @@ function WorkingOutline({ width, height, stalled, quiet }: { width: number; heig
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2={width} y2={height} gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#22d3ee" />
-          <stop offset="50%" stopColor="#6366f1" />
-          <stop offset="100%" stopColor="#a855f7" />
+          <stop offset="50%" stopColor="var(--task-running)" />
+          <stop offset="100%" stopColor="var(--task-decision)" />
         </linearGradient>
       </defs>
       <path className="comp-task-graph__working-track" d={d} stroke={stalled ? QUIET_STROKE[quiet] ?? "#93a5f8" : `url(#${gradient})`} />
@@ -133,7 +148,7 @@ function subline(node: LaidOutNode, mark: StepMark | undefined, ticket: string |
   else if (node.readiness === "skipped" || mark?.state === "skipped") parts.push("skipped");
   else if (node.readiness === "cycle") parts.push("waits in a loop");
   else if (node.waitsOn) parts.push(`waits for ${node.waitsOn}`);
-  if (node.parentTitle) parts.push(`sub-task of ${typeof node.parentNumber === "number" && ticketOfNumber ? ticketOfNumber(node.parentNumber) : node.parentTitle}`);
+  if (node.parentTitle) parts.push(`sub-ticket of ${typeof node.parentNumber === "number" && ticketOfNumber ? ticketOfNumber(node.parentNumber) : node.parentTitle}`);
   if (node.hiddenChildren > 0) parts.push(`${node.hiddenChildren} sub`);
   if (node.outside) parts.push("other group");
   return { text: parts.join(" · "), tone: node.readiness === "cycle" ? "danger" : "plain" };
@@ -149,8 +164,6 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
   const done = !quiet && (mark ? mark.state === "passed" : node.kind !== "decision" && node.status === "done");
   const failed = mark?.state === "failed";
   const queued = !quiet && mark?.state === "pending";
-  const StatusIcon = node.kind === "decision" ? Diamond : STATUS_ICON[node.status ?? "todo"] ?? Circle;
-  const statusClass = node.kind === "decision" ? "comp-task-graph__decision-mark" : STATUS_CLASS[node.status ?? "todo"] ?? "";
   const PriorityIcon = node.priority && LOUD_PRIORITY.has(node.priority) ? PRIORITY_ICON[node.priority] : null;
   const line = node.loose ? { text: "", tone: "plain" } : subline(node, mark, ticket, data.ticketOfNumber);
   const classes = [
@@ -176,7 +189,9 @@ const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<Node<TaskNod
       {mark && <span className={`comp-task-graph__step comp-task-graph__step--${mark.state === "stalled" ? "running" : mark.state}${quietLevel(mark) ? ` is-${quietLevel(mark)}` : ""}`} title={`Step ${mark.index} · ${STEP_STATE_LABEL[mark.state] ?? mark.state}`}>{mark.index}</span>}
       {mark && mark.attempt > 1 && <span className="comp-task-graph__attempt" title={`Attempt ${mark.attempt}`}>{ordinal(mark.attempt)} try</span>}
       <div className="comp-task-graph__title-row">
-        <StatusIcon size={14} className={`comp-task-graph__status shrink-0 ${statusClass}`} />
+        {node.kind === "decision"
+          ? <Diamond size={14} className="comp-task-graph__status comp-task-graph__decision-mark shrink-0" />
+          : <StatusIcon status={node.status ?? "todo"} taskId={node.taskId} className="comp-task-graph__status" />}
         <span className="comp-task-graph__title" title={node.title}>{node.title}</span>
         {PriorityIcon && <PriorityIcon size={13} className={`comp-task-graph__priority shrink-0 ${PRIORITY_CLASS[node.priority!]}`} aria-label={PRIORITY_OPTIONS.find((o) => o.value === node.priority)?.label} />}
       </div>
@@ -290,6 +305,7 @@ function Graph(props: TaskGraphViewProps) {
   const flow = useReactFlow();
   const markers = useId().replace(/:/g, "");
   const reducedMotion = useReducedMotion();
+  const darkTheme = useDarkTheme();
   const now = useMinuteClock();
   const [mode, setMode] = useAppletUiState<"tickets" | "groups">(ctx, `rp:taskGraphMode:${ctx.resourceId}`, "tickets");
   const viewportKey = `rp:taskGraphViewport:${ctx.resourceId}:${focusGroup ?? "all"}:${mode}`;
@@ -473,6 +489,8 @@ function Graph(props: TaskGraphViewProps) {
       <Markers id={markers} />
       <ReactFlow
         key={viewportKey}
+        // The library's own defaults follow the window (it marks its root with this; see task-graph.css).
+        colorMode={darkTheme ? "dark" : "light"}
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}

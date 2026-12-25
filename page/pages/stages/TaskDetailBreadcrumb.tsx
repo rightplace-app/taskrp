@@ -43,7 +43,7 @@ export function TaskDetailBreadcrumb({ trail, onGroup, onTask }: {
     ...trail.parents.map((parent) => ({ key: parent.id, label: parent.title || "Untitled", open: () => onTask(parent.id), kind: "task" })),
   ];
   return (
-    <nav className="comp-task-detail-breadcrumb" aria-label="Task location">
+    <nav className="comp-task-detail-breadcrumb" aria-label="Ticket location">
       {parts.map((part, index) => (
         <span key={part.key} className="comp-task-detail-breadcrumb__part">
           {index > 0 && <ChevronRight size={11} className="comp-task-detail-breadcrumb__sep" aria-hidden="true" />}

@@ -4,9 +4,12 @@
 // chosen by clicking its row (owner, 2026-12-21: no radio circles); a second click takes it back.
 import { useEffect, useRef, useState } from "react";
 import { Check, Maximize2 } from "lucide-react";
-import { Input, Modal, Switch, Textarea } from "@rightplace/ui";
+import { Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@rightplace/ui";
 import { stageFileUrl } from "../host";
 import type { Decision, DecisionAnswer, DecisionField, DecisionOption } from "./decisionsApi";
+
+/** Takes the choice of a select field back: an empty value cannot be an item, and no option id has a colon. */
+const NONE = ":none";
 
 export interface Draft {
   optionIds: string[];
@@ -244,10 +247,13 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
                 </label>
               )}
               {f.type === "select" && (
-                <select id={id} className="comp-task-decision__select" disabled={disabled} value={String(v ?? "")} onChange={(e) => setValue(e.target.value || undefined)}>
-                  <option value="">Choose…</option>
-                  {(f.options ?? []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                </select>
+                <Select value={String(v ?? "")} disabled={disabled} onValueChange={(id) => setValue(id === NONE ? undefined : id)}>
+                  <SelectTrigger id={id} className="comp-task-decision__select"><SelectValue placeholder="Choose…" /></SelectTrigger>
+                  <SelectContent onKeyDown={(event) => event.stopPropagation()}>
+                    {!f.required && v !== undefined && v !== null && v !== "" && <SelectItem value={NONE}>No answer</SelectItem>}
+                    {(f.options ?? []).map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               )}
               {f.help && <span className="comp-task-decision__help">{f.help}</span>}
               {problem && <span className="comp-task-decision__error">{problem}</span>}

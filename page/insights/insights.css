@@ -6,9 +6,9 @@
 .comp-task-insights {
   --insights-s0: #257de0; --insights-s1: #f47230; --insights-s2: #00b894; --insights-s3: #f2a600; --insights-s4: #ee7fac;
   --insights-other: color-mix(in srgb, var(--foreground) 26%, var(--background));
-  --insights-done: var(--color-emerald-500, #10b981);
+  --insights-done: var(--task-done);
   --insights-review: #d98a06;
-  --insights-progress: var(--color-blue-500, #3b82f6);
+  --insights-progress: var(--task-running);
   --insights-new: color-mix(in srgb, var(--foreground) 38%, var(--background));
   --insights-rest: color-mix(in srgb, var(--foreground) 14%, var(--background));
   --insights-hover: color-mix(in srgb, var(--foreground) 5%, transparent);

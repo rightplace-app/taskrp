@@ -61,6 +61,18 @@ export function stepIsStalled(step: Pick<PipelineStep, "storedState" | "heartbea
   return step.storedState === "running" && typeof step.heartbeatAt === "number" && nowSec - step.heartbeatAt > STALLED_AFTER_SEC;
 }
 
+/** The tickets whose running step gave a sign of life within ten minutes and waits for nobody. */
+export function workingTasks(pipelines: Iterable<Pick<Pipeline, "state" | "steps">>, nowSec: number): string[] {
+  const out = new Set<string>();
+  for (const pipeline of pipelines) {
+    if (pipeline.state !== "running") continue;
+    for (const step of pipeline.steps) {
+      if (step.storedState === "running" && step.state !== "waiting" && typeof step.heartbeatAt === "number" && !stepIsStalled(step, nowSec)) out.add(step.taskId);
+    }
+  }
+  return [...out].sort();
+}
+
 export function pipelineOverlay(pipeline: Pipeline, nowSec: number, reducedMotion: boolean): PipelineOverlay {
   const ordered = [...pipeline.steps].sort((a, b) => a.rank - b.rank || a.stepId.localeCompare(b.stepId));
   const steps: StepMark[] = ordered.map((step, position) => {

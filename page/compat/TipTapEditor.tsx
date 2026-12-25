@@ -96,7 +96,7 @@ function ToolbarButton({
         active
           ? "comp-tiptap-editor__toolbar-btn--active bg-foreground/10 text-foreground"
           : "text-foreground/60 hover:bg-foreground/5 hover:text-foreground/80"
-      } disabled:opacity-30`}
+      } disabled:opacity-70`}
     >
       {children}
     </button>
@@ -601,21 +601,21 @@ export default function TipTapEditor({
           active={!!editorState.isHeading1}
           title="Heading 1"
         >
-          <span className="comp-tiptap-editor__heading-label text-[10px] font-semibold leading-none">H1</span>
+          <span className="comp-tiptap-editor__heading-label text-xs font-semibold leading-none">H1</span>
         </ToolbarButton>
         <ToolbarButton
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
           active={!!editorState.isHeading2}
           title="Heading 2"
         >
-          <span className="comp-tiptap-editor__heading-label text-[10px] font-semibold leading-none">H2</span>
+          <span className="comp-tiptap-editor__heading-label text-xs font-semibold leading-none">H2</span>
         </ToolbarButton>
         <ToolbarButton
           onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
           active={!!editorState.isHeading3}
           title="Heading 3"
         >
-          <span className="comp-tiptap-editor__heading-label text-[10px] font-semibold leading-none">H3</span>
+          <span className="comp-tiptap-editor__heading-label text-xs font-semibold leading-none">H3</span>
         </ToolbarButton>
 
         <ToolbarSeparator />

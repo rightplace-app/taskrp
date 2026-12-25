@@ -20,6 +20,15 @@ export const ADD_FOLDER_ACTION = "add-folder";
 export const GROUP_FOLDERS_KEY = "groups";
 export const PIPELINES_BLOCK = "task-pipelines";
 export const NEW_PIPELINE_ACTION = "new-pipeline";
+/** The row under the pipelines that shows the rest of them, or only the live ones again. */
+export const MORE_PIPELINES_BLOCK = "task-pipelines-more";
+/** The two sections the person can fold. */
+export const PIPELINES_SECTION = "task-pipelines-section";
+export const GROUPS_SECTION = "task-groups-section";
+/** At most this many pipelines stand above the groups until the person asks for all. */
+const LIVE_MAX = 5;
+/** A running pipeline that has not moved for a day no longer counts as running here. */
+const LIVE_QUIET_SEC = 86_400;
 
 /** A pipeline row of the sidebar's Pipelines block (plan W6, W6b): title, state, current step. */
 export interface PipelineSidebarRow {
@@ -41,6 +50,8 @@ export interface PipelineSidebarRow {
   parentId?: string | null;
   /** Seconds since the last update of any of its steps (absent: none yet). */
   quietSec?: number;
+  /** A step waits for the person's decision. */
+  waiting?: boolean;
   /** A real problem (every open step waits on another ticket, or a step went back): the only amber state. */
   problem?: string;
 }
@@ -105,6 +116,33 @@ export function pipelineSidebarRows(rows: readonly PipelineSidebarRow[], open: R
   };
   for (const row of rows) if (!row.parentId || !ids.has(row.parentId)) add(row, 0);
   return out;
+}
+
+/** The pipelines worth a place above the groups: with their sub-pipelines, those that wait for the person or have a
+ *  problem, then the ones that moved last, at most five, in the person's own order. The selected one always shows. */
+export function livePipelines(rows: readonly PipelineSidebarRow[], selected: string | null): PipelineSidebarRow[] {
+  const ids = new Set(rows.map((row) => row.id));
+  const topOf = (row: PipelineSidebarRow) => (row.parentId && ids.has(row.parentId) ? pipelineAncestors(rows, row.id).filter((id) => ids.has(id)).at(-1)! : row.id);
+  const needsPerson = (row: PipelineSidebarRow) => !!row.waiting || !!row.problem;
+  /** The best place any row of the family has: 0 waits for the person, 1 runs; then how long it has been quiet. */
+  const rank = new Map<string, [number, number]>();
+  for (const row of rows) {
+    if (row.state !== "running" || !(needsPerson(row) || (row.quietSec ?? 0) < LIVE_QUIET_SEC)) continue;
+    const mine: [number, number] = [needsPerson(row) ? 0 : 1, row.quietSec ?? 0];
+    const best = rank.get(topOf(row));
+    if (!best || mine[0] < best[0] || (mine[0] === best[0] && mine[1] < best[1])) rank.set(topOf(row), mine);
+  }
+  const shown = new Set([...rank].sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1]).slice(0, LIVE_MAX).map(([id]) => id));
+  const picked = rows.find((row) => row.id === selected);
+  if (picked) shown.add(topOf(picked));
+  return rows.filter((row) => shown.has(topOf(row)));
+}
+
+/** The place a drag to the end of the live list means in the whole list: before the next pipeline that is not shown. */
+export function endOfLive(rows: readonly PipelineSidebarRow[], shown: readonly PipelineSidebarRow[], moved: readonly string[]): string | null {
+  const last = shown.filter((row) => !moved.includes(row.id)).at(-1);
+  if (!last) return null;
+  return rows.slice(rows.findIndex((row) => row.id === last.id) + 1).find((row) => !moved.includes(row.id))?.id ?? null;
 }
 
 /** The rows as a plain one-line list, each sub-pipeline right after its parent with "↳" before its name. */
@@ -189,7 +227,10 @@ export interface GroupSidebarInput {
     /** Parents the person closed over the selected sub-pipeline: they stay closed. */ closed?: readonly string[];
     /** The host draws the flat two-line rows (pipelineSidebarRows); else the tree. */ flat?: boolean;
     /** The host lists a closed parent's rows beside the sidebar on hover (sidebarFeatures "itemFlyout"). */ flyout?: boolean;
-    /** Not read yet: skeleton rows, not the empty text. */ loading?: boolean };
+    /** Not read yet: skeleton rows, not the empty text. */ loading?: boolean;
+    /** Show every pipeline, not only the live ones. */ all?: boolean };
+  /** The sections the person folded (PIPELINES_SECTION, GROUPS_SECTION). */
+  folded?: readonly string[];
 }
 
 const isView = (id: string) => id === DECISIONS || id === FEED || isMessagesRow(id) || id === INSIGHTS || id === ALL_TASKS || id === ARCHIVE;
@@ -263,7 +304,7 @@ export function groupSidebarItems(items: GroupSidebarInput["items"], contexts?: 
   return items.filter((item) => !isView(item.id)).map((item) => toItem(item, contexts));
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, countBadge, nested, contexts, search }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, countBadge, nested, contexts, search, folded }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
   /** The rows under Messages on a host that does not indent them. */
   const flat = (row: SidebarItem): SidebarItem => {
@@ -283,7 +324,15 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
   const withContext = (rows: SidebarRow[]): SidebarRow[] => (contexts ? rows.map((row) => ({
     ...row, context: contexts.pipeline(row.id, titles.get(row.id) ?? row.label), ...(row.flyout ? { flyout: withContext(row.flyout) } : {}),
   })) : rows);
-  const flatRows = pipelines?.flat ? pipelineSidebarRows(pipelines.rows, openPipelines(pipelines), pipelines.flyout) : [];
+  const fold = (id: string) => ({ collapsible: true, collapsed: folded?.includes(id) === true });
+  const live = pipelines ? livePipelines(pipelines.rows, pipelines.selected) : [];
+  const shownPipelines = pipelines?.all ? pipelines.rows : live;
+  // Counted as the rows are: a sub-pipeline is part of its parent.
+  const count = (rows: readonly PipelineSidebarRow[]) => { const ids = new Set(rows.map((row) => row.id)); return rows.filter((row) => !row.parentId || !ids.has(row.parentId)).length; };
+  const more = pipelines && live.length < pipelines.rows.length && !folded?.includes(PIPELINES_SECTION)
+    ? pipelines.all ? { label: "Show fewer", icon: "ChevronUp" } : { label: `Show all (${count(pipelines.rows)})`, icon: "ChevronDown" }
+    : null;
+  const flatRows = pipelines?.flat ? pipelineSidebarRows(shownPipelines, openPipelines(pipelines), pipelines.flyout) : [];
   // In a closed parent the selected one does not show: the nearest one above that does is marked too.
   const shownAbove = pipelines?.selected && !flatRows.some((row) => row.id === pipelines.selected)
     ? pipelineAncestors(pipelines.rows, pipelines.selected).find((id) => flatRows.some((row) => row.id === id)) : undefined;
@@ -298,11 +347,11 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
       { type: "divider", id: "task-divider-views" },
       ...(pipelines ? [{
         type: "section" as const,
-        id: "task-pipelines-section",
+        id: PIPELINES_SECTION,
         label: "Pipelines",
-        // While the first read runs: skeleton rows (a host with "sectionLoading"), else "Loading…".
-        emptyText: pipelines.loading ? "Loading…" : canAdd ? "Right-click a group to start one" : "None yet",
-        ...(pipelines.loading ? { loading: true } : {}),
+        ...fold(PIPELINES_SECTION),
+        // While the first read runs: skeleton rows, and nothing on a host without "sectionLoading".
+        ...(pipelines.loading ? { loading: true } : { emptyText: pipelines.rows.length > 0 ? "None running" : "None yet" }),
         ...(pipelines.canAdd ? { actions: [{ type: "button" as const, id: NEW_PIPELINE_ACTION, icon: "Plus", label: "New pipeline" }] } : {}),
         // A tree: a sub-pipeline sits under its parent (owner, 2026-12-21).
         content: pipelines.flat ? {
@@ -316,15 +365,18 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           // left), a sub-pipeline right after its parent, marked "↳" (owner, 2026-12-21).
           type: "list" as const,
           id: PIPELINES_BLOCK,
-          items: withContext(pipelineSidebarPlain(pipelines.rows)),
+          items: withContext(pipelineSidebarPlain(shownPipelines)),
           selected: pipelines.selected ? [pipelines.selected] : [],
           ...(pipelines.reorderable ? { reorderable: true } : {}),
         },
-      }, { type: "divider" as const, id: "task-divider-pipelines" }] : []),
+      },
+      ...(more ? [{ type: "list" as const, id: MORE_PIPELINES_BLOCK, items: [{ id: MORE_PIPELINES_BLOCK, ...more, muted: true }] }] : []),
+      { type: "divider" as const, id: "task-divider-pipelines" }] : []),
       {
         type: "section",
-        id: "task-groups-section",
+        id: GROUPS_SECTION,
         label: "Groups",
+        ...fold(GROUPS_SECTION),
         ...(canAdd ? { actions: [
           ...(folders ? [{ type: "button" as const, id: ADD_FOLDER_ACTION, icon: "FolderPlus", label: groupStrings.newFolder }] : []),
           { type: "button" as const, id: ADD_GROUP_ACTION, icon: "Plus", label: groupStrings.addGroup },

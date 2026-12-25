@@ -11,8 +11,11 @@ import { scheduleOf } from "../lib/taskDates";
 import { ticketLabel } from "../lib/ticketNumber";
 import { buildGanttModel } from "./ganttModel";
 import { useReadOnly } from "../lib/readOnly";
+import { ViewControls } from "../lib/ViewControls";
 
 export interface TaskGanttViewProps {
+  /** The main bar's place for this view's controls; without it the view draws its own bar. */
+  controlsHost?: HTMLElement | null;
   /** The shown root tasks (with children). */
   tasks: Task[];
   /** Group headings when the view shows several groups; null = one group, no headings. */
@@ -41,7 +44,7 @@ const ZOOMS: { value: GanttZoom; label: string }[] = [
   { value: "month", label: "Month" },
 ];
 
-export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, ticketPrefix, showArchived, selectedTaskId, onOpen, onDatesChange }: TaskGanttViewProps) {
+export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, ticketPrefix, showArchived, selectedTaskId, onOpen, onDatesChange, controlsHost }: TaskGanttViewProps) {
   const readOnly = useReadOnly();
   const ctx = useAppletCtx();
   const [view, setView] = useAppletUiState<GanttViewState>(ctx, stateKey, { range: null });
@@ -85,7 +88,7 @@ export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, tic
 
   return (
     <div className="comp-task-gantt absolute inset-0 flex flex-col">
-      <div className="comp-task-gantt__bar flex items-center gap-2 px-3 border-b border-border/30 shrink-0" style={{ height: "var(--toolbar-height)" }}>
+      <ViewControls host={controlsHost} className="comp-task-gantt__bar flex items-center gap-2 px-3 border-b border-border/30 shrink-0">
         <SegmentedToggle size="md" className="comp-task-gantt__zoom" aria-label="Range" value={zoomOf(range)}
           onChange={(zoom) => setRange(presetRange(zoom as GanttZoom, zoom === "hour" ? today : center))} options={ZOOMS} />
         <button type="button" className="comp-task-gantt__today inline-flex items-center justify-center h-6 px-2 rounded border border-border/50 leading-none hover:bg-foreground/[0.06]"
@@ -93,7 +96,7 @@ export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, tic
         <span className="comp-task-gantt__summary ml-auto text-muted-foreground">
           {model.scheduledCount} scheduled{model.conflictCount > 0 ? ` · ${model.conflictCount} conflict${model.conflictCount > 1 ? "s" : ""}` : ""}
         </span>
-      </div>
+      </ViewControls>
       <Gantt
         rows={model.rows}
         items={model.items}
@@ -106,7 +109,7 @@ export function TaskGanttView({ tasks, groups, groupOf, relations, stateKey, tic
         onCreateRange={readOnly ? undefined : onCreateRange}
         onRowToggle={onRowToggle}
         onRowClick={(rowId) => { if (model.taskById.has(rowId)) onOpen(rowId); }}
-        emptyLabel="No tasks"
+        emptyLabel="No tickets"
         className="comp-task-gantt__chart"
       />
     </div>

@@ -33,6 +33,19 @@ const button = (text: string) => [...host.querySelectorAll("button")].find((b) =
 beforeEach(() => { vi.useFakeTimers(); calls.length = 0; host?.remove(); });
 
 describe("a ticket's files", () => {
+  it("says no number until the files are read", async () => {
+    let done: (files: unknown[]) => void = () => {};
+    answers.listAttachments = () => new Promise((resolve) => { done = resolve; });
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => { root.render(createElement(AttachmentPanel, { taskId: "t", projectId: "p", stageId: "s" })); });
+    expect(host.textContent).not.toMatch(/\d+ files?/);
+    expect(host.querySelector("[aria-label='Loading the files']")).toBeTruthy();
+    await act(async () => { done([file("a", "here")]); });
+    await settle();
+    expect(host.textContent).toContain("1 file");
+  });
+
   it("one that is here, also by a backend that does not say, has nothing to download", async () => {
     await show([file("a", "here"), file("b")]);
     expect(button("Download")).toBeUndefined();

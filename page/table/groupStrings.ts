@@ -11,7 +11,7 @@ export const groupStrings = {
   renameLabel: (title: string) => `Rename group ${title}`,
   deleteConfirm: {
     title: (title: string) => `Delete group “${title}”?`,
-    body: (target: string) => `Its tasks move to “${target}”. No task is deleted.`,
+    body: (target: string) => `Its tickets move to “${target}”. No ticket is deleted.`,
     confirm: "Delete group",
     cancel: "Cancel",
   },

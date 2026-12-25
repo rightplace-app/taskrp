@@ -11,7 +11,7 @@ export function SubtaskPicker() {
   useEffect(() => setSubtaskPrompter((next) => new Promise((resolve) => setRequest({ ...next, resolve }))), []);
   if (!request) return null;
   const answer = (value: SubtaskAnswer | null) => { request.resolve(value); setRequest(null); };
-  const noun = request.count === 1 ? "sub-task" : "sub-tasks";
+  const noun = request.count === 1 ? "sub-ticket" : "sub-tickets";
   const question = request.action === "archive"
     ? `Archive ${request.count} ${noun} too?`
     : `Also set its ${request.count} ${noun} to ${VERB[request.action]}?`;
@@ -23,7 +23,7 @@ export function SubtaskPicker() {
       </Modal.Body>
       <Modal.Footer>
         <Button variant="outline" size="lg" className="flex-1" onClick={() => answer("only")}>Only this ticket</Button>
-        <Button size="lg" className="flex-1" onClick={() => answer("all")}>Include sub-tasks</Button>
+        <Button size="lg" className="flex-1" onClick={() => answer("all")}>Include sub-tickets</Button>
       </Modal.Footer>
     </Modal>
   );

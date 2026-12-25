@@ -12,7 +12,7 @@ import "./task-selection.css";
 export type SelectionModifiers = { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean };
 
 /** Every task item, in every view, carries these context-anchor attributes (rule 32). */
-export const TASK_ITEM_TYPE = "stage.task";
+export const TASK_ITEM_TYPE = "task.item";
 
 export function hasSelectionModifier(mods?: SelectionModifiers | null): boolean {
   return !!mods && !!(mods.metaKey || mods.ctrlKey || mods.shiftKey);

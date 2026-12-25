@@ -7,8 +7,8 @@
 .comp-task-pipeline__close { display: inline-flex; padding: 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .comp-task-pipeline__close:hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--foreground); }
 .comp-task-pipeline__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); flex: none; }
-.comp-task-pipeline__dot--running { background: #6366f1; }
-.comp-task-pipeline__dot--done { background: #10b981; }
+.comp-task-pipeline__dot--running { background: var(--task-running); }
+.comp-task-pipeline__dot--done { background: var(--task-done); }
 .comp-task-pipeline__dot--stalled { background: #9ca3af; }
 .comp-task-pipeline__dot.is-pulsing { animation: rp-task-pipeline-pulse 1.6s ease-in-out infinite; }
 .comp-task-pipeline__error { padding: 4px 12px; color: var(--destructive); }
@@ -18,13 +18,13 @@
    one quiet line while it runs, and the actions only on hover. The state is the card's colour. */
 .comp-task-pipeline__step { position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; flex: none; width: 180px; min-width: 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--card, var(--background)); }
 .comp-task-pipeline__step-top { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
-.comp-task-pipeline__step-number { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 16px; height: 16px; margin-top: 1px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; font-size: 10px; font-weight: 600; background: color-mix(in srgb, var(--foreground) 10%, transparent); color: var(--muted-foreground); }
+.comp-task-pipeline__step-number { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 16px; height: 16px; margin-top: 1px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; font-size: calc(var(--rp-text-size, 13px) * .85); font-weight: 600; background: color-mix(in srgb, var(--foreground) 10%, transparent); color: var(--muted-foreground); }
 .comp-task-pipeline__step-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; line-height: 1.3; cursor: pointer; }
 .comp-task-pipeline__step-title:hover { text-decoration: underline; }
-.comp-task-pipeline__line { overflow: hidden; padding-left: 22px; color: var(--muted-foreground); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.comp-task-pipeline__line.is-live { color: #4f46e5; }
-.comp-task-pipeline__line.is-back { color: #b45309; }
-.comp-task-pipeline__attempt { position: absolute; top: 6px; right: 8px; font-size: 10px; color: #b45309; }
+.comp-task-pipeline__line { overflow: hidden; padding-left: 22px; color: var(--muted-foreground); font-size: calc(var(--rp-text-size, 13px) * .85); text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-pipeline__line.is-live { color: var(--task-running-text); }
+.comp-task-pipeline__line.is-back { color: var(--task-waiting-text); }
+.comp-task-pipeline__attempt { position: absolute; top: 6px; right: 8px; font-size: calc(var(--rp-text-size, 13px) * .85); color: var(--task-waiting-text); }
 .comp-task-pipeline__step-actions { position: absolute; right: 6px; bottom: 5px; display: none; gap: 2px; padding: 1px; border-radius: 6px; background: var(--card, var(--background)); }
 .comp-task-pipeline__step:hover .comp-task-pipeline__step-actions { display: flex; }
 .comp-task-pipeline__icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--border); border-radius: 5px; background: var(--background); color: var(--foreground); cursor: pointer; }
@@ -32,16 +32,16 @@
 /* States: queued dashed, running indigo (fading when quiet), passed green, skipped and canceled grey. */
 .comp-task-pipeline__step--pending { border-style: dashed; }
 .comp-task-pipeline__step--pending .comp-task-pipeline__step-title { color: var(--muted-foreground); }
-.comp-task-pipeline__step--running, .comp-task-pipeline__step--waiting, .comp-task-pipeline__step--stalled { border-color: #6366f1; }
-.comp-task-pipeline__step--running .comp-task-pipeline__step-number, .comp-task-pipeline__step--waiting .comp-task-pipeline__step-number, .comp-task-pipeline__step--stalled .comp-task-pipeline__step-number { background: #6366f1; color: #fff; }
+.comp-task-pipeline__step--running, .comp-task-pipeline__step--waiting, .comp-task-pipeline__step--stalled { border-color: var(--task-running); }
+.comp-task-pipeline__step--running .comp-task-pipeline__step-number, .comp-task-pipeline__step--waiting .comp-task-pipeline__step-number, .comp-task-pipeline__step--stalled .comp-task-pipeline__step-number { background: var(--task-running); color: #fff; }
 .comp-task-pipeline__step.is-q10 { border-color: #93a5f8; }
 .comp-task-pipeline__step.is-q30 { border-color: #6b7280; }
 .comp-task-pipeline__step.is-q60 { border-color: #cbd5e1; }
 .comp-task-pipeline__step.is-q10 .comp-task-pipeline__step-number { background: #93a5f8; }
 .comp-task-pipeline__step.is-q30 .comp-task-pipeline__step-number { background: #6b7280; }
 .comp-task-pipeline__step.is-q60 .comp-task-pipeline__step-number { background: #cbd5e1; color: #475569; }
-.comp-task-pipeline__step--passed { border-color: color-mix(in srgb, #10b981 30%, var(--border)); background: color-mix(in srgb, #10b981 5%, var(--card, var(--background))); }
-.comp-task-pipeline__step--passed .comp-task-pipeline__step-number { background: #10b981; color: #fff; }
+.comp-task-pipeline__step--passed { border-color: color-mix(in srgb, var(--task-done) 30%, var(--border)); background: color-mix(in srgb, var(--task-done) 5%, var(--card, var(--background))); }
+.comp-task-pipeline__step--passed .comp-task-pipeline__step-number { background: var(--task-done); color: #fff; }
 .comp-task-pipeline__step--failed { border-color: color-mix(in srgb, var(--destructive) 50%, var(--border)); }
 .comp-task-pipeline__step--skipped, .comp-task-pipeline__step--canceled { color: var(--muted-foreground); border-style: dashed; }
 .comp-task-pipeline__fail { display: flex; flex-direction: column; gap: 8px; }
@@ -56,7 +56,7 @@
 .comp-task-outcome-picker__options { display: flex; flex-direction: column; gap: 6px; }
 .comp-task-outcome-picker__option { justify-content: flex-start; }
 
-@keyframes rp-task-pipeline-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, #6366f1 60%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
+@keyframes rp-task-pipeline-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--task-running) 60%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
 @media (prefers-reduced-motion: reduce) {
   .comp-task-pipeline__dot.is-pulsing { animation: none; }
 }
@@ -64,5 +64,5 @@
 .comp-task-pipeline__menu-item { display: flex; align-items: center; gap: 6px; }
 .comp-task-pipeline__menu-item--danger { color: var(--destructive); }
 /* A step waiting for the person's decision: the question, opening the Decisions card. */
-.comp-task-pipeline__decision { display: block; max-width: 100%; overflow: hidden; padding: 0 0 0 22px; border: 0; background: transparent; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: #7c3aed; font-size: 11px; cursor: pointer; }
+.comp-task-pipeline__decision { display: block; max-width: 100%; overflow: hidden; padding: 0 0 0 22px; border: 0; background: transparent; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--task-decision-text); font-size: calc(var(--rp-text-size, 13px) * .85); cursor: pointer; }
 .comp-task-pipeline__decision:hover { text-decoration: underline; }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Task table view: group rail, indented rows, expand / collapse, selection, context menu, "New task".
+// The Task table view: group rail, indented rows, expand / collapse, selection, context menu, "New ticket".
 // SmartTable is replaced by a plain table that renders the same columns and `data-row-key` cells; the
 // store is a spy, so the test also proves that merely showing and selecting rows never writes the board.
 import { act } from "react";
@@ -68,15 +68,18 @@ vi.mock("@rightplace/smart-table", () => ({
   ); },
 }));
 
-import { TaskTableView, type StatusVisual } from "../../page/table/TaskTableView";
+import { TaskTableView } from "../../page/table/TaskTableView";
+import { WorkingTasksContext } from "../../page/pages/stages/statusMeta";
 import type { TaskStore } from "../../page/table/TaskStore";
 import { createMemoryGroupStore } from "../../page/table/memoryGroupStore";
 import { useTaskGroups } from "../../page/table/useTaskGroups";
 
+/** The tickets an agent is on. */
+let working: ReadonlySet<string> = new Set();
 // The page owns the groups (shared with the List and Board views); this stands in for it.
 function Page(props: Omit<Parameters<typeof TaskTableView>[0], "groups">) {
   const groups = useTaskGroups(props.allTasks, props.store.groups, props.onContextMenu);
-  return <>{groups.rail}<TaskTableView {...props} groups={groups} /></>;
+  return <WorkingTasksContext.Provider value={working}>{groups.rail}<TaskTableView {...props} groups={groups} /></WorkingTasksContext.Provider>;
 }
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
@@ -84,8 +87,7 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
 });
 const tree: Task[] = [task("a", { children: [task("a1", { children: [task("a1x")] })] }), task("b", { status: "done", labels: ["l1"] })];
 const labels: Label[] = [{ id: "l1", name: "Urgent", color: "#f00" }];
-const Dot = ({ className }: { size?: number; className?: string }) => <i className={className} />;
-const statuses: StatusVisual[] = (["backlog", "todo", "in-progress", "review", "done"] as const).map((value) => ({ value, label: value, Icon: Dot, className: "" }));
+const statuses = (["backlog", "todo", "in-progress", "review", "done"] as const).map((value) => ({ value, label: value }));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -137,17 +139,17 @@ describe("Task table view", () => {
   it("tags each row and each group item for the context selector", async () => {
     await show();
     const row = host.querySelector('tr[data-rp-id="a"]')!;
-    expect(row.getAttribute("data-rp-type")).toBe("stage.task");
+    expect(row.getAttribute("data-rp-type")).toBe("task.item");
     expect(row.getAttribute("data-rp-label")).toBe("A");
     const group = host.querySelector('[data-rp-id="group:tasks"]')!;
-    expect(group.getAttribute("data-rp-type")).toBe("stage.group");
+    expect(group.getAttribute("data-rp-type")).toBe("task.group-row");
     expect(group.getAttribute("data-rp-label")).toBe("Tasks");
   });
 
   it("lists All tasks and the default group Tasks, each with the task count including subtasks", async () => {
     await show();
     const lists = Array.from(host.querySelectorAll(".comp-task-table__list"));
-    expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tasks", "Decisions", "Archive", "Tasks"]);
+    expect(lists.map((el) => el.querySelector(".comp-task-table__list-name")?.textContent)).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tickets", "Decisions", "Archive", "Tasks"]);
     // The Feed is a stream and Insights a page: no count; Messages counts unread ones and Decisions open ones (none here).
     expect(lists.map((el) => el.querySelector(".comp-task-table__count")?.textContent ?? null)).toEqual([null, null, null, null, null, "4", null, "0", "4"]);
     expect(lists[5].getAttribute("aria-current")).toBe("page");
@@ -164,7 +166,7 @@ describe("Task table view", () => {
     };
     await show({ store: { ...store, groups: groupStore } });
     expect(Array.from(host.querySelectorAll(".comp-task-table__folder, .comp-task-table__list")).map((el) => el.querySelector(".comp-task-table__list-name")?.textContent))
-      .toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tasks", "Decisions", "Archive", "Work", "Later", "Tasks"]);
+      .toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tickets", "Decisions", "Archive", "Work", "Later", "Tasks"]);
     await act(async () => { ui.sidebar!.onAction({ type: "drop", blockId: "task-groups", targetId: "rp-folder:f1", ids: ["tasks"] } as never, {} as never); });
     expect(changeFolders).toHaveBeenCalledWith({ type: "moveItems", ids: ["tasks"], folderId: "f1" });
     // A folder is never the selected group.
@@ -190,7 +192,7 @@ describe("Task table view", () => {
   it("reads a stored group that no longer exists as All tasks", async () => {
     ui.values.set("rp:stageTableGroup:res-1", "deleted-group");
     await show();
-    expect(host.querySelector(".comp-task-table__list[aria-current='page'] .comp-task-table__list-name")?.textContent).toBe("All tasks");
+    expect(host.querySelector(".comp-task-table__list[aria-current='page'] .comp-task-table__list-name")?.textContent).toBe("All tickets");
   });
 
   it("collapses and expands subtasks with the chevron and remembers it", async () => {
@@ -258,13 +260,13 @@ describe("Task table view", () => {
     expect(event.defaultPrevented).toBe(true);
     const state = handlers.onContextMenu.mock.calls[0][0] as { x: number; y: number; items: Array<{ label: string; danger?: boolean; onAction: () => unknown; children?: Array<{ label: string; checked?: boolean }> }> };
     expect([state.x, state.y]).toEqual([10, 20]);
-    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Copy context", "Mark as Todo", "Status", "Label", "Add task below", "Add subtask", "Archive", "Delete"]);
+    expect(state.items.map((item) => item.label).filter(Boolean)).toEqual(["Copy context", "Mark as Todo", "Status", "Label", "Add ticket below", "Add sub-ticket", "Archive", "Delete"]);
     expect(state.items.find((item) => item.label === "Label")?.children?.find((item) => item.label === "Urgent")?.checked).toBe(true);
     await act(async () => { await state.items.find((item) => item.label === "Delete")!.onAction(); });
     expect(store.deleteTask).toHaveBeenCalledWith("b");
     await act(async () => { await state.items.find((item) => item.label === "Mark as Todo")!.onAction(); });
     expect(store.updateTask).toHaveBeenCalledWith("b", { status: "todo" });
-    await act(async () => { await state.items.find((item) => item.label === "Add task below")!.onAction(); });
+    await act(async () => { await state.items.find((item) => item.label === "Add ticket below")!.onAction(); });
     expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: null, afterId: "b" });
     expect(handlers.onOpen).toHaveBeenCalledWith("new");
   });
@@ -273,7 +275,7 @@ describe("Task table view", () => {
     await show();
     await act(async () => { host.querySelector('tr[data-rp-id="a1x"] td')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     const state = handlers.onContextMenu.mock.calls.at(-1)![0] as { items: Array<{ label: string; onAction: () => unknown }> };
-    await act(async () => { await state.items.find((item) => item.label === "Add task below")!.onAction(); });
+    await act(async () => { await state.items.find((item) => item.label === "Add ticket below")!.onAction(); });
     expect(store.addTask).toHaveBeenCalledWith({ title: "", parentId: "a1", afterId: "a1x" });
   });
 
@@ -292,10 +294,14 @@ describe("Task table view", () => {
     expect(store.updateTask).toHaveBeenCalledTimes(3);
   });
 
-  it("the status cell opens a menu with every status and its icon; In Progress spins", async () => {
-    await show({ tasks: [task("p", { status: "in-progress" })], allTasks: [task("p", { status: "in-progress" })] });
+  it("the status cell opens a menu with every status and its icon; In Progress moves only while an agent is on the ticket", async () => {
+    const tasks = [task("p", { status: "in-progress" }), task("q", { status: "in-progress" })];
+    working = new Set(["q"]);
+    await show({ tasks, allTasks: tasks });
+    const moves = (id: string) => host.querySelector(`tr[data-rp-id="${id}"] td[data-column="status"] .comp-task-table__status .rp-status-icon`)!.classList.contains("rp-status-icon--working");
+    expect([moves("p"), moves("q")]).toEqual([false, true]);
+    working = new Set();
     const cell = host.querySelector('tr[data-rp-id="p"] td[data-column="status"]')!;
-    expect(cell.querySelector(".comp-task-table__status .comp-task-table__status-icon--spinning")).not.toBeNull();
     const items = Array.from(cell.querySelectorAll(".mock-menu-item"));
     expect(items.map((item) => item.textContent)).toEqual(["backlog", "todo", "in-progress", "review", "done"]);
     await click(items[4]);
@@ -308,7 +314,7 @@ describe("Task table view", () => {
     await act(async () => { host.querySelector('tr[data-rp-id="a"] td')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     const state = handlers.onContextMenu.mock.calls.at(-1)![0] as { items: Array<{ label: string; onAction: () => unknown }> };
     await act(async () => { await state.items.find((item) => item.label === "Delete")!.onAction(); });
-    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete “A”?", description: "This task and its 2 subtasks will be deleted. This can't be undone.", variant: "danger" }));
+    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete “A”?", description: "This ticket and its 2 sub-tickets will be deleted. This can't be undone.", variant: "danger" }));
     expect(store.deleteTask).not.toHaveBeenCalled();
   });
 
@@ -346,7 +352,7 @@ describe("Task table view", () => {
     expect(rowIds()).toEqual([]);
     expect(draftInput()).not.toBeNull();
     await show({ tasks: [], filtering: true });
-    expect(host.querySelector(".mock-empty")?.textContent).toBe("No tasks match.");
+    expect(host.querySelector(".mock-empty")?.textContent).toBe("No tickets match.");
   });
 });
 
@@ -367,7 +373,7 @@ describe("group actions (only when the store offers groups)", () => {
     await show();
     expect(host.querySelector(".comp-task-table__group-add")).toBeNull();
     expect(host.querySelector(".comp-task-table__group-hint")).toBeNull();
-    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tasks", "Decisions", "Archive", "Tasks"]);
+    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tickets", "Decisions", "Archive", "Tasks"]);
   });
 
   it("creates a root task in the selected group in one call", async () => {
@@ -382,7 +388,7 @@ describe("group actions (only when the store offers groups)", () => {
     await show();
     await click2(host.querySelector(".comp-task-table__group-add")!);
     // the new group is being renamed: its name is an input, not text
-    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tasks", "Decisions", "Archive", "Tasks"]);
+    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tickets", "Decisions", "Archive", "Tasks"]);
     expect((host.querySelector(".comp-task-table__group-input") as HTMLInputElement).value).toBe("New group");
     expect(host.querySelector(".comp-task-table__group-input")).not.toBeNull();
     expect(ui.writes).toContainEqual(["rp:stageTableGroup:res-1", "g1"]);
@@ -396,7 +402,7 @@ describe("group actions (only when the store offers groups)", () => {
     input.value = "Design";
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(groupStore.state().groups).toEqual([{ id: "g1", title: "Design" }]);
-    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tasks", "Decisions", "Archive", "Tasks", "Design"]);
+    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tickets", "Decisions", "Archive", "Tasks", "Design"]);
     expect(host.querySelector(".comp-task-table__group-input")).toBeNull();
   });
 
@@ -432,10 +438,10 @@ describe("group actions (only when the store offers groups)", () => {
     expect(items.filter((item) => item.label).map((item) => item.label)).toEqual(["Copy context", "Rename", "Delete group"]);
     await act(async () => { await items.find((item) => item.label === "Delete group")!.onAction(); });
     expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({
-      title: "Delete group “Design”?", description: "Its tasks move to “Tasks”. No task is deleted.", confirmLabel: "Delete group", cancelLabel: "Cancel",
+      title: "Delete group “Design”?", description: "Its tickets move to “Tasks”. No ticket is deleted.", confirmLabel: "Delete group", cancelLabel: "Cancel",
     }));
     expect(groupStore.state().groups).toEqual([]);
-    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tasks", "Decisions", "Archive", "Tasks"]);
+    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tickets", "Decisions", "Archive", "Tasks"]);
     expect(counts()).toEqual(["4", "0", "4"]);
     // the deleted group was the selected one: the view falls back to All tasks, so every task shows
     expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
@@ -466,8 +472,8 @@ describe("group actions (only when the store offers groups)", () => {
     const items = menuOf(handlers.onContextMenu.mock.calls.at(-1)![0]);
     expect(items.filter((item) => item.label).map((item) => item.label)).toEqual(["Copy context", "Delete group"]);
     await act(async () => { await items.find((item) => item.label === "Delete group")!.onAction(); });
-    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete group “Tasks”?", description: "Its tasks move to “Design”. No task is deleted." }));
-    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tasks", "Decisions", "Archive", "Design"]);
+    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Delete group “Tasks”?", description: "Its tickets move to “Design”. No ticket is deleted." }));
+    expect(listNames()).toEqual(["Feed", "Messages", "Sent", "Archive", "Insights", "All tickets", "Decisions", "Archive", "Design"]);
     expect(counts()).toEqual(["4", "0", "4"]);
     expect(rowIds()).toEqual(["a", "a1", "a1x", "b"]);
     expect(store.deleteTask).not.toHaveBeenCalled();

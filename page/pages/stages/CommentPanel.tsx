@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "@rightplace/ui";
 import { Send, Pencil, Trash2, Check, X, MessageSquare, Loader2 } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
@@ -8,6 +8,7 @@ import {
   addComment as addCommentApi,
   editComment as editCommentApi,
   deleteComment as deleteCommentApi,
+  commentSummaries,
   markRead,
   type TaskComment,
 } from "../../lib/taskActivity";
@@ -15,6 +16,7 @@ import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdo
 import { useFocusEntry } from "../../lib/focusEntry";
 import { ActorAvatar, usePeople, useWho } from "../../lib/people";
 import { useReadOnly } from "../../lib/readOnly";
+import { ActivitySkeleton } from "./PanelSkeletons";
 import { MentionField } from "../../mentions/MentionField";
 import { useTicketLook } from "../../mentions/mentionBoard";
 import { withLinks, withoutLinks, type Mention } from "../../mentions/mentionText";
@@ -40,15 +42,28 @@ interface CommentPanelProps {
   onChange?: () => void;
   /** A comment to bring into view and highlight (opened from the Feed). */
   focusId?: string | null;
+  /** Other lines of the ticket's history, shown between the comments by time. */
+  others?: ReadonlyArray<{ key: string; at: number; node: ReactNode }>;
+  othersLoading?: boolean;
+  /** Above the list. */
+  tools?: ReactNode;
+  emptyText?: string;
 }
 
-export default function CommentPanel({ taskId, projectId, stageId, onChange, focusId }: CommentPanelProps) {
+const NO_COMMENTS: TaskComment[] = [];
+const NO_OTHERS: NonNullable<CommentPanelProps["others"]> = [];
+
+export default function CommentPanel({ taskId, projectId, stageId, onChange, focusId, others = NO_OTHERS, othersLoading = false, tools, emptyText = "No comments yet" }: CommentPanelProps) {
   const who = useWho();
   const { me } = usePeople();
   const readOnly = useReadOnly();
   const ctx = useAppletCtx();
-  const [comments, setComments] = useState<TaskComment[]>([]);
-  const [loading, setLoading] = useState(true);
+  /** What was read, and for which ticket: an answer for another one is never shown here. */
+  const [read, setRead] = useState<{ taskId: string; comments: TaskComment[]; failed?: boolean } | null>(null);
+  const mine = read?.taskId === taskId ? read : null;
+  const comments = mine?.comments ?? NO_COMMENTS;
+  const current = useRef(taskId);
+  current.current = taskId;
   const tickets = useTicketLook();
   const [draft, setDraft] = useState("");
   /** What words of the draft, and of the comment that is edited, stand for. */
@@ -58,24 +73,43 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
-  useFocusEntry(listRef, focusId, !loading);
+  const reading = !mine || othersLoading;
+  useFocusEntry(listRef, focusId, !reading);
 
   const reload = useCallback(async () => {
     try {
       const list = await listComments(ctx, taskId);
-      setComments(list);
-    } catch { /* ignore */ } finally {
-      setLoading(false);
+      if (current.current === taskId) setRead({ taskId, comments: list });
+    } catch {
+      if (current.current === taskId) setRead((last) => last?.taskId === taskId ? last : { taskId, comments: [], failed: true });
     }
   }, [ctx, taskId]);
 
   useEffect(() => {
-    setLoading(true);
     setEditingId(null);
     void reload();
-    // Opening the Comment tab marks it read, clearing the card badge.
-    void markRead(ctx, taskId).then(() => onChange?.());
-  }, [reload, ctx, taskId, onChange]);
+  }, [reload, taskId]);
+
+  // The newest line is at the end: the panel opens there, unless an entry was asked for.
+  const toEnd = useCallback(() => { const list = listRef.current; if (list) list.scrollTop = list.scrollHeight; }, []);
+  const posted = useRef(false);
+  useLayoutEffect(() => { if (posted.current) { posted.current = false; toEnd(); } });
+  const alone = others === NO_OTHERS;
+  useLayoutEffect(() => { if (!reading && !focusId) toEnd(); }, [reading, focusId, taskId, alone, toEnd]);
+
+  // Seen comments are marked read, which clears the card's badge: after everything here is shown, and only when
+  // one is unread. The mark is a write, and every write makes the whole board read itself again (about 10 s, 2026-12-24).
+  useEffect(() => {
+    if (reading || mine?.failed) return;
+    let live = true;
+    void (async () => {
+      const [row] = await commentSummaries(ctx, [taskId]);
+      if (!live || !row?.unread) return;
+      await markRead(ctx, taskId);
+      onChange?.();
+    })().catch(() => { /* the badge stays until the next opening */ });
+    return () => { live = false; };
+  }, [reading, mine?.failed, ctx, taskId, onChange]);
 
   // Comments of other people, agents and devices appear while the tab is open; a draft or an edit stays.
   useBoardChanges(ctx, () => void reload());
@@ -89,6 +123,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
       setDraft("");
       setMentions([]);
       await reload();
+      posted.current = true;
       onChange?.();
     } catch { /* ignore */ } finally {
       setPosting(false);
@@ -116,40 +151,38 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
 
   return (
     <div className="comp-task-comments flex flex-col h-full min-h-0">
+      {tools}
       <div ref={listRef} className="comp-task-comments__list flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-3">
-        {loading ? (
-          <div className="flex items-center justify-center py-8 opacity-50">
-            <Loader2 size={16} className="animate-spin" />
-          </div>
-        ) : comments.length === 0 ? (
-          <div className="comp-task-comments__empty flex flex-col items-center justify-center gap-1.5 py-8 text-muted-foreground opacity-60">
-            <MessageSquare size={20} className="opacity-50" />
-            <span>No comments yet</span>
+        {reading ? (
+          <ActivitySkeleton />
+        ) : comments.length + others.length === 0 ? (
+          <div className="comp-task-comments__empty flex flex-col items-center justify-center gap-1.5 py-8 text-muted-foreground">
+            <MessageSquare size={20} />
+            <span>{emptyText}</span>
           </div>
         ) : (
-          comments.map((c) => (
+          [...comments.map((c) => ({ key: c.id, at: c.createdAt, node: (
             <div
-              key={c.id}
               className="comp-task-comments__item group flex gap-2"
               data-rp-id={c.id}
-              data-rp-type="stage.comment"
+              data-rp-type="task.comment"
               data-rp-label={c.body}
               data-rp-source={stageId}
             >
               <ActorAvatar actor={{ kind: c.authorKind, name: c.author, ...c.actor }} title={who(c)} size={24} className="comp-task-comments__avatar"
                 extra={`shrink-0 flex items-center justify-center w-6 h-6 rounded-full mt-0.5 object-cover [&>svg]:w-3.5 [&>svg]:h-3.5 ${c.authorKind === "agent" ? "bg-foreground/[0.05]" : "bg-foreground/[0.08]"}`}
-                letterClass={`text-[10px] font-semibold${c.authorKind === "agent" ? " bg-blue-500/15 text-blue-500" : ""}`} />
+                letterClass={`text-xs font-semibold${c.authorKind === "agent" ? " bg-blue-500/15 text-blue-500" : ""}`} />
               <div className="comp-task-comments__body flex-1 min-w-0">
                 <div className="comp-task-comments__meta flex items-center gap-1.5">
                   <span className="comp-task-comments__author font-medium">{who(c)}</span>
-                  <span className="comp-task-comments__time text-muted-foreground opacity-70 text-[11px]">{relTime(c.createdAt)}</span>
+                  <span className="comp-task-comments__time text-muted-foreground">{relTime(c.createdAt)}</span>
                   {c.updatedAt > c.createdAt && (
-                    <span className="comp-task-comments__edited text-muted-foreground opacity-50 text-[10px]">(edited)</span>
+                    <span className="comp-task-comments__edited text-muted-foreground">(edited)</span>
                   )}
                   {!readOnly && <span className="comp-task-comments__actions ml-auto flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
                     <button
                       type="button"
-                      className="flex items-center justify-center w-5 h-5 rounded opacity-60 hover:opacity-100 hover:bg-foreground/[0.08]"
+                      className="flex items-center justify-center w-5 h-5 rounded opacity-70 hover:opacity-100 hover:bg-foreground/[0.08]"
                       title="Edit"
                       onClick={() => { const { text, mentions: named } = withoutLinks(c.body); setEditingId(c.id); setEditDraft(text); setEditMentions(named); }}
                     >
@@ -157,7 +190,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                     </button>
                     <button
                       type="button"
-                      className="flex items-center justify-center w-5 h-5 rounded opacity-60 hover:opacity-100 hover:bg-foreground/[0.08] text-destructive"
+                      className="flex items-center justify-center w-5 h-5 rounded opacity-70 hover:opacity-100 hover:bg-foreground/[0.08] text-destructive"
                       title="Delete"
                       onClick={() => remove(c.id)}
                     >
@@ -189,14 +222,14 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                   <FeedReactions
                     reactions={c.reactions ?? []}
                     onToggle={(emoji, on) => {
-                      setComments((all) => all.map((x) => x.id === c.id ? { ...x, reactions: toggled(x.reactions ?? [], emoji, on, me) } : x));
+                      setRead((last) => last && { ...last, comments: last.comments.map((x) => x.id === c.id ? { ...x, reactions: toggled(x.reactions ?? [], emoji, on, me) } : x) });
                       void reactComment(ctx, taskId, c.id, emoji, on).then(() => reload()).catch(() => reload());
                     }}
                   />
                 </div>
               </div>
             </div>
-          ))
+          ) })), ...others].sort((a, b) => a.at - b.at).map((line) => <Fragment key={line.key}>{line.node}</Fragment>)
         )}
       </div>
       {!readOnly && <div className="comp-task-comments__composer shrink-0 border-t border-border/50 p-2.5">

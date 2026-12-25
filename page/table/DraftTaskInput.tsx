@@ -72,8 +72,8 @@ export function DraftTaskInput({ create, rename, onDraftChange, onError }: Props
     <input
       className="comp-task-table__draft-input"
       value={value}
-      placeholder="New task"
-      aria-label="New task"
+      placeholder="New ticket"
+      aria-label="New ticket"
       autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
       onChange={(event) => change(event.target.value)}
       onBlur={() => void finish()}

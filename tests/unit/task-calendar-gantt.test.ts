@@ -55,6 +55,13 @@ describe("gantt model", () => {
     expect(m.conflictCount).toBe(1);
     expect(m.items.find((i) => i.id === "b")?.conflict).toBe(true);
   });
+  it("says how to set dates once, on the first row without dates", () => {
+    const m = buildGanttModel({ ...base, tasks: [t("dated", { dueDate: "2026-12-10" }), t("a"), t("b"), t("c")], relations: [] });
+    expect(m.rows.map((row) => row.hint)).toEqual([undefined, "Drag to set dates", undefined, undefined]);
+    // Every row without dates still takes a drag.
+    expect(m.rows.map((row) => row.creatable)).toEqual([false, true, true, true]);
+  });
+
   it("paints an overdue open task in the danger tone", () => {
     const m = buildGanttModel({ ...base, tasks: [t("late", { dueDate: "2026-12-10" })], relations: [] });
     expect(m.items[0].tone).toBe("danger");

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@rightplace/ui";
-import { Download, Upload, File as FileIcon, Image as ImageIcon, Trash2, ExternalLink, Loader2 } from "lucide-react";
+import { Download, Upload, File as FileIcon, Image as ImageIcon, Trash2, ExternalLink, Loader2, Plus } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { useBoardChanges } from "../../lib/boardChanges";
 import { useBoundStageApi } from "../../compat/useBoundStageApi";
@@ -14,6 +14,7 @@ import {
   type TaskAttachment,
 } from "../../lib/taskAttachments";
 import { useReadOnly } from "../../lib/readOnly";
+import { FilesSkeleton } from "./PanelSkeletons";
 
 function humanSize(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -116,7 +117,7 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
   return (
     <div className="comp-task-attachments flex flex-col h-full min-h-0">
       <div className="comp-task-attachments__bar shrink-0 flex items-center justify-between px-3 py-2 border-b border-border/50">
-        <span className="opacity-70">{items.length} file{items.length === 1 ? "" : "s"}</span>
+        <span className="opacity-70">{loading ? "" : `${items.length} file${items.length === 1 ? "" : "s"}`}</span>
         <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => void onPick(e.target.files)} />
         {!readOnly && <Button size="sm" onClick={() => fileRef.current?.click()} disabled={busy}>
           {busy ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Upload
@@ -124,10 +125,10 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
       </div>
       <div className="comp-task-attachments__list flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-2">
         {loading ? (
-          <div className="flex items-center justify-center py-8 opacity-50"><Loader2 size={16} className="animate-spin" /></div>
+          <FilesSkeleton />
         ) : items.length === 0 ? (
-          <div className="comp-task-attachments__empty flex flex-col items-center justify-center gap-1.5 py-8 opacity-60">
-            <FileIcon size={20} className="opacity-50" /><span>No attachments yet</span>
+          <div className="comp-task-attachments__empty flex flex-col items-center justify-center gap-1.5 py-8 text-muted-foreground">
+            <FileIcon size={20} /><span>No attachments yet</span>
           </div>
         ) : items.map((a) => {
           const here = !a.state || a.state === "here";
@@ -137,14 +138,14 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
             key={a.hash}
             className="comp-task-attachments__item group flex items-center gap-2.5 rounded border border-border/50 p-2"
             data-rp-id={a.hash}
-            data-rp-type="stage.attachment"
+            data-rp-type="task.attachment"
             data-rp-label={a.name}
             data-rp-source={stageId}
           >
             <span className="comp-task-attachments__thumb shrink-0 flex items-center justify-center w-9 h-9 rounded bg-foreground/[0.06] overflow-hidden">
               {isImage(a.mime) && thumbs.get(a.hash)
                 ? <img src={thumbs.get(a.hash)} alt={a.name} className="w-full h-full object-cover" />
-                : isImage(a.mime) ? <ImageIcon size={16} className="opacity-60" /> : <FileIcon size={16} className="opacity-60" />}
+                : isImage(a.mime) ? <ImageIcon size={16} className="opacity-70" /> : <FileIcon size={16} className="opacity-70" />}
             </span>
             <div className="comp-task-attachments__meta flex-1 min-w-0">
               <div className="comp-task-attachments__name truncate">{a.name}</div>
@@ -156,7 +157,7 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
             <span className="comp-task-attachments__actions flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
               {onInsert && (
                 <button type="button" title="Insert into body" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08]" onClick={() => onInsert(a)}>
-                  <span className="text-[11px] font-semibold">+</span>
+                  <Plus size={12} />
                 </button>
               )}
               {here && <button type="button" title="Open" className="w-6 h-6 rounded flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-foreground/[0.08]" onClick={() => void open(a)}>

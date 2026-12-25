@@ -1,4 +1,4 @@
-# Update or Rename a Task
+# Update or rename a ticket
 
 Change a task's title, status, or body in a stage. Use when the user says "rename this task", "rename the task in test3 to X", "mark this task done", "set the task status to in_progress", or "update the task's notes".
 

@@ -13,18 +13,18 @@
 .comp-mention-field { position: relative; }
 .comp-mention-field > textarea { position: relative; }
 .comp-mention-field__paint.comp-task-messages__write { position: absolute; inset: 0; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; user-select: none; }
-.comp-mention-field__paint mark { border-radius: 4px; background: color-mix(in srgb, #3b82f6 18%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, #3b82f6 18%, transparent); color: transparent; }
+.comp-mention-field__paint mark { border-radius: 4px; background: color-mix(in srgb, var(--primary) 18%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent); color: transparent; }
 
-.rp-mention { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, #3b82f6 13%, transparent); color: var(--foreground); text-decoration: none; white-space: normal; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.rp-mention { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--foreground); text-decoration: none; white-space: normal; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 a.rp-mention, .ProseMirror a.rp-mention { color: var(--foreground); text-decoration: none; cursor: pointer; }
-a.rp-mention:hover { background: color-mix(in srgb, #3b82f6 22%, transparent); }
+a.rp-mention:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
 .rp-mention--gone { background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--muted-foreground); text-decoration: line-through; }
 /* The status of a ticket: an empty ring to do, half in progress, full done. */
 .rp-mention__status { display: inline-block; flex: none; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid var(--muted-foreground); border-radius: 50%; vertical-align: -1px; }
 .rp-mention__head { white-space: nowrap; }
 .rp-mention__head > .rp-mention__status { margin-right: 5px; }
 .rp-mention__status[data-status="backlog"] { border-style: dotted; }
-.rp-mention__status[data-status="in-progress"] { border-color: #3b82f6; background: linear-gradient(90deg, #3b82f6 50%, transparent 50%); }
+.rp-mention__status[data-status="in-progress"] { border-color: var(--task-running); background: linear-gradient(90deg, var(--task-running) 50%, transparent 50%); }
 .rp-mention__status[data-status="review"] { border-color: #d97706; background: linear-gradient(0deg, #d97706 70%, transparent 70%); }
 .rp-mention__status[data-status="done"] { border-color: #16a34a; background: #16a34a; }
 .rp-mention__status[data-status="canceled"] { background: var(--muted-foreground); }

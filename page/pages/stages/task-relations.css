@@ -1,10 +1,10 @@
 /* A ticket's relations in its detail (plan W6). */
 .comp-task-relations { display: flex; flex-direction: column; gap: 6px; }
-.comp-task-relations__readiness { padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, #f59e0b 12%, transparent); color: var(--foreground); }
+.comp-task-relations__readiness { padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--task-waiting) 12%, transparent); color: var(--foreground); }
 .comp-task-relations__readiness--skipped { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--muted-foreground); }
 .comp-task-relations__readiness--cycle { background: color-mix(in srgb, var(--destructive) 12%, transparent); }
-.comp-task-relations__pipeline { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid color-mix(in srgb, #6366f1 40%, var(--border)); border-radius: 6px; background: color-mix(in srgb, #6366f1 8%, transparent); color: var(--foreground); text-align: left; cursor: pointer; }
-.comp-task-relations__pipeline:hover { background: color-mix(in srgb, #6366f1 14%, transparent); }
+.comp-task-relations__pipeline { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--task-running) 40%, var(--border)); border-radius: 6px; background: color-mix(in srgb, var(--task-running) 8%, transparent); color: var(--foreground); text-align: left; cursor: pointer; }
+.comp-task-relations__pipeline:hover { background: color-mix(in srgb, var(--task-running) 14%, transparent); }
 .comp-task-relations__runner { margin-left: auto; color: var(--muted-foreground); white-space: nowrap; }
 .comp-task-relations__lines { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .comp-task-relations__line { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -14,12 +14,12 @@
 .comp-task-relations__link:hover { text-decoration: underline; }
 .comp-task-relations__remove { display: inline-flex; flex: none; margin-left: auto; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .comp-task-relations__remove:hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--foreground); }
-.comp-task-relations__decision { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid color-mix(in srgb, #a855f7 35%, var(--border)); border-radius: 6px; }
-.comp-task-relations__decision-head { display: flex; align-items: center; gap: 6px; color: #7e22ce; font-weight: 500; }
+.comp-task-relations__decision { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--task-decision) 35%, var(--border)); border-radius: 6px; }
+.comp-task-relations__decision-head { display: flex; align-items: center; gap: 6px; color: var(--task-decision-text); font-weight: 500; }
 .comp-task-relations__outcome { margin-left: auto; color: var(--foreground); font-weight: 400; }
 .comp-task-relations__options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.comp-task-relations__option { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 7px; border-radius: 4px; background: color-mix(in srgb, #a855f7 12%, transparent); }
-.comp-task-relations__option.is-chosen { background: color-mix(in srgb, #a855f7 28%, transparent); font-weight: 500; }
+.comp-task-relations__option { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 7px; border-radius: 4px; background: color-mix(in srgb, var(--task-decision) 12%, transparent); }
+.comp-task-relations__option.is-chosen { background: color-mix(in srgb, var(--task-decision) 28%, transparent); font-weight: 500; }
 .comp-task-relations__option .comp-task-relations__remove { margin-left: 0; }
 .comp-task-relations__option-add { width: 120px; }
 .comp-task-relations__actions { display: flex; align-items: center; gap: 4px; }

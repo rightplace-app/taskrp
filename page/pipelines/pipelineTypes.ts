@@ -77,6 +77,8 @@ export interface PipelineSummary {
   archived_at?: number | null;
   stepCount: number;
   passedCount: number;
+  /** Steps that wait for the person's decision. */
+  waitingCount?: number;
   parent_pipeline_id?: string | null;
   parent_step_id?: string | null;
   /** 1 for a top-level pipeline, 2 for its sub, ... */

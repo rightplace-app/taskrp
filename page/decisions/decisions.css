@@ -6,7 +6,7 @@
 /* A card that leaves flies past the right edge (DecisionCards). */
 .comp-task-decisions__scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overflow-anchor: none; background: var(--background); }
 /* Over the list, not in it: it moves nothing when it shows. */
-.comp-task-decisions__new-pill { position: absolute; top: calc(var(--toolbar-height) + 8px); left: 50%; translate: -50% 0; z-index: 1; padding: 2px 12px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground, #fff); font-weight: 600; }
+.comp-task-decisions__new-pill { display: inline-flex; align-items: center; gap: 4px; position: absolute; top: calc(var(--toolbar-height) + 8px); left: 50%; translate: -50% 0; z-index: 1; padding: 2px 12px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground, #fff); font-weight: 600; }
 .comp-task-decisions__list { box-sizing: border-box; max-width: 680px; margin: 0 auto; padding: 8px 20px 64px; }
 .comp-task-decisions__empty { padding: 48px 0; text-align: center; }
 .comp-task-decisions__empty-title { font-weight: 600; }
@@ -20,18 +20,18 @@
 .comp-task-decision__avatar { grid-row: 1; align-self: center; }
 /* A person is drawn by RightPlace, size and corners included. */
 .comp-task-decision__avatar:not(.comp-task-decision__avatar--person) { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; background: color-mix(in srgb, var(--foreground) 8%, transparent); }
-.comp-task-decision__avatar--agent { background: color-mix(in srgb, #3b82f6 14%, transparent); color: #3b82f6; }
+.comp-task-decision__avatar--agent { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
 .comp-task-decision__avatar--app svg { width: 28px; height: 28px; }
 .comp-task-decision__head { display: flex; align-items: baseline; gap: 6px; line-height: 1.3; }
 .comp-task-decision__actor { font-weight: 600; }
 .comp-task-decision__muted, .comp-task-decision__time, .comp-task-decision__hint, .comp-task-decision__help, .comp-task-decision__option-detail { color: var(--muted-foreground); }
 .comp-task-decision__time { margin-left: auto; white-space: nowrap; flex: none; }
-.comp-task-decision__menu { padding: 0 6px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-decision__menu { display: inline-flex; align-items: center; height: 20px; padding: 0 4px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-decision__menu:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); }
 .comp-task-decision__machine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 /* Another machine: the answer goes there, so it must be seen. */
-.comp-task-decision__machine--other { color: #b45309; font-weight: 500; }
-.dark .comp-task-decision__machine--other { color: #f59e0b; }
+.comp-task-decision__machine--other { color: var(--task-waiting-text); font-weight: 500; }
+.dark .comp-task-decision__machine--other { color: var(--task-waiting); }
 /* Where the question comes from: the whole title, wrapped when long. */
 .comp-task-decision__place { justify-self: start; overflow-wrap: anywhere; line-height: 1.35; }
 .comp-task-decision__ticket { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -49,20 +49,20 @@
 /* Option rows: the whole row is the choice (no radio circles); a chosen one is tinted with a check. */
 .comp-task-decision__option { position: relative; display: block; box-sizing: border-box; width: 100%; padding: 8px 34px 8px 10px; border: 1px solid var(--border); border-radius: 8px; text-align: left; cursor: pointer; }
 .comp-task-decision__option:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
-.comp-task-decision__option--on, .comp-task-decision__option--on:hover { border-color: #6366f1; background: color-mix(in srgb, #6366f1 10%, transparent); }
+.comp-task-decision__option--on, .comp-task-decision__option--on:hover { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); }
 .comp-task-decision__option-label, .comp-task-decision__option-detail { display: block; overflow-wrap: anywhere; }
 .comp-task-decision__option--on .comp-task-decision__option-label { font-weight: 500; }
 .comp-task-decision__option-detail { padding-left: 16px; }
-.comp-task-decision__check { position: absolute; top: 10px; right: 10px; color: #6366f1; }
+.comp-task-decision__check { position: absolute; top: 10px; right: 10px; color: var(--primary); }
 .comp-task-decision__key { display: inline-block; flex: none; width: 10px; margin-right: 6px; color: var(--muted-foreground); }
 .comp-task-decision__option--other { display: flex; align-items: center; padding-top: 3px; padding-bottom: 3px; cursor: text; }
 .comp-task-decision__other { flex: 1; min-width: 0; padding-left: 0; border: 0; background: transparent; box-shadow: none; }
 .comp-task-decision__other:focus, .comp-task-decision__other:focus-visible { outline: none; box-shadow: none; }
-.comp-task-decision__option--other:focus-within { border-color: #6366f1; }
+.comp-task-decision__option--other:focus-within { border-color: var(--primary); }
 
 /* Answered on the card, not sent yet. */
-.comp-task-decision--ready { border-color: color-mix(in srgb, #10b981 45%, var(--border)); }
-.comp-task-decision__ready { display: inline-flex; align-items: center; gap: 3px; align-self: center; margin-left: 4px; color: #059669; white-space: nowrap; }
+.comp-task-decision--ready { border-color: color-mix(in srgb, var(--task-done) 45%, var(--border)); }
+.comp-task-decision__ready { display: inline-flex; align-items: center; gap: 3px; align-self: center; margin-left: 4px; color: var(--task-done-text); white-space: nowrap; }
 .comp-task-decisions__submit { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .comp-task-decisions__progress { color: var(--muted-foreground); }
 
@@ -70,7 +70,7 @@
 .comp-task-decision__tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 4px; }
 .comp-task-decision__tile { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
 .comp-task-decision__tile:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
-.comp-task-decision__tile--on, .comp-task-decision__tile--on:hover { border-color: #6366f1; background: color-mix(in srgb, #6366f1 10%, transparent); }
+.comp-task-decision__tile--on, .comp-task-decision__tile--on:hover { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); }
 .comp-task-decision__img { display: block; width: 100%; height: 200px; object-fit: contain; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 
 .comp-task-decision__tile-wrap { position: relative; display: flex; flex-direction: column; }
@@ -82,12 +82,11 @@
 
 /* Form fields: label above, help and error under. */
 .comp-task-decision__field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-width: 420px; }
-.comp-task-decision__field--error input, .comp-task-decision__field--error select { border-color: var(--destructive, #e5484d); }
+.comp-task-decision__field--error input, .comp-task-decision__field--error .comp-task-decision__select { border-color: var(--destructive, #e5484d); }
 .comp-task-decision__label { font-weight: 500; }
 .comp-task-decision__number { display: flex; align-items: center; gap: 8px; }
 .comp-task-decision__slider { width: 100%; accent-color: var(--primary); }
 .comp-task-decision__toggle { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
-.comp-task-decision__select { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); }
 .comp-task-decision__text { min-height: 80px; }
 .comp-task-decision__error { color: var(--destructive, #e5484d); }
 
@@ -97,7 +96,7 @@
 .comp-task-decision__send { height: 30px; padding: 0 14px; }
 /* Pressed: it shows what happens, so it does not fade like a button that cannot be used. */
 .comp-task-decision__sending, .comp-task-decision__sending:disabled { opacity: 1; }
-.comp-task-decision__note:focus { border-color: #6366f1; }
+.comp-task-decision__note:focus { border-color: var(--primary); }
 .comp-task-decision__note::placeholder { color: var(--muted-foreground); }
 
 /* Narrow (DecisionsView measures it): one column, the Answer bar stays at the card's bottom while the

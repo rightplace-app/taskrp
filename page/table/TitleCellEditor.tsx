@@ -35,7 +35,7 @@ export function TitleCellEditor({ value, depth, onChange, onCommit, onCancel }: 
       ref={input}
       className="comp-task-table__title-editor"
       value={String(value ?? "")}
-      aria-label="Task title"
+      aria-label="Ticket title"
       autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
       onChange={(event) => onChange(event.target.value)}
       onBlur={() => finish(true)}

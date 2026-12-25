@@ -91,7 +91,7 @@ export default function LabelModal({ open, label, onClose, onSave, onDelete }: L
               {!confirmDelete ? (
                 <button
                   type="button"
-                  className="comp-label-modal__delete-btn flex items-center gap-1.5 text-destructive opacity-70 hover:opacity-100 transition-opacity"
+                  className="comp-label-modal__delete-btn flex items-center gap-1.5 text-destructive opacity-70 hover:opacity-100"
                   onClick={() => setConfirmDelete(true)}
                   disabled={deleting || saving}
                 >
@@ -100,8 +100,8 @@ export default function LabelModal({ open, label, onClose, onSave, onDelete }: L
                 </button>
               ) : (
                 <div className="comp-label-modal__delete-confirm space-y-2">
-                  <p className="text-xs text-destructive">
-                    This will remove the label from all tasks. This cannot be undone.
+                  <p className="text-destructive">
+                    This will remove the label from all tickets. This cannot be undone.
                   </p>
                   <div className="flex items-center gap-2">
                     <Button

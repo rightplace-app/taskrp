@@ -2,7 +2,7 @@ import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { useSetAtom } from "jotai";
-import { Archive, ArchiveRestore, Plus, ChevronRight, Layers, Search, Tag, CircleDot, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Network, GanttChartSquare, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, ChevronRight, ChevronDown, ListFilter, Layers, Search, X, Circle, Loader2, MessageSquare, CheckCircle2, MoreHorizontal, PanelLeft, PanelRight, PanelBottom, ExternalLink, Pencil, Trash2, Calendar, Clock, List, Table2, Columns3, Network, GanttChartSquare, Check, GripVertical, Paperclip, ArrowUp, Rows3 } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { Tabs, TabsList, TabsTrigger, TabsContent, Input, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ContextMenu, type ContextMenuState, type ContextMenuItem, ResizeHandle, useResize, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuSeparator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, Modal, PromptTemplatesModal, buildStandardPromptBuiltins, type PromptTemplateFormState, ResourceIcon, JsonPresenter, useConfirm, SegmentedToggle } from "@rightplace/ui";
 import { STAGE_STAGE_TEMPLATE, STAGE_PROMPT_SKILLS, STAGE_PROMPT_TOOLS } from "../prompt-templates";
@@ -32,11 +32,9 @@ import TaskDetailEditor, { labelTextColor, relativeTime } from "./stages/TaskDet
 import { assigneesOf } from "./stages/AssigneePicker";
 import { detailTrail, TaskDetailBreadcrumb } from "./stages/TaskDetailBreadcrumb";
 import { useLiveMarkdownKit } from "./stages/TaskContentEditor";
-import CommentPanel from "./stages/CommentPanel";
-import LogPanel from "./stages/LogPanel";
 import AttachmentPanel from "./stages/AttachmentPanel";
 import { commentSummaries } from "../lib/taskActivity";
-import { TaskTableView, type StatusVisual } from "../table/TaskTableView";
+import { TaskTableView } from "../table/TaskTableView";
 import { useResourceDbStore } from "../table/ResourceDbStore";
 import { useTaskGroups } from "../table/useTaskGroups";
 import { confirmTaskDelete } from "../table/confirmDelete";
@@ -59,7 +57,9 @@ import { registerAttachment, uploadFileToTask, attachmentCounts, type TaskAttach
 import "./stages/task-detail.css";
 import "./stages/kanban.css";
 import "./stages/todo-list.css";
-import { TaskSkeleton, viewModeKey } from "./stages/TaskSkeleton";
+import { viewModeKey } from "./stages/TaskSkeleton";
+import { OpeningSkeleton } from "./stages/OpeningSkeleton";
+import { STATUS_COLOR, STATUS_ICON, STATUS_LABEL, STATUS_OPTIONS, StatusIcon, WorkingTasksContext } from "./stages/statusMeta";
 import { applyKanbanMove, type KanbanPendingMove } from "./stages/kanbanMove";
 import { HISTORY_APPLIED_EVENT, redoHistory, undoHistory } from "../compat/taskHistory";
 import { OpenTaskButton } from "../table/OpenTaskButton";
@@ -94,7 +94,7 @@ import { CreatePipelineDialog, type PipelineSource } from "../pipelines/CreatePi
 import { OutcomePicker } from "../pipelines/OutcomePicker";
 import { SubtaskPicker } from "../pipelines/SubtaskPicker";
 import { PipelineActionsContext, pipelineRemovalItems, startPipelineItem, usePipelineActions, type PipelineActions } from "../pipelines/pipelineActions";
-import { stepCounts, stepIsStalled } from "../graph/pipelineOverlay";
+import { stepCounts, stepIsStalled, workingTasks } from "../graph/pipelineOverlay";
 import { TaskRelationsSection } from "./stages/TaskRelationsSection";
 import { isOverdue, scheduleLabel } from "../lib/taskDates";
 import { TaskCalendarView } from "../calendar/TaskCalendarView";
@@ -252,7 +252,7 @@ function TaskResourceDropdown({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="comp-task-resource-dropdown__trigger flex items-center justify-center w-4 h-4 opacity-60 hover:opacity-100"
+          className="comp-task-resource-dropdown__trigger flex items-center justify-center w-4 h-4 opacity-70 hover:opacity-100"
           title="Assign resources"
           onClick={(e) => e.stopPropagation()}
         >
@@ -286,7 +286,7 @@ function TaskResourceDropdown({
         ) : (
           Array.from(grouped.entries()).map(([projId, items]) => (
             <div key={projId} className="comp-task-resource-dropdown__group">
-              <DropdownMenuLabel className="comp-task-resource-dropdown__group-label text-[10px] opacity-70">
+              <DropdownMenuLabel className="comp-task-resource-dropdown__group-label text-xs opacity-70">
                 {projectMap.get(projId) ?? "Ungrouped"}
               </DropdownMenuLabel>
               {items.map((res) => {
@@ -349,8 +349,8 @@ function TaskPlaceDropdown({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="comp-task-place-dropdown__trigger flex items-center justify-center w-4 h-4 opacity-60 hover:opacity-100"
-          title="Assign places"
+          className="comp-task-place-dropdown__trigger flex items-center justify-center w-4 h-4 opacity-70 hover:opacity-100"
+          title="Assign workspaces"
           onClick={(e) => e.stopPropagation()}
         >
           <Plus size={10} />
@@ -438,48 +438,6 @@ function AttachmentBadge({ taskId }: { taskId: string }) {
 
 // ── StageToolbar ─────────────────────────────────────────────────────
 
-const STATUS_OPTIONS = [
-  { value: "backlog", label: "Backlog" },
-  { value: "todo", label: "Todo" },
-  { value: "in-progress", label: "In Progress" },
-  { value: "review", label: "Review" },
-  { value: "done", label: "Done" },
-] as const;
-
-// Dotted circle icon (no center dot) — Lucide doesn't have one
-function CircleDotted({ size = 24, className }: { size?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <circle cx="12" cy="12" r="10" strokeDasharray="1.5 3.5" />
-    </svg>
-  );
-}
-
-function CircleClock({ size = 24, className }: { size?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <circle cx="12" cy="12" r="10" />
-      <polyline points="12 7 12 12 15 14" />
-    </svg>
-  );
-}
-
-const STATUS_ICON: Record<string, typeof Circle> = {
-  backlog: CircleDotted as unknown as typeof Circle,
-  todo: Circle,
-  "in-progress": Loader2,
-  review: MessageSquare,
-  done: CheckCircle2,
-};
-
-const STATUS_COLOR: Record<string, string> = {
-  backlog: "opacity-40",
-  todo: "opacity-80",
-  "in-progress": "text-blue-500",
-  review: "text-yellow-500",
-  done: "text-emerald-500",
-};
-
 // ── Tab type inference from path (same regex as usePaneActions) ──
 const TAB_PATH_TYPE_RE = /^\/tab\/(?:project|resource)\/[^/]+\/([^/]+)/;
 function inferTypeFromPath(path: string): string | undefined {
@@ -493,23 +451,19 @@ function inferResourceType(path: string, resourcesMap: Record<string, { resource
 }
 
 
-// Status rows of the Task table: label, icon and color come from the maps this page already uses.
-const TABLE_STATUSES: StatusVisual[] = STATUS_OPTIONS.map((option) => ({
-  value: option.value,
-  label: option.label,
-  Icon: STATUS_ICON[option.value] ?? Circle,
-  className: STATUS_COLOR[option.value] ?? "opacity-70",
-}));
-
 // The header's views, in switcher order.
 const VIEW_MODE_OPTIONS: ViewModeOption<TaskViewMode>[] = [
   { mode: "list", label: "List", Icon: List },
   { mode: "table", label: "Table", Icon: Table2 },
-  { mode: "kanban", label: "Board", Icon: Columns3 },
+  { mode: "kanban", label: "Kanban", Icon: Columns3 },
   { mode: "calendar", label: "Calendar", Icon: Calendar },
   { mode: "gantt", label: "Gantt", Icon: GanttChartSquare },
   { mode: "graph", label: "Graph", Icon: Network },
 ];
+
+/** The bar's width from which a view's own controls stand in it: left side, a view's controls (about 410px
+ *  for Calendar), the view switch and New. */
+const VIEW_CONTROLS_MIN_WIDTH = 860;
 
 interface StageToolbarProps {
   searchQuery: string;
@@ -532,6 +486,12 @@ interface StageToolbarProps {
   /** Table and List: one section per status (true) or every status together; null hides the toggle. */
   splitByStatus: boolean | null;
   onSplitByStatusChange: (split: boolean) => void;
+  /** Adds a ticket and opens it; absent where the board cannot be changed. */
+  onNew?: () => void;
+  /** Receives the place where the shown view puts its own controls (Calendar, Gantt). */
+  viewControlsRef?: (element: HTMLDivElement | null) => void;
+  /** The view filters with a row of its own (Table): the bar offers no second way. */
+  ownFilters?: boolean;
 }
 
 function StageToolbar({
@@ -552,149 +512,161 @@ function StageToolbar({
   onViewModeChange,
   splitByStatus,
   onSplitByStatusChange,
+  onNew,
+  viewControlsRef,
+  ownFilters = false,
 }: StageToolbarProps) {
+  const filterCount = filterStatuses.length + filterLabels.length;
+  // The view's own controls (Calendar, Gantt) fit beside the rest only in a wide bar. In a narrow one
+  // the view keeps its own bar under this one, so nothing overlaps (seen at about 508px, 2026-12-25).
+  const barRef = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const measure = () => setWide(bar.clientWidth >= VIEW_CONTROLS_MIN_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div
-      className="comp-stage-toolbar relative shrink-0 z-20 flex items-center gap-2 px-3 py-1.5 border-b border-border/30 bg-background/80 backdrop-blur-sm"
+      ref={barRef}
+      className="comp-stage-toolbar relative shrink-0 z-20 flex items-center gap-2 px-3 border-b border-border/30 bg-background/80 backdrop-blur-sm"
+      // The standard bar height, as Feed, Messages, Insights and Decisions use: it does not grow with the text size.
+      style={{ height: "var(--toolbar-height)" }}
     >
-      {/* Search: the button opens the search field in its place, at the left of this header (also Cmd/Ctrl+F) */}
+      {/* Search: the icon opens the search field in its place, at the left of this bar (also Cmd/Ctrl+F) */}
       {searchOpen ? (
         <TaskSearchBar query={searchQuery} onQueryChange={onSearchQueryChange} onClose={onSearchClose} focusRequest={searchFocusRequest} />
-      ) : (
-        <button
+      ) : ownFilters ? null : (
+        <Button
           type="button"
-          title={`Search tasks (${navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+"}F)`}
-          className="comp-stage-toolbar__filter-btn comp-stage-toolbar__search-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm bg-foreground/[0.04] hover:bg-foreground/[0.06]"
+          variant="ghost"
+          size="icon"
+          title={`Search tickets (${navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl+"}F)`}
+          aria-label="Search tickets"
+          className="comp-stage-toolbar__search-btn"
           onClick={onSearchToggle}
         >
-          <Search size={11} className="opacity-50" />
-          Search
-        </button>
+          <Search />
+        </Button>
       )}
 
-      {/* Label and status filters: the search field takes their room while it is open */}
-      {!searchOpen && (
-        <>
-          {/* Label filter */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterLabels.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
-              >
-                <Tag size={11} className="opacity-50" />
-                Labels
-                {filterLabels.length > 0 && (
-                  <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-semibold bg-foreground/10 rounded-full">
-                    {filterLabels.length}
-                  </span>
-                )}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="comp-stage-toolbar__label-filter w-48">
-              {labels.length === 0 ? (
-                <div className="px-2 py-2 text-muted-foreground opacity-50">No labels yet</div>
-              ) : (
-                labels.map((lbl) => {
-                  const isActive = filterLabels.includes(lbl.id);
-                  return (
-                    <DropdownMenuCheckboxItem
-                      key={lbl.id}
-                      checked={isActive}
-                      onCheckedChange={() => {
-                        onFilterLabelsChange(
-                          isActive ? filterLabels.filter((id) => id !== lbl.id) : [...filterLabels, lbl.id],
-                        );
-                      }}
-                      onSelect={(e) => e.preventDefault()}
-                 
-                    >
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0 mr-1.5" style={{ backgroundColor: lbl.color }} />
-                      {lbl.name}
-                    </DropdownMenuCheckboxItem>
-                  );
-                })
+      {/* One Filter menu for status and labels, with how many are set; the search field takes its room while it is open */}
+      {!searchOpen && !ownFilters && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              aria-label={filterCount > 0 ? `Filter, ${filterCount} set` : "Filter"}
+              className={`comp-stage-toolbar__filter-btn${filterCount > 0 ? " comp-stage-toolbar__filter-btn--set bg-foreground/[0.08]" : ""}`}
+            >
+              <ListFilter />
+              Filter
+              {filterCount > 0 && (
+                <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-xs font-semibold bg-foreground/10 rounded-full">
+                  {filterCount}
+                </span>
               )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          {/* Status filter */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className={`comp-stage-toolbar__filter-btn flex items-center gap-1.5 h-7 px-2 border border-border/40 rounded-sm transition-colors ${filterStatuses.length > 0 ? "bg-foreground/[0.08] border-foreground/20" : "bg-foreground/[0.04] hover:bg-foreground/[0.06]"}`}
-              >
-                <CircleDot size={11} className="opacity-50" />
-                Status
-                {filterStatuses.length > 0 && (
-                  <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-semibold bg-foreground/10 rounded-full">
-                    {filterStatuses.length}
-                  </span>
-                )}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="comp-stage-toolbar__status-filter w-40">
-              {STATUS_OPTIONS.map((opt) => {
-                const isActive = filterStatuses.includes(opt.value);
-                const Icon = STATUS_ICON[opt.value] ?? Circle;
-                const cls = STATUS_COLOR[opt.value] ?? "opacity-30";
+              <ChevronDown className="opacity-70" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="comp-stage-toolbar__filter-menu w-52">
+            <DropdownMenuLabel className="comp-stage-toolbar__filter-heading">Status</DropdownMenuLabel>
+            {STATUS_OPTIONS.map((opt) => {
+              const isActive = filterStatuses.includes(opt.value);
+              const Icon = STATUS_ICON[opt.value] ?? Circle;
+              const cls = STATUS_COLOR[opt.value] ?? "opacity-70";
+              return (
+                <DropdownMenuCheckboxItem
+                  key={opt.value}
+                  checked={isActive}
+                  onCheckedChange={() => {
+                    onFilterStatusesChange(
+                      isActive ? filterStatuses.filter((s) => s !== opt.value) : [...filterStatuses, opt.value],
+                    );
+                  }}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  <Icon size={12} className={`shrink-0 mr-1.5 ${cls}`} />
+                  {opt.label}
+                </DropdownMenuCheckboxItem>
+              );
+            })}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="comp-stage-toolbar__filter-heading">Labels</DropdownMenuLabel>
+            {labels.length === 0 ? (
+              <div className="comp-stage-toolbar__filter-empty px-2 py-2 text-muted-foreground opacity-70">No labels yet</div>
+            ) : (
+              labels.map((lbl) => {
+                const isActive = filterLabels.includes(lbl.id);
                 return (
                   <DropdownMenuCheckboxItem
-                    key={opt.value}
+                    key={lbl.id}
                     checked={isActive}
                     onCheckedChange={() => {
-                      onFilterStatusesChange(
-                        isActive ? filterStatuses.filter((s) => s !== opt.value) : [...filterStatuses, opt.value],
+                      onFilterLabelsChange(
+                        isActive ? filterLabels.filter((id) => id !== lbl.id) : [...filterLabels, lbl.id],
                       );
                     }}
                     onSelect={(e) => e.preventDefault()}
-               
                   >
-                    <Icon size={12} className={`shrink-0 mr-1.5 ${cls}`} />
-                    {opt.label}
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0 mr-1.5" style={{ backgroundColor: lbl.color }} />
+                    {lbl.name}
                   </DropdownMenuCheckboxItem>
                 );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>
+              })
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
 
       {/* Clear filters */}
-      {hasActiveFilters && (
-        <button
-          type="button"
-          className="comp-stage-toolbar__clear flex items-center gap-1 h-7 px-2 text-muted-foreground hover:text-foreground"
-          onClick={onClear}
-        >
-          <X size={11} />
+      {hasActiveFilters && !ownFilters && (
+        <Button type="button" variant="ghost" className="comp-stage-toolbar__clear text-muted-foreground" onClick={onClear}>
+          <X />
           Clear
-        </button>
+        </Button>
       )}
 
-      {/* Status sections toggle (Table and List) */}
-      {splitByStatus !== null && (
-        <SegmentedToggle
-          size="md"
-          className="comp-stage-toolbar__status-split ml-auto"
-          aria-label="Statuses"
-          value={splitByStatus ? "split" : "all"}
-          onChange={(value) => onSplitByStatusChange(value === "split")}
-          options={[
-            { value: "all", label: "All", title: "Show all statuses together" },
-            { value: "split", label: "By status", title: "A section per status" },
-          ]}
+      {/* Right side: the view's own controls, the view switch, New */}
+      <div className="comp-stage-toolbar__right ml-auto flex items-center gap-2 min-w-0">
+        {/* Calendar and Gantt put their controls here, so there is one bar, not two (in a wide bar) */}
+        {wide && <div ref={viewControlsRef} className="comp-stage-toolbar__view-controls flex items-center gap-1 min-w-0 empty:hidden" />}
+
+        {/* Status sections toggle (Table and List) */}
+        {splitByStatus !== null && (
+          <SegmentedToggle
+            size="md"
+            className="comp-stage-toolbar__status-split"
+            aria-label="Statuses"
+            value={splitByStatus ? "split" : "all"}
+            onChange={(value) => onSplitByStatusChange(value === "split")}
+            options={[
+              { value: "all", label: "All", title: "Show all statuses together" },
+              { value: "split", label: "By status", title: "A section per status" },
+            ]}
+          />
+        )}
+
+        {/* View mode switcher: icon buttons, the view's name in a tooltip on hover */}
+        <ViewModeSwitcher
+          options={VIEW_MODE_OPTIONS}
+          value={viewMode}
+          onChange={onViewModeChange}
+          compact={!wide}
         />
-      )}
-
-      {/* View mode switcher — right side: icon buttons, the view's name in a tooltip on hover */}
-      <ViewModeSwitcher
-        className={splitByStatus !== null ? "" : "ml-auto"}
-        options={VIEW_MODE_OPTIONS}
-        value={viewMode}
-        onChange={onViewModeChange}
-      />
+        {/* The one visible way to add a ticket, in every view */}
+        {onNew && (
+          <Button type="button" title="New ticket" className="comp-stage-toolbar__new" onClick={onNew}>
+            <Plus />
+            New
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -908,47 +880,41 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
         >
           <GripVertical size={12} />
         </span>
-        {(() => {
-          const ItemIcon = STATUS_ICON[task.status] ?? Circle;
-          const itemCls = STATUS_COLOR[task.status] ?? "opacity-70";
-          return (
-            <span className="comp-task-card__status flex items-center gap-1 shrink-0">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" disabled={readOnly} className="stage-todo__item-status-btn p-0 border-none bg-transparent cursor-pointer" onClick={(e) => e.stopPropagation()}>
-                    <ItemIcon size={14} className={`${itemCls}${task.status === "in-progress" ? " animate-spin [animation-duration:0.5s]" : ""}`} />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-40" onClick={(e) => e.stopPropagation()}>
-                  {STATUS_OPTIONS.map((opt) => {
-                    const OptIcon = STATUS_ICON[opt.value] ?? Circle;
-                    const optCls = STATUS_COLOR[opt.value] ?? "";
-                    return (
-                      <DropdownMenuCheckboxItem
-                        key={opt.value}
-                        checked={task.status === opt.value}
-                        onCheckedChange={() => {
-                          updateTaskUnified(projectId, stageId, task.id, { status: opt.value }).then(() => onReload());
-                        }}
-                       
-                      >
-                        <OptIcon size={12} className={optCls} />
-                        <span className="ml-1.5">{opt.label}</span>
-                      </DropdownMenuCheckboxItem>
-                    );
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <span className="stage-todo__item-index tabular-nums select-none opacity-70 text-[10px] bg-foreground/[0.06] rounded px-1 py-px">{numberPrefix}</span>
-            </span>
-          );
-        })()}
+        <span className="comp-task-card__status flex items-center gap-1 shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" disabled={readOnly} className="stage-todo__item-status-btn p-0 border-none bg-transparent cursor-pointer" onClick={(e) => e.stopPropagation()}>
+                <StatusIcon status={task.status} taskId={task.id} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-40" onClick={(e) => e.stopPropagation()}>
+              {STATUS_OPTIONS.map((opt) => {
+                const OptIcon = STATUS_ICON[opt.value] ?? Circle;
+                const optCls = STATUS_COLOR[opt.value] ?? "";
+                return (
+                  <DropdownMenuCheckboxItem
+                    key={opt.value}
+                    checked={task.status === opt.value}
+                    onCheckedChange={() => {
+                      updateTaskUnified(projectId, stageId, task.id, { status: opt.value }).then(() => onReload());
+                    }}
+
+                  >
+                    <OptIcon size={12} className={optCls} />
+                    <span className="ml-1.5">{opt.label}</span>
+                  </DropdownMenuCheckboxItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span className="stage-todo__item-index tabular-nums select-none opacity-70 text-xs bg-foreground/[0.06] rounded px-1 py-px">{numberPrefix}</span>
+        </span>
         <div className="stage-todo__item-title-content relative flex-1 min-w-0 flex items-center">
           {/* Open floats over the title text's bottom-right corner (owner, 2026-12-21). */}
           <OpenTaskButton taskId={task.id} onOpen={onOpen} floating />
           <TextareaAutosize
             ref={inputRef}
-            className={`stage-todo__item-input min-w-0 bg-transparent border-none outline-none py-0 resize-none ${isDone ? "line-through opacity-70" : ""}`}
+            className={`stage-todo__item-input min-w-0 bg-transparent border-none outline-none py-0 resize-none placeholder:text-muted-foreground ${isDone ? "line-through opacity-70" : ""}`}
             style={{ flex: '1 1 0%' }}
             value={localTitle}
             onChange={(e) => {
@@ -959,7 +925,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
             onBlur={handleBlur}
             onFocus={() => onFocus(task.id)}
             onKeyDown={handleKeyDownLocal}
-            placeholder="Task title..."
+            placeholder="Untitled"
             minRows={1}
             maxRows={5}
             autoComplete="off"
@@ -987,7 +953,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
                 <span className="stage-todo__item-gauge inline-flex items-center rounded-full overflow-hidden" style={{ width: 50, height: 6, backgroundColor: "var(--border)" }}>
                   <span className="stage-todo__item-gauge-fill h-full rounded-full" style={{ width: `${Math.round((doneCount / total) * 100)}%`, backgroundColor: "var(--color-emerald-500)" }} />
                 </span>
-                <span className="stage-todo__item-gauge-pct tabular-nums text-[10px]">{Math.round((doneCount / total) * 100)}%</span>
+                <span className="stage-todo__item-gauge-pct tabular-nums text-xs">{Math.round((doneCount / total) * 100)}%</span>
                 {(["in-progress", "review", "todo", "backlog", "done"] as const).map((s) => {
                   if (!counts[s]) return null;
                   const Icon = STATUS_ICON[s] ?? Circle;
@@ -1021,7 +987,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
                 return (
                   <span
                     key={lid}
-                    className="stage-todo__item-label-badge inline-flex items-center px-1 h-4 text-[9px] font-medium rounded-sm leading-tight"
+                    className="stage-todo__item-label-badge inline-flex items-center px-1 h-4 text-xs font-medium rounded-sm leading-tight"
                     style={{
                       backgroundColor: lbl.color + "25",
                       color: labelTextColor(lbl.color),
@@ -1040,7 +1006,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
           <span className={`stage-todo__item-schedule shrink-0 ml-1 ${isOverdue(task) ? "stage-todo__item-schedule--overdue" : ""}`} title={isOverdue(task) ? "Overdue" : undefined}>{scheduleLabel(task)}</span>
         )}
         {task.createdAt && (
-          <span className="stage-todo__item-date shrink-0 text-muted-foreground opacity-70 text-[10px] ml-1">{relativeTime(task.createdAt)}</span>
+          <span className="stage-todo__item-date shrink-0 text-muted-foreground opacity-70 text-xs ml-1">{relativeTime(task.createdAt)}</span>
         )}
         <span className="stage-todo__item-attachment shrink-0 ml-1"><AttachmentBadge taskId={task.id} /></span>
         <span className="stage-todo__item-comments shrink-0 ml-1"><CommentBadge taskId={task.id} /></span>
@@ -1049,15 +1015,6 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
     </div>
   );
 });
-const TODO_STATUS_LABEL: Record<string, string> = {
-  review: "Review",
-  "in-progress": "In Progress",
-  todo: "Todo",
-  done: "Done",
-  backlog: "Backlog",
-  canceled: "Canceled",
-};
-
 const KANBAN_COLUMN_ORDER: Task["status"][] = ["backlog", "todo", "in-progress", "review", "done"];
 
 interface AncestorCrumb {
@@ -1278,7 +1235,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
       <div
         className="stage-todo__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
       >
-        No tasks
+        No tickets
         {!readOnly && <button
           type="button"
           className="stage-todo__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
@@ -1289,7 +1246,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
           }}
         >
           <Plus size={14} />
-          Add task
+          Add ticket
         </button>}
       </div>
     );
@@ -1318,7 +1275,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
             >
               <ChevronRight size={14} className={`stage-todo__group-chevron${isOpen ? " is-open" : ""}`} />
               <Icon size={14} className={`stage-todo__group-icon shrink-0 ${cls}`} />
-              <span className="stage-todo__group-label">{TODO_STATUS_LABEL[status]}</span>
+              <span className="stage-todo__group-label">{STATUS_LABEL[status]}</span>
               <span className="stage-todo__group-count">{items.length}</span>
             </button>}
             {isOpen && (
@@ -1550,7 +1507,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
                 return (
                   <span
                     key={lid}
-                    className="stage-kanban__card-label-badge inline-flex items-center px-1 h-4 text-[9px] font-medium rounded-sm leading-tight"
+                    className="stage-kanban__card-label-badge inline-flex items-center px-1 h-4 text-xs font-medium rounded-sm leading-tight"
                     style={{
                       backgroundColor: lbl.color + "25",
                       color: labelTextColor(lbl.color),
@@ -1592,7 +1549,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
       </div>
       <div className="stage-kanban__card-footer flex items-center gap-2 mt-1">
         {task.createdAt && (
-          <div className="stage-kanban__card-date text-muted-foreground opacity-70 text-[10px]">{relativeTime(task.createdAt)}</div>
+          <div className="stage-kanban__card-date text-muted-foreground opacity-70 text-xs">{relativeTime(task.createdAt)}</div>
         )}
         <span className="ml-auto"><CommentBadge taskId={task.id} /></span>
         {!readOnly && typeof task.archivedAt === "number" && <RestoreTaskButton onRestore={async () => { await updateTaskUnified(projectId, stageId, task.id, { archived: false }); onReload(); }} />}
@@ -1606,7 +1563,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           onClick={(e) => { e.stopPropagation(); onEnter(task.id); }}
         >
           <Layers size={13} className="stage-kanban__card-enter-icon" />
-          <span className="stage-kanban__card-enter-label">{subtaskCount.total === 1 ? "1 subtask" : `${subtaskCount.total} subtasks`}</span>
+          <span className="stage-kanban__card-enter-label">{subtaskCount.total === 1 ? "1 sub-ticket" : `${subtaskCount.total} sub-tickets`}</span>
           <ChevronRight size={14} className="stage-kanban__card-enter-arrow" />
         </button>
       )}
@@ -1657,23 +1614,13 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
         style={{ height: "var(--toolbar-height)" }}
       >
         <Icon size={14} className={cls} />
-        <span className="stage-kanban__column-title font-medium opacity-80">{TODO_STATUS_LABEL[status] ?? status}</span>
-        <span className="stage-kanban__column-count ml-auto tabular-nums text-[10px] bg-foreground/[0.06] rounded px-1 py-px opacity-70">{cards.length}</span>
-        {onAddCard && (
-          <button
-            type="button"
-            className="stage-kanban__column-add flex items-center justify-center w-5 h-5 rounded opacity-50 hover:opacity-100 hover:bg-foreground/[0.08]"
-            title={`Add task to ${TODO_STATUS_LABEL[status] ?? status}`}
-            onClick={() => onAddCard(status)}
-          >
-            <Plus size={13} />
-          </button>
-        )}
+        <span className="stage-kanban__column-title font-medium opacity-80">{STATUS_LABEL[status] ?? status}</span>
+        <span className="stage-kanban__column-count ml-auto tabular-nums text-xs bg-foreground/[0.06] rounded px-1 py-px opacity-70">{cards.length}</span>
       </div>
       <div data-kanban-body={status} data-scroll-key={`kanban:${status}`} className="stage-kanban__column-body flex-1 overflow-y-auto px-1.5 pb-2 flex flex-col gap-1">
         {cards.length === 0 ? (
           <div className="stage-kanban__column-empty flex items-center justify-center py-6 text-muted-foreground opacity-70">
-            No tasks
+            No tickets
           </div>
         ) : (
           cards.map((entry) => (
@@ -1705,10 +1652,11 @@ function KanbanColumn({ status, cards, labelsMap, labels, subtaskCounts, focused
           <button
             type="button"
             className="stage-kanban__column-add-btn flex items-center gap-1.5 px-2 py-1.5 mt-0.5 rounded text-muted-foreground opacity-70 hover:opacity-100 hover:bg-foreground/[0.06] text-left"
+            title={`Add ticket to ${STATUS_LABEL[status] ?? status}`}
             onClick={() => onAddCard(status)}
           >
             <Plus size={13} className="shrink-0" />
-            Add task
+            Add ticket
           </button>
         )}
       </div>
@@ -1971,14 +1919,14 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
       <div
         className="stage-kanban__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
       >
-        No tasks
+        No tickets
         {!readOnly && <button
           type="button"
           className="stage-kanban__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
           onClick={() => void handleAddCard("todo")}
         >
           <Plus size={14} />
-          Add task
+          Add ticket
         </button>}
       </div>
     );
@@ -1988,8 +1936,8 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
     <DndContext sensors={sensors} collisionDetection={kanbanCollision} onDragStart={handleDragStart} onDragMove={trackDrop} onDragOver={trackDrop} onDragEnd={(e) => void handleDragEnd(e)} onDragCancel={handleDragCancel}>
       <div className="stage-kanban-view">
         {trail.length > 0 && (
-          <nav className="stage-kanban__crumbs" aria-label="Board path">
-            <button type="button" className="stage-kanban__crumb" onClick={() => onPathChange([])}>All tasks</button>
+          <nav className="stage-kanban__crumbs" aria-label="Kanban path">
+            <button type="button" className="stage-kanban__crumb" onClick={() => onPathChange([])}>All tickets</button>
             {trail.map((t, i) => (
               <span key={t.id} className="stage-kanban__crumb-part">
                 <ChevronRight size={12} className="stage-kanban__crumb-sep" aria-hidden="true" />
@@ -2038,12 +1986,10 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
       </div>
       <DragOverlay dropAnimation={null}>
         {activeTask && (() => {
-          const Icon = STATUS_ICON[activeTask.status] ?? Circle;
-          const cls = STATUS_COLOR[activeTask.status] ?? "opacity-70";
           return (
             <div className="stage-kanban__drag-preview px-2.5 py-1.5 rounded border border-border bg-background shadow-lg max-w-[240px]">
               <div className="flex items-center gap-1.5">
-                <Icon size={14} className={cls} />
+                <StatusIcon status={activeTask.status} />
                 <span className="truncate">{activeTask.title || "Untitled"}</span>
               </div>
             </div>
@@ -2060,12 +2006,12 @@ function DetailEditorMenu({ detailDock, setDetailDock }: { detailDock: TaskDetai
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label="Task detail layout" className="comp-task-detail-editor__menu shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-50 hover:opacity-100">
+        <button type="button" aria-label="Ticket panel place" className="comp-task-detail-editor__menu shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-70 hover:opacity-100">
           <MoreHorizontal size={14} />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[160px]">
-        <DropdownMenuLabel>Dock Position</DropdownMenuLabel>
+        <DropdownMenuLabel>Panel place</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={detailDock} onValueChange={(v) => setDetailDock(v as TaskDetailDock)}>
           <DropdownMenuRadioItem value="bottom">
             <PanelBottom size={13} className="mr-1.5 opacity-70" />
@@ -2187,6 +2133,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       const problem = blocked ? "Blocked" : backIndex > 0 && row.state === "running" ? `Back to step ${backIndex}` : (full?.steps ?? []).some((step) => step.sub?.failed && step.state !== "passed") ? "Sub step went back" : undefined;
       return {
         id: row.id, title: row.title, state: row.state, parentId: row.parent_pipeline_id ?? null,
+        ...((row.waitingCount ?? 0) > 0 ? { waiting: true } : {}),
         // Skipped (a branch not taken) and canceled steps are not counted: 3/3, not 3/4.
         ...(full ? (({ passed, total }) => ({ stepCount: total, passedCount: passed }))(stepCounts(full.steps)) : { stepCount: row.stepCount, passedCount: row.passedCount }),
         ...(row.currentStep ? { currentTitle: row.currentStep.title, currentState: row.currentStep.state, runner: row.currentStep.runner, progress: row.currentStep.progress } : {}),
@@ -2197,6 +2144,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       };
     });
   }, [pipelines.list, pipelines.details, pipelines.selectedId, minuteTick]);
+  // The tickets an agent is on right now: a running step that has given a sign of life within ten minutes.
+  const workingIds = useMemo(() => workingTasks(pipelines.details.values(), Math.floor(Date.now() / 1000)).join(" "), [pipelines.details, minuteTick]);
+  const workingTaskIds = useMemo(() => new Set<string>(workingIds ? workingIds.split(" ") : []), [workingIds]);
   const pipelineSidebar = useMemo<PipelineSidebar>(() => ({
     rows: pipelineRows,
     selected: pipelines.selectedId,
@@ -2395,12 +2345,22 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     return filterTasks(stage.tasks, searchQuery, filterLabels, filterStatuses, stage.ticketPrefix);
   }, [stage, searchQuery, filterLabels, filterStatuses, hasActiveFilters]);
 
+  // Table has its own filter row under the column heads (owner, 2026-12-25: that row stays, the bar's
+  // filters give way there). So the bar's label and status filters do not narrow the Table; a search
+  // opened with Cmd/Ctrl+F still does, and its field is shown.
+  const tableSearch = searchQuery.trim().length > 0;
+  const tableTasks = useMemo(() => {
+    if (!stage) return [];
+    return tableSearch ? filterTasks(stage.tasks, searchQuery, [], [], stage.ticketPrefix) : stage.tasks;
+  }, [stage, searchQuery, tableSearch]);
+  const viewTasks = stageViewMode === "table" ? tableTasks : filteredTasks;
+
   const hasStageLoaded = !!stage && !!activeRef;
 
   // Global footer: how many tasks the current view shows. The table reports its
   // own count because it also narrows by the selected group.
   const [tableCount, setTableCount] = useState<number | null>(null);
-  const groupTasks = useMemo(() => viewGroups.inGroup(filteredTasks), [viewGroups, filteredTasks]);
+  const groupTasks = useMemo(() => viewGroups.inGroup(viewTasks), [viewGroups, viewTasks]);
   const graphGroups = useMemo(() => listGroups(taskGroups.groupsState).map((entry) => ({ id: entry.id, title: entry.title })), [taskGroups.groupsState]);
   const graphGroupOf = useCallback((rootId: string) => groupIdOfRoot(taskGroups.groupsState, rootId), [taskGroups.groupsState]);
   // Calendar: the month shown (null = this month) and the "No date" list, per board.
@@ -2411,9 +2371,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   useEffect(() => {
     const workspaces = ctx.sdk?.workspaces;
     if (!hasStageLoaded || !workspaces?.setFooter) return;
-    const text = `${shownCount} ${shownCount === 1 ? "task" : "tasks"}`;
+    const text = `${shownCount} ${shownCount === 1 ? "ticket" : "tickets"}`;
     const label = pipelines.selected ? `Pipeline ${pipelines.selected.title}`
-      : taskGroups.group === ALL_TASKS ? "All tasks"
+      : taskGroups.group === ALL_TASKS ? "All tickets"
       : taskGroups.group === ARCHIVE ? "Archive"
       : taskGroups.feed ? "Feed"
       : taskGroups.decisions ? "Decisions"
@@ -2514,6 +2474,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [recentTickets, setRecentTickets] = useAppletUiState<string[]>(ctx, `rp:recentTickets:${ctx.resourceId}`, []);
   const recentRef = useRef(recentTickets);
   recentRef.current = recentTickets;
+  // The main bar's place for the shown view's own controls (Calendar, Gantt).
+  const [viewControlsHost, setViewControlsHost] = useState<HTMLDivElement | null>(null);
   const openTask = useCallback((id: string) => {
     selectTask(id);
     setFocusedTaskId(id);
@@ -3166,6 +3128,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     <OpenCommentsContext.Provider value={openComments}>
     <PipelineActionsContext.Provider value={pipelineActions}>
     <AttachmentCountContext.Provider value={attachmentCountMap}>
+    <WorkingTasksContext.Provider value={workingTaskIds}>
     <div className="page-stages flex flex-col h-full bg-background" {...itemMenu}>
       {stage && loadError && <div className="page-stages__load-error" role="alert">{loadError}</div>}
       {dropError && <div className="page-stages__drop-error" role="alert">{dropError}</div>}
@@ -3173,7 +3136,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       {!hasStageLoaded ? (
         loadError
           ? <div className="page-stages__loading" role="alert">{loadError}</div>
-          : <TaskSkeleton mode={stageViewMode} />
+          : <OpeningSkeleton ctx={ctx} />
       ) : (
         /* Stage editor — tab layout matching resource detail page */
         <Tabs value={activeTab} onValueChange={setActiveTab} className="page-stages__editor flex flex-col flex-1 overflow-hidden">
@@ -3208,8 +3171,18 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     onClear={clearFilters}
                     viewMode={stageViewMode}
                     onViewModeChange={setStageViewMode}
-                    splitByStatus={stageViewMode === "kanban" ? null : splitByStatus}
+                    // Only List and Table read it; the other views show no switch that changes nothing.
+                    splitByStatus={stageViewMode === "list" || stageViewMode === "table" ? splitByStatus : null}
                     onSplitByStatusChange={setSplitByStatus}
+                    viewControlsRef={setViewControlsHost}
+                    ownFilters={stageViewMode === "table"}
+                    onNew={readOnly ? undefined : () => {
+                      void (async () => {
+                        const created = await addTaskUnified(activeRef.projectId, activeRef.stageId, withGroup({ title: "", parentId: null, afterId: null }, viewGroups.groupFor));
+                        await reload();
+                        openTask(created.id);
+                      })().catch((err) => console.warn("[@rightplace/task] new ticket failed:", err));
+                    }}
                   />}
               <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
@@ -3256,6 +3229,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   ) : stageViewMode === "calendar" ? (
                     <TaskCalendarView
                       key={`calendar:${viewGroup}`}
+                      controlsHost={viewControlsHost}
                       tasks={groupTasks}
                       month={calendarMonth}
                       onMonthChange={setCalendarMonth}
@@ -3271,6 +3245,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                   ) : stageViewMode === "gantt" ? (
                     <TaskGanttView
                       key={`gantt:${viewGroup}`}
+                      controlsHost={viewControlsHost}
                       tasks={groupTasks}
                       groups={viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? graphGroups : null}
                       groupOf={graphGroupOf}
@@ -3337,13 +3312,13 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       groups={viewGroups}
                       selection={selection}
                       onCountChange={setTableCount}
-                      tasks={filteredTasks}
+                      tasks={tableTasks}
                       allTasks={stage?.tasks ?? []}
-                      filtering={hasActiveFilters}
+                      filtering={tableSearch}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labels={labels}
                       labelsMap={labelsMap}
-                      statuses={TABLE_STATUSES}
+                      statuses={STATUS_OPTIONS}
                       liveTitleMap={liveTitleMap}
                       store={taskStore}
                       onFocus={selectTask}
@@ -3370,7 +3345,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
 
                 {detailEditorContent && effectiveDetailDock !== "popup" && (
                   <section
-                    aria-label="Task detail"
+                    aria-label="Ticket"
                     className={`comp-task-detail-editor comp-task-detail-editor--${effectiveDetailDock}`}
                     style={effectiveDetailDock === "bottom" ? { height: bottomPanelHeight } : { width: sidePanelWidth }}
                   >
@@ -3459,6 +3434,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         </Modal.Footer>
       </Modal>
     </div>
+    </WorkingTasksContext.Provider>
     </AttachmentCountContext.Provider>
     </PipelineActionsContext.Provider>
     </OpenCommentsContext.Provider>
@@ -3610,7 +3586,7 @@ function generateStageMarkdown(stageId: string, stageTitle: string, projectId: s
     if (!want.has(s)) continue;
     const items = flat.filter((e) => e.t.status === s);
     if (items.length === 0) continue;
-    sections.push(`## ${TODO_STATUS_LABEL[s] ?? s}`, ``);
+    sections.push(`## ${STATUS_LABEL[s] ?? s}`, ``);
     for (const { t, parentId, parentTitle } of items) {
       sections.push(`### ${esc(t.title) || "(untitled)"} (ID: ${t.id})`);
       if (parentId) sections.push(`Parent: ${esc(parentTitle) || "(untitled)"} (ID: ${parentId})`);
@@ -3626,21 +3602,21 @@ function generateStageMarkdown(stageId: string, stageTitle: string, projectId: s
   const versionSuffix = STAGE_APPLET_VERSION ? ` v${STAGE_APPLET_VERSION}` : "";
   // "When done" status directive — user-selectable in the modal (default
   // "review"). "none" = don't tell the agent to change the status.
-  const doneLabel = doneStatus === "none" ? "" : (TODO_STATUS_LABEL[doneStatus] ?? doneStatus);
+  const doneLabel = doneStatus === "none" ? "" : (STATUS_LABEL[doneStatus] ?? doneStatus);
   const workflowStatusLine =
     doneStatus === "none"
-      ? `- When you finish a task, leave its status as-is (no status update required).`
-      : `- When you finish a task, set its status to \`${doneLabel}\` (see Notes for the command).`;
+      ? `- When you finish a ticket, leave its status as-is (no status update required).`
+      : `- When you finish a ticket, set its status to \`${doneLabel}\` (see Notes for the command).`;
   const notesStatusLine =
     doneStatus === "none"
       ? null
-      : `- When a task is done, set its status to \`${doneLabel}\`: \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"${doneStatus}"}}'\`.`;
+      : `- When a ticket is done, set its status to \`${doneLabel}\`: \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"${doneStatus}"}}'\`.`;
   // Always-on directive: mark a task in-progress before starting on it.
-  const inProgressWorkflowLine = `- Before starting work on a task, you must set its status to \`in-progress\` (see Notes for the command).`;
-  const inProgressNotesLine = `- Before starting a task, mark it in-progress: \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"in-progress"}}'\`.`;
+  const inProgressWorkflowLine = `- Before starting work on a ticket, you must set its status to \`in-progress\` (see Notes for the command).`;
+  const inProgressNotesLine = `- Before starting a ticket, mark it in-progress: \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"status":"in-progress"}}'\`.`;
   // Prominent top-of-note callout — the two non-negotiable prerequisites, so an
   // agent can't miss them even if it skips straight to the task list.
-  const callout = `> **Required before starting:** You must (1) run the \`rightplace\` skill, and (2) set each task's status to \`in-progress\` before you begin work on it. See \`## Notes\` for the commands.`;
+  const callout = `> **Required before starting:** You must (1) run the \`rightplace\` skill, and (2) set each ticket's status to \`in-progress\` before you begin work on it. See \`## Notes\` for the commands.`;
   return [
     `Exported from a RightPlace stage.`,
     ``,
@@ -3650,7 +3626,7 @@ function generateStageMarkdown(stageId: string, stageTitle: string, projectId: s
     ``,
     `- Applet: \`@rightplace/task\`${versionSuffix}`,
     ...(projectName ? [`- Project: ${esc(projectName)}`] : []),
-    `- Tasks: ${flat.length}`,
+    `- Tickets: ${flat.length}`,
     ...(route ? [`- Route: \`${route}\``] : []),
     `- \`projectId: ${pj}\``,
     `- \`stageId: ${sd}\``,
@@ -3661,13 +3637,13 @@ function generateStageMarkdown(stageId: string, stageTitle: string, projectId: s
     inProgressWorkflowLine,
     workflowStatusLine,
     ``,
-    ...(sections.length ? sections : [`_(no tasks match the selected statuses)_`, ``]),
+    ...(sections.length ? sections : [`_(no tickets match the selected statuses)_`, ``]),
     `## Notes`,
     ``,
-    `- Each task is prefixed with its stable id (in \`ID: <id>\`). Reference an id when asking an agent to change a task.`,
+    `- Each ticket is prefixed with its stable id (in \`ID: <id>\`). Reference an id when asking an agent to change a ticket.`,
     inProgressNotesLine,
     ...(notesStatusLine ? [notesStatusLine] : []),
-    `- Tasks can be mutated via the rprp CLI, e.g. \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"title":"..."}}'\`.`,
+    `- Tickets can be changed with the rprp CLI, e.g. \`rprp execute --id @rightplace/task.updateTask --args '{"projectId":"${pj}","stageId":"${sd}","taskId":"<id>","input":{"title":"..."}}'\`.`,
     `- Run \`rprp tool get @rightplace/task.updateTask\` for the full parameter schema (also: addTask, moveTask, deleteTask).`,
     ``,
   ].join("\n");
@@ -3826,7 +3802,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
   const handleDelete = useCallback(async () => {
     const ok = await confirm({
       title: `Delete "${stage.title}"?`,
-      description: "This will permanently delete this board and all its tasks.",
+      description: "This will permanently delete this board and all its tickets.",
       confirmLabel: "Delete",
       variant: "danger",
     });
@@ -3909,7 +3885,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
         <dl className="comp-stage-settings__facts">
           <div className="comp-stage-settings__fact"><dt>Created</dt><dd>{createdDate}</dd></div>
           <div className="comp-stage-settings__fact"><dt>Last updated</dt><dd>{updatedDate}</dd></div>
-          <div className="comp-stage-settings__fact"><dt>Tasks</dt><dd>{countTasks(stage.tasks)}</dd></div>
+          <div className="comp-stage-settings__fact"><dt>Tickets</dt><dd>{countTasks(stage.tasks)}</dd></div>
         </dl>
       </section>
 
@@ -3941,7 +3917,7 @@ export function StageSettingsSection({ projectId, stageId, stage, onUpdate, onDe
 
       {!readOnly && <section className="comp-stage-settings__section comp-stage-settings__danger">
         <h3 className="comp-stage-settings__heading comp-stage-settings__heading--danger">Danger zone</h3>
-        <p className="comp-stage-settings__hint">Permanently delete this board and all its tasks.</p>
+        <p className="comp-stage-settings__hint">Permanently delete this board and all its tickets.</p>
         <Button
           variant="outline"
           size="sm"

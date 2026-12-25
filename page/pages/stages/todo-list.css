@@ -70,4 +70,4 @@
 .stage-todo__item-title-row > .comp-task-card__status { height: 1lh; align-items: center; }
 .stage-todo__item-title-row > :not(.stage-todo__item-title-content):not(.stage-todo__item-drag-handle):not(.comp-task-card__status) { align-self: center; }
 .stage-todo__item-schedule { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--muted-foreground); white-space: nowrap; }
-.stage-todo__item-schedule--overdue { color: var(--color-red-500, #ef4444); background: color-mix(in srgb, var(--color-red-500, #ef4444) 10%, transparent); }
+.stage-todo__item-schedule--overdue { color: var(--task-late); background: color-mix(in srgb, var(--task-late) 10%, transparent); }

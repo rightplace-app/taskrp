@@ -11,8 +11,8 @@ export function confirmTaskDelete(confirm: Confirm, task: Task): Promise<boolean
   return confirm({
     title: `Delete “${name}”?`,
     description: subtasks > 0
-      ? `This task and its ${subtasks} ${subtasks === 1 ? "subtask" : "subtasks"} will be deleted. This can't be undone.`
-      : "This task will be deleted. This can't be undone.",
+      ? `This ticket and its ${subtasks} ${subtasks === 1 ? "sub-ticket" : "sub-tickets"} will be deleted. This can't be undone.`
+      : "This ticket will be deleted. This can't be undone.",
     confirmLabel: "Delete",
     cancelLabel: "Cancel",
     variant: "danger",
@@ -45,8 +45,8 @@ export function confirmMessageCancel(confirm: Confirm, who: string): Promise<boo
 /** Asks before several selected tasks are deleted at once. */
 export function confirmTasksDelete(confirm: Confirm, count: number): Promise<boolean> {
   return confirm({
-    title: `Delete ${count} ${count === 1 ? "task" : "tasks"}?`,
-    description: "The selected tasks and their subtasks will be deleted. This can't be undone.",
+    title: `Delete ${count} ${count === 1 ? "ticket" : "tickets"}?`,
+    description: "The selected tickets and their sub-tickets will be deleted. This can't be undone.",
     confirmLabel: "Delete",
     cancelLabel: "Cancel",
     variant: "danger",

@@ -1,6 +1,6 @@
 /* Calendar view. Status colours follow the status icons (blue in progress, amber review, green done). */
 .comp-task-calendar { --cal-tone: var(--muted-foreground); }
-.comp-task-calendar__day--drop { background: color-mix(in srgb, var(--color-blue-500, #3b82f6) 10%, transparent); }
+.comp-task-calendar__day--drop { background: color-mix(in srgb, var(--task-running) 10%, transparent); }
 .comp-task-calendar__item { border-radius: 4px; cursor: grab; white-space: nowrap; overflow: hidden; z-index: 1;
   color: var(--foreground); background: color-mix(in srgb, var(--cal-tone) 16%, var(--background)); border-left: 3px solid var(--cal-tone); }
 .comp-task-calendar__item--range:not(.comp-task-calendar__item--starts) { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
@@ -17,14 +17,14 @@
 .comp-task-calendar__ghost { background: color-mix(in srgb, var(--cal-tone) 20%, var(--background)); border-left: 3px solid var(--cal-tone); max-width: 220px; box-shadow: 0 2px 8px color-mix(in srgb, var(--foreground) 25%, transparent); }
 .comp-task-calendar__item--todo, .comp-task-calendar__nodate-item.comp-task-calendar__item--todo { --cal-tone: var(--color-slate-500, #64748b); }
 .comp-task-calendar__item--backlog { --cal-tone: var(--color-slate-400, #94a3b8); }
-.comp-task-calendar__item--in-progress { --cal-tone: var(--color-blue-500, #3b82f6); }
-.comp-task-calendar__item--review { --cal-tone: var(--color-amber-500, #f59e0b); }
-.comp-task-calendar__item--done { --cal-tone: var(--color-emerald-500, #10b981); }
+.comp-task-calendar__item--in-progress { --cal-tone: var(--task-running); }
+.comp-task-calendar__item--review { --cal-tone: var(--task-waiting); }
+.comp-task-calendar__item--done { --cal-tone: var(--task-done); }
 .comp-task-calendar__item--canceled { --cal-tone: var(--color-slate-400, #94a3b8); }
 .comp-task-calendar__item--done.comp-task-calendar__item, .comp-task-calendar__item--canceled.comp-task-calendar__item { opacity: 0.7; }
 .comp-task-calendar__item--done .comp-task-calendar__title, .comp-task-calendar__item--canceled .comp-task-calendar__title { text-decoration: line-through; }
-.comp-task-calendar__item--overdue { --cal-tone: var(--color-red-500, #ef4444); }
-.comp-task-calendar__item--overdue .comp-task-calendar__title { color: var(--color-red-500, #ef4444); }
+.comp-task-calendar__item--overdue { --cal-tone: var(--task-late); }
+.comp-task-calendar__item--overdue .comp-task-calendar__title { color: var(--task-late); }
 .comp-task-calendar__day { cursor: default; }
 .comp-task-calendar__day--selected { background: color-mix(in srgb, var(--foreground) 5%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--foreground) 35%, transparent); }
 .comp-task-calendar-week__track { background-image: repeating-linear-gradient(to right, color-mix(in srgb, var(--border) 35%, transparent) 0 1px, transparent 1px 56px); }

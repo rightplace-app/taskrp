@@ -15,7 +15,7 @@ interface Props {
 /** What can be done to the selected tasks; floats at the bottom of the views while any are selected. */
 export function TaskSelectionBar({ count, archive, statuses, onStatus, onArchive, onDelete, onClear }: Props) {
   return (
-    <div className="comp-task-selection-bar" role="toolbar" aria-label="Selected tasks">
+    <div className="comp-task-selection-bar" role="toolbar" aria-label="Selected tickets">
       <span className="comp-task-selection-bar__count">{count} selected</span>
       <span className="comp-task-selection-bar__divider" aria-hidden="true" />
       <DropdownMenu>

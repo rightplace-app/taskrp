@@ -58,26 +58,22 @@
 /* The editor keeps its tools when it is read-only, and they would still change the text on the screen. */
 .comp-task-content-editor--read-only .comp-docs-live-toolbar { display: none; }
 
-/* Log: a timeline grouped by day */
-.comp-task-log__timeline, .comp-task-log__entries { list-style: none; margin: 0; padding: 0; }
-.comp-task-log__day + .comp-task-log__day { margin-top: 14px; }
-.comp-task-log__day-label { margin: 0 0 8px; font-weight: 600; color: var(--muted-foreground); }
-.comp-task-log__item { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 10px; padding-bottom: 14px; }
-.comp-task-log__item::before { content: ""; position: absolute; left: 10.5px; top: 24px; bottom: 2px; width: 1px; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
-.comp-task-log__item:last-child { padding-bottom: 0; }
-.comp-task-log__item:last-child::before { display: none; }
-.comp-task-log__icon { display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); border-radius: 50%; background: var(--background); color: var(--muted-foreground); }
-.comp-task-log__item--agent .comp-task-log__icon { border-color: color-mix(in srgb, #3b82f6 45%, transparent); color: #3b82f6; }
-.comp-task-log__body { min-width: 0; padding-top: 2px; line-height: 1.4; }
-.comp-task-log__text { display: block; overflow-wrap: anywhere; }
-.comp-task-log__author { font-weight: 600; }
-.comp-task-log__time { display: block; margin-top: 2px; color: var(--muted-foreground); opacity: .85; }
+/* Activity: comments, and between them the changes as quiet lines in the same two columns. */
+.comp-task-activity__tools { display: flex; flex: none; align-items: center; justify-content: flex-end; padding: 6px 12px 0; }
+.comp-task-log__item { display: grid; grid-template-columns: 24px 1fr; column-gap: 8px; color: var(--muted-foreground); }
+.comp-task-log__icon { display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); border-radius: 50%; background: var(--background); color: var(--muted-foreground); }
+.comp-task-log__item--agent .comp-task-log__icon { border-color: color-mix(in srgb, var(--primary) 45%, transparent); color: var(--primary); }
+.comp-task-log__body { min-width: 0; padding-top: 2px; line-height: 1.4; overflow-wrap: anywhere; }
+.comp-task-log__author { font-weight: 500; color: var(--foreground); }
+.comp-task-log__time { white-space: nowrap; }
 
 /* Detail tabs: a clear active tab in light and dark */
 .comp-task-detail-editor__tab { position: relative; display: flex; align-items: center; height: 100%; padding: 0 10px; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-weight: 500; color: var(--muted-foreground); }
 .comp-task-detail-editor__tab:hover { color: var(--foreground); }
 .comp-task-detail-editor__tab[data-state="active"] { color: var(--foreground); background: transparent; box-shadow: none; }
 .comp-task-detail-editor__tab[data-state="active"]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--foreground); }
+
+.comp-task-detail-editor__tab-count { margin-left: 6px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 
 /* Header meta row: status, labels, add-label and the last change, on one quiet line. */
 .comp-task-detail-editor__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
@@ -91,7 +87,7 @@
 }
 .comp-task-detail-editor__assigned-label {
   display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px;
-  font-size: 12px; font-weight: 500; cursor: default; user-select: none;
+  font-weight: 500; cursor: default; user-select: none;
 }
 .comp-task-label-dropdown__trigger {
   display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
@@ -106,7 +102,7 @@
 }
 
 /* Title reads as the heading of the detail. */
-.comp-task-detail-editor__header .comp-task-detail-editor__title { font-size: 16px; font-weight: 600; line-height: 1.4; }
+.comp-task-detail-editor__header .comp-task-detail-editor__title { font-size: calc(var(--rp-text-size, 13px) * 1.23); font-weight: 600; line-height: 1.4; }
 .comp-task-detail-editor__header .comp-task-detail-editor__status-trigger svg { width: 14px; height: 14px; }
 
 /* "Back to top" over the task views (Table, List, Board) once a view is scrolled down. */
@@ -123,12 +119,12 @@
 /* Details: the task's group and parent tasks above the title; each part opens that place. */
 .comp-task-detail-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; line-height: 18px; color: var(--muted-foreground); }
 .comp-task-detail-breadcrumb__part { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.comp-task-detail-breadcrumb__sep { flex: none; opacity: .6; }
+.comp-task-detail-breadcrumb__sep { flex: none; opacity: .7; }
 .comp-task-detail-breadcrumb__crumb { max-width: 240px; padding: 0 4px; overflow: hidden; border-radius: 4px; color: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .comp-task-detail-breadcrumb__crumb:hover { background: var(--accent); color: var(--foreground); }
 
 /* Details: the ticket number ("TASK-12") before the status; a click copies it. */
-.comp-task-detail-editor__ticket-id { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted-foreground); font-family: var(--font-mono, ui-monospace, monospace); line-height: 20px; cursor: pointer; }
+.comp-task-detail-editor__ticket-id { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted-foreground); line-height: 20px; cursor: pointer; }
 .comp-task-detail-editor__ticket-id:hover { color: var(--foreground); background: var(--accent); }
 
 /* Above the title: the task's place and its ticket number, one quiet line (owner, 2026-12-19, layout B). */
@@ -138,21 +134,22 @@
 .comp-task-detail-editor__context .comp-task-detail-editor__ticket-id { flex: none; padding: 0; border: 0; background: transparent; color: var(--muted-foreground); font-variant-numeric: tabular-nums; cursor: pointer; }
 .comp-task-detail-editor__context .comp-task-detail-editor__ticket-id:hover { color: var(--foreground); }
 
-/* Overview: property rows (label column, value), sub-tasks with progress, related tasks. */
-.comp-task-overview { overflow-y: auto; padding: 10px 12px 16px; }
-.comp-task-overview__props { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; row-gap: 2px; column-gap: 8px; margin: 0; }
-.comp-task-overview__label { color: var(--muted-foreground); }
-.comp-task-overview__value { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 28px; margin: 0; }
-.comp-task-overview__muted { color: var(--muted-foreground); }
-.comp-task-overview__chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); cursor: pointer; }
+/* A ticket's properties in one wrapping row above the tabs; the text, then sub-tickets and related
+   tickets, in Details. The editor scrolls inside itself, so what is under it keeps to its share. */
+.comp-task-overview__props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 8px; }
+.comp-task-overview__chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--foreground); cursor: pointer; }
 .comp-task-overview__chip:hover { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
-.comp-task-overview__chip--empty { color: var(--muted-foreground); }
+.comp-task-overview__chip--empty { border-style: dashed; color: var(--muted-foreground); }
+.comp-task-overview__updated { margin-left: auto; color: var(--muted-foreground); white-space: nowrap; }
+.comp-task-detail-editor__text { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.comp-task-overview { flex: none; max-height: 45%; overflow-y: auto; padding: 0 12px 12px; border-top: 1px solid var(--border); }
 .comp-task-overview__menu-item { display: flex; align-items: center; gap: 6px; }
-.comp-task-overview__section { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+.comp-task-overview__section { padding-top: 10px; }
+.comp-task-overview__section + .comp-task-overview__section { margin-top: 10px; border-top: 1px solid var(--border); }
 .comp-task-overview__section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--muted-foreground); }
 .comp-task-overview__progress { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .comp-task-overview__bar { display: inline-block; width: 64px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--border); }
-.comp-task-overview__bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--color-emerald-500, #10b981); }
+.comp-task-overview__bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--task-done); }
 .comp-task-overview__percent { font-variant-numeric: tabular-nums; color: var(--foreground); }
 .comp-task-overview__count { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 .comp-task-overview__list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
@@ -161,13 +158,8 @@
 .comp-task-overview__ticket { flex: none; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .comp-task-overview__row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-overview__row-title.is-finished { color: var(--muted-foreground); text-decoration: line-through; }
-.comp-task-date--overdue { color: var(--color-red-500, #ef4444); }
+.comp-task-date--overdue { color: var(--task-late); }
 .comp-task-date__day--selected:hover { background: var(--primary); }
-
-/* The ticket number row: a click copies it; the copy mark shows on hover. */
-.comp-task-overview__ticket-id { font-variant-numeric: tabular-nums; }
-.comp-task-overview__copy-icon { color: var(--muted-foreground); visibility: hidden; }
-.comp-task-overview__ticket-id:hover .comp-task-overview__copy-icon { visibility: visible; }
 
 /* The Log's "created" line: the ticket, group and parent as links (owner, 2026-12-21). */
 .comp-task-log__link { padding: 0; border: 0; background: transparent; color: var(--primary); font-weight: 500; cursor: pointer; }

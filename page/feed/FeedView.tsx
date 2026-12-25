@@ -13,6 +13,7 @@ import { ticketKey } from "./feedText";
 import { estimateRowHeight, feedRows, type FeedPlace } from "./feedRows";
 import { groupFeed, sweepText, type FeedEntry } from "./groupFeed";
 import { FeedSkeleton } from "./FeedSkeleton";
+import { ErrorNote } from "../lib/ErrorNote";
 import { useFeed } from "./useFeed";
 import { FeedReply, replyQuote } from "./FeedReply";
 import { isMe, usePeople, useWho, writtenName } from "../lib/people";
@@ -271,11 +272,11 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
             className="comp-task-feed__new-pill"
             onClick={() => { scroller.current?.scrollTo({ top: 0 }); feed.markSeenTop(); }}
           >
-            ↑ {feed.newCount} new
+            <ArrowUp size={14} aria-hidden /> {feed.newCount} new
           </button>
         )}
         <div className="comp-task-feed__list">
-          {feed.error != null && <div className="comp-task-feed__error" role="alert">Could not load the Feed: {String(feed.error)}</div>}
+          {feed.error != null && <ErrorNote className="comp-task-feed__error" text="The Feed could not be read." error={feed.error} />}
           {feed.loading && feed.items.length === 0 && feed.error == null && <FeedSkeleton />}
           {!feed.loading && feed.items.length === 0 && feed.error == null && hasFilters(toolbar ?? EMPTY_FEED_TOOLBAR) && (
             <div className="comp-task-feed__empty">

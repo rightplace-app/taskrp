@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ALL_TASKS } from "../../page/table/buildRows";
 import { DECISIONS } from "../../page/decisions/decisionsApi";
 import { FEED } from "../../page/feed/feedApi";
-import { buildGroupSidebarModel, GROUPS_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow, type SidebarRow } from "../../page/table/task-host-sidebar";
+import { buildGroupSidebarModel, endOfLive, GROUPS_BLOCK, GROUPS_SECTION, livePipelines, MORE_PIPELINES_BLOCK, PIPELINES_SECTION, VIEWS_BLOCK, type PipelineSidebarRow, type SidebarRow } from "../../page/table/task-host-sidebar";
 
 const items = [
   { id: ALL_TASKS, label: "All tasks", count: 3 },
@@ -34,6 +34,50 @@ describe("buildGroupSidebarModel", () => {
     const [parent] = block(true).items;
     expect(parent.flyout?.map((item) => [item.id, item.indent, item.toggle, item.flyout?.map((deeper) => deeper.id)])).toEqual([["c", undefined, undefined, ["d"]]]);
     expect(block(false).items[0]).not.toHaveProperty("flyout");
+  });
+
+  describe("the pipelines above the groups", () => {
+    const row = (id: string, over: Partial<PipelineSidebarRow> = {}): PipelineSidebarRow => ({ id, title: id, state: "running", passedCount: 0, stepCount: 2, quietSec: 60, ...over });
+    const DAY = 86_400;
+    const ids = (rows: readonly PipelineSidebarRow[]) => rows.map((entry) => entry.id);
+    const block = (rows: PipelineSidebarRow[], over: { all?: boolean; selected?: string | null } = {}, folded?: string[]) => {
+      const body = buildGroupSidebarModel({ items, selected: "", canAdd: false, renamingId: null, error: null, folded,
+        pipelines: { rows, selected: over.selected ?? null, canAdd: false, flat: true, all: over.all } }).body as { id: string; collapsed?: boolean; emptyText?: string; items?: { label: string }[]; content?: { items: { id: string }[] } }[];
+      const section = body.find((entry) => entry.id === PIPELINES_SECTION)!;
+      return { shown: section.content!.items.map((item) => item.id), collapsed: section.collapsed, emptyText: section.emptyText, more: body.find((entry) => entry.id === MORE_PIPELINES_BLOCK)?.items?.[0].label };
+    };
+
+    it("are the ones that run or wait for the person, at most five, in the person's order", () => {
+      const rows = [row("done", { state: "done" }), row("old", { quietSec: 2 * DAY }), row("a", { quietSec: 500 }), row("b", { quietSec: 400 }), row("c", { quietSec: 300 }), row("d", { quietSec: 200 }), row("e", { quietSec: 100 }),
+        row("waits", { quietSec: 3 * DAY, waiting: true }), row("draft", { state: "draft" })];
+      // "a" has been quiet the longest of the running ones; the waiting one comes before all of them.
+      expect(ids(livePipelines(rows, null))).toEqual(["b", "c", "d", "e", "waits"]);
+      expect(block(rows)).toMatchObject({ shown: ["b", "c", "d", "e", "waits"], more: "Show all (9)" });
+      expect(block(rows, { all: true })).toMatchObject({ shown: ids(rows), more: "Show fewer" });
+    });
+
+    it("keep the selected one and take a family as one row", () => {
+      const rows = [row("p", { state: "done" }), row("sub", { parentId: "p" }), row("x", { state: "done" }), row("y", { state: "done", parentId: "x" })];
+      expect(ids(livePipelines(rows, null))).toEqual(["p", "sub"]);
+      expect(ids(livePipelines(rows, "y"))).toEqual(["p", "sub", "x", "y"]);
+      expect(block(rows).more).toBe("Show all (2)");
+    });
+
+    it("say when none runs, offer nothing more when all are shown, and fold", () => {
+      expect(block([row("done", { state: "done" })])).toEqual({ shown: [], collapsed: false, emptyText: "None running", more: "Show all (1)" });
+      expect(block([row("a")]).more).toBeUndefined();
+      expect(block([row("done", { state: "done" })], {}, [PIPELINES_SECTION])).toMatchObject({ collapsed: true, more: undefined });
+      const groups = (folded: string[]) => buildGroupSidebarModel({ items, selected: "", canAdd: false, renamingId: null, error: null, folded }).body.find((entry) => "id" in entry && entry.id === GROUPS_SECTION);
+      expect([groups([]), groups([GROUPS_SECTION])]).toMatchObject([{ collapsible: true, collapsed: false }, { collapsible: true, collapsed: true }]);
+    });
+
+    it("a drag to the end of the short list stays before the rows that are not shown", () => {
+      const rows = [row("a"), row("b"), row("done", { state: "done" }), row("c"), row("end", { state: "done" })];
+      const shown = livePipelines(rows, null);
+      expect(endOfLive(rows, shown, ["a"])).toBe("end");
+      expect(endOfLive(rows, shown, ["c"])).toBe("done");
+      expect(endOfLive([row("a"), row("b")], [row("a"), row("b")], ["a"])).toBeNull();
+    });
   });
 
   it("open decisions are the number that stands out, plain text on an older host, and nothing at 0", () => {
@@ -69,8 +113,10 @@ describe("buildGroupSidebarModel", () => {
     const base = { items, selected: "g1", canAdd: true, renamingId: null, error: null };
     expect(buildGroupSidebarModel(base).body.map((block) => block.type)).toEqual(["list", "divider", "section"]);
     const withPipelines = buildGroupSidebarModel({ ...base, pipelines: { rows: [], selected: null, canAdd: true } });
-    // Who may only look is not told to start one.
-    expect([true, false].map((canAdd) => JSON.stringify(buildGroupSidebarModel({ ...base, canAdd, pipelines: { rows: [], selected: null, canAdd: false } })).includes("to start one"))).toEqual([true, false]);
+    expect(withPipelines.body[2]).toMatchObject({ emptyText: "None yet" });
+    // While they are read: skeleton rows, and no words on an older host.
+    expect((buildGroupSidebarModel({ ...base, pipelines: { rows: [], selected: null, canAdd: true, loading: true } }).body[2] as { emptyText?: string; loading?: boolean })).toMatchObject({ loading: true });
+    expect(JSON.stringify(buildGroupSidebarModel({ ...base, pipelines: { rows: [], selected: null, canAdd: true, loading: true } }))).not.toContain("Loading");
     expect(withPipelines.body.map((block) => block.type)).toEqual(["list", "divider", "section", "divider", "section"]);
     expect(withPipelines.body.map((block) => ("label" in block ? block.label : block.type))).toEqual(["list", "divider", "Pipelines", "divider", "Groups"]);
   });

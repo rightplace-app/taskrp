@@ -68,8 +68,8 @@ export function TaskSearchBar({ query, onQueryChange, onClose, focusRequest }: {
         ref={input}
         containerClassName="comp-task-search__field"
         className="comp-task-search__input"
-        placeholder="Search tasks"
-        aria-label="Search tasks"
+        placeholder="Search tickets"
+        aria-label="Search tickets"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {

@@ -4,13 +4,14 @@ import { Provider } from "jotai";
 import { ConfirmProvider } from "@rightplace/ui";
 import { flushAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { AppletCtxProvider } from "./compat/appletCtx.js";
+import "./lib/colors.css";
 import StagesPage from "./pages/StagesPage";
 import { setTaskCtx } from "./host.js";
 import { setFrameCtx } from "./host-stubs/frame-ctx.js";
 import StageSettingsPage from "./pages/StageSettingsPage";
 import { TabLinkContext } from "./lib/tabLink";
 import { installPressRepairForPage } from "./lib/pressAfterComposition";
-import { TaskSkeleton, useStoredViewMode } from "./pages/stages/TaskSkeleton";
+import { OpeningSkeleton } from "./pages/stages/OpeningSkeleton";
 
 export interface MountReturn {
   unmount: () => void | Promise<void>;
@@ -25,8 +26,6 @@ const QUIET_TRIES = 3;
 function StageResource({ ctx }: { ctx: MountCtxLike }) {
   const [stageId, setStageId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Read the stored view while the board starts, so the placeholder has its shape.
-  const viewMode = useStoredViewMode(ctx as unknown as Parameters<typeof useStoredViewMode>[0]);
   useEffect(() => {
     if (!ctx.resourceId) { setError("Task applet is unavailable."); return; }
     let current = true;
@@ -46,7 +45,7 @@ function StageResource({ ctx }: { ctx: MountCtxLike }) {
     return () => { current = false; clearTimeout(timer); };
   }, [ctx]);
   if (error) return <div className="comp-stage-applet__error" role="alert">{error}</div>;
-  if (!stageId) return <TaskSkeleton mode={viewMode} />;
+  if (!stageId) return <OpeningSkeleton ctx={ctx} />;
   return <StagesPage stageId={stageId} />;
 }
 

@@ -45,10 +45,10 @@ describe("taskOrderIn", () => {
   it("reads task items in page order, once each", () => {
     const root = document.createElement("div");
     root.innerHTML = `
-      <div data-rp-type="stage.task" data-rp-id="x"></div>
-      <div data-rp-type="stage.task-draft" data-rp-id="__new"></div>
-      <div data-rp-type="stage.task" data-rp-id="y"></div>
-      <div data-rp-type="stage.task" data-rp-id="x"></div>`;
+      <div data-rp-type="task.item" data-rp-id="x"></div>
+      <div data-rp-type="task.item-draft" data-rp-id="__new"></div>
+      <div data-rp-type="task.item" data-rp-id="y"></div>
+      <div data-rp-type="task.item" data-rp-id="x"></div>`;
     expect(taskOrderIn(root)).toEqual(["x", "y"]);
   });
 });

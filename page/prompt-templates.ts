@@ -13,9 +13,9 @@ import type { PromptTemplateDescriptor, PromptTemplateSkillRef } from "@rightpla
 // Fed to the modal so the auto-injected default ("Orientation") template can
 // list the stage applet's core skills/tools. Titles mirror applet.json.
 export const STAGE_PROMPT_SKILLS: PromptTemplateSkillRef[] = [
-  { id: "read-stage-tasks", title: "Read Tasks on a Board", description: "List and inspect a board's tasks." },
-  { id: "update-task", title: "Update or Rename a Task", description: "Change a task's title, status, or fields." },
-  { id: "compose-stage-workflow", title: "Compose a Task Workflow", description: "Scaffold a board/workflow of tasks." },
+  { id: "read-stage-tasks", title: "Read tickets on a board", description: "List and inspect a board's tickets." },
+  { id: "update-task", title: "Update or rename a ticket", description: "Change a ticket's title, status, or fields." },
+  { id: "compose-stage-workflow", title: "Compose a workflow", description: "Set up a board of tickets that follow one another." },
   { id: "manage-task-relations", title: "Manage ticket relations, decisions and priority", description: "Unlocks / waits for (also conditional), related, duplicate; decisions and priority." },
   { id: "run-task-pipeline", title: "Make and run a pipeline of tickets", description: "Create a pipeline from tickets or groups and run it step by step." },
 ]
@@ -46,8 +46,8 @@ const DONE_STATUS_OPTIONS = [
 /** Single-task export: just the done-status selector. */
 export const STAGE_TASK_TEMPLATE: PromptTemplateDescriptor = {
   id: "task-context",
-  title: "Execute task",
-  description: "Agent-ready instruction to execute this task — its title, details, and rprp hints for the @rightplace/task.* tools.",
+  title: "Do a ticket",
+  description: "Tells an agent to do this ticket: its title, details, and rprp hints for the @rightplace/task.* tools.",
   body: "",
   customPrompt: { label: "Any other instructions" },
   fields: [
@@ -68,7 +68,7 @@ export const STAGE_TASK_TEMPLATE: PromptTemplateDescriptor = {
 export const STAGE_STAGE_TEMPLATE: PromptTemplateDescriptor = {
   id: "stage-context",
   title: "Board context",
-  description: "Agent-ready snapshot of this board's tasks, filtered by status.",
+  description: "This board's tickets for an agent, filtered by status.",
   body: "",
   customPrompt: { label: "What do you want to do with this board?" },
   fields: [

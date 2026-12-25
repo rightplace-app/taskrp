@@ -1,6 +1,6 @@
 # Task
 
-Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.
+Organize tickets and sub-tickets in a list or on a Kanban board. Each Task Applet has its own board.
 
 Applet id: `@rightplace/task`.
 

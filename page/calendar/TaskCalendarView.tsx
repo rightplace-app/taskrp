@@ -15,8 +15,11 @@ import { ticketLabel } from "../lib/ticketNumber";
 import { calendarEntries, entriesOn, flattenTasks, layoutMonth, shiftMonth, weekStartOf, type CalendarEntry } from "./calendarModel";
 import "./task-calendar.css";
 import { useReadOnly } from "../lib/readOnly";
+import { ViewControls } from "../lib/ViewControls";
 
 export interface TaskCalendarViewProps {
+  /** The main bar's place for this view's controls; without it the view draws its own bar. */
+  controlsHost?: HTMLElement | null;
   tasks: Task[];
   /** `YYYY-MM` shown; null = this month. */
   month: string | null;
@@ -69,7 +72,7 @@ function weekTitle(first: string): string {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).formatRange(a, b);
 }
 
-export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDateOpen, onNoDateOpenChange, showArchived, ticketPrefix, selectedTaskId, onOpen, onDatesChange }: TaskCalendarViewProps) {
+export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDateOpen, onNoDateOpenChange, showArchived, ticketPrefix, selectedTaskId, onOpen, onDatesChange, controlsHost }: TaskCalendarViewProps) {
   const readOnly = useReadOnly();
   const today = todayString();
   const month = monthProp ?? today.slice(0, 7);
@@ -175,7 +178,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
 
   return (
     <div className="comp-task-calendar absolute inset-0 flex flex-col">
-      <div className="comp-task-calendar__bar flex items-center gap-1 px-3 border-b border-border/30 shrink-0" style={{ height: "var(--toolbar-height)" }}>
+      <ViewControls host={controlsHost} className="comp-task-calendar__bar flex items-center gap-1 px-3 border-b border-border/30 shrink-0">
         <SegmentedToggle size="md" className="comp-task-calendar__mode" aria-label="Calendar range" value={mode}
           onChange={(value) => setMode(value as "month" | "week")}
           options={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }]} />
@@ -188,7 +191,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
           {noDateOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}No date
           <span className="comp-task-calendar__count text-muted-foreground">{unscheduled.length}</span>
         </button>
-      </div>
+      </ViewControls>
       <div className="comp-task-calendar__body flex flex-1 min-h-0">
         {mode === "week" ? (
           <CalendarWeekView start={weekFirst} entries={entries} selectedDay={selectedDay} onSelectDay={selectDay}
@@ -262,7 +265,7 @@ export function TaskCalendarView({ tasks, month: monthProp, onMonthChange, noDat
               <CalendarX2 size={13} />No date<span className="ml-auto">Drag onto a day</span>
             </div>
             <div className="comp-task-calendar__nodate-list flex-1 min-h-0 overflow-auto px-1.5 pb-2">
-              {unscheduled.length === 0 && <div className="comp-task-calendar__nodate-empty px-2 py-3 text-muted-foreground">Every task has a date.</div>}
+              {unscheduled.length === 0 && <div className="comp-task-calendar__nodate-empty px-2 py-3 text-muted-foreground">Every ticket has a date.</div>}
               {unscheduled.map((task) => (
                 <div key={task.id}
                   className={`comp-task-calendar__nodate-item flex items-center gap-1.5 px-2 h-7 rounded cursor-grab hover:bg-foreground/[0.05] ${statusClass(task)} ${selectedTaskId === task.id ? "bg-foreground/[0.06]" : ""}`}

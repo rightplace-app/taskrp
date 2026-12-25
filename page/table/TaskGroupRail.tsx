@@ -98,7 +98,7 @@ export function TaskGroupRail({ items, selected, onSelect, onMenu, actions }: Pr
         <div key={item.id}>
           {index === items.findIndex((entry) => !entry.view) && <h2 className="comp-task-table__group-heading">Groups</h2>}
           {item.folder ? (
-            <div className="comp-task-table__folder" style={{ paddingLeft: 5 + (item.depth ?? 0) * 14 }} data-rp-id={item.id} data-rp-type="stage.group-folder" data-rp-label={item.label}
+            <div className="comp-task-table__folder" style={{ paddingLeft: 5 + (item.depth ?? 0) * 14 }} data-rp-id={item.id} data-rp-type="task.group-folder" data-rp-label={item.label}
               onContextMenu={(event) => { event.preventDefault(); onMenu(item.id, event); }}>
               <span className="comp-task-table__nav-icon"><item.Icon aria-hidden={true} /></span>
               <span className="comp-task-table__list-name">{item.label}</span>
@@ -107,7 +107,7 @@ export function TaskGroupRail({ items, selected, onSelect, onMenu, actions }: Pr
           <button type="button" className="comp-task-table__list" style={item.depth ? { paddingLeft: 5 + item.depth * 14 } : undefined} aria-current={selected === item.id ? "page" : undefined}
             onClick={() => onSelect(item.id)}
             onContextMenu={(event) => { event.preventDefault(); onMenu(item.id, event); }}
-            data-rp-id={`group:${item.id}`} data-rp-type="stage.group" data-rp-label={item.label}>
+            data-rp-id={`group:${item.id}`} data-rp-type="task.group-row" data-rp-label={item.label}>
             <span className="comp-task-table__nav-icon"><item.Icon aria-hidden={true} /></span>
             {actions?.renamingId === item.id
               ? <RenameInput initial={item.label} onCommit={(title) => actions.onRenameCommit(item.id, title)} onCancel={actions.onRenameCancel} />

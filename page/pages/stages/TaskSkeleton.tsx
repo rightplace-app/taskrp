@@ -1,23 +1,8 @@
-import { useEffect, useState } from "react";
-import { getAppletUiState } from "@rightplace/applet-sdk/v2";
-import { resolveViewMode, type TaskViewMode } from "../../table/viewMode";
+import type { TaskViewMode } from "../../table/viewMode";
 import "./task-skeleton.css";
 
 /** The key StagesPage stores the board's view under. */
 export const viewModeKey = (resourceId: string | null | undefined) => `rp:stageViewMode:${resourceId}`;
-
-/** The view the board will open in, once the stored choice is read (null until then). */
-export function useStoredViewMode(ctx: Parameters<typeof getAppletUiState>[0] & { resourceId?: string | null }): TaskViewMode | null {
-  const [mode, setMode] = useState<TaskViewMode | null>(null);
-  useEffect(() => {
-    let current = true;
-    getAppletUiState<string>(ctx, viewModeKey(ctx.resourceId), "list")
-      .then((saved) => { if (current) setMode(resolveViewMode(saved)); })
-      .catch(() => { if (current) setMode("list"); });
-    return () => { current = false; };
-  }, [ctx]);
-  return mode;
-}
 
 // Fixed widths so the placeholder looks like real rows without changing on every render.
 const TITLE_WIDTHS = [62, 44, 71, 38, 55, 48, 66, 41];
@@ -100,7 +85,7 @@ function BoardSkeleton() {
 /** Placeholder in the shape of the view the board opens in, shown while it loads. */
 export function TaskSkeleton({ mode }: { mode: TaskViewMode | null }) {
   return (
-    <div className="comp-task-skeleton" role="status" aria-label="Loading tasks">
+    <div className="comp-task-skeleton" role="status" aria-label="Loading tickets">
       {mode && (
         <>
           <Toolbar />

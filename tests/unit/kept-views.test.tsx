@@ -25,7 +25,7 @@ function View({ name }: { name: string }) {
     return () => window.removeEventListener("keydown", listen);
   }, [name]);
   useChangeEffect(() => changed(name), () => again(name), [name]);
-  return <><input aria-label={name} value={typed} onChange={(e) => setTyped(e.target.value)} /><div data-rp-type="stage.task" data-rp-id={`${name}-1`} /></>;
+  return <><input aria-label={name} value={typed} onChange={(e) => setTyped(e.target.value)} /><div data-rp-type="task.item" data-rp-id={`${name}-1`} /></>;
 }
 const key = () => { heard.mockClear(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })); return heard.mock.calls.map(([name]) => name); };
 

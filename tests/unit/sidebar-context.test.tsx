@@ -54,7 +54,7 @@ it("offers it first on every row, and names what the row shows", async () => {
   }
   expect(seen).toEqual([
     ["task.view", "Feed", "feed"], ["task.messages", "Messages", "inbox"], ["task.messages", "Bills", "F1"], ["task.messages", "Sent", "sent"], ["task.messages", "Archive", "archive"],
-    ["task.view", "Insights", "insights"], ["task.view", "All tasks", "all"], ["task.view", "Decisions", "decisions"], ["task.view", "Archive", "archive"],
+    ["task.view", "Insights", "insights"], ["task.view", "All tickets", "all"], ["task.view", "Decisions", "decisions"], ["task.view", "Archive", "archive"],
     ["task.group-folder", "Work", "d1"], ["task.group", "HQ", "g1"], ["task.group", "Tasks", "tasks"],
   ]);
 });

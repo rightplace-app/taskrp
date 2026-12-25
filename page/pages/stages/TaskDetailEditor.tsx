@@ -3,14 +3,14 @@ import { useBoundStageApi } from "../../compat/useBoundStageApi";
 //
 // The task detail editor — extracted VERBATIM from StagesPage's inline
 // `detailEditorContent` (title textarea, status + labels row, timestamps,
-// Details/Comment/Log/Attachments tabs) so the same editor renders in the
+// Details/Activity/Attachments tabs) so the same editor renders in the
 // page's docked overlays and popup AND the Tasks widget's modal. Page-only
 // affordances (dock switcher menu, editor view-state) are
 // optional props; everything else is required.
 
 import type { ComponentProps, ReactNode } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { X, Circle, Plus, Pencil, MessageSquare, ListTree, CalendarDays, Flag, Copy } from "lucide-react";
+import { X, Circle, Plus, Pencil, ListTree, CalendarDays, Flag } from "lucide-react";
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator,
@@ -20,11 +20,11 @@ import TipTapEditor, { type EditorViewState } from "../../compat/TipTapEditor.js
 import { TaskContentEditor, type TaskContentEditorProps } from "./TaskContentEditor";
 import { type Task, type Label, type TaskAssignee } from "../../compat/stageAtoms.js";
 import { AssigneeIcon, AssigneePicker } from "./AssigneePicker";
-import { STATUS_OPTIONS, STATUS_ICON, STATUS_COLOR, PRIORITY_OPTIONS, PRIORITY_ICON, PRIORITY_CLASS } from "./statusMeta";
-import CommentPanel from "./CommentPanel";
+import { STATUS_LABEL, STATUS_OPTIONS, StatusIcon, PRIORITY_OPTIONS, PRIORITY_ICON, PRIORITY_CLASS } from "./statusMeta";
+import ActivityPanel from "./ActivityPanel";
 import { TaskDateField } from "./TaskDateField";
 import { datePatch, isOverdue } from "../../lib/taskDates";
-import LogPanel, { type LogWhere } from "./LogPanel";
+import type { LogWhere } from "./LogPanel";
 import AttachmentPanel from "./AttachmentPanel";
 import type { TaskAttachment } from "../../lib/taskAttachments";
 import { useReadOnly } from "../../lib/readOnly";
@@ -70,6 +70,13 @@ const DETAIL_TAB_TRIGGER_CLASS = "comp-task-detail-editor__tab";
 // The panel's display lives in task-detail.css: an inactive panel (the Details editor is
 // always mounted) must be hidden, and a utility `flex` class would override `hidden`.
 const DETAIL_TAB_CONTENT_CLASS = "comp-task-detail-editor__tab-panel";
+
+/** The tab to show for the kept one: boards remember the names of the five tabs there were until
+ *  2026-12-24. Overview is above the tabs now, and the Log is in Activity (kept as "comment"). */
+export function shownTab(kept: string): string {
+  if (kept === "comment" || kept === "log") return "comment";
+  return kept === "attachments" ? kept : "details";
+}
 
 // ── TaskLabelDropdown ───────────────────────────────────────────────
 
@@ -151,7 +158,7 @@ function TaskLabelDropdown({
           className="comp-task-label-dropdown__new-btn flex items-center gap-1.5 w-full px-2 py-1.5 hover:bg-accent rounded-sm"
           onClick={onNewLabel}
         >
-          <Plus size={11} className="opacity-50" />
+          <Plus size={11} className="opacity-70" />
           New Label...
         </button>
       </DropdownMenuContent>
@@ -198,7 +205,7 @@ export interface TaskDetailEditorProps {
   onViewStateChange?: (vs: EditorViewState) => void;
   onCommentChange?: () => void;
   logVersion: number;
-  /** The ticket, group and parent shown as links on the Log's "created" line. */
+  /** The ticket, group and parent shown as links on the "created" line of Activity. */
   logWhere?: LogWhere;
   /** A comment or Log entry to show and highlight on its tab (opened from the Feed). */
   focusEntryId?: string | null;
@@ -211,13 +218,13 @@ export interface TaskDetailEditorProps {
   onCopyTicketId?: () => void;
   /** The Live Markdown editor (as in Docs) when the UI kit serves it; the previous editor otherwise. */
   contentEditor?: Omit<TaskContentEditorProps, "fallback" | "taskId" | "content">;
-  /** In Overview, under the sub-tasks: relations, decision options and the pipeline line (TaskRelationsSection). */
+  /** Under the text and the sub-tickets: relations, decision options and the pipeline line (TaskRelationsSection). */
   relationsSlot?: ReactNode;
-  /** Opens another task (a sub-task in Overview). */
+  /** Opens another task (a sub-ticket). */
   onOpenTask?: (taskId: string) => void;
   /** A task's ticket number ("TASK-12"), for the sub-task rows. */
   ticketOf?: (task: Task) => string | null;
-  /** The task's comment count, beside its sub-task progress. */
+  /** The ticket's comment count, on the Activity tab. */
   commentCount?: number;
   /** People and agents the board's tickets are already assigned to, offered in the Assignee menu. */
   knownAssignees?: TaskAssignee[];
@@ -268,8 +275,7 @@ export default function TaskDetailEditor({
   const { updateTaskUnified } = useBoundStageApi();
   const { copyLabel } = useCopyContext();
   const readOnly = useReadOnly();
-  const StatusIcon = STATUS_ICON[task.status] ?? Circle;
-  const statusLabel = STATUS_OPTIONS.find((opt) => opt.value === task.status)?.label ?? task.status;
+  const statusLabel = STATUS_LABEL[task.status] ?? task.status;
   const PriorityIcon = PRIORITY_ICON[task.priority ?? "none"] ?? Circle;
   const priorityLabel = PRIORITY_OPTIONS.find((opt) => opt.value === (task.priority ?? "none"))?.label ?? "None";
   const childTasks = (task.children ?? []).filter((child) => typeof child.archivedAt !== "number");
@@ -308,7 +314,7 @@ export default function TaskDetailEditor({
                 <button
                   type="button"
                   className="comp-task-detail-editor__close shrink-0 flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-70 hover:opacity-100"
-                  aria-label="Close task detail"
+                  aria-label="Close ticket"
                   onClick={onClose}
                 >
                   <X size={14} />
@@ -318,193 +324,147 @@ export default function TaskDetailEditor({
           )}
         </div>
       </div>
-      {/* ── Tabbed content (Details + embedded resource tabs) ── */}
-      <Tabs value={tab} onValueChange={onTabChange} className="comp-task-detail-editor__tabs flex-1 flex flex-col min-h-0" data-context-task={task.id} data-context-title={task.title}>
-        <TabsList className="comp-task-detail-editor__tab-list flex h-7 gap-0 rounded-none bg-transparent p-0 items-stretch justify-start border-b border-border/50 px-3 shrink-0">
-          <TabsTrigger value="overview" className={DETAIL_TAB_TRIGGER_CLASS}>Overview</TabsTrigger>
+      {/* What the ticket is, above every tab (owner, 2026-12-24): only what is set takes room. */}
+      <div className="comp-task-overview__props shrink-0" role="group" aria-label="Properties" data-context-task={task.id} data-context-title={task.title}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" disabled={readOnly} className="comp-task-overview__chip" aria-label={`Status: ${statusLabel}`}>
+              <StatusIcon status={task.status} taskId={task.id} size={13} />{statusLabel}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="comp-task-overview__menu w-44">
+            {STATUS_OPTIONS.map((opt) => (
+              <DropdownMenuItem key={opt.value} className="comp-task-overview__menu-item"
+                onSelect={async () => { await updateTaskUnified(projectId, stageId, task.id, { status: opt.value }); reload(); }}>
+                <StatusIcon status={opt.value} size={13} />{opt.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" disabled={readOnly} className={`comp-task-overview__chip${task.priority ? "" : " comp-task-overview__chip--empty"}`} aria-label={`Priority: ${priorityLabel}`}>
+              <PriorityIcon size={13} className={PRIORITY_CLASS[task.priority ?? "none"]} />{task.priority ? priorityLabel : "Priority"}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="comp-task-overview__menu w-44">
+            {PRIORITY_OPTIONS.map((opt) => {
+              const Icon = PRIORITY_ICON[opt.value] ?? Circle;
+              return (
+                <DropdownMenuItem key={opt.value} className="comp-task-overview__menu-item"
+                  onSelect={async () => { await updateTaskUnified(projectId, stageId, task.id, { priority: opt.value }); reload(); }}>
+                  <Icon size={13} className={PRIORITY_CLASS[opt.value]} />{opt.label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <AssigneePicker value={task.assignee} known={knownAssignees}
+          onChange={async (assignee) => { await updateTaskUnified(projectId, stageId, task.id, { assignee }); reload(); }}>
+          <button type="button" disabled={readOnly} className={`comp-task-overview__chip${task.assignee ? "" : " comp-task-overview__chip--empty"}`}
+            aria-label={`Assignee: ${task.assignee?.name ?? "None"}`}>
+            <AssigneeIcon assignee={task.assignee} />{task.assignee?.name ?? "Assignee"}
+          </button>
+        </AssigneePicker>
+        <TaskDateField name="Start" date={task.startDate} time={task.startTime} icon={<CalendarDays size={13} className="opacity-70" />}
+          onChange={async (date, time) => { await updateTaskUnified(projectId, stageId, task.id, datePatch(task, "start", date, time)); reload(); }} />
+        <TaskDateField name="Due" date={task.dueDate} time={task.dueTime} danger={isOverdue(task)} icon={<Flag size={13} className="opacity-70" />}
+          onChange={async (date, time) => { await updateTaskUnified(projectId, stageId, task.id, datePatch(task, "due", date, time)); reload(); }} />
+        {(task.labels ?? []).map((lid) => {
+          const lbl = labelsMap[lid];
+          if (!lbl) return null;
+          return (
+            <span
+              key={lid}
+              className="comp-task-detail-editor__assigned-label"
+              style={{
+                backgroundColor: lbl.color + "25",
+                color: labelTextColor(lbl.color),
+                border: `1px solid ${lbl.color}40`,
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onTaskCtxMenu({
+                  x: e.clientX, y: e.clientY,
+                  items: [
+                    { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyLabel(lbl.id, lbl.name) },
+                    { label: "", separator: true, onAction: () => {} },
+                    {
+                      label: "Remove",
+                      danger: true,
+                      onAction: async () => {
+                        const newLabels = (task.labels ?? []).filter((id) => id !== lid);
+                        await updateTaskUnified(projectId, stageId, task.id, { labels: newLabels });
+                        reload();
+                      },
+                    },
+                    { label: "", separator: true, onAction: () => {} },
+                    {
+                      label: "Edit Label...",
+                      onAction: () => onEditLabel(lbl),
+                    },
+                  ],
+                });
+              }}
+            >
+              {lbl.name}
+            </span>
+          );
+        })}
+        {!readOnly && <TaskLabelDropdown
+          labels={labels}
+          taskLabels={task.labels ?? []}
+          projectId={projectId}
+          stageId={stageId}
+          taskId={task.id}
+          onReload={reload}
+          onNewLabel={onNewLabel}
+          onEditLabel={onEditLabel}
+        />}
+        {task.createdAt ? (
+          <span className="comp-task-overview__updated"
+            title={`Created ${formatDateTime(task.createdAt)}${task.updatedAt ? `\nUpdated ${formatDateTime(task.updatedAt)}` : ""}`}>
+            Updated {relativeTime(task.updatedAt || task.createdAt)}
+          </span>
+        ) : null}
+      </div>
+      <Tabs value={shownTab(tab)} onValueChange={onTabChange} className="comp-task-detail-editor__tabs flex-1 flex flex-col min-h-0" data-context-task={task.id} data-context-title={task.title}>
+        <TabsList className="comp-task-detail-editor__tab-list flex gap-0 rounded-none bg-transparent p-0 items-stretch justify-start border-b border-border/50 px-1 shrink-0" style={{ height: "var(--toolbar-height)" }}>
           <TabsTrigger value="details" className={DETAIL_TAB_TRIGGER_CLASS}>Details</TabsTrigger>
-          <TabsTrigger value="comment" className={DETAIL_TAB_TRIGGER_CLASS}>Comment</TabsTrigger>
-          <TabsTrigger value="log" className={DETAIL_TAB_TRIGGER_CLASS}>Log</TabsTrigger>
+          <TabsTrigger value="comment" className={DETAIL_TAB_TRIGGER_CLASS}>
+            Activity{commentCount > 0 && <span className="comp-task-detail-editor__tab-count" title={`${commentCount} comment${commentCount === 1 ? "" : "s"}`}>{commentCount}</span>}
+          </TabsTrigger>
           <TabsTrigger value="attachments" className={DETAIL_TAB_TRIGGER_CLASS}>Attachments</TabsTrigger>
         </TabsList>
         <div className="flex-1 min-h-0 relative">
-          {/* Overview tab — the task's properties, related tasks and progress (owner, 2026-12-19, layout B) */}
-          <TabsContent value="overview" className={`${DETAIL_TAB_CONTENT_CLASS} comp-task-overview`}>
-            <dl className="comp-task-overview__props">
-              {ticketId && (
-                <>
-                  <dt className="comp-task-overview__label">ID</dt>
-                  <dd className="comp-task-overview__value">
-                    <button type="button" className="comp-task-overview__chip comp-task-overview__ticket-id" title="Copy ticket number" onClick={onCopyTicketId}>
-                      {ticketId}<Copy size={12} className="comp-task-overview__copy-icon" />
-                    </button>
-                  </dd>
-                </>
-              )}
-              <dt className="comp-task-overview__label">Status</dt>
-              <dd className="comp-task-overview__value">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button type="button" disabled={readOnly} className="comp-task-overview__chip" aria-label={`Status: ${statusLabel}`}>
-                      <StatusIcon size={13} className={STATUS_COLOR[task.status] ?? ""} />{statusLabel}
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="comp-task-overview__menu w-44">
-                    {STATUS_OPTIONS.map((opt) => {
-                      const Icon = STATUS_ICON[opt.value] ?? Circle;
-                      return (
-                        <DropdownMenuItem key={opt.value} className="comp-task-overview__menu-item"
-                          onSelect={async () => { await updateTaskUnified(projectId, stageId, task.id, { status: opt.value }); reload(); }}>
-                          <Icon size={13} className={STATUS_COLOR[opt.value] ?? ""} />{opt.label}
-                        </DropdownMenuItem>
-                      );
-                    })}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </dd>
-              <dt className="comp-task-overview__label">Priority</dt>
-              <dd className="comp-task-overview__value">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button type="button" disabled={readOnly} className={`comp-task-overview__chip${task.priority ? "" : " comp-task-overview__chip--empty"}`} aria-label={`Priority: ${priorityLabel}`}>
-                      <PriorityIcon size={13} className={PRIORITY_CLASS[task.priority ?? "none"]} />{task.priority ? priorityLabel : "None"}
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="comp-task-overview__menu w-44">
-                    {PRIORITY_OPTIONS.map((opt) => {
-                      const Icon = PRIORITY_ICON[opt.value] ?? Circle;
-                      return (
-                        <DropdownMenuItem key={opt.value} className="comp-task-overview__menu-item"
-                          onSelect={async () => { await updateTaskUnified(projectId, stageId, task.id, { priority: opt.value }); reload(); }}>
-                          <Icon size={13} className={PRIORITY_CLASS[opt.value]} />{opt.label}
-                        </DropdownMenuItem>
-                      );
-                    })}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </dd>
-              <dt className="comp-task-overview__label">Assignee</dt>
-              <dd className="comp-task-overview__value">
-                <AssigneePicker value={task.assignee} known={knownAssignees}
-                  onChange={async (assignee) => { await updateTaskUnified(projectId, stageId, task.id, { assignee }); reload(); }}>
-                  <button type="button" disabled={readOnly} className={`comp-task-overview__chip${task.assignee ? "" : " comp-task-overview__chip--empty"}`}
-                    aria-label={`Assignee: ${task.assignee?.name ?? "None"}`}>
-                    <AssigneeIcon assignee={task.assignee} />{task.assignee?.name ?? "None"}
-                  </button>
-                </AssigneePicker>
-              </dd>
-              <dt className="comp-task-overview__label">Start</dt>
-              <dd className="comp-task-overview__value">
-                <TaskDateField name="Start" date={task.startDate} time={task.startTime} icon={<CalendarDays size={13} className="opacity-70" />}
-                  onChange={async (date, time) => { await updateTaskUnified(projectId, stageId, task.id, datePatch(task, "start", date, time)); reload(); }} />
-              </dd>
-              <dt className="comp-task-overview__label">Due</dt>
-              <dd className="comp-task-overview__value">
-                <TaskDateField name="Due" date={task.dueDate} time={task.dueTime} danger={isOverdue(task)} icon={<Flag size={13} className="opacity-70" />}
-                  onChange={async (date, time) => { await updateTaskUnified(projectId, stageId, task.id, datePatch(task, "due", date, time)); reload(); }} />
-              </dd>
-              <dt className="comp-task-overview__label">Labels</dt>
-              <dd className="comp-task-overview__value comp-task-overview__labels">
-            {(task.labels ?? []).map((lid) => {
-              const lbl = labelsMap[lid];
-              if (!lbl) return null;
-              return (
-                <span
-                  key={lid}
-                  className="comp-task-detail-editor__assigned-label"
-                  style={{
-                    backgroundColor: lbl.color + "25",
-                    color: labelTextColor(lbl.color),
-                    border: `1px solid ${lbl.color}40`,
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    onTaskCtxMenu({
-                      x: e.clientX, y: e.clientY,
-                      items: [
-                        { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyLabel(lbl.id, lbl.name) },
-                        { label: "", separator: true, onAction: () => {} },
-                        {
-                          label: "Remove",
-                          danger: true,
-                          onAction: async () => {
-                            const newLabels = (task.labels ?? []).filter((id) => id !== lid);
-                            await updateTaskUnified(projectId, stageId, task.id, { labels: newLabels });
-                            reload();
-                          },
-                        },
-                        { label: "", separator: true, onAction: () => {} },
-                        {
-                          label: "Edit Label...",
-                          onAction: () => onEditLabel(lbl),
-                        },
-                      ],
-                    });
-                  }}
-                >
-                  {lbl.name}
-                </span>
-              );
-            })}
-            {!readOnly && <TaskLabelDropdown
-              labels={labels}
-              taskLabels={task.labels ?? []}
-              projectId={projectId}
-              stageId={stageId}
-              taskId={task.id}
-              onReload={reload}
-              onNewLabel={onNewLabel}
-              onEditLabel={onEditLabel}
-            />}
-              </dd>
-              {task.createdAt ? (
-                <>
-                  <dt className="comp-task-overview__label">Updated</dt>
-                  <dd className="comp-task-overview__value comp-task-overview__muted"
-                    title={`Created ${formatDateTime(task.createdAt)}${task.updatedAt ? `\nUpdated ${formatDateTime(task.updatedAt)}` : ""}`}>
-                    {relativeTime(task.updatedAt || task.createdAt)}
-                  </dd>
-                </>
-              ) : null}
-            </dl>
-            {childTasks.length > 0 && (
-              <section className="comp-task-overview__section" aria-label="Sub-tasks">
-                <div className="comp-task-overview__section-head">
-                  <span>Sub-tasks</span>
-                  <span className="comp-task-overview__progress" title={`${childDone} of ${childTasks.length} done`}>
-                    <span className="comp-task-overview__bar"><span className="comp-task-overview__bar-fill" style={{ width: `${childPercent}%` }} /></span>
-                    <span className="comp-task-overview__percent">{childPercent}%</span>
-                    {commentCount > 0 && <span className="comp-task-overview__count"><MessageSquare size={12} />{commentCount}</span>}
-                    <span className="comp-task-overview__count"><ListTree size={12} />{childTasks.length}</span>
-                  </span>
-                </div>
-                <ul className="comp-task-overview__list">
-                  {childTasks.map((child) => {
-                    const Icon = STATUS_ICON[child.status] ?? Circle;
-                    return (
-                      <li key={child.id} className="comp-task-overview__row" data-rp-id={child.id} data-rp-type="task.item" data-rp-label={child.title || "Untitled"}>
-                        <button type="button" className="comp-task-overview__row-button" onClick={() => onOpenTask?.(child.id)}>
-                          <Icon size={13} className={`shrink-0 ${STATUS_COLOR[child.status] ?? ""}`} />
-                          {ticketOf?.(child) && <span className="comp-task-overview__ticket">{ticketOf(child)}</span>}
-                          <span className={`comp-task-overview__row-title${child.status === "done" || child.status === "canceled" ? " is-finished" : ""}`}>{child.title || "Untitled"}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
-            {relationsSlot && <section className="comp-task-overview__section" aria-label="Related tasks">{relationsSlot}</section>}
-          </TabsContent>
-          {/* Details tab — TipTap editor */}
+          {/* What the ticket says, and under it its sub-tickets and related tickets */}
           <TabsContent value="details" className={DETAIL_TAB_CONTENT_CLASS} forceMount>
-            {/* Its text is not read yet: an editor would open empty. */}
-            {task.content === undefined ? null : contentEditor ? (
-              <TaskContentEditor {...contentEditor} taskId={task.id} content={task.content} fallback={
+            <div className="comp-task-detail-editor__text">
+              {/* Its text is not read yet: an editor would open empty. */}
+              {task.content === undefined ? null : contentEditor ? (
+                <TaskContentEditor {...contentEditor} taskId={task.id} content={task.content} fallback={
+                <TipTapEditor
+                  key={task.id}
+                  content={resolvedContent}
+                  placeholder="Write what this ticket is about…"
+                  onChange={onContentChange}
+                  className="flex-1 min-h-0"
+                  onImagePaste={onImage}
+                  onImageDrop={onImage}
+                  onNativeDrop={onNativeDrop}
+                  onFileDrop={onFileDrop}
+                  unresolveImageSrc={unresolveImageSrc}
+                  enableFiles
+                  openFile={openFile}
+                  initialViewState={initialViewState}
+                  onViewStateChange={onViewStateChange}
+                />
+                } />
+              ) : (
               <TipTapEditor
                 key={task.id}
                 content={resolvedContent}
-                placeholder="Write task details..."
+                placeholder="Write what this ticket is about…"
                 onChange={onContentChange}
                 className="flex-1 min-h-0"
                 onImagePaste={onImage}
@@ -517,33 +477,42 @@ export default function TaskDetailEditor({
                 initialViewState={initialViewState}
                 onViewStateChange={onViewStateChange}
               />
-              } />
-            ) : (
-            <TipTapEditor
-              key={task.id}
-              content={resolvedContent}
-              placeholder="Write task details..."
-              onChange={onContentChange}
-              className="flex-1 min-h-0"
-              onImagePaste={onImage}
-              onImageDrop={onImage}
-              onNativeDrop={onNativeDrop}
-              onFileDrop={onFileDrop}
-              unresolveImageSrc={unresolveImageSrc}
-              enableFiles
-              openFile={openFile}
-              initialViewState={initialViewState}
-              onViewStateChange={onViewStateChange}
-            />
+              )}
+            </div>
+            {(childTasks.length > 0 || relationsSlot) && (
+              <div className="comp-task-overview">
+                {childTasks.length > 0 && (
+                  <section className="comp-task-overview__section" aria-label="Sub-tickets">
+                    <div className="comp-task-overview__section-head">
+                      <span>Sub-tickets</span>
+                      <span className="comp-task-overview__progress" title={`${childDone} of ${childTasks.length} done`}>
+                        <span className="comp-task-overview__bar"><span className="comp-task-overview__bar-fill" style={{ width: `${childPercent}%` }} /></span>
+                        <span className="comp-task-overview__percent">{childPercent}%</span>
+                        <span className="comp-task-overview__count"><ListTree size={12} />{childTasks.length}</span>
+                      </span>
+                    </div>
+                    <ul className="comp-task-overview__list">
+                      {childTasks.map((child) => {
+                        return (
+                          <li key={child.id} className="comp-task-overview__row" data-rp-id={child.id} data-rp-type="task.item" data-rp-label={child.title || "Untitled"}>
+                            <button type="button" className="comp-task-overview__row-button" onClick={() => onOpenTask?.(child.id)}>
+                              <StatusIcon status={child.status} taskId={child.id} size={13} />
+                              {ticketOf?.(child) && <span className="comp-task-overview__ticket">{ticketOf(child)}</span>}
+                              <span className={`comp-task-overview__row-title${child.status === "done" || child.status === "canceled" ? " is-finished" : ""}`}>{child.title || "Untitled"}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )}
+                {relationsSlot && <section className="comp-task-overview__section" aria-label="Related tickets">{relationsSlot}</section>}
+              </div>
             )}
           </TabsContent>
-          {/* Comment tab — Linear-style threaded comments on the task */}
+          {/* Its history: comments and changes in one line of time */}
           <TabsContent value="comment" className={DETAIL_TAB_CONTENT_CLASS}>
-            <CommentPanel taskId={task.id} projectId={projectId} stageId={stageId} onChange={onCommentChange} focusId={focusEntryId} />
-          </TabsContent>
-          {/* Log tab — activity feed (auto-recorded changes + agent entries) */}
-          <TabsContent value="log" className={DETAIL_TAB_CONTENT_CLASS}>
-            <LogPanel taskId={task.id} refreshSignal={logVersion} focusId={focusEntryId} where={logWhere} />
+            <ActivityPanel taskId={task.id} projectId={projectId} stageId={stageId} onCommentChange={onCommentChange} logVersion={logVersion} focusId={focusEntryId} where={logWhere} />
           </TabsContent>
           {/* Attachments tab — files uploaded to / referenced by the task */}
           <TabsContent value="attachments" className={DETAIL_TAB_CONTENT_CLASS}>

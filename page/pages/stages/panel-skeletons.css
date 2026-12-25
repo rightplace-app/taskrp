@@ -1,0 +1,13 @@
+/* The placeholders of a ticket's panels and of a board's first view; the bars and their shimmer come from task-skeleton.css. */
+.comp-task-skeleton--view { position: relative; }
+.comp-task-skeleton__inbox { width: 340px; }
+
+.comp-task-panel-skeleton { display: flex; flex-direction: column; }
+.comp-task-panel-skeleton--activity { gap: 12px; }
+.comp-task-panel-skeleton--files { gap: 8px; }
+.comp-task-panel-skeleton__entry { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 8px; }
+.comp-task-panel-skeleton__entry .comp-task-skeleton__dot { width: 24px; height: 24px; }
+.comp-task-panel-skeleton__lines { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-width: 0; min-height: 24px; }
+.comp-task-panel-skeleton__file { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid color-mix(in srgb, var(--border) 50%, transparent); border-radius: 4px; }
+.comp-task-panel-skeleton__file .comp-task-skeleton__box { width: 36px; height: 36px; border-radius: 4px; }
+.comp-task-panel-skeleton__file .comp-task-panel-skeleton__lines { flex: 1; }

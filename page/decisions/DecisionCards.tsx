@@ -146,6 +146,8 @@ export class DecisionCards extends Component<DecisionCardsProps, State, Map<stri
     // The page may be inside a shadow root, where the document only knows its host.
     const active = (this.box.current?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement ?? null;
     for (const [id, el] of cards) if (active && el.contains(active) && inView(id)) return id;
+    // An open choice list holds the focus outside its card.
+    for (const [id, el] of cards) if (el.querySelector('[role="combobox"][aria-expanded="true"]') && inView(id)) return id;
     const last = this.touched;
     return last && !this.leaving.has(last) && this.props.started?.(last) && inView(last) ? last : null;
   }

@@ -22,7 +22,7 @@
   "icon": "GalleryVerticalEnd",
   "color": "#64748b",
   "category": "Operations",
-  "description": "Organize tasks and subtasks in a list or Kanban board. Each Task applet has its own board.",
+  "description": "Organize tickets and sub-tickets in a list or on a Kanban board. Each Task Applet has its own board.",
   "agent_instruction": "The Task applet manages boards of tasks with parent-child relationships, rich-text details, and links to applets and Workspaces. Use @rightplace/task.listSummaries to find a board and @rightplace/task.getStage to read its tasks tree. Use @rightplace/task.create or @rightplace/task.update to manage boards and @rightplace/task.addTask, @rightplace/task.updateTask, or @rightplace/task.moveTask to manage tasks. The destructive tools @rightplace/task.delete and @rightplace/task.deleteTask are disabled by default and require user opt-in. Use @rightplace/task.listGroups for group IDs and assignments, @rightplace/task.addGroup to create a group, @rightplace/task.updateGroup to rename it and @rightplace/task.moveTaskToGroup for root tasks. Deleting a group moves its tasks to another group and never deletes a task. Groups can be organized in sidebar folders (listGroups returns folders and placement): @rightplace/task.addGroupFolder, @rightplace/task.updateGroupFolder (rename or move), @rightplace/task.moveGroupToFolder and @rightplace/task.deleteGroupFolder, which removes only the folder and lifts what it holds. The built-in group `tasks` holds root tasks without an assignment; it is gone (defaultGroup null) once it is empty and other groups exist, and a root task added without a groupId then joins the first group. When you need the person to decide something, ask a Decision (@rightplace/task.askDecision, skill ask-decision) and wait for the answer instead of asking in chat. A task can have a start and a due: @rightplace/task.updateTask input startDate/dueDate (YYYY-MM-DD) and startTime/dueTime (HH:MM, wall-clock, no time zone), null clears; @rightplace/task.listScheduled {from, to} lists the tasks on, due or running in a date range. To answer what is left in a board or group, call @rightplace/task.groupStatus once (skill report-group-status) instead of reading the whole board. For what needs attention, what stands still and how the board moves, call @rightplace/task.insights once. People and agents write to each other here like email (skill work-by-message): send the result of a larger piece of work, a milestone or a report with @rightplace/task.sendMessage, take what the person wrote to you with @rightplace/task.pickUpMessages, and answer in the same thread.",
   "maturity": "stable",
   "systemApplet": false,
@@ -191,7 +191,7 @@
     },
     {
       "id": "tasks",
-      "label": "Tasks"
+      "label": "Tickets"
     },
     {
       "id": "system",
@@ -6653,7 +6653,7 @@
   "skills": [
     {
       "id": "update-task",
-      "title": "Update or Rename a Task",
+      "title": "Update or rename a ticket",
       "description": "Use when the user says \"rename this task\", \"rename the task in <project> to X\", \"mark this task done\", \"change the task status\", or \"update the task's notes\". Changes a stage task's title, status, or body. Calls @rightplace/task.updateTask with the task fields nested under `input` — NOT the project-level rightplace_update_task tool.",
       "path": "skills/update-task.md",
       "requires": [
@@ -6670,7 +6670,7 @@
     },
     {
       "id": "add-content-block",
-      "title": "Add Content Block to a Task",
+      "title": "Add a content block to a ticket",
       "description": "Use when the user says \"add notes to this task\", \"link a doc to this task\", \"attach the place/tab to the task\", or \"put a card body on the task\". Appends rich content to a stage task — TipTap HTML, attached resource references, place pointers, or open-tab references.",
       "path": "skills/add-content-block.md",
       "requires": [
@@ -6681,7 +6681,7 @@
     },
     {
       "id": "compose-stage-workflow",
-      "title": "Compose a Task Workflow",
+      "title": "Compose a workflow",
       "description": "Use when the user asks to \"set up a board for X\", \"scaffold a workflow with tasks\", \"create a kanban for <project>\", or \"build a stage with these tasks\". Builds a kanban-style stage that orchestrates a multi-step workflow — creates the stage, adds the structural tasks (parents + children), and seeds initial labels.",
       "path": "skills/compose-stage-workflow.md",
       "requires": [
@@ -6704,7 +6704,7 @@
     },
     {
       "id": "read-stage-tasks",
-      "title": "Read Tasks on a Board",
+      "title": "Read tickets on a board",
       "description": "Use when the user asks \"what tasks do I have\", \"what tasks do I have in stage X\", \"show me the kanban\", \"list my tasks in <project>\", \"what's open in <stage>\", or \"list pending work\". Inspects what tasks live in a stage — titles, statuses, child tasks, attached tabs/resources. THE default read-path for the word \"task\" in RightPlace.",
       "path": "skills/read-stage-tasks.md",
       "requires": [
@@ -6718,7 +6718,7 @@
     },
     {
       "id": "inspect-stage-events",
-      "title": "Inspect Task Events",
+      "title": "Inspect ticket events",
       "description": "Use when the user asks \"why did the stage just refresh?\", \"what is this stage applet listening for?\", \"what events trigger a stage reload?\", or \"trace the stage event flow\". Surfaces what the stage applet is observing — `resource-updated` and `stage-changed` events flow into the panel and trigger reload paths.",
       "path": "skills/inspect-stage-events.md",
       "requires": [
@@ -6750,7 +6750,7 @@
     },
     {
       "id": "manage-task-activity",
-      "title": "Comment on a Task & Record Activity",
+      "title": "Comment on a ticket and record activity",
       "description": "Use whenever you work on a ticket, and when the user says \"comment on this task\", \"log what you did\" or asks what happened on the board. State goes through updateTask status (the backend writes the Log); comments only for meaningful results and blockers (addComment); reactComment to acknowledge; listFeed reads the board's Feed (comments, Log, pipeline events).",
       "path": "skills/manage-task-activity.md",
       "requires": [
@@ -6836,7 +6836,7 @@
     },
     {
       "id": "manage-task-groups",
-      "title": "Manage Task groups",
+      "title": "Manage ticket groups",
       "description": "Create a group, rename it, list its members, move a task to a group or organize groups in folders on a Task board.",
       "path": "skills/manage-task-groups.md",
       "requires": [

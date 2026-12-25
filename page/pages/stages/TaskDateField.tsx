@@ -1,4 +1,4 @@
-// One of a task's dates in the Details panel: a chip that opens a small month picker with an
+// One of a ticket's dates among its properties: a chip that opens a small month picker with an
 // optional time (HH:MM) and Clear. Owner decision D-C1: the time is stored apart from the date.
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -7,6 +7,8 @@ import { addDays, dayNumber, localeWeekStart, shortDate, todayString } from "../
 import { useReadOnly } from "../../lib/readOnly";
 
 interface TaskDateFieldProps {
+  /** In a table cell under a column of this name: the date alone. */
+  inCell?: boolean;
   /** "Start" or "Due", for labels. */
   name: string;
   date?: string;
@@ -49,7 +51,7 @@ export function normalizeTime(text: string): string | null {
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
-export function TaskDateField({ name, date, time, icon, onChange, danger }: TaskDateFieldProps) {
+export function TaskDateField({ name, date, time, icon, onChange, danger, inCell }: TaskDateFieldProps) {
   const today = todayString();
   const readOnly = useReadOnly();
   const [open, setOpen] = useState(false);
@@ -70,7 +72,7 @@ export function TaskDateField({ name, date, time, icon, onChange, danger }: Task
       <DropdownMenuTrigger asChild>
         <button type="button" disabled={readOnly} className={`comp-task-overview__chip comp-task-date${date ? "" : " comp-task-overview__chip--empty"}${danger ? " comp-task-date--overdue" : ""}`}
           aria-label={`${name}: ${label}`}>
-          {icon}{label}
+          {icon}{inCell ? label : date ? `${name} ${label}` : name}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="comp-task-date__menu w-72 p-2" onKeyDown={(e) => e.stopPropagation()}>

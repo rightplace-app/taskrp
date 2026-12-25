@@ -18,7 +18,7 @@ import { moveRows, oneAtATime, PendingChanges } from "../lib/pendingChanges";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
-import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, viewRequest, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, openPipelines, pipelineAncestors, PIPELINES_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
+import { ADD_FOLDER_ACTION, ADD_GROUP_ACTION, buildGroupSidebarModel, endOfLive, GROUPS_SECTION, livePipelines, MORE_PIPELINES_BLOCK, viewRequest, GROUP_FOLDERS_KEY, GROUPS_BLOCK, groupSidebarItems, NEW_PIPELINE_ACTION, openPipelines, pipelineAncestors, PIPELINES_BLOCK, VIEWS_BLOCK, type PipelineSidebarRow } from "./task-host-sidebar";
 import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, decisionListKey, useDecisionCounts } from "../decisions/decisionsApi";
@@ -119,6 +119,10 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     setPipelineClosed(pickedInClosed.current);
     pickedInClosed.current = [];
   }, [pipelines?.selected]);
+  // The sections the person folded, and whether every pipeline is listed, on this device.
+  const [folded, setFolded] = useAppletUiState<string[]>(ctx, `rp:taskSidebarFolded:${ctx.resourceId}`, []);
+  const [allPipelines, setAllPipelines] = useAppletUiState<boolean>(ctx, `rp:taskPipelinesAll:${ctx.resourceId}`, false);
+  const foldSection = (id: string, fold: boolean) => setFolded(fold ? [...new Set([...folded, id])] : folded.filter((entry) => entry !== id));
   const [savedNavWidth, setSavedNavWidth] = useAppletUiState<number>(ctx, `rp:stageTableNavWidth:${ctx.resourceId}`, panelSize(null));
   const [liveNavWidth, setLiveNavWidth] = useState<number | null>(null);
   const navWidth = liveNavWidth ?? panelSize(savedNavWidth);
@@ -214,7 +218,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true, ...(feedFresh ? { fresh: true } : {}) },
     ...messageItems,
     { id: INSIGHTS, label: "Insights", count: 0, noCount: true, Icon: ChartColumn, view: true },
-    { id: ALL_TASKS, label: "All tasks", count: countTasks(activeTasks), Icon: Layers, view: true },
+    { id: ALL_TASKS, label: "All tickets", count: countTasks(activeTasks), Icon: Layers, view: true },
     ...(decisionCounts.open > 0 ? [] : [decisionsItem]),
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
     ...listGroups(groupsState).map((entry) => ({
@@ -399,10 +403,11 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       ...(pipelines ? { pipelines: {
         rows: pipelines.rows, selected: pipelines.selected, canAdd: pipelines.canAdd, expanded: pipelineOpen, closed: pipelineClosed, loading: pipelines.loading === true,
         flat: flatPipelines, flyout: hostFeatures?.includes("itemFlyout") === true,
-        reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true,
+        reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true, all: allPipelines,
       } } : {}),
+      folded,
     }),
-    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines],
+    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines, allPipelines, folded],
   );
   const menu = (host: SidebarHostMenuPresenter, token: string, items: Parameters<SidebarHostMenuPresenter["presentMenu"]>[1]) => {
     const shown = menuFor(readOnly, items);
@@ -427,6 +432,11 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         else if (found.kind === "pipeline" && pipelines) menu(host, action.token, pipelines.menuItems(found.id));
         else if (found.kind === "group" && storedGroups) menu(host, action.token, groupMenuItems(found.id));
         else if (found.kind === "view") menu(host, action.token, viewMenuItems(found.id));
+        return;
+      }
+      if (action.type === "sectionToggle") { foldSection(action.id, action.collapsed); return; }
+      if ((action.type === "select" || action.type === "contextMenu") && action.blockId === MORE_PIPELINES_BLOCK) {
+        if (action.type === "select") setAllPipelines(!allPipelines);
         return;
       }
       // Folder rows, their menus, drops and inline edits.
@@ -455,7 +465,10 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         if (items.length > 0) menu(host, action.token, items);
         return;
       }
-      if (pipelines?.onReorder && action.type === "reorder" && action.blockId === PIPELINES_BLOCK) { pipelines.onReorder(action.ids, action.beforeId); return; }
+      if (pipelines?.onReorder && action.type === "reorder" && action.blockId === PIPELINES_BLOCK) {
+        pipelines.onReorder(action.ids, action.beforeId ?? (allPipelines ? null : endOfLive(pipelines.rows, livePipelines(pipelines.rows, pipelines.selected), action.ids)));
+        return;
+      }
       // Group rows; a drag of folders only is the hook's.
       if (groupStore && action.type === "reorder" && action.blockId === GROUPS_BLOCK && action.ids.some((id) => !folders.isFolderRow(id))) {
         reorderGroupRows(action.ids, action.beforeId, action.parentId ?? null);
@@ -471,8 +484,9 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       // Opening, closing and picking a folder is looking; every other folder action changes the board.
       if ((groupStore || (storedGroups && (action.type === "expand" || action.type === "select"))) && folders.handleAction(action, host)) return;
       if (action.type === "select") selectGroup(action.id);
-      else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) startAddGroup();
-      else if (action.type === "sectionAction" && action.id === ADD_FOLDER_ACTION) folders.startNewFolder(null);
+      // The name is typed in the list, so a folded one opens.
+      else if (action.type === "sectionAction" && action.id === ADD_GROUP_ACTION) { foldSection(GROUPS_SECTION, false); startAddGroup(); }
+      else if (action.type === "sectionAction" && action.id === ADD_FOLDER_ACTION) { foldSection(GROUPS_SECTION, false); folders.startNewFolder(null); }
       else if (action.type === "contextMenu" && groupStore && action.blockId === GROUPS_BLOCK && action.id === null) {
         menu(host, action.token, [folders.newFolderMenuItem()]);
       }
@@ -499,7 +513,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   }, [groupItems, folderState]);
 
   const rail = hostSidebar ? null : (
-    <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Task groups">
+    <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Ticket groups">
       {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
       <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : group} onSelect={selectGroup} onMenu={openGroupMenu}
         actions={groupStore ? { renamingId, onAdd: startAddGroup, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />

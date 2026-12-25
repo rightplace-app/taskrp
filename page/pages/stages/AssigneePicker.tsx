@@ -37,7 +37,7 @@ export function assigneesOf(tasks: Task[]): TaskAssignee[] {
 export function AssigneeIcon({ assignee, size = 13 }: { assignee?: TaskAssignee; size?: number }) {
   const typed = useAppletUiState<string>(useAppletCtx(), ME_KEY, "")[0].trim();
   const { me, people } = usePeople();
-  if (!assignee) return <UserX size={size} className="comp-task-assignee__icon opacity-50" />;
+  if (!assignee) return <UserX size={size} className="comp-task-assignee__icon opacity-70" />;
   if (assignee.kind === "agent") return <Bot size={size} className="comp-task-assignee__icon text-blue-500" />;
   // Older tickets have a typed name: it is the person at this computer when it is the name they gave.
   const known = people.some((person) => person.accountId === assignee.id);
@@ -90,14 +90,14 @@ export function AssigneePicker({ value, known, onChange, children }: {
         {me ? (
           <DropdownMenuCheckboxItem className="comp-task-assignee__option comp-task-assignee__me" checked={!!value && keyOf(value) === keyOf(me)}
             onCheckedChange={() => pick(me)}>
-            <AssigneeIcon assignee={me} /><span>Me</span><span className="comp-task-assignee__me-name opacity-60">{me.name}</span>
+            <AssigneeIcon assignee={me} /><span>Me</span><span className="comp-task-assignee__me-name text-muted-foreground">{me.name}</span>
           </DropdownMenuCheckboxItem>
         ) : askingMe ? (
           <div className="comp-task-assignee__me-ask flex items-center gap-1 py-1 pl-[26px] pr-2" onKeyDown={(event) => event.stopPropagation()}>
             <input autoFocus className="comp-task-assignee__name min-w-0 flex-1 rounded border border-border bg-transparent px-1.5 py-0.5" placeholder="Your name"
               aria-label="Your name" value={meDraft} onChange={(event) => setMeDraft(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Enter") saveMe(); }} />
-            <button type="button" className="comp-task-assignee__add rounded px-1.5 py-0.5 hover:bg-foreground/[0.08] disabled:opacity-40" disabled={!meDraft.trim()}
+            <button type="button" className="comp-task-assignee__add rounded px-1.5 py-0.5 hover:bg-foreground/[0.08] disabled:opacity-70" disabled={!meDraft.trim()}
               onClick={saveMe}>Assign</button>
           </div>
         ) : (
@@ -116,9 +116,9 @@ export function AssigneePicker({ value, known, onChange, children }: {
           <input className="comp-task-assignee__name min-w-0 flex-1 rounded border border-border bg-transparent px-1.5 py-0.5" placeholder="Other name"
             aria-label="Other assignee name" value={name} onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") add("user"); }} />
-          <button type="button" className="comp-task-assignee__add rounded p-1 hover:bg-foreground/[0.08] disabled:opacity-40" disabled={!typed}
+          <button type="button" className="comp-task-assignee__add rounded p-1 hover:bg-foreground/[0.08] disabled:opacity-70" disabled={!typed}
             aria-label="Assign to this person" title="Person" onClick={() => add("user")}><User size={13} /></button>
-          <button type="button" className="comp-task-assignee__add rounded p-1 hover:bg-foreground/[0.08] disabled:opacity-40" disabled={!typed}
+          <button type="button" className="comp-task-assignee__add rounded p-1 hover:bg-foreground/[0.08] disabled:opacity-70" disabled={!typed}
             aria-label="Assign to this agent" title="Agent" onClick={() => add("agent")}><Bot size={13} /></button>
         </div>
       </DropdownMenuContent>

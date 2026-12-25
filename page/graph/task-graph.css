@@ -1,5 +1,9 @@
 /* Node view (plan W6, W6b). Motion is a state indicator only (rule 12: nothing eases on hover). */
 .comp-task-graph { position: absolute; inset: 0; background: var(--background); }
+/* The graph library marks its root `light` or `dark`. The app's theme sheet declares its light fallback on
+   the bare class `.light` (39 variables), so inside the graph every theme colour would be that fallback's:
+   a light canvas and light cards in a dark window. Here they inherit the window's again. */
+.comp-task-graph .react-flow.light, .comp-task-graph .react-flow.dark { --accent: inherit; --accent-foreground: inherit; --background: inherit; --border: inherit; --card: inherit; --card-foreground: inherit; --destructive: inherit; --drop-invalid: inherit; --drop-valid: inherit; --foreground: inherit; --glass: inherit; --glass-border: inherit; --header-border: inherit; --input: inherit; --muted: inherit; --muted-foreground: inherit; --pane: inherit; --popover: inherit; --popover-foreground: inherit; --primary: inherit; --primary-foreground: inherit; --ring: inherit; --scrollbar-thumb: inherit; --scrollbar-thumb-emphasis: inherit; --scrollbar-thumb-hover: inherit; --scrollbar-track: inherit; --secondary: inherit; --secondary-foreground: inherit; --selection: inherit; --selection-border: inherit; --sidebar: inherit; --sidebar-accent: inherit; --sidebar-accent-foreground: inherit; --sidebar-border: inherit; --sidebar-foreground: inherit; --sidebar-primary: inherit; --sidebar-primary-foreground: inherit; --sidebar-ring: inherit; --switch-active: inherit; }
 .comp-task-graph .react-flow { --xy-background-color: var(--background); --xy-edge-stroke: var(--muted-foreground); }
 .comp-task-graph__markers { position: absolute; width: 0; height: 0; overflow: hidden; }
 .comp-task-graph__background { color: color-mix(in srgb, var(--foreground) 14%, transparent); }
@@ -10,8 +14,8 @@
 
 .comp-task-graph__panel { display: flex; align-items: center; gap: 8px; }
 .comp-task-graph__follow { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--muted-foreground); cursor: pointer; }
-.comp-task-graph__follow.is-on { color: var(--foreground); border-color: color-mix(in srgb, #6366f1 60%, var(--border)); background: color-mix(in srgb, #6366f1 10%, var(--background)); }
-.comp-task-graph__summary { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid color-mix(in srgb, #10b981 50%, var(--border)); border-radius: 6px; background: var(--background); color: var(--foreground); }
+.comp-task-graph__follow.is-on { color: var(--foreground); border-color: color-mix(in srgb, var(--task-running) 60%, var(--border)); background: color-mix(in srgb, var(--task-running) 10%, var(--background)); }
+.comp-task-graph__summary { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--task-done) 50%, var(--border)); border-radius: 6px; background: var(--background); color: var(--foreground); }
 .comp-task-graph__error { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--destructive) 50%, var(--border)); border-radius: 6px; background: var(--background); color: var(--foreground); }
 .comp-task-graph__error-close { display: inline-flex; border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .comp-task-graph__empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted-foreground); pointer-events: none; }
@@ -28,9 +32,9 @@
 .comp-task-graph__node.is-selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .comp-task-graph__node--quiet { border-style: dashed; background: transparent; color: var(--muted-foreground); }
 .comp-task-graph__node--outside { border-style: dashed; }
-.comp-task-graph__node--running { border: 1.5px solid #6366f1; }
-.comp-task-graph__node--done { background: color-mix(in srgb, #10b981 5%, var(--card, var(--background))); border-color: color-mix(in srgb, #10b981 30%, var(--border)); }
-.comp-task-graph__node--done .comp-task-graph__title { color: color-mix(in srgb, #10b981 35%, var(--foreground)); }
+.comp-task-graph__node--running { border: 1.5px solid var(--task-running); }
+.comp-task-graph__node--done { background: color-mix(in srgb, var(--task-done) 5%, var(--card, var(--background))); border-color: color-mix(in srgb, var(--task-done) 30%, var(--border)); }
+.comp-task-graph__node--done .comp-task-graph__title { color: color-mix(in srgb, var(--task-done) 35%, var(--foreground)); }
 .comp-task-graph__node--failed { background: color-mix(in srgb, var(--destructive) 10%, var(--card, var(--background))); border-color: color-mix(in srgb, var(--destructive) 50%, var(--border)); }
 .comp-task-graph__node--queued { border-style: dashed; border-color: color-mix(in srgb, var(--foreground) 30%, var(--border)); background: transparent; }
 .comp-task-graph__node--queued .comp-task-graph__title { color: var(--muted-foreground); }
@@ -40,22 +44,22 @@
 .comp-task-graph__node--running.is-q60 { border-color: #cbd5e1; }
 .comp-task-graph__title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .comp-task-graph__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comp-task-graph__decision-mark { color: #a855f7; }
-.comp-task-graph__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 21px; color: var(--muted-foreground); font-size: 11px; }
-.comp-task-graph__sub--running { color: #4f46e5; }
+.comp-task-graph__decision-mark { color: var(--task-decision); }
+.comp-task-graph__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 21px; color: var(--muted-foreground); font-size: calc(var(--rp-text-size, 13px) * .85); }
+.comp-task-graph__sub--running { color: var(--task-running-text); }
 .comp-task-graph__sub--quiet-q10 { color: #6b7fe8; }
 .comp-task-graph__sub--quiet-q30 { color: #4b5563; }
 .comp-task-graph__sub--quiet-q60 { color: var(--muted-foreground); }
 .comp-task-graph__sub--danger { color: var(--destructive); }
 /* Pipeline marks: the step number on the corner, and a later try. */
-.comp-task-graph__step { position: absolute; top: -9px; left: -9px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-size: 11px; font-weight: 500; background: var(--background); border: 1px solid var(--border); color: var(--muted-foreground); }
-.comp-task-graph__step--running { background: #6366f1; border-color: #6366f1; color: #fff; }
+.comp-task-graph__step { position: absolute; top: -9px; left: -9px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-size: calc(var(--rp-text-size, 13px) * .85); font-weight: 500; background: var(--background); border: 1px solid var(--border); color: var(--muted-foreground); }
+.comp-task-graph__step--running { background: var(--task-running); border-color: var(--task-running); color: #fff; }
 .comp-task-graph__step--running.is-q10 { background: #93a5f8; border-color: #93a5f8; }
 .comp-task-graph__step--running.is-q30 { background: #6b7280; border-color: #6b7280; }
 .comp-task-graph__step--running.is-q60 { background: #cbd5e1; border-color: #cbd5e1; color: #475569; }
-.comp-task-graph__step--passed { background: #10b981; border-color: #10b981; color: #fff; }
+.comp-task-graph__step--passed { background: var(--task-done); border-color: var(--task-done); color: #fff; }
 .comp-task-graph__step--failed { background: var(--destructive); border-color: var(--destructive); color: #fff; }
-.comp-task-graph__attempt { position: absolute; top: 5px; right: 8px; font-size: 11px; color: #b45309; }
+.comp-task-graph__attempt { position: absolute; top: 5px; right: 8px; font-size: calc(var(--rp-text-size, 13px) * .85); color: var(--task-waiting-text); }
 
 /* Groups: a cluster box behind its tickets, or one node in the Groups view. */
 .comp-task-graph__group { box-sizing: border-box; border-radius: 12px; }
@@ -63,29 +67,29 @@
 .comp-task-graph__group--node { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); background: var(--card, var(--background)); color: var(--foreground); }
 .comp-task-graph__group-title { display: flex; align-items: center; gap: 6px; padding: 8px 12px 0; color: var(--muted-foreground); font-weight: 500; }
 .comp-task-graph__group--node .comp-task-graph__group-title { padding: 0; color: var(--foreground); }
-.comp-task-graph__group-count { color: var(--muted-foreground); font-size: 11px; }
+.comp-task-graph__group-count { color: var(--muted-foreground); font-size: calc(var(--rp-text-size, 13px) * .85); }
 .comp-task-graph__rf-group { background: transparent; border: 0; padding: 0; }
 
 /* Edges. */
 .comp-task-graph__edge { fill: none; stroke: color-mix(in srgb, var(--foreground) 35%, transparent); stroke-width: 1.2; }
 .comp-task-graph__edge-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
-.comp-task-graph__edge--conditional { stroke: #a855f7; }
-.comp-task-graph__edge--taken { stroke: #8b5cf6; stroke-width: 1.6; }
+.comp-task-graph__edge--conditional { stroke: var(--task-decision); }
+.comp-task-graph__edge--taken { stroke: var(--task-decision); stroke-width: 1.6; }
 .comp-task-graph__edge--not-taken { stroke: color-mix(in srgb, var(--foreground) 22%, transparent); stroke-dasharray: 2 4; }
 .comp-task-graph__edge--related { stroke-dasharray: 6 5; }
 .comp-task-graph__edge--duplicate { stroke-dasharray: 1.5 4; stroke-linecap: round; }
 .comp-task-graph__edge--group-blocks { stroke-width: 3.5; stroke: color-mix(in srgb, var(--foreground) 35%, transparent); }
 .comp-task-graph__edge--subtask { stroke: color-mix(in srgb, var(--foreground) 20%, transparent); stroke-width: 1; }
-.comp-task-graph__edge--path { stroke: #6366f1; stroke-width: 1.6; }
-.comp-task-graph__edge--pipeline { stroke: #6366f1; stroke-width: 2; stroke-dasharray: 4 5; }
-.comp-task-graph__edge--return { stroke: #f59e0b; stroke-width: 1.2; stroke-dasharray: 5 5; animation: rp-task-graph-draw 0.9s ease-out 1; }
+.comp-task-graph__edge--path { stroke: var(--task-running); stroke-width: 1.6; }
+.comp-task-graph__edge--pipeline { stroke: var(--task-running); stroke-width: 2; stroke-dasharray: 4 5; }
+.comp-task-graph__edge--return { stroke: var(--task-waiting); stroke-width: 1.2; stroke-dasharray: 5 5; animation: rp-task-graph-draw 0.9s ease-out 1; }
 .comp-task-graph__edge--flowing { stroke-dasharray: 6 6; animation: rp-task-graph-flow 0.8s linear infinite; }
-.comp-task-graph__edge-label { position: absolute; padding: 0 4px; font-size: 11px; background: var(--background); color: #6d28d9; pointer-events: none; white-space: nowrap; }
+.comp-task-graph__edge-label { position: absolute; padding: 0 4px; font-size: calc(var(--rp-text-size, 13px) * .85); background: var(--background); color: var(--task-decision-text); pointer-events: none; white-space: nowrap; }
 .comp-task-graph__edge-label--not-taken { color: var(--muted-foreground); }
 .comp-task-graph__marker--plain { fill: color-mix(in srgb, var(--foreground) 35%, transparent); }
-.comp-task-graph__marker--conditional { fill: #a855f7; }
+.comp-task-graph__marker--conditional { fill: var(--task-decision); }
 .comp-task-graph__marker--muted { fill: color-mix(in srgb, var(--foreground) 22%, transparent); }
-.comp-task-graph__marker--return { fill: #f59e0b; }
+.comp-task-graph__marker--return { fill: var(--task-waiting); }
 
 /* The working light round the running node (the Agents widget's working edge). */
 .comp-task-graph__working { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 2; }
@@ -103,7 +107,7 @@
 @keyframes rp-task-graph-flow { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
 @keyframes rp-task-graph-draw { from { stroke-dashoffset: 300; } to { stroke-dashoffset: 0; } }
 @keyframes rp-task-graph-pop { 0% { transform: scale(0.4); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
-@keyframes rp-task-graph-glow { 0% { stroke-width: 2.5; filter: none; } 40% { stroke-width: 5; filter: drop-shadow(0 0 6px #6366f1); } 100% { stroke-width: 2.5; filter: none; } }
+@keyframes rp-task-graph-glow { 0% { stroke-width: 2.5; filter: none; } 40% { stroke-width: 5; filter: drop-shadow(0 0 6px var(--task-running)); } 100% { stroke-width: 2.5; filter: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .comp-task-graph__edge--flowing, .comp-task-graph__edge--return, .comp-task-graph__passed.is-new,
@@ -115,9 +119,9 @@
 .comp-task-graph__node--loose .comp-task-graph__title { color: var(--muted-foreground); }
 
 /* Sub-pipelines (docs/sub-pipelines-design.md): the chip on a step that has one, and the path back. */
-.comp-task-graph__subpipe { position: absolute; right: 6px; bottom: 4px; z-index: 3; display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border: 1px solid color-mix(in srgb, #6366f1 45%, var(--border)); border-radius: 8px; background: var(--card, var(--background)); color: #4f46e5; font-size: 11px; line-height: 1; cursor: pointer; }
-.comp-task-graph__subpipe:hover { background: color-mix(in srgb, #6366f1 10%, var(--card, var(--background))); }
-.comp-task-graph__subpipe--done { border-color: color-mix(in srgb, #10b981 45%, var(--border)); color: #059669; }
+.comp-task-graph__subpipe { position: absolute; right: 6px; bottom: 4px; z-index: 3; display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--task-running) 45%, var(--border)); border-radius: 8px; background: var(--card, var(--background)); color: var(--task-running-text); font-size: calc(var(--rp-text-size, 13px) * .85); line-height: 1; cursor: pointer; }
+.comp-task-graph__subpipe:hover { background: color-mix(in srgb, var(--task-running) 10%, var(--card, var(--background))); }
+.comp-task-graph__subpipe--done { border-color: color-mix(in srgb, var(--task-done) 45%, var(--border)); color: var(--task-done-text); }
 .comp-task-graph__subpipe--failed { border-color: color-mix(in srgb, var(--destructive) 55%, var(--border)); color: var(--destructive); }
 .comp-task-graph__trail { display: flex; align-items: center; gap: 2px; max-width: 520px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card, var(--background)); color: var(--muted-foreground); }
 .comp-task-graph__trail-item { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }

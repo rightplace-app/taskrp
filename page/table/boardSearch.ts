@@ -5,6 +5,7 @@ import type { ContextRequest } from "../compat/copyContext";
 import type { Task } from "../compat/stageAtoms";
 import { fuzzyMatchText } from "../lib/fuzzyText";
 import { matchesTicket, ticketLabel } from "../lib/ticketNumber";
+import { STATUS_SIDEBAR } from "../pages/stages/statusMeta";
 import { isArchived } from "./archive";
 import { groupIdOfRoot, listGroups, type GroupsState } from "./groups";
 
@@ -44,15 +45,6 @@ export interface BoardSearchInput {
   };
 }
 
-const STATUS_ICON: Record<Task["status"], Pick<SidebarItem, "icon" | "iconTone">> = {
-  backlog: { icon: "CircleDashed", iconTone: "muted" },
-  todo: { icon: "Circle" },
-  "in-progress": { icon: "LoaderCircle", iconTone: "blue" },
-  review: { icon: "MessageSquare", iconTone: "amber" },
-  done: { icon: "CircleCheck", iconTone: "green" },
-  canceled: { icon: "CircleX", iconTone: "muted" },
-};
-
 /** Everything that can be found, once per board change; a query then only matches titles. */
 export function boardSearchEntries({ tasks, groupsState, views, pipelines, contexts }: BoardSearchInput, ticketPrefix?: string | null): SearchEntry[] {
   const groupTitles = new Map(listGroups(groupsState).map((group) => [group.id, group.title]));
@@ -79,7 +71,7 @@ export function boardSearchEntries({ tasks, groupsState, views, pipelines, conte
         task,
         bonus: archived ? -0.5 : 0,
         item: {
-          id: resultId("ticket", task.id), label, ...STATUS_ICON[task.status],
+          id: resultId("ticket", task.id), label, ...STATUS_SIDEBAR[task.status],
           ...(place ? { description: place } : {}),
           ...(archived ? { muted: true } : {}),
         },

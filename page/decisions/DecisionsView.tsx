@@ -3,7 +3,7 @@
 // finished ones (owner, 2026-12-22). The tabs carry their counts (owner, 2026-12-21: no All tab). Answers are collected on the cards and sent together
 // with Submit answers at the top (owner, 2026-12-21).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ArrowUp, Loader2 } from "lucide-react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { DecisionCard, forgetDraft, hasDraft, type DecisionFailure } from "./DecisionCard";
@@ -11,6 +11,7 @@ import { DecisionCards } from "./DecisionCards";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
 import { answerDecisions, decisionListKey, errorCode, errorField, useDecisionCounts, useDecisions, type Decision, type DecisionAnswer, type DecisionList } from "./decisionsApi";
 import "./decisions.css";
+import { ErrorNote } from "../lib/ErrorNote";
 import { useReadOnly } from "../lib/readOnly";
 
 export interface DecisionsViewProps {
@@ -174,12 +175,12 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
       </div>
       {unseen.size > 0 && (
         <button type="button" className="comp-task-decisions__new-pill" onClick={() => scroller.current?.scrollTo({ top: 0 })}>
-          ↑ {unseen.size} new
+          <ArrowUp size={14} aria-hidden /> {unseen.size} new
         </button>
       )}
       <div ref={scroller} className="comp-task-decisions__scroll" onScroll={loadNear}>
         <div className="comp-task-decisions__list">
-          {decisions.error != null && <div className="comp-task-decisions__error">Could not read the decisions: {String((decisions.error as Error)?.message ?? decisions.error)}</div>}
+          {decisions.error != null && <ErrorNote className="comp-task-decisions__error" text="The decisions could not be read." error={decisions.error} />}
           {decisions.loading && decisions.items.length === 0 && <DecisionsSkeleton closed={shown !== "open"} />}
           <DecisionCards list={`${resourceId ?? ""}:${shown}`} items={decisions.items} ready={!decisions.loading} hasMore={hasMore} started={hasDraft} onUnseen={setUnseen} empty={decisions.error == null && (
             <div className="comp-task-decisions__empty">

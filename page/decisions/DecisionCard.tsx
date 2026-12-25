@@ -5,7 +5,7 @@
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
-import { Check, Copy, Loader2 } from "lucide-react";
+import { Check, Copy, Loader2, MoreHorizontal } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { useTicketLook } from "../mentions/mentionBoard";
@@ -221,7 +221,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         </time>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className="comp-task-decision__menu" aria-label="More">⋯</button>
+            <button type="button" className="comp-task-decision__menu" aria-label="More"><MoreHorizontal size={14} /></button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => void copyDecision(d.id, d.question)}><CopyContextIcon size={13} />Copy context</DropdownMenuItem>
