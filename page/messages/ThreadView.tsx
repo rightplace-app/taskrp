@@ -127,7 +127,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
               {thread && (
                 <div className="comp-task-messages__head">
                   {renaming
-                    ? <RenameInput className="comp-task-messages__heading-input" initial={thread.title ?? ""} maxLength={TITLE_MAX} onCommit={rename} onCancel={() => setRenaming(false)} />
+                    ? <RenameInput className="comp-task-messages__heading-input" label="Title" initial={thread.title ?? ""} maxLength={TITLE_MAX} onCommit={rename} onCancel={() => setRenaming(false)} />
                     : (
                       <h1 className={`comp-task-messages__heading${readOnly ? "" : " comp-task-messages__heading--editable"}`} title={readOnly ? undefined : "Click to edit the title"} onClick={readOnly ? undefined : () => { if (!window.getSelection()?.toString()) startRename(); }}>
                         {thread.title ?? "No subject"}

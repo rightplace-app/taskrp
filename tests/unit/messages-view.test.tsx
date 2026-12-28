@@ -1150,7 +1150,7 @@ it("the title of an opened thread is changed in its place, and from the thread's
     await settle();
   };
   await click(host.querySelector(".comp-task-messages__heading")!);
-  expect(field()!.value).toBe(before);
+  expect([field()!.value, field()!.getAttribute("aria-label")]).toEqual([before, "Title"]);
   await type("Never mind", "Escape");
   expect([opened(), renameMessageThread.mock.calls.length]).toEqual([before, 0]);
   // Shown at once, stored for everyone, and the list follows.
