@@ -9,7 +9,7 @@
   "version": "0.58.0",
   "package": {
     "sdkVersion": "^0.1.0",
-    "minHostVersion": "1.0.0-rc.20",
+    "minHostVersion": "1.0.0-rc.21",
     "publisher": {
       "name": "RightPlace"
     },
@@ -27,6 +27,7 @@
   "maturity": "stable",
   "systemApplet": false,
   "projectSharing": {},
+  "resourcePackage": {},
   "resourceTypes": [
     "rightplace.task.item"
   ],
