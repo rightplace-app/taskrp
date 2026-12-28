@@ -81,6 +81,19 @@ it("asks for a board first, and remembers it", async () => {
   expect(host.textContent).toContain("Ready to look at");
 });
 
+it("goes to another board from the name in the bar, with the boards read again as the menu opens", async () => {
+  await start();
+  await press(button("Launch", host));
+  boards = [...boards, { id: "b3", name: "Made meanwhile", type: "rightplace.task.item", projectId: "p" }];
+  await press(bar().querySelector(".comp-resource-select"));
+  const row = (id: string) => document.querySelector<HTMLElement>(`[data-rp-type="resource:rightplace.task.item"][data-rp-id="${id}"]`);
+  expect(document.querySelector("[data-rp-type=project]")?.textContent).toBe("Home3");
+  expect(row("b3")?.textContent).toBe("Made meanwhile");
+  await press(row("b2"));
+  expect(bar().textContent).toBe("Other");
+  expect([...stored.values()]).toContain(JSON.stringify("b2"));
+});
+
 it("asks again when RightPlace refuses the first read, without a word", async () => {
   refusals = 1;
   await start();
@@ -328,7 +341,7 @@ it("reads the board again when it changes, not when another board does", async (
 it("shows the boards under their projects, which open and close", async () => {
   boards.push({ id: "b3", name: "Far away", type: "rightplace.task.item", projectId: "q" });
   await start();
-  expect([...host.querySelectorAll("[role=group]")].map((group) => group.textContent)).toEqual(["Home2LaunchOther", "Other1Far away"]);
+  expect([...host.querySelectorAll("[role=treeitem]")].map((row) => row.textContent)).toEqual(["Home2", "Launch", "Other", "Other1", "Far away"]);
   await press(button("Home", host));
   expect(host.textContent).not.toContain("Launch");
   await press(button("Home", host));

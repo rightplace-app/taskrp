@@ -3,8 +3,8 @@
 // The owner changed four things after the mockup (2026-12-27): the app's own tabs, group rows as in the left sidebar, a search
 // over both lists, and a new message.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ExternalLink } from "lucide-react";
-import { ContextMenu, type ContextMenuState, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, SearchInput, SegmentedToggle } from "@rightplace/ui";
+import { ChevronLeft, ExternalLink } from "lucide-react";
+import { ContextMenu, type ContextMenuState, SearchInput, SegmentedToggle } from "@rightplace/ui";
 import { getAppletUiState, setAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { AppletCtxProvider } from "../compat/appletCtx.js";
 import type { Label } from "../compat/stageAtoms";
@@ -28,7 +28,8 @@ import { SubtaskPicker } from "../pipelines/SubtaskPicker";
 import { EMPTY_GROUPS, listGroups } from "../table/groups";
 import "../pages/stages/task-skeleton.css";
 import { boardCtx } from "./boardCtx";
-import { BoardTree, MenuRow, type BoardChoice } from "./BoardTree";
+import { BoardList, BoardSelect } from "./BoardSelect";
+import { BOARD_TYPE, type BoardChoice } from "./BoardTree";
 import { flat, GroupPage, GroupsPage, Lines, Note, TicketPage } from "./BoardPages";
 import { isLong, letMenusScroll } from "./drillMenu";
 import type { About } from "../messages/messageAbout";
@@ -39,7 +40,6 @@ import "./task-widget.css";
 
 /** Its id in applet.json. */
 export const WIDGET_PATH = "panel/task-widget";
-const BOARD_TYPE = "rightplace.task.item";
 /** The board the person picked, on this device. */
 const BOARD_KEY = "rp:taskWidgetBoard";
 
@@ -100,7 +100,7 @@ export function TaskWidget({ ctx }: { ctx: AppletCtx }) {
         {error != null ? <ErrorNote className="comp-task-widget__note" text="The boards could not be read." error={error} />
           : !boards ? <Lines />
           : boards.length === 0 ? <Note>No Task boards yet</Note>
-          : <div className="comp-task-widget__list"><BoardTree boards={boards} onBoard={choose} /></div>}
+          : <BoardList boards={boards} onBoard={choose} />}
       </div>
     </section>
   );
@@ -230,14 +230,7 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
             {before ? (
               <button type="button" className="comp-task-widget__back" aria-label={`Back to ${nameOf(before)}`} onClick={back}><ChevronLeft size={18} aria-hidden /><span className="comp-task-widget__cut">{nameOf(before)}</span></button>
             ) : (
-              <DropdownMenu onOpenChange={(open) => { if (open) onBoards(); }}>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" className="comp-task-widget__board" title={chosen.name}><span className="comp-task-widget__cut">{chosen.name}</span><ChevronDown size={14} aria-hidden /></button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="comp-task-widget__menu">
-                  <BoardTree boards={boards} current={id} onBoard={onBoard} Row={MenuRow} />
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <BoardSelect boards={boards} board={chosen} onBoard={onBoard} onOpen={onBoards} />
             )}
             <button type="button" className="comp-task-widget__tool" title="Open in Task" aria-label="Open in Task" onClick={() => openAt(address)}><ExternalLink size={15} aria-hidden /></button>
           </header>

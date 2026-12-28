@@ -40,6 +40,8 @@
 @media (prefers-reduced-motion: reduce) { .comp-task-widget__page { animation: none; } }
 
 .comp-task-widget__list { padding: 6px; }
+/* The search field stays, the boards under it scroll. */
+.comp-task-widget__boards { position: absolute; inset: 0; }
 .comp-task-widget__row { position: relative; display: grid; align-items: center; width: 100%; border-radius: 8px; text-align: left; }
 .comp-task-widget__row:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 .comp-task-widget__row:focus-visible, .comp-task-widget__section:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 50%, transparent); outline-offset: -2px; }

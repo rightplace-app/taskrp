@@ -1,9 +1,10 @@
 // The boards under their projects, to choose one: a tree whose projects open and close. The same in the menu at the top of the
-// widget and on its first page.
+// widget and on its first page, in a RightPlace without its own dropdown of Resources (BoardSelect.tsx).
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { DropdownMenuItem } from "@rightplace/ui";
 
+export const BOARD_TYPE = "rightplace.task.item";
 export interface BoardChoice { id: string; name: string; projectId: string; project: string | null }
 interface Project { id: string; name: string; boards: BoardChoice[] }
 
@@ -44,7 +45,7 @@ export function BoardTree({ boards, current, onBoard, Row = PageRow }: BoardTree
           <span className="comp-task-widget__cut">{project.name}</span><span className="comp-task-widget__count">{project.boards.length}</span>
         </Row>
         {open && project.boards.map((board) => (
-          <Row key={board.id} className="comp-task-widget__leaf" current={board.id === current} onPress={() => onBoard(board.id)} rp={{ "data-rp-id": board.id, "data-rp-type": "resource:rightplace.task.item", "data-rp-label": board.name }}>
+          <Row key={board.id} className="comp-task-widget__leaf" current={board.id === current} onPress={() => onBoard(board.id)} rp={{ "data-rp-id": board.id, "data-rp-type": `resource:${BOARD_TYPE}`, "data-rp-label": board.name }}>
             <span className="comp-task-widget__cut">{board.name}</span>{board.id === current && <Check size={14} aria-hidden />}
           </Row>
         ))}
