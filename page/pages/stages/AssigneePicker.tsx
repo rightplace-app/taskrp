@@ -64,7 +64,7 @@ export function AssigneeIcon({ assignee, size = 13 }: { assignee?: TaskAssignee;
     actor={{ kind: "user", name: assignee.name, accountId: known ? assignee.id : !assignee.id || (typed !== "" && assignee.id === typed) ? me : undefined }} />;
 }
 
-/** One line of the menu. `hint`: how an agent can be reached. */
+/** One line of the menu. `hint`: how an agent can be reached, when it does not listen right now. */
 export interface Choice { assignee: TaskAssignee; label: string; hint?: string }
 
 /**
@@ -86,7 +86,7 @@ export function assigneeChoices({ people, agents, known, me, words, nameOf }: {
   const persons = people.flatMap((person) => take(person));
   const reached = agents.filter((agent) => asked.length > 0 || connected(agent)).flatMap((agent) => {
     const id = agent.agent?.connectionId ?? agent.agent?.product;
-    return id ? take({ kind: "agent", id, name: agent.name || "Agent" }, REACH[String(agent.reach ?? null)]) : [];
+    return id ? take({ kind: "agent", id, name: agent.name || "Agent" }, agent.reach === "listening" ? undefined : REACH[String(agent.reach ?? null)]) : [];
   });
   const others = known.flatMap((assignee) => take(assignee));
   const offered = agents.some(connected) ? [] : AGENTS.flatMap((assignee) => take(assignee));
@@ -110,7 +110,7 @@ export function AssigneePicker({ value, known, onChange, children }: {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="comp-task-assignee__menu w-72">
+      <DropdownMenuContent align="start" className="comp-task-assignee__menu">
         {open && <Choices value={value} known={known} onPick={(next) => { setOpen(false); void onChange(next); }} />}
       </DropdownMenuContent>
     </DropdownMenu>

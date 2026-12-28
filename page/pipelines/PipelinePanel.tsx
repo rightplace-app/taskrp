@@ -119,15 +119,27 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
     const el = lane.current;
     if (!el) return;
     const key = laneKey(pipeline.id);
-    let live = true, timer: number | undefined, kept: number | null = null;
+    // `kept`: where the person scrolled to. `set`: where it was put from here; the event of that is not theirs.
+    let live = true, timer: number | undefined, kept: number | null = null, set = 0;
     const save = () => { window.clearTimeout(timer); timer = undefined; if (kept !== null) void setAppletUiState(ctx, key, kept).catch(() => { /* opens at its step next time */ }); };
-    const onScroll = () => { kept = Math.round(el.scrollLeft); window.clearTimeout(timer); timer = window.setTimeout(save, 300); };
+    const put = () => { if (kept === null) toStepRef.current(false); else el.scrollLeft = kept; set = el.scrollLeft; };
+    const onScroll = () => {
+      if (Math.abs(el.scrollLeft - set) < 2) return;
+      set = -1;
+      kept = Math.round(el.scrollLeft);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(save, 300);
+    };
+    // The lane gets narrower when a ticket opens beside it, and wider again.
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(put);
     void getAppletUiState<number | null>(ctx, key, null).catch(() => null).then((left) => {
       if (!live) return;
-      if (left === null) toStepRef.current(false); else el.scrollLeft = left;
+      kept = left;
+      put();
       el.addEventListener("scroll", onScroll, { passive: true });
+      resized?.observe(el);
     });
-    return () => { live = false; el.removeEventListener("scroll", onScroll); if (timer !== undefined) save(); };
+    return () => { live = false; resized?.disconnect(); el.removeEventListener("scroll", onScroll); if (timer !== undefined) save(); };
   }, [ctx, pipeline.id]);
   const { copyPipeline, copyTask } = useCopyContext();
   const state = pipeline.state;
