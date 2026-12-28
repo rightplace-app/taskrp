@@ -20,7 +20,8 @@ import { ActivitySkeleton } from "./PanelSkeletons";
 import { MentionField } from "../../mentions/MentionField";
 import { useTicketLook } from "../../mentions/mentionBoard";
 import { withLinks, withoutLinks, type Mention } from "../../mentions/mentionText";
-import { FeedReactions, toggled } from "../../feed/FeedReactions";
+import { CommentReactions } from "../../messages/MessageReactions";
+import { reacted } from "../../messages/messagesApi";
 import { reactComment } from "../../feed/feedApi";
 
 /** Relative time from a millisecond epoch. */
@@ -221,11 +222,11 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                   />
                 )}
                 <div className="comp-task-comments__reactions comp-task-feed__actions">
-                  <FeedReactions
+                  <CommentReactions
                     reactions={c.reactions ?? []}
-                    onToggle={(emoji, on) => {
-                      setRead((last) => last && { ...last, comments: last.comments.map((x) => x.id === c.id ? { ...x, reactions: toggled(x.reactions ?? [], emoji, on, me) } : x) });
-                      void reactComment(ctx, taskId, c.id, emoji, on).then(() => reload()).catch(() => reload());
+                    onReact={(given, on) => {
+                      setRead((last) => last && { ...last, comments: last.comments.map((x) => x.id === c.id ? { ...x, reactions: reacted(x.reactions ?? [], given, on, { kind: "user", name: "You", accountId: me }, Date.now()) } : x) });
+                      void reactComment(ctx, taskId, c.id, given, on).then(() => reload()).catch(() => reload());
                     }}
                   />
                 </div>

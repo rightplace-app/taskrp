@@ -149,3 +149,14 @@ it("a tab that was looked at stays behind the shown one and is not read again; a
   await show("details", { id: "t2" });
   expect(host.querySelector(".comp-task-attachments")).toBeNull();
 });
+
+it("a comment takes any emoji and a few words, with the reactions of messages", async () => {
+  const reactComment = vi.fn(async (_: unknown) => ({ reactions: [] }));
+  (ctx.methods as Record<string, unknown>)["@rightplace/task.reactComment"] = reactComment;
+  await show("comment");
+  const press = (label: string) => act(async () => host.querySelector<HTMLElement>(`[data-rp-id='c1'] [aria-label='${label}']`)!.click());
+  await press("React");
+  await act(async () => document.querySelector<HTMLElement>(".comp-react-panel [aria-label='🚀']")!.click());
+  expect(reactComment.mock.calls[0][0]).toMatchObject({ taskId: "t1", commentId: "c1", emoji: "🚀", on: true });
+  expect(document.querySelector(".comp-react-panel")).toBeNull();
+});

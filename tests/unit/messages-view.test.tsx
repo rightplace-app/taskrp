@@ -20,6 +20,8 @@ import { buildGroupSidebarModel, VIEWS_BLOCK } from "../../page/table/task-host-
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// A RightPlace from before 2026-12-27 has no shared reactions: the page's own are tested here, the shared ones in ticket-panel.
+vi.mock("@rightplace/ui", async (original) => ({ ...(await original<object>()), Reactions: undefined, ReactButton: undefined }));
 const RYAN: Party = { kind: "user", accountId: "ryan", name: "Ryan" };
 const AGENT: Party = { kind: "agent", name: "Release work", agent: { product: "claude-code", conversation: "c1", connectionId: "conn-1" } };
 const OTHER: Party = { kind: "agent", name: "Sync tests", agent: { product: "codex", conversation: "c2", connectionId: "conn-2" } };

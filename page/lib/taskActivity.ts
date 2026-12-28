@@ -30,8 +30,8 @@ export interface TaskComment {
   actor?: TaskActor;
   createdAt: number;
   updatedAt: number;
-  /** Grouped by emoji (Feed F11). */
-  reactions?: { emoji: string; count: number; mine: boolean; names: string[] }[];
+  /** As of a message (#1058). */
+  reactions?: import("../messages/messagesApi").Reaction[];
 }
 
 export interface TaskLogEntry {

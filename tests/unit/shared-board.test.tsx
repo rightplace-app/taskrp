@@ -7,7 +7,7 @@ import { ConfirmProvider } from "@rightplace/ui";
 vi.mock("../../page/table/TaskTableView", () => ({ TaskTableView: () => null }));
 vi.mock("../../page/gantt/TaskGanttView", () => ({ TaskGanttView: () => null }));
 import { AppletCtxProvider } from "../../page/compat/appletCtx";
-import { toggled } from "../../page/feed/FeedReactions";
+import { reacted } from "../../page/messages/messagesApi";
 import { toFilters, EMPTY_FEED_TOOLBAR } from "../../page/feed/FeedToolbar";
 import { ActorAvatar, PeopleProvider, useWho } from "../../page/lib/people";
 import { menuFor } from "../../page/lib/readOnly";
@@ -70,10 +70,11 @@ it("an agent has its nickname and picture, else the title of its conversation, n
 
 it("one's own reaction comes and goes beside another person's", () => {
   const jay = { kind: "user" as const, name: "Jay", accountId: "jay" };
-  const start = [{ emoji: "👍", count: 1, mine: false, names: ["Jay"], actors: [jay] }];
-  const added = toggled(start, "👍", true, "ryan");
+  const start = [{ emoji: "👍", count: 1, mine: false, actors: [jay] }];
+  const ryan = { kind: "user" as const, name: "You", accountId: "ryan" };
+  const added = reacted(start, { emoji: "👍" }, true, ryan, 1);
   expect([added[0].count, added[0].mine, added[0].actors![0]]).toEqual([2, true, jay]);
-  expect(toggled(added, "👍", false, "ryan")).toEqual(start);
+  expect(reacted(added, { emoji: "👍" }, false, ryan, 1)).toEqual(start);
 });
 
 it("the Feed asks for one person by account, and for one's own also by the older name", () => {

@@ -1053,7 +1053,7 @@
       "category": "activity",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "React to a comment with one of 👍 🎉 👀 ✅ ❤️ (on: true adds, false removes; one per emoji per author). Agents may react ✅ to acknowledge a comment instead of writing an \"OK\" comment. Does not mark the comment edited.",
+      "description": "React to a comment like to a message: one `emoji`, or a `text` of up to 256 characters that shows as a bubble with the text on hover (one per author; another one replaces it). `on: false` takes it back. Agents may react ✅ to acknowledge a comment instead of writing an \"OK\" comment. Does not mark the comment edited.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -1069,13 +1069,12 @@
           },
           "emoji": {
             "type": "string",
-            "enum": [
-              "👍",
-              "🎉",
-              "👀",
-              "✅",
-              "❤️"
-            ]
+            "description": "One emoji, for example 👍. Not together with text."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "At most 256 characters, one line."
           },
           "on": {
             "type": "boolean",
@@ -1095,8 +1094,7 @@
         },
         "required": [
           "taskId",
-          "commentId",
-          "emoji"
+          "commentId"
         ],
         "additionalProperties": false
       },

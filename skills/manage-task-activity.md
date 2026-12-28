@@ -59,7 +59,7 @@ or a status change already says.
 
 **Reactions instead of "OK" comments.** To acknowledge a comment, react with
 `@rightplace/task.reactComment` `{"taskId":"…","commentId":"…","emoji":"✅"}`
-(one of 👍 🎉 👀 ✅ ❤️; `"on":false` removes it). A reaction is not a Feed entry.
+(any one emoji, or `"text":"…"` of up to 256 characters instead, one per author; `"on":false` removes it). A reaction is not a Feed entry.
 
 ## Ask the person to decide
 

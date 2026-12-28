@@ -18,8 +18,9 @@ import { useFeed } from "./useFeed";
 import { FeedReply, replyQuote } from "./FeedReply";
 import { isMe, usePeople, useWho, writtenName } from "../lib/people";
 import { useReadOnly } from "../lib/readOnly";
-import { FeedReactions, toggled } from "./FeedReactions";
-import { reactComment, type Reaction } from "./feedApi";
+import { CommentReactions } from "../messages/MessageReactions";
+import { reacted as withReaction, type Given, type Reaction } from "../messages/messagesApi";
+import { reactComment } from "./feedApi";
 import { addComment } from "../lib/taskActivity";
 import "./feed.css";
 
@@ -122,11 +123,11 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
   // Reactions (F11): shown at once, confirmed by the board; a fresh read replaces them.
   const [reacted, setReacted] = useState<Record<string, Reaction[]>>({});
   useEffect(() => setReacted({}), [feed.items]);
-  const react = useCallback((item: FeedItem, emoji: string, on: boolean) => {
+  const react = useCallback((item: FeedItem, given: Given, on: boolean) => {
     if (!item.taskId) return;
     const before = reacted[item.id] ?? item.comment?.reactions ?? [];
-    setReacted((all) => ({ ...all, [item.id]: toggled(before, emoji, on, board.me) }));
-    void reactComment(ctx, item.taskId, item.id, emoji, on)
+    setReacted((all) => ({ ...all, [item.id]: withReaction(before, given, on, { kind: "user", name: "You", accountId: board.me }, Date.now()) }));
+    void reactComment(ctx, item.taskId, item.id, given, on)
       .then((res) => setReacted((all) => ({ ...all, [item.id]: res.reactions })))
       .catch(() => setReacted(({ [item.id]: _failed, ...rest }) => rest));
   }, [ctx, reacted, board.me]);
@@ -141,7 +142,7 @@ export function FeedView({ ctx, resourceId, ticketPrefix, onOpenItem, groups }: 
         summary={mode === "sweep" ? sweepText({ item, folded, mode }) : undefined}
         actions={item.kind === "comment" && item.taskId ? (
           <>
-            <FeedReactions reactions={reacted[item.id] ?? item.comment?.reactions ?? []} onToggle={(emoji, on) => react(item, emoji, on)} />
+            <CommentReactions reactions={reacted[item.id] ?? item.comment?.reactions ?? []} onReact={(given, on) => react(item, given, on)} />
             {!readOnly && <button type="button" className="comp-task-feed__action" aria-expanded={replyOpen === item.id} onClick={() => startReply(item)}>Reply</button>}
           </>
         ) : undefined}

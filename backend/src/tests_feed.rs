@@ -255,14 +255,27 @@ fn reactions_toggle_per_actor_and_leave_the_comment_unedited() {
     assert_eq!(r, json!([
         {"emoji":"👍","count":2,"mine":true,"names":["You","Codex"]},
         {"emoji":"🎉","count":1,"mine":false,"names":["Codex"]},
-    ]), "one per emoji per actor, in the picker's order");
+    ]), "one per emoji per actor, in the order they came");
     let r = react("👍", false, me.clone());
-    assert_eq!(without_actors(r)[0], json!({"emoji":"👍","count":1,"mine":false,"names":["Codex"]}));
-    assert!(call("reactComment", json!({"taskId":"t","commentId":"c1","emoji":"🙂"})).is_err(), "only the picker's emoji");
+    // As under a message: the first one that is left gives an emoji its place.
+    assert_eq!(without_actors(r)[1], json!({"emoji":"👍","count":1,"mine":false,"names":["Codex"]}));
+    for bad in [json!({"emoji":"ok"}), json!({"emoji":"👍","text":"ok"}), json!({"text":" "}), json!({})] {
+        let mut p = json!({"taskId":"t","commentId":"c1"});
+        p.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        assert!(call("reactComment", p).is_err(), "{bad}");
+    }
+    // The same as on a message (#1058): any emoji, and one text of each.
+    let say = |text: &str, on: bool| call("reactComment", json!({"taskId":"t","commentId":"c1","text":text,"on":on,"author":"Codex"})).unwrap()["reactions"].clone();
+    say("On it", true);
+    react("🚀", true, me.clone());
+    let r = say("Done\nnow", true);
+    assert_eq!(r.as_array().unwrap().iter().map(|r| r["emoji"].as_str().or(r["text"].as_str()).unwrap()).collect::<Vec<_>>(), ["🎉", "👍", "🚀", "Done now"], "texts last, one of each author");
+    assert_eq!(say("Done now", false).as_array().unwrap().len(), 3);
+    react("🚀", false, me.clone());
     assert!(call("reactComment", json!({"taskId":"t","commentId":"nope","emoji":"👍"})).is_err());
     let listed = &call("listComments", json!({"taskId":"t"})).unwrap()[0];
     assert_eq!(listed["updatedAt"], listed["createdAt"], "a reaction is not an edit");
-    assert_eq!(listed["reactions"][1]["emoji"], "🎉");
+    assert_eq!(listed["reactions"][0]["emoji"], "🎉");
     let item = &feed(json!({"kinds":["comment"]}))["items"][0];
     assert_eq!(item["comment"]["edited"], false);
     assert_eq!(item["comment"]["reactions"][0]["count"], 1);

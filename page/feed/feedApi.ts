@@ -2,18 +2,14 @@ import { useBoardValue } from "../lib/boardChanges";
 // The board's Feed (docs/feed-design.md): one stream of comments, Log entries, pipeline events and
 // progress reports, read with `@rightplace/task.listFeed`.
 import type { TaskActor } from "../lib/taskActivity";
+import type { Given, Reaction } from "../messages/messagesApi";
 
 /** The sidebar's Feed row: shown above All tasks. */
 export const FEED = "feed";
 
-/** A comment's reactions, grouped by emoji (F11). */
-export interface Reaction { emoji: string; count: number; mine: boolean; names: string[]; /** Who, beside `names`. */ actors?: { kind: "user" | "agent"; name: string; accountId?: string | null; agent?: TaskActor["agent"] }[] }
-
-export const REACTION_EMOJI = ["👍", "🎉", "👀", "✅", "❤️"] as const;
-
 /** Adds (`on`) or removes the person's reaction; returns the comment's reactions. */
-export function reactComment(ctx: unknown, taskId: string, commentId: string, emoji: string, on: boolean): Promise<{ reactions: Reaction[] }> {
-  return (ctx as MethodCtx).methods["@rightplace/task.reactComment"]({ taskId, commentId, emoji, on, author: "You", authorKind: "user" }) as Promise<{ reactions: Reaction[] }>;
+export function reactComment(ctx: unknown, taskId: string, commentId: string, given: Given, on: boolean): Promise<{ reactions: Reaction[] }> {
+  return (ctx as MethodCtx).methods["@rightplace/task.reactComment"]({ taskId, commentId, ...given, on, author: "You", authorKind: "user" }) as Promise<{ reactions: Reaction[] }>;
 }
 
 export type FeedKind = "comment" | "log" | "pipeline" | "progress";

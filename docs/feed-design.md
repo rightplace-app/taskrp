@@ -511,6 +511,9 @@ Priority medium. After: F4.
 
 **Done when.** Tests: toggle on/off, one per actor per emoji, unknown emoji refused, `updatedAt` unchanged, grouped output. In the app: react from the Feed and from the Comment tab; both update live; an `rprp execute` reaction shows without reload.
 
+**Changed 2026-12-27 (#1058).** Comments and the Feed use the reactions of messages (`page/messages/MessageReactions.tsx`): any emoji, and one text of up to 256
+characters per author, kept as `{text, actor, at}` in the same record. The five fixed emoji are gone.
+
 ## Decisions (owner, 2026-12-19)
 
 - **Read state**: none. The Feed is a timeline like social media; no seen mark, no unread dot, no

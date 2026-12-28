@@ -10,13 +10,13 @@ use std::collections::HashMap;
 /// 015. `emoji` is empty for the text: one per author and message.
 pub const REACTIONS_MIGRATION: &str = "CREATE TABLE message_reactions (message_id TEXT NOT NULL, author TEXT NOT NULL, emoji TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(message_id, author, emoji));";
 pub const TEXT_MAX: usize = 256;
-/// Different emoji of one author on one message.
-const EMOJI_MAX: i64 = 20;
+/// Different emoji of one author on one message or comment.
+pub const EMOJI_MAX: i64 = 20;
 /// An agent hears of a reaction this long after it was given.
 const TOLD_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// One emoji, with its skin tone, its joined parts or its flag letters.
-fn is_emoji(text: &str) -> bool {
+pub fn is_emoji(text: &str) -> bool {
     let part = |c: char| matches!(c as u32, 0xFE0F | 0x200D | 0x20E3 | 0xE0020..=0xE007F);
     let sign = |c: char| matches!(c as u32, 0xA9 | 0xAE | 0x203C | 0x2049 | 0x2122 | 0x2139 | 0x2190..=0x2BFF | 0x3030 | 0x303D | 0x3297 | 0x3299 | 0x1F000..=0x1FAFF);
     let key = text.contains('\u{20E3}');
