@@ -74,6 +74,6 @@
 .comp-task-widget .comp-task-messages__body :is(.rp-md-pre, .rp-md-table-wrap) { max-width: 100%; overflow-x: auto; }
 .comp-task-widget .comp-task-messages__body .rp-md-table { overflow-wrap: normal; }
 
-/* A new message in a window of the app (NewMessage.tsx). */
-.comp-task-new-message { position: absolute; inset: 0; overflow: auto; background: var(--background); color: var(--foreground); }
-.comp-task-new-message > .comp-task-messages__composer { min-height: 100%; background: none; }
+/* A new message takes the whole page: what one writes in the middle, the files and Send at its end. */
+.comp-task-widget__new { height: 100%; overflow: auto; }
+.comp-task-widget__new > .comp-task-messages__composer { min-height: 100%; background: none; }

@@ -65,7 +65,7 @@ const bar = () => host.querySelector(".comp-task-widget__bar")!;
 
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
-  stored = new Map(); calls = []; refusals = 0; files = {}; openExternal.mockClear(); openResource.mockClear(); openSomebody.mockClear();
+  stored = new Map(); calls = []; refusals = 0; files = {}; openExternal.mockClear(); openResource.mockClear(); openSomebody.mockClear(); openAppletModal.mockClear();
   boards = [{ id: "b1", name: "Launch", type: "rightplace.task.item", projectId: "p" }, { id: "b2", name: "Other", type: "rightplace.task.item", projectId: "p" }];
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); });
@@ -197,7 +197,10 @@ it("gives a ticket in a group the board's own menu, and does what it says", asyn
   expect(calls.find(({ name }) => name === "moveTaskToGroup")?.params).toMatchObject({ resourceId: "b1", taskId: "b", groupId: "g1" });
   await menuOf(button("Ticket b"));
   await pick("Send message about this");
-  expect(openAppletModal).toHaveBeenLastCalledWith(expect.objectContaining({ resourceId: "b1", tabPath: "new-message?kind=task&id=b&title=" }));
+  // Written here, beginning with the ticket; back is the group again.
+  expect(shown().querySelector<HTMLInputElement>("[aria-label='Subject']")!.value).toContain("TASK-3");
+  expect(openAppletModal).not.toHaveBeenCalled();
+  await press(bar().querySelector(".comp-task-widget__back"));
   await menuOf(button("Ticket b"));
   await pick("Add ticket below");
   expect(calls.find(({ name }) => name === "addTask")?.params).toMatchObject({ resourceId: "b1", input: { title: "", afterId: "b" } });
@@ -266,11 +269,43 @@ it("searches messages on the board, and groups and tickets in what it holds", as
   expect(shown().textContent).toContain("Nothing found");
 });
 
-it("opens the window of a new message over the app, for this board", async () => {
+it("a new message is written in the widget, with files, and is shown once it is sent", async () => {
   boards = boards.slice(0, 1);
-  await start();
-  await press(shown().querySelector("[aria-label='New message']"));
-  expect(openAppletModal).toHaveBeenCalledWith(expect.objectContaining({ appletId: "@rightplace/task", resourceId: "b1", tabPath: "new-message" }));
+  const contacts = answers.listMessageContacts, send = answers.sendMessage;
+  answers.listMessageContacts = () => ({ agents: [{ ...agent, reach: "listening" }], people: [] });
+  let refuse = true;
+  answers.sendMessage = () => { if (refuse) throw new Error("no"); return { id: "m1", threadId: "m1" }; };
+  files = { localFiles: { copyInto: async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`) }, fileUrls: { base: async () => ({ baseUrl: "rpfile://b1", folder: "/boards/launch" }) }, dialog: { openFile: async () => ["/Users/ryan/Plan.pdf", "/Users/ryan/Pic.png"] } };
+  const subject = () => shown().querySelector<HTMLInputElement>("[aria-label='Subject']")!;
+  const type = (text: string) => act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(subject()), "value")!.set!.call(subject(), text); subject().dispatchEvent(new Event("input", { bubbles: true })); });
+  try {
+    await start();
+    await press(shown().querySelector("[aria-label='New message']"));
+    expect(openAppletModal).not.toHaveBeenCalled();
+    expect(bar().textContent).toContain("Messages");
+    await type("Hello");
+    // Back and here again: what was typed is there.
+    await press(bar().querySelector(".comp-task-widget__back"));
+    expect(button("Ready to look at")).toBeTruthy();
+    await press(shown().querySelector("[aria-label='New message']"));
+    expect(subject().value).toBe("Hello");
+    await act(async () => { shown().querySelector<HTMLInputElement>("[aria-label='To']")!.focus(); });
+    await wait();
+    await press(shown().querySelector(".comp-task-messages__contact"));
+    await press(shown().querySelector("[aria-label='Attach files']"));
+    expect([...shown().querySelectorAll(".comp-task-messages__staged-file")].map((one) => one.textContent)).toEqual([expect.stringContaining("Plan.pdf"), expect.stringContaining("Pic.png")]);
+    // Refused, it stays as it is.
+    await press(button("Send"));
+    expect(subject().value).toBe("Hello");
+    refuse = false;
+    await press(button("Send"));
+    expect(calls.filter(({ name }) => name === "sendMessage").at(-1)?.params).toMatchObject({ resourceId: "b1", title: "Hello", to: [{ kind: "agent", connectionId: "c1" }], attachments: [{ file: "files/messages/Plan.pdf" }, { file: "files/messages/Pic.png", mime: "image/png" }] });
+    expect(shown().querySelector(".comp-task-messages__heading")?.textContent).toBe("Ready to look at");
+    // The next one is empty.
+    await press(bar().querySelector(".comp-task-widget__back"));
+    await press(shown().querySelector("[aria-label='New message']"));
+    expect([subject().value, shown().querySelector(".comp-task-messages__staged-file")]).toEqual(["", null]);
+  } finally { answers.listMessageContacts = contacts; answers.sendMessage = send; }
 });
 
 it("reads the board again when it changes, not when another board does", async () => {

@@ -31,7 +31,8 @@ import { boardCtx } from "./boardCtx";
 import { BoardTree, MenuRow, type BoardChoice } from "./BoardTree";
 import { flat, GroupPage, GroupsPage, Lines, Note, TicketPage } from "./BoardPages";
 import { isLong, letMenusScroll } from "./drillMenu";
-import { openNewMessage } from "./NewMessage";
+import type { About } from "../messages/messageAbout";
+import { NewMessage } from "./NewMessage";
 import { useBoard } from "./useBoard";
 import { useBoardMenus } from "./useBoardMenus";
 import "./task-widget.css";
@@ -44,10 +45,11 @@ const BOARD_KEY = "rp:taskWidgetBoard";
 
 type Tab = "messages" | "groups" | "decisions";
 /** The messages are one page, whose `id` is the opened thread: the list and the thread are the board's own view. */
-interface Page { kind: Tab | "group" | "ticket"; id: string }
+interface Page { kind: Tab | "group" | "ticket" | "new"; id: string; /** Of a new message. */ about?: About }
 type Stacks = Record<Tab, Page[]>;
 const START: Stacks = { messages: [{ kind: "messages", id: "" }], groups: [{ kind: "groups", id: "" }], decisions: [{ kind: "decisions", id: "" }] };
 const TABS: readonly Tab[] = ["messages", "groups", "decisions"];
+const isNew = (page: Page, id: string) => page.kind === "new" && page.id === id;
 
 /** The boards on this computer. */
 async function readBoards({ sdk }: AppletCtx): Promise<BoardChoice[]> {
@@ -142,6 +144,16 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
     setMotion("in");
     setStacks((all) => ({ ...all, [tab]: [...all[tab], { kind, id: pageId }] }));
   }, [tab]);
+  const write = useCallback((about?: About) => {
+    const page: Page = { kind: "new", id: about ? `${about.kind}:${about.id}` : "", about };
+    setMotion("in");
+    setStacks((all) => ({ ...all, [tab]: [...all[tab].filter((one) => !isNew(one, page.id)), page] }));
+  }, [tab]);
+  /** Wherever it stands: a message can be sent when the person looks at another tab by then. */
+  const endNew = useCallback((pageId: string) => {
+    setMotion("out");
+    setStacks((all) => Object.fromEntries(TABS.map((one) => [one, all[one].filter((page) => !isNew(page, pageId))])) as Stacks);
+  }, []);
   const back = useCallback(() => {
     setMotion("out");
     setStacks((all) => (all[tab].length > 1 ? { ...all, [tab]: all[tab].slice(0, -1) } : { ...all, [tab]: START[tab] }));
@@ -184,20 +196,22 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   }), [ctx, id, board, showTicket, openGroup, openAt, showTab]);
 
   const numberOf = (ticket: string) => ticketLabel(board?.stage.ticketPrefix, board && flat(board.stage.tasks).find((task) => task.id === ticket)?.number) ?? "Ticket";
-  const nameOf = ({ kind, id: page }: Page) => kind === "messages" ? (page ? "Message" : "Messages") : kind === "groups" ? "Groups" : kind === "decisions" ? "Decisions"
+  const nameOf = ({ kind, id: page }: Page) => kind === "messages" ? (page ? "Message" : "Messages") : kind === "groups" ? "Groups" : kind === "decisions" ? "Decisions" : kind === "new" ? "New message"
     : kind === "ticket" ? numberOf(page) : (board && listGroups(board.groups).find((group) => group.id === page)?.title) ?? "Group";
   const address = top.kind === "ticket" ? ticketAddress(id, top.id) : top.kind === "messages" && top.id ? messageAddress(id, top.id) : top.kind === "group" ? itemAddress(id, "group", top.id)
-    : top.kind === "messages" ? `${resourceAddress(id)}?item=view:${MESSAGES}` : top.kind === "decisions" ? `${resourceAddress(id)}?item=view:${DECISIONS}` : resourceAddress(id);
-  const menus = useBoardMenus({ ctx, board, labels, reload, reloadLabels, show: setMenu, openTicket, openPipeline: (pipeline) => openAt(itemAddress(id, "pipeline", pipeline)), onError: setProblem });
+    : top.kind === "messages" || top.kind === "new" ? `${resourceAddress(id)}?item=view:${MESSAGES}` : top.kind === "decisions" ? `${resourceAddress(id)}?item=view:${DECISIONS}` : resourceAddress(id);
+  const menus = useBoardMenus({ ctx, board, labels, reload, reloadLabels, show: setMenu, openTicket, openPipeline: (pipeline) => openAt(itemAddress(id, "pipeline", pipeline)), onError: setProblem, writeAbout: write });
   const unread = counts.inbox?.unread ?? 0;
 
   // Its cards are read from when it is first looked at.
   shownOnce.current.add(tab);
-  const pageOf = ({ kind, id: page }: Page): ReactNode => {
+  const pageOf = ({ kind, id: page, about }: Page): ReactNode => {
     if (kind === "messages") {
       return <MessagesView ctx={ctx} resourceId={id} place="inbox" labels={labels} focus={null} onFocused={nothing} compose={0} opened={{ id: page || null, onChange: openThread }}
-        onNewMessage={ctx.sdk.ui?.openAppletModal && (() => openNewMessage(ctx))} />;
+        onNewMessage={() => write()} />;
     }
+    // Sent, a message from the list is shown; one about an item leaves the person where they were.
+    if (kind === "new") return <NewMessage ctx={ctx} about={about} known={board !== null || error != null} onSent={(sent) => { endNew(page); if (!about) openThread(sent); }} onClose={() => endNew(page)} />;
     if (kind === "decisions") return shownOnce.current.has("decisions") && <Decisions ctx={ctx} prefix={board?.stage.ticketPrefix} focusId={decision} onOpenTicket={showTicket} onOpenPipeline={(pipeline) => openAt(itemAddress(id, "pipeline", pipeline))} />;
     if (!board) return error != null ? <ErrorNote className="comp-task-widget__note" text="This board could not be read." error={error} /> : <Lines />;
     if (kind === "groups") return <GroupsPage board={board} query={typed.trim()} onOpen={openGroup} onTicket={openTicket} menus={menus} />;

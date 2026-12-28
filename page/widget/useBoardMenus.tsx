@@ -6,7 +6,7 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { useCopyContext } from "../compat/copyContext";
 import type { Label, Task } from "../compat/stageAtoms";
 import { ticketLabel } from "../lib/ticketNumber";
-import { offerMessageAbout } from "../messages/messageAbout";
+import { offerMessageAbout, type About } from "../messages/messageAbout";
 import { refusal } from "../messages/messagesApi";
 import { STATUS_OPTIONS } from "../pages/stages/statusMeta";
 import { useLabelModal } from "../pages/stages/useLabelModal";
@@ -19,12 +19,13 @@ import { useResourceDbStore } from "../table/ResourceDbStore";
 import { ticketMenu } from "../table/ticketMenu";
 import { flat, type Board } from "./BoardPages";
 import { drillMenu } from "./drillMenu";
-import { openNewMessage } from "./NewMessage";
 
 interface BoardMenusParams {
   ctx: AppletCtx; board: Board | null; labels: Label[];
   reload(): Promise<unknown>; reloadLabels(): unknown;
   show(menu: ContextMenuState): void; openTicket(id: string): void; openPipeline(id: string): void; onError(text: string): void;
+  /** A new message that names the item. Stays the same function. */
+  writeAbout(about: About): void;
 }
 
 export interface BoardMenus {
@@ -37,7 +38,7 @@ export interface BoardMenus {
   windows: ReactNode;
 }
 
-export function useBoardMenus({ ctx, board, labels, reload, reloadLabels, show, openTicket, openPipeline, onError }: BoardMenusParams): BoardMenus {
+export function useBoardMenus({ ctx, board, labels, reload, reloadLabels, show, openTicket, openPipeline, onError, writeAbout }: BoardMenusParams): BoardMenus {
   const activeRef = useMemo(() => ({ projectId: ctx.projectId ?? "", stageId: board?.stage.id ?? "" }), [ctx.projectId, board?.stage.id]);
   const store = useResourceDbStore(activeRef.projectId, activeRef.stageId);
   const confirm = useConfirm();
@@ -45,8 +46,7 @@ export function useBoardMenus({ ctx, board, labels, reload, reloadLabels, show, 
   const labelModal = useLabelModal({ activeRef, stage: board?.stage ?? null, reload, reloadLabels });
   const [pipeline, setPipeline] = useState<PipelineSource | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  // "Send message about this": written in a window over the app, as a new message is.
-  useEffect(() => (ctx.sdk.ui?.openAppletModal ? offerMessageAbout(ctx, (about) => openNewMessage(ctx, about)) : undefined), [ctx]);
+  useEffect(() => offerMessageAbout(ctx, writeAbout), [ctx, writeAbout]);
   const groups = store.groups!;
 
   /** Does it and shows the board as it is then; a refusal is said. */
