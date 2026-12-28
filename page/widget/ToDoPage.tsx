@@ -8,7 +8,8 @@ import type { Task, TaskResourceRef } from "../compat/stageAtoms";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { call, refusal } from "../messages/messagesApi";
 import { isFinishedStatus } from "../pages/stages/statusMeta";
-import { flat, Note, TicketRow, type Board } from "./BoardPages";
+import { ErrorNote } from "../lib/ErrorNote";
+import { flat, Lines, Note, TicketRow, type Board } from "./BoardPages";
 import type { InView, Seen } from "./useInView";
 
 export const isAbout = (task: Pick<Task, "resources">, resourceId: string) => (task.resources ?? []).some((ref) => ref.resourceId === resourceId);
@@ -17,23 +18,23 @@ const linkTo = ({ resourceId, resourceType }: InView): TaskResourceRef => ({ res
 /** The board's tickets about the Applet, the newest first. */
 export const toDosOf = (board: Board, resourceId: string) => flat(board.tasks).filter((task) => isAbout(task, resourceId)).sort((a, b) => b.createdAt - a.createdAt || (b.number ?? 0) - (a.number ?? 0));
 
-interface ToDoPageProps { ctx: AppletCtx; board: Board; seen: Seen; reload(): Promise<unknown>; onOpen(id: string): void; onError(text: string): void; field: Ref<HTMLInputElement> }
+interface ToDoPageProps { ctx: AppletCtx; /** Null until it is read: one can write before. */ board: Board | null; error: unknown; seen: Seen; reload(): Promise<unknown>; onOpen(id: string): void; onError(text: string): void; field: Ref<HTMLInputElement> }
 /** Written and not on the board yet. */
 interface Written { id: string; title: string; about: string | null }
 
-export function ToDoPage({ ctx, board, seen, reload, onOpen, onError, field }: ToDoPageProps) {
+export function ToDoPage({ ctx, board, error, seen, reload, onOpen, onError, field }: ToDoPageProps) {
   const { updateTaskUnified } = useBoundStageApi();
   const [text, setText] = useState("");
   const [written, setWritten] = useState<readonly Written[]>([]);
   const [showDone, setShowDone] = useState(false);
   const here = typeof seen === "object" ? seen : null;
-  const known = useMemo(() => new Map(flat(board.stage.tasks).map((task) => [task.id, task])), [board]);
+  const known = useMemo(() => new Map(flat(board?.stage.tasks ?? []).map((task) => [task.id, task])), [board]);
   // What the board has is drawn from the board, once its link is there too.
   useEffect(() => {
     const there = ({ id, about }: Written) => { const task = known.get(id); return !!task && (about === null || isAbout(task, about)); };
     setWritten((now) => (now.some(there) ? now.filter((one) => !there(one)) : now));
   }, [known]);
-  const all = useMemo(() => (here ? toDosOf(board, here.resourceId) : []), [board, here]);
+  const all = useMemo(() => (here && board ? toDosOf(board, here.resourceId) : []), [board, here]);
   const open = all.filter((task) => !isFinishedStatus(task.status)), done = all.filter((task) => isFinishedStatus(task.status));
   const waiting = written.filter(({ id, about }) => about === (here?.resourceId ?? null) && !all.some((task) => task.id === id));
 
@@ -63,9 +64,9 @@ export function ToDoPage({ ctx, board, seen, reload, onOpen, onError, field }: T
     if (event.key === "Escape" && text) { event.preventDefault(); setText(""); }
   };
   const turn = (task: Task) => {
-    void updateTaskUnified("", board.stage.id, task.id, { status: isFinishedStatus(task.status) ? "todo" : "done" }).then(() => reload(), (cause) => onError(refusal(cause, "The change could not be saved.")));
+    void updateTaskUnified("", "", task.id, { status: isFinishedStatus(task.status) ? "todo" : "done" }).then(() => reload(), (cause) => onError(refusal(cause, "The change could not be saved.")));
   };
-  const row = (task: Task) => <TicketRow key={task.id} task={task} prefix={board.stage.ticketPrefix} onOpen={onOpen} onTurn={turn} />;
+  const row = (task: Task) => <TicketRow key={task.id} task={task} prefix={board?.stage.ticketPrefix} onOpen={onOpen} onTurn={turn} />;
   return (
     <div className="comp-task-widget__todo">
       <div className="comp-task-widget__write" style={{ height: "var(--toolbar-height)" }}>
@@ -81,7 +82,8 @@ export function ToDoPage({ ctx, board, seen, reload, onOpen, onError, field }: T
       <div className="comp-task-widget__list">
         {waiting.map((one) => <div key={one.id} className="comp-task-widget__ticket comp-task-widget__ticket--waiting" aria-busy="true"><span className="comp-task-widget__check" /><span>{one.title}</span></div>)}
         {open.map(row)}
-        {here && all.length + waiting.length === 0 && <Note>Nothing to do for {here.name}</Note>}
+        {!board && (error != null ? <ErrorNote className="comp-task-widget__note" text="The to-dos could not be read. RightPlace tries again." error={error} /> : <Lines />)}
+        {board && here && all.length + waiting.length === 0 && <Note>Nothing to do for {here.name}</Note>}
         {done.length > 0 && (
           <section className="comp-task-widget__status">
             <button type="button" className="comp-task-widget__section" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}><ChevronRight size={14} aria-hidden /><span>Done</span><span className="comp-task-widget__count">{done.length}</span></button>

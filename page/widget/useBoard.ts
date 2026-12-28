@@ -31,5 +31,13 @@ export function useBoard(ctx: AppletCtx, wanted: boolean): BoardRead & { reload(
     before.current = wanted;
     if (wanted) void reload();
   }, [wanted, reload]);
+  // A busy computer can take longer to read a large board than RightPlace waits (30 s): it is read again, less and less often.
+  const failures = useRef(0);
+  useEffect(() => {
+    if (read.error === null) { failures.current = 0; return; }
+    if (!wanted) return;
+    const timer = setTimeout(() => void reload(), Math.min(5000 * 2 ** failures.current++, 60_000));
+    return () => clearTimeout(timer);
+  }, [read, wanted, reload]);
   return { ...read, reload };
 }

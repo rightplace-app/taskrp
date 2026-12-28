@@ -175,8 +175,8 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
       return <MessagesView ctx={ctx} resourceId={id} place="inbox" labels={labels} focus={null} onFocused={nothing} compose={0} opened={{ id: page || null, onChange: openThread }}
         onNewMessage={ctx.sdk.ui?.openAppletModal && (() => openNewMessage(ctx))} />;
     }
+    if (kind === "todo") return <ToDoPage ctx={ctx} board={board} error={error} seen={seen} reload={reload} onOpen={openTicket} onError={setProblem} field={toDoField} />;
     if (!board) return error != null ? <ErrorNote className="comp-task-widget__note" text="This board could not be read." error={error} /> : <Lines />;
-    if (kind === "todo") return <ToDoPage ctx={ctx} board={board} seen={seen} reload={reload} onOpen={openTicket} onError={setProblem} field={toDoField} />;
     if (kind === "groups") return <GroupsPage board={board} query={typed.trim()} onOpen={openGroup} onTicket={openTicket} />;
     if (kind === "group") return <GroupPage board={board} id={page} onOpen={openTicket} />;
     return <TicketPage ctx={ctx} board={board} id={page} labels={labels} version={reads} reload={reload} reloadLabels={reloadLabels} onOpen={openTicket} onMenu={setMenu} onError={setProblem}

@@ -192,6 +192,26 @@ it("writes a to-do for the Applet in view in one line, and follows the screen", 
   expect(shown().textContent).toContain("No Applet open");
 });
 
+it("takes a to-do before the board is read, and when it cannot be read", async () => {
+  boards = boards.slice(0, 1);
+  const read = answers.getStage;
+  answers.getStage = () => { throw new Error("target timed out"); };
+  try {
+    await start();
+    await press(button("To-do", host));
+    expect(shown().textContent).toContain("could not be read");
+    const field = shown().querySelector<HTMLInputElement>("[aria-label='Add a to-do for Launch plan']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Written anyway");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await wait();
+    expect(calls.some(({ name, params }) => name === "addTask" && (params.input as { title: string }).title === "Written anyway")).toBe(true);
+    expect(shown().textContent).toContain("Written anyway");
+  } finally { answers.getStage = read; }
+});
+
 it("links an opened ticket to the Applet in view", async () => {
   boards = boards.slice(0, 1);
   await start();
