@@ -1,4 +1,5 @@
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
+import { dropIsOver } from "../lib/dropOver";
 import { useEditor, EditorContent, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
@@ -338,13 +339,9 @@ export default function TipTapEditor({
     let cancelled = false;
     let cleanup: (() => void) | null = null;
     // Files dropped from outside reach the page as a drop receipt (ctx.sdk.drops); it is
-    // taken when the pointer was last over this editor.
-    let lastOver = 0;
-    const el = editorContentRef.current;
-    const mark = () => { lastOver = Date.now(); };
-    el?.addEventListener("dragover", mark);
+    // taken when they landed on this editor.
     const off = taskCtx().sdk.drops?.on(async (drop) => {
-      if (!editorRef.current || Date.now() - lastOver > 1500) return;
+      if (!editorRef.current || !dropIsOver(editorContentRef.current, drop)) return;
       const results = await onNativeDropRef.current?.(drop.receiptId, drop.names);
       if (!results || cancelled) return;
       for (const result of results) {
@@ -352,7 +349,7 @@ export default function TipTapEditor({
         else if (result.file) editorRef.current?.chain().focus().insertContent({ type: "fileBlock", attrs: result.file }).run();
       }
     });
-    cleanup = () => { off?.(); el?.removeEventListener("dragover", mark); };
+    cleanup = () => { off?.(); };
 
     return () => {
       cancelled = true;

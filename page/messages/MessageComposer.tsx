@@ -8,6 +8,7 @@ import { FileIcon } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
 import { forwardedBody, forwardedFiles, forwardHead, forwardTitle, type Forwarded } from "./forward";
 import { wordsOf } from "./MessageActions";
+import { dropIsOver } from "../lib/dropOver";
 import { MentionField } from "../mentions/MentionField";
 import { agentAddress, personAddress, withLinks, type Mention } from "../mentions/mentionText";
 import { sdkOf, sizeLabel, stageBytes, stagePaths, useStagedFiles } from "./messageFiles";
@@ -173,6 +174,7 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
     field.current?.focus();
   }, [answering]);
   const picker = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const addBytes = (given: FileList | null) => { const list = [...given ?? []]; if (list.length > 0) void add(() => stageBytes(ctx, list)); };
   const choose = async () => {
     const { dialog, localFiles } = sdkOf(ctx);
@@ -190,6 +192,8 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
   useEffect(() => {
     let last = "";
     return sdkOf(ctx).drops?.on((drop) => {
+      // A ticket's Details beside it takes its own.
+      if (!dropIsOver(root.current, drop)) return;
       if (drop.receiptId === last) return;
       last = drop.receiptId;
       const problems = drop.directoryNames.map((name) => `${name} is a folder and was not added.`);
@@ -207,7 +211,7 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
   const note = [reach === undefined ? null : reach === "none" ? "Not connected: it gets this when its conversation is opened again" : REACH[String(reach)], shared ? "Everyone on this board can read this" : null].filter(Boolean).join(" · ");
   const whole = open || answers != null || draft.body !== "" || draft.to !== null || files.length > 0 || attached.adding || attached.problem !== null;
   return (
-    <div className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}${whole ? "" : " comp-task-messages__composer--closed"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}
+    <div ref={root} className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}${whole ? "" : " comp-task-messages__composer--closed"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}
       onPaste={onPaste} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={onDrop}>
       {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} onDone={() => (thread ? field : subject).current?.focus()} autoFocus={!thread} />}
       {!thread && (

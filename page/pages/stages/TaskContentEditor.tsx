@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LiveMarkdownEditorRef } from "@rightplace/markdown-editor";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { toEditorMarkdown } from "../../lib/taskContentFormat";
+import { dropIsOver, type NativeDrop } from "../../lib/dropOver";
 
 type MarkdownKit = typeof import("@rightplace/markdown-editor");
 
@@ -94,16 +95,12 @@ export function TaskContentEditor(props: TaskContentEditorProps) {
     return () => { live = false; };
   }, [kit, taskId, content]);
 
-  // Files dropped from outside reach the page as a drop receipt (ctx.sdk.drops); taken when the
-  // pointer was last over this editor, as the previous editor did.
+  // Files dropped from outside reach the page as a drop receipt (ctx.sdk.drops); taken when they
+  // landed on this editor.
   useEffect(() => {
     if (!kit || !props.onNativeDrop) return;
-    let lastOver = 0;
-    const el = host.current;
-    const mark = () => { lastOver = Date.now(); };
-    el?.addEventListener("dragover", mark);
-    const off = ctx.sdk.drops?.on(async (drop: { receiptId: string; names: string[] }) => {
-      if (Date.now() - lastOver > 1500) return;
+    const off = ctx.sdk.drops?.on(async (drop: NativeDrop) => {
+      if (propsRef.current.readOnly || !dropIsOver(host.current, drop)) return;
       const results = await propsRef.current.onNativeDrop?.(drop.receiptId, drop.names);
       const view = editor.current;
       if (!results || !view) return;
@@ -116,7 +113,7 @@ export function TaskContentEditor(props: TaskContentEditorProps) {
         }
       }
     });
-    return () => { off?.(); el?.removeEventListener("dragover", mark); };
+    return () => { off?.(); };
   }, [kit, ctx, props.onNativeDrop]);
 
   if (kit === undefined) return null;

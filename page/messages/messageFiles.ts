@@ -1,5 +1,6 @@
 // Files for a message and with one (docs/messages-design.md section 12), as the Chat Applet takes them. A file the person chose or
 // dropped is copied by RightPlace itself, at any size. A pasted one, or any in a web browser, is bytes in the page (8 MB).
+import type { NativeDrop } from "../lib/dropOver";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBoardChanges } from "../lib/boardChanges";
 import { call, refusal, type Attachment } from "./messagesApi";
@@ -21,7 +22,7 @@ interface Sdk {
   fileUrls?: { base(): Promise<{ baseUrl: string; folder: string }> };
   localFiles?: { copyInto?(paths: string[], folder: string): Promise<string[]>; openPath?(path: string): Promise<void>; claimDrop?(receiptId: string): Promise<{ files: string[] }> };
   dialog?: { openFile?(opts: { multiple?: boolean }): Promise<string | string[] | null> };
-  drops?: { on(cb: (drop: { receiptId: string; directoryNames: string[] }) => void): () => void };
+  drops?: { on(cb: (drop: NativeDrop & { directoryNames: string[] }) => void): () => void };
 }
 export const sdkOf = (ctx: unknown): Sdk => (ctx as { sdk?: Sdk }).sdk ?? {};
 

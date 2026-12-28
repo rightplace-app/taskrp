@@ -2,6 +2,7 @@
 // right. Draw a line between two nodes to make one block the other; click a line to change or
 // remove it. The selected pipeline is drawn over it: step numbers, the running step with the
 // working light and its runner, the path, return arrows and the end summary.
+import { isShown, viewportKeyOf } from "./viewport";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { itemActions } from "../messages/messageAbout";
 import {
@@ -309,7 +310,7 @@ function Graph(props: TaskGraphViewProps) {
   const darkTheme = useDarkTheme();
   const now = useMinuteClock();
   const [mode, setMode] = useAppletUiState<"tickets" | "groups">(ctx, `rp:taskGraphMode:${ctx.resourceId}`, "tickets");
-  const viewportKey = `rp:taskGraphViewport:${ctx.resourceId}:${focusGroup ?? "all"}:${mode}`;
+  const viewportKey = viewportKeyOf(ctx.resourceId, { pipelineId: pipeline?.id, focusGroup, mode });
   const [savedViewport, setSavedViewport] = useAppletUiState<Viewport | null>(ctx, viewportKey, null);
   const [follow, setFollow] = useState(true);
   // Tickets with no relation are left out unless asked for (owner, 2026-12-19).
@@ -365,6 +366,8 @@ function Graph(props: TaskGraphViewProps) {
       const position = parent && clusterIds.has(parent.id) ? { x: node.x - parent.x, y: node.y - parent.y } : { x: node.x, y: node.y };
       return {
         id: node.id, type: "task", position, draggable: false,
+        // Known before it is measured: a new reading of the board must not hide the nodes for a moment.
+        initialWidth: node.width, initialHeight: node.height,
         ...(parent && clusterIds.has(parent.id) ? { parentId: parent.id } : {}),
         data: {
           node, mark: overlay?.byTask.get(node.taskId!), animate: overlay?.animate ?? false,
@@ -410,12 +413,38 @@ function Graph(props: TaskGraphViewProps) {
 
   // Follow the agent: pan to the running step when it changes; panning by hand turns it off.
   const runningId = overlay?.running?.taskId ?? null;
+  // Once for each step: the board is read again at every change, and must not take the person back each time.
+  const followed = useRef<string | null>(null);
   useEffect(() => {
-    if (!follow || !runningId || !overlay || overlay.state !== "running") return;
+    if (!follow || !runningId || !overlay || overlay.state !== "running") { followed.current = null; return; }
     const node = laid.find((entry) => entry.taskId === runningId);
-    if (!node) return;
+    if (!node || followed.current === runningId) return;
+    followed.current = runningId;
     void flow.setCenter(node.x + node.width / 2, node.y + node.height / 2, { zoom: flow.getZoom(), duration: reducedMotion ? 0 : 400 });
   }, [follow, runningId, overlay?.state, laid, flow, reducedMotion]);
+
+  const root = useRef<HTMLDivElement>(null);
+  const boxes = useRef(laid);
+  boxes.current = laid;
+  /** Shows the whole graph when nothing of it is on the screen: its tickets have moved since it was looked at last. */
+  const neverEmpty = useCallback(() => {
+    const size = root.current?.getBoundingClientRect();
+    if (!size?.width || boxes.current.length === 0 || boxes.current.some((box) => isShown(box, flow.getViewport(), size))) return;
+    void flow.fitView({ padding: 0.15, maxZoom: 1 });
+  }, [flow]);
+  // An opened ticket takes room beside the graph: the one that was pressed stays in sight.
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !selectedTaskId || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const box = boxes.current.find((entry) => entry.taskId === selectedTaskId);
+      const size = el.getBoundingClientRect();
+      if (!box || !size.width || isShown(box, flow.getViewport(), size)) return;
+      void flow.setCenter(box.x + box.width / 2, box.y + box.height / 2, { zoom: flow.getZoom(), duration: reducedMotion ? 0 : 200 });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [selectedTaskId, flow, reducedMotion]);
 
   const onConnect = useCallback((connection: Connection) => {
     const from = connection.source;
@@ -488,7 +517,7 @@ function Graph(props: TaskGraphViewProps) {
 
   const empty = model.nodes.length === 0;
   return (
-    <div className={`comp-task-graph${overlay?.state === "done" ? " comp-task-graph--done" : ""}${reducedMotion ? " comp-task-graph--still" : ""}`}>
+    <div ref={root} className={`comp-task-graph${overlay?.state === "done" ? " comp-task-graph--done" : ""}${reducedMotion ? " comp-task-graph--still" : ""}`}>
       <Markers id={markers} />
       <ReactFlow
         key={viewportKey}
@@ -509,6 +538,7 @@ function Graph(props: TaskGraphViewProps) {
         onEdgeClick={edgeMenu}
         onEdgeContextMenu={edgeMenu}
         onMoveStart={(event) => { if (event) setFollow(false); }}
+        onInit={() => requestAnimationFrame(neverEmpty)}
         onMoveEnd={(_, viewport) => setSavedViewport(viewport)}
         {...(savedViewport ? { defaultViewport: savedViewport } : { fitView: true, fitViewOptions: { padding: 0.15, maxZoom: 1 } })}
         minZoom={0.15}
