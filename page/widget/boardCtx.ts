@@ -6,6 +6,10 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 /** Between two looks for changes that came from another device. */
 const LOOK_MS = 60_000;
 
+interface Files {
+  localFiles?: { copyInto(paths: string[], folder: string, opts?: { resourceId?: string }): Promise<string[]> };
+  fileUrls?: { base(opts?: { resourceId?: string }): Promise<{ baseUrl: string; folder: string }> };
+}
 type Off = () => void;
 type Method = (params: unknown) => Promise<unknown>;
 
@@ -36,6 +40,13 @@ export function boardCtx(ctx: AppletCtx, resourceId: string, projectId?: string)
       return call;
     },
   });
-  const sdk = Object.create(ctx.sdk, { resourceSync: own({ onChanged: lookAgain }) });
+  // RightPlace copies files into a Resource's folder, and gives addresses of files there, for the Resource that is named (from
+  // Core UI 0.112.0 on; one before refuses a page without a Resource).
+  const { localFiles, fileUrls } = ctx.sdk as Files;
+  const sdk = Object.create(ctx.sdk, {
+    resourceSync: own({ onChanged: lookAgain }),
+    ...(localFiles && { localFiles: own({ ...localFiles, copyInto: (paths: string[], folder: string) => localFiles.copyInto(paths, folder, { resourceId }) }) }),
+    ...(fileUrls && { fileUrls: own({ base: () => fileUrls.base({ resourceId }) }) }),
+  });
   return Object.create(ctx, { resourceId: own(resourceId), projectId: own(projectId), methods: own(methods), sdk: own(sdk) }) as AppletCtx;
 }

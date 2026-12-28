@@ -21,6 +21,7 @@ const thread = { id: "m1", title: "Ready to look at", count: 1, others: 1, unrea
 let host: HTMLDivElement, root: Root, stored: Map<string, string>, calls: { name: string; params: Record<string, unknown> }[], refusals: number, boards: { id: string; name: string; type: string; projectId: string }[], tell: (payload: unknown) => void;
 const openAppletModal = vi.fn(async (_view: unknown) => ({}));
 const openExternal = vi.fn(async (_url: string) => {});
+let files: object = {};
 const openResource = vi.fn(async (_asked: { resourceId: string; tabPath?: string }) => {}), openSomebody = vi.fn(async (_who: object) => {});
 const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getStage: ({ resourceId }) => ({ id: resourceId, title: "x", ticketPrefix: "TASK", tasks: resourceId === "b2" ? [] : [
@@ -38,6 +39,7 @@ const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   listComments: () => [{ id: "k1", taskId: "a", body: "Looks good", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1, updatedAt: 1 }],
   listMessageContacts: () => ({ agents: [], people: [] }),
   sendMessage: () => ({ id: "m2", threadId: "m1" }),
+  addMessageFile: ({ file, name }) => ({ file, name, size: 2048 }),
 };
 const wait = () => act(async () => { for (let i = 0; i < 6; i += 1) await new Promise((done) => setTimeout(done, 0)); });
 const start = async () => {
@@ -47,7 +49,7 @@ const start = async () => {
     return answers[verb]?.(params) ?? (verb.startsWith("list") ? [] : {});
   } });
   const ctx = { methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
-    openExternal, workspaces: { openResource }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
+    ...files, openExternal, workspaces: { openResource }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
     appletState: { get: async ({ scopeKey }: { scopeKey: string }) => stored.get(scopeKey) ?? null, set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { stored.set(scopeKey, valueJson); } },
   } };
   root = createRoot(host);
@@ -62,7 +64,7 @@ const bar = () => host.querySelector(".comp-task-widget__bar")!;
 
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
-  stored = new Map(); calls = []; refusals = 0; openExternal.mockClear(); openResource.mockClear(); openSomebody.mockClear();
+  stored = new Map(); calls = []; refusals = 0; files = {}; openExternal.mockClear(); openResource.mockClear(); openSomebody.mockClear();
   boards = [{ id: "b1", name: "Launch", type: "rightplace.task.item", projectId: "p" }, { id: "b2", name: "Other", type: "rightplace.task.item", projectId: "p" }];
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); });
@@ -302,4 +304,21 @@ it("lists every status, and names a folder with the one it is in", () => {
   expect([...STATUS_ORDER].sort()).toEqual(STATUS_OPTIONS.map(({ value }) => value).sort());
   const sections = groupSections({ groups: [{ id: "g", title: "G" }], assignment: {}, folders: [{ id: "a", title: "A", parentId: null }, { id: "b", title: "B", parentId: "a" }], placement: { g: "b" } });
   expect(sections.map(({ folder, groups }) => [folder?.title, groups.length])).toEqual([[undefined, 1], ["A / B", 1]]);
+});
+
+it("a file for an answer is copied into the folder of the chosen board, which the widget names", async () => {
+  boards = boards.slice(0, 1);
+  const copyInto = vi.fn(async (paths: string[], folder: string, _opts?: object) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
+  const base = vi.fn(async (_opts?: object) => ({ baseUrl: "rpfile://b1", folder: "/boards/launch" }));
+  files = { localFiles: { copyInto, openPath: async () => {} }, fileUrls: { base }, dialog: { openFile: async () => ["/Users/ryan/Plan.pdf"] } };
+  await start();
+  await press(button("Ready to look at"));
+  await act(async () => { shown().querySelector<HTMLElement>(".comp-task-messages__message--write textarea, .comp-task-messages__message--write [contenteditable]")?.focus(); });
+  await wait();
+  await press(shown().querySelector("[aria-label='Attach files']"));
+  expect(copyInto).toHaveBeenCalledWith(["/Users/ryan/Plan.pdf"], "/boards/launch/files/messages", { resourceId: "b1" });
+  expect(base).toHaveBeenCalledWith({ resourceId: "b1" });
+  expect(calls.filter(({ name }) => name === "addMessageFile").map(({ params }) => params)).toEqual([{ resourceId: "b1" }, { resourceId: "b1", file: "files/messages/Plan.pdf", name: "Plan.pdf" }]);
+  expect(shown().textContent).toContain("Plan.pdf");
+  expect(shown().textContent).not.toContain("could not be added");
 });
