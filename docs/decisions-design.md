@@ -327,13 +327,16 @@ rows into the local database about 0.2 s after they arrive. Two things then act 
 
 | On this device | Page open | Page closed |
 |---|---|---|
-| The answer is posted to the agent's connection (`rprp agent wait`) | at once | within 10 s |
-| A question asked on another device is in this device's notification list; one closed there leaves it | within 10 s | within 10 s |
+| The answer is posted to the agent's connection (`rprp agent wait`) | at once | about 1 s after it arrives |
+| A question asked on another device is in this device's notification list; one closed there leaves it | about 1 s after it arrives | about 1 s after it arrives |
 | List and count | at once | read when the page opens |
 
 `relayToAgents` does the second and third. The page calls it on a synced change
-(`page/lib/boardChanges.ts`), and Core calls it every 10 seconds for each board (`crons` in applet.json,
-`autoStart: "resource-resume"`, scope `cron:register`): an Applet has no event for "sync wrote rows here".
+(`page/lib/boardChanges.ts`), and Core calls it for each board (`crons` in applet.json, `autoStart: "resource-resume"`, scope
+`cron:register`): about a second after a sync pass wrote other devices' rows (the `synced-change` row, TASK-472), else
+once a minute. A question that expires leaves the notification list with the minute's run. An older Core passes the row
+over and calls it every 10 seconds. Counted 2026-12-27 with 13 boards: 78 runs a minute before, 13 to 18 after (one shared
+board that waits for its key is tried every 10 seconds). The run after a change is not yet seen with a second computer.
 
 - **Once.** `told:<id>` in the device database's `decision_notified` is set under the
   board's lock, so page and schedule never both tell. An answer told when it was given (`msg:<id>`) or already picked up is not told.
@@ -349,10 +352,6 @@ rows into the local database about 0.2 s after they arrive. Two things then act 
   18:21:51; the agent wrote code from 18:20:32 on and had the message still unread at 18:24:30.
 - **Limits.** A board that was never opened on a device does not sync to it, so nothing is announced there.
   A question older than 24 hours is not announced.
-
-A Core trigger for applied remote changes (`portable.triggers` has only `resource-created`,
-`resource-resumed` and `activity-created`) would cut the 10 seconds to under one and end the idle runs. It
-would be general, for any Applet with a synced database. Not built; the owner decides.
 
 ### Decisions view (`page/decisions/DecisionsView.tsx`)
 

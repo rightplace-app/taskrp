@@ -1627,7 +1627,7 @@
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "What waits for the agents of this device, told to them once: answers, skips and cancels of decisions and messages a person wrote, on another device or while the agent could not be reached. This device's notification list is made to match the open questions and unread messages. Core runs it every 10 seconds for each board, with no page open; the board page runs it at once on a synced change. Changes only this device's own marks and list, never the board.",
+      "description": "What waits for the agents of this device, told to them once: answers, skips and cancels of decisions and messages a person wrote, on another device or while the agent could not be reached. This device's notification list is made to match the open questions and unread messages. Core runs it for each board, with no page open: a second after another device's changes arrive, else every minute (an older Core: every 10 seconds); the board page runs it at once on a synced change. Changes only this device's own marks and list, never the board.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -6625,6 +6625,12 @@
       "intervalMs": 10000,
       "timeoutMs": 10000,
       "autoStart": "resource-resume"
+    },
+    {
+      "kind": "synced-change",
+      "id": "synced-decisions-on-change",
+      "cron": "synced-decisions",
+      "idleIntervalMs": 60000
     }
   ],
   "outboundUrl": [],

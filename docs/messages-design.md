@@ -34,7 +34,7 @@ thread. The person never opens its chat.
 | Claude Code, waiting after its turn | within seconds: RightPlace's hook wakes it |
 | Claude Code in the middle of a turn | at its next `rprp` call, else when the turn ends |
 | Codex and others | at their next `rprp` call, or at once while `rprp agent wait` runs |
-| An agent on another computer of the person | the same, up to 10 seconds later |
+| An agent on another computer of the person | the same, about a second after the change arrives there |
 
 - **A message is not private.** The board is shared as a whole, so everyone on it can read every message, whoever it is addressed
   to. To says whom it concerns. On a shared board the composer says so: "Everyone on this board can read this."
