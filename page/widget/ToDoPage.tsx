@@ -1,8 +1,8 @@
 // To-dos of the Applet the person is looking at (owner, 2026-12-27, TASK-1056): a line to write one in, and those there are.
 // They follow the screen. A to-do is a ticket of the board that names the Applet in its `resources`.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { Check, ChevronRight, Link2, Plus } from "lucide-react";
-import { Button, ResourceIcon } from "@rightplace/ui";
+import { AppWindow, Check, ChevronRight, Link2, Plus } from "lucide-react";
+import { Button } from "@rightplace/ui";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { Task, TaskResourceRef } from "../compat/stageAtoms";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
@@ -75,7 +75,7 @@ export function ToDoPage({ ctx, board, error, seen, reload, onOpen, onError, fie
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => setText(event.target.value)} onKeyDown={onKey} />
       </div>
       <div className="comp-task-widget__about" role="status">
-        {here ? <><ResourceIcon resourceType={here.resourceType} size={14} /><span className="comp-task-widget__cut">{here.name}</span></>
+        {here ? <><AppWindow size={14} aria-hidden /><span className="comp-task-widget__cut">{here.name}</span></>
           : seen === "nothing" ? <span>No Applet open: a to-do goes on the board</span>
           : seen === "unknown" ? <span>RightPlace does not tell Task which Applet is open: a to-do goes on the board</span> : null}
       </div>

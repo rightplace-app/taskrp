@@ -20,7 +20,8 @@ export function useInView(ctx: AppletCtx): Seen {
     const show = async ({ resourceId, resourceType }: { resourceId: string | null; resourceType: string | null }) => {
       const mine = ++asked;
       if (!resourceId || !resourceType) return setSeen("nothing");
-      const row = await ctx.sdk.resources?.get(resourceId).catch(() => null);
+      // `get` is for an Applet's own; the list names every one.
+      const row = await ctx.sdk.resources?.list().then((all) => all.find(({ id }) => id === resourceId)).catch(() => undefined);
       // The person went on while the name was read.
       if (live && mine === asked) setSeen({ resourceId, resourceType, name: row?.name || "this Applet" });
     };
