@@ -1,6 +1,7 @@
 // The board's messages (docs/messages-design.md): the person's threads with their folders and counts, one thread with
 // its messages, and what the person does with them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useBoardChanges, useBoardValue } from "../lib/boardChanges";
 import { oneAtATime, PendingChanges } from "../lib/pendingChanges";
 import { useChangeEffect } from "../lib/useChangeEffect";
@@ -491,19 +492,56 @@ export function sameAgent(a: Party, b: Party): boolean {
 
 const NEAR: Record<string, number> = { listening: 0, contact: 1, null: 2, none: 3 };
 export interface Contacts { agents: Contact[]; people: Contact[] }
+const NO_CONTACTS: Contacts = { agents: [], people: [] };
 
-/** Whom one can write to: the agents that can be reached first. Read when it is needed and again on `reload`. */
-export function useContacts(ctx: unknown, resourceId: string | null | undefined): Contacts & { reload(): void } {
-  const [contacts, setContacts] = useState<Contacts>({ agents: [], people: [] });
-  const seq = useRef(0);
+/** The contacts of each board as last read, for a page that opens again, and the reads that run now. */
+const lastContacts = new Map<string, Contacts>();
+const contactReads = new WeakMap<object, Map<string, Promise<Contacts>>>();
+const contactsKey = (resourceId: string) => `rp:taskContacts:${resourceId}`;
+
+/** Reads them, once for all who ask meanwhile: RightPlace is asked about each agent, which takes a second on a board with a hundred. */
+function readContacts(ctx: unknown, resourceId: string): Promise<Contacts> {
+  const running = contactReads.get(ctx as object) ?? new Map<string, Promise<Contacts>>();
+  contactReads.set(ctx as object, running);
+  const now = running.get(resourceId);
+  if (now) return now;
+  const read = call<Contacts>(ctx, "listMessageContacts", {}).then(({ agents, people }) => {
+    const known: Contacts = { agents: agents.map((a, i) => ({ a, i })).sort((x, y) => NEAR[String(x.a.reach)] - NEAR[String(y.a.reach)] || x.i - y.i).map(({ a }) => a), people };
+    lastContacts.set(resourceId, known);
+    // Another window begins with it, and so does the next start.
+    void setAppletUiState(ctx as never, contactsKey(resourceId), known).catch(() => {});
+    return known;
+  }).finally(() => running.delete(resourceId));
+  running.set(resourceId, read);
+  return read;
+}
+
+/** Whom one can write to: the agents that can be reached first. As they were last read at once (owner, 2026-12-28), and read
+ *  again behind that, also on `reload`. `loading`: nothing is known yet. */
+export function useContacts(ctx: unknown, resourceId: string | null | undefined): Contacts & { loading: boolean; reload(): void } {
+  const of = resourceId ?? "";
+  const [state, setState] = useState<{ of: string; contacts: Contacts | null }>(() => ({ of, contacts: lastContacts.get(of) ?? null }));
+  const live = useRef("");
+  const show = useCallback((contacts: Contacts) => { if (live.current === of) setState({ of, contacts }); }, [of]);
   const reload = useCallback(() => {
-    const mine = ++seq.current;
-    call<Contacts>(ctx, "listMessageContacts", {}).then(({ agents, people }) => {
-      if (mine === seq.current) setContacts({ agents: agents.map((a, i) => ({ a, i })).sort((x, y) => NEAR[String(x.a.reach)] - NEAR[String(y.a.reach)] || x.i - y.i).map(({ a }) => a), people });
-    }).catch(() => {});
-  }, [ctx]);
-  useEffect(() => { reload(); }, [reload, resourceId]);
-  return { ...contacts, reload };
+    // One that failed, too, ends the wait: the picker says what it knows.
+    readContacts(ctx, of).then(show, () => { if (live.current === of) setState((now) => (now.of === of && now.contacts ? now : { of, contacts: lastContacts.get(of) ?? NO_CONTACTS })); });
+  }, [ctx, of, show]);
+  useEffect(() => {
+    live.current = of;
+    if (!lastContacts.has(of)) {
+      void getAppletUiState<Contacts | null>(ctx as never, contactsKey(of), null).then((stored) => {
+        // What was read meanwhile is newer.
+        if (!Array.isArray(stored?.agents) || !Array.isArray(stored.people) || lastContacts.has(of)) return;
+        lastContacts.set(of, stored);
+        show(stored);
+      }, () => {});
+    }
+    reload();
+    return () => { live.current = ""; };
+  }, [ctx, of, reload, show]);
+  const contacts = state.of === of ? state.contacts : lastContacts.get(of) ?? null;
+  return useMemo(() => ({ ...(contacts ?? NO_CONTACTS), loading: contacts === null, reload }), [contacts, reload]);
 }
 
 /** The folders and the unread numbers for the sidebar. */

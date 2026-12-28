@@ -5,14 +5,24 @@ import { agentName, personName, usePeople } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { partyKey, type Contact, type Contacts, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
+import "../pages/stages/task-skeleton.css";
 
 const EVERYONE: Contact = { kind: "everyone", name: "Everyone on this board" };
 /** With less room than this over the row of buttons, the list keeps its own height. */
 const LIST_MIN_PX = 120;
 
+const ContactsSkeleton = () => (
+  <div role="status" aria-label="Loading agents">
+    <div className="comp-task-messages__contacts-title">Agents</div>
+    {["46%", "62%", "38%", "54%"].map((width) => (
+      <div key={width} className="comp-task-messages__contact" aria-hidden="true"><span className="comp-task-skeleton__dot" /><span className="comp-task-skeleton__bar" style={{ width }} /></div>
+    ))}
+  </div>
+);
+
 export interface ContactPickerProps {
   to: readonly Party[];
-  contacts: Contacts;
+  contacts: Contacts & { /** Not known yet. */ loading?: boolean };
   onChange(to: Party[]): void;
   /** The field is opened: how the agents can be reached is read again. */
   onOpen(): void;
@@ -38,15 +48,20 @@ export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocu
   const name = (party: Party) => party.kind === "user" ? personName(all, party) : party.kind === "agent" ? agentName(all, party) || "An agent" : party.name ?? "Everyone";
   const listId = useId();
   const chosen = useMemo(() => new Set(to.map(partyKey)), [to]);
+  /** Where each stood when the list opened: a newer read changes what the lines say, not where they are, or a click would hit another one. */
+  const places = useRef(new Map<string, number>());
+  if (!open) places.current.clear();
   const groups = useMemo(() => {
+    if (open) contacts.agents.forEach((agent) => { const key = partyKey(agent); if (!places.current.has(key)) places.current.set(key, places.current.size); });
+    const placed = (agents: readonly Contact[]) => [...agents].sort((a, b) => (places.current.get(partyKey(a)) ?? 0) - (places.current.get(partyKey(b)) ?? 0));
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     const fits = (contact: Contact) => !chosen.has(partyKey(contact)) && words.every((word) => name(contact).toLowerCase().includes(word));
     return [
-      { title: "Agents", items: contacts.agents.filter(fits) },
+      { title: "Agents", items: placed(contacts.agents).filter(fits) },
       { title: "People", items: [...contacts.people, EVERYONE].filter(fits) },
     ].filter((group) => group.items.length > 0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `name` follows `all`
-  }, [contacts, chosen, text, all]);
+  }, [contacts, chosen, text, all, open]);
   const flat = groups.flatMap((group) => group.items);
   const add = (contact: Contact) => {
     const { reach: _reach, ...party } = contact;
@@ -86,7 +101,8 @@ export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocu
         onChange={(event) => { setText(event.target.value); setAt(0); setOpen(true); }} onKeyDown={onKey} />
       {open && (
         <div ref={list} id={listId} className="comp-task-messages__contacts" role="listbox" aria-label="Agents and people" style={room !== null && room >= LIST_MIN_PX ? { maxHeight: room } : undefined} onMouseDown={(event) => event.preventDefault()}>
-          {flat.length === 0 && <div className="comp-task-messages__contacts-title">Nobody found</div>}
+          {contacts.loading && <ContactsSkeleton />}
+          {flat.length === 0 && !contacts.loading && <div className="comp-task-messages__contacts-title">Nobody found</div>}
           {groups.map((group) => (
             <div key={group.title} role="group" aria-label={group.title}>
               <div className="comp-task-messages__contacts-title">{group.title}</div>
