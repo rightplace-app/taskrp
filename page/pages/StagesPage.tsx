@@ -30,7 +30,9 @@ import type { AppletCtx, Workspace } from "@rightplace/applet-sdk/v2";
 import { importDrop, openStageFile, stageFileUrl } from "../host.js";
 import LabelModal from "./stages/LabelModal";
 import LabelsSettings from "./stages/LabelsSettings";
-import TaskDetailEditor, { labelTextColor, relativeTime } from "./stages/TaskDetailEditor";
+import { labelTextColor, relativeTime } from "./stages/TaskDetailEditor";
+import { useLabelModal } from "./stages/useLabelModal";
+import { useTicketDetail } from "./stages/useTicketDetail";
 import { assigneesOf } from "./stages/AssigneePicker";
 import { detailTrail, TaskDetailBreadcrumb } from "./stages/TaskDetailBreadcrumb";
 import { useLiveMarkdownKit } from "./stages/TaskContentEditor";
@@ -2076,8 +2078,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const projects = useProjectsSnapshot(ctx);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
-  const [showLabelModal, setShowLabelModal] = useState(false);
-  const [editingLabel, setEditingLabel] = useState<Label | null>(null);
   const readOnly = useReadOnly();
   const [taskCtxMenu, setAnyMenu] = useState<ContextMenuState | null>(null);
   // Every menu of the page comes through here: who may only look gets what changes nothing.
@@ -2234,7 +2234,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const selectedTaskIdRef = useRef<string | null>(null);
   useEffect(() => { selectedTaskIdRef.current = selectedTaskId; }, [selectedTaskId]);
   // The task "Add label…" assigns the new label to.
-  const labelTargetRef = useRef<string | null>(null);
   const focusedTaskIdRef = useRef<string | null>(null);
   const setFocusedStageTask = useSetAtom(focusedStageTaskAtom);
 
@@ -2548,10 +2547,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // auto-assigns the created label to the focused task, so the menu focuses the
   // right-clicked task before calling this.
   const openNewLabelModal = useCallback(() => {
-    labelTargetRef.current = selectedTaskIdRef.current;
-    setEditingLabel(null);
-    setShowLabelModal(true);
+    openNewLabelRef.current(selectedTaskIdRef.current);
   }, []);
+  const openNewLabelRef = useRef<(taskId: string | null) => void>(() => {});
 
   // The mounted resource determines the board; never restore a global selection.
   // Reads can end while a newer one runs: each is shown unless a newer one already was. On a busy board one that gave
@@ -2734,14 +2732,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     };
   }, [ctx, ctx.resourceId, reload, handleStageDeleted]);
 
-  // Focused task data for right panel
-  const knownAssignees = useMemo(() => assigneesOf(stage?.tasks ?? EMPTY_TASKS), [stage]);
-  const focusedText = useTaskText(ctx, focusedTaskId);
-  const focusedTask = useMemo(() => {
-    const task = focusedTaskId && stage ? findTaskById(stage.tasks, focusedTaskId) : null;
-    return task && focusedText !== undefined ? { ...task, content: focusedText } : task;
-  }, [focusedTaskId, stage, focusedText]);
-
   // ── Comment summaries (unread badges on cards across all view modes) ──
   const [commentSummaryMap, setCommentSummaryMap] = useState<Map<string, CommentInfo>>(new Map());
   const allTaskIds = useMemo(() => {
@@ -2774,11 +2764,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   }, [ctx, allTaskIdsKey]);
   useEffect(() => { void refreshAttachmentCounts(); }, [refreshAttachmentCounts]);
 
-  // Prefetch the editor view state of the opened task into the in-memory map so it's ready on first render.
-  useEffect(() => {
-    if (focusedTask?.id) void getTaskViewStateAsync(focusedTask.id);
-  }, [ctx, focusedTask?.id, getTaskViewStateAsync]);
-
   // Map task ID → hierarchical number prefix (e.g. "1", "1.2", "1.2.1")
   const numberPrefixMap = useMemo(() => {
     if (!stage) return new Map<string, string>();
@@ -2793,153 +2778,6 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     walk(stage.tasks, "");
     return map;
   }, [stage]);
-
-  // Save task content from editor (debounced via onBlur or onChange)
-  const handleContentChange = useCallback(
-    (html: string) => {
-      if (!focusedTaskId || !activeRef || readOnly) return;
-      if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
-      const doSave = async () => {
-        pendingContentSaveRef.current = null;
-        await updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, { content: html });
-        reload();
-      };
-      pendingContentSaveRef.current = doSave;
-      contentSaveTimerRef.current = setTimeout(doSave, 500);
-    },
-    [focusedTaskId, activeRef, reload, readOnly],
-  );
-
-  // Exact display URL to saved relative path for editor serialization.
-  const editorImagePaths = useRef(new Map<string, string>());
-  // The Live Markdown editor from the UI kit (as in Docs); null on an older Core UI.
-  const markdownKit = useLiveMarkdownKit();
-
-  // ── Image handling for TipTapEditor (task detail) ──
-  const handleEditorImage = useCallback(async (file: File): Promise<string | null> => {
-    if (!activeRef || readOnly) return null;
-    const ext = file.name.split(".").pop()?.toLowerCase() || "png";
-    const filename = `img-${Date.now()}.${ext}`;
-    const buf = new Uint8Array(await file.arrayBuffer());
-    const relPath = await saveFileToStageUnified(activeRef.projectId, activeRef.stageId, filename, buf);
-    // Surface body images in the Attachment tab too.
-    if (focusedTaskId) {
-      await registerAttachment(ctx, {
-        taskId: focusedTaskId, name: file.name, relPath,
-        mime: file.type || "image/png", size: file.size,
-      });
-      void refreshAttachmentCounts();
-    }
-    const url = await stageFileUrl(relPath);
-    editorImagePaths.current.set(url, relPath);
-    return url;
-  }, [activeRef, ctx, focusedTaskId, refreshAttachmentCounts, readOnly]);
-
-  const handleEditorNativeDrop = useCallback(async (receiptId: string, names: string[]) => {
-    if (!activeRef || !focusedTaskId || readOnly) return [];
-    let imported: Array<{ relativePath: string; name: string; byteLength: number }>;
-    try {
-      imported = await importDrop(receiptId);
-    } catch (error) {
-      setDropError(String(error));
-      return [];
-    }
-    void names;
-    const output: Array<{ url?: string; file?: { relPath: string; name: string; size: number; mime: string } }> = [];
-    try {
-      for (const item of imported) {
-        const name = item.name;
-        const image = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(name);
-        const mime = image ? `image/${name.split(".").pop()?.toLowerCase() || "png"}` : "application/octet-stream";
-        await registerAttachment(ctx, { taskId: focusedTaskId, name, relPath: item.relativePath, mime, size: item.byteLength });
-        if (image) {
-          const url = await stageFileUrl(item.relativePath);
-          editorImagePaths.current.set(url, item.relativePath);
-          output.push({ url });
-        } else {
-          output.push({ file: { relPath: item.relativePath, name, size: item.byteLength, mime } });
-        }
-      }
-    } catch (error) {
-      setDropError(String(error));
-      return output;
-    }
-    void refreshAttachmentCounts();
-    return output;
-  }, [activeRef, focusedTaskId, ctx, refreshAttachmentCounts, resolveStageFilePathUnified, readOnly]);
-
-  // Web drag-drop of a non-image file → upload (hash-dedup) + register, return chip meta.
-  const handleEditorFileDrop = useCallback(async (file: File) => {
-    if (!activeRef || !focusedTaskId || readOnly) return null;
-    const att = await uploadFileToTask(ctx, { taskId: focusedTaskId, projectId: activeRef.projectId, stageId: activeRef.stageId, file });
-    void refreshAttachmentCounts();
-    return { relPath: att.relPath, name: att.name, size: att.size, mime: att.mime };
-  }, [activeRef, focusedTaskId, ctx, refreshAttachmentCounts, readOnly]);
-
-
-  // Insert a stored attachment into the task body (image → <img>, other → file-chip).
-  const handleInsertAttachment = useCallback((att: TaskAttachment) => {
-    if (!focusedTaskId || !activeRef) return;
-    // Not read yet: adding to it would replace what is there.
-    if (focusedTask?.content === undefined) return;
-    const current = focusedTask.content;
-    if (markdownKit) {
-      const line = att.mime.startsWith("image/") ? `![${att.name}](${att.relPath})` : `[${att.name}](${att.relPath})`;
-      void updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, { content: current ? `${current.trimEnd()}\n\n${line}` : line }).then(reload);
-      return;
-    }
-    const block = att.mime.startsWith("image/")
-      ? `<img src="${att.relPath}" alt="${att.name}">`
-      : `<div data-file-block data-rel-path="${att.relPath}" data-name="${att.name}" data-size="${att.size}" data-mime="${att.mime}"></div>`;
-    void updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, { content: current + block }).then(reload);
-  }, [focusedTaskId, activeRef, focusedTask?.content, reload, markdownKit]);
-
-  const unresolveImageSrc = useCallback((src: string): string => {
-    const relativePath = editorImagePaths.current.get(src);
-    if (relativePath) return relativePath;
-    if (src.startsWith("asset://") || /^https?:\/\/asset\.localhost\//i.test(src)) {
-      setDropError("Unable to save an image without its board file path.");
-      throw new Error("stage_image_path_unavailable");
-    }
-    return src;
-  }, []);
-
-  // Resolve relative image paths in task content to asset:// URLs for display
-  const resolveContentImages = useCallback(async (html: string): Promise<string> => {
-    if (!html || !activeRef) return html;
-    const imgRegex = /src="(files\/[^"]+)"/g;
-    const matches = [...html.matchAll(imgRegex)];
-    if (matches.length === 0) return html;
-    let resolved = html;
-    for (const m of matches) {
-      const relPath = m[1];
-      try {
-        const assetUrl = await stageFileUrl(relPath);
-        editorImagePaths.current.set(assetUrl, relPath);
-        resolved = resolved.replace(`src="${relPath}"`, `src="${assetUrl}"`);
-      } catch { /* skip unresolvable */ }
-    }
-    return resolved;
-  }, [activeRef]);
-
-  const [resolvedTaskContent, setResolvedTaskContent] = useState<string>("");
-  const lastResolvedKeyRef = useRef<string>("");
-  useEffect(() => {
-    const taskContent = focusedTask?.content || "";
-    const taskId = focusedTask?.id || null;
-    const key = `${taskId}::${taskContent.length}`;
-    if (key === lastResolvedKeyRef.current) return;
-    lastResolvedKeyRef.current = key;
-    if (!taskContent || !taskContent.includes('src="files/')) {
-      setResolvedTaskContent(taskContent);
-      return;
-    }
-    let cancelled = false;
-    resolveContentImages(taskContent).then((html) => {
-      if (!cancelled) setResolvedTaskContent(html);
-    });
-    return () => { cancelled = true; };
-  }, [focusedTask?.id, focusedTask?.content, resolveContentImages]);
 
   // Live title updates from card typing
   const handleLiveTitleChange = useCallback((id: string, title: string) => {
@@ -2957,6 +2795,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   useEffect(() => {
     reloadLabels();
   }, [activeRef?.projectId]);
+
+  const labelModal = useLabelModal({ activeRef, stage, reload, reloadLabels });
+  openNewLabelRef.current = labelModal.openNew;
 
   // The board changed, here or on another device: the tickets and what is drawn on them. One re-read at
   // a time; the views with data of their own (groups, pipelines, Feed, Decisions) re-read themselves.
@@ -3015,7 +2856,25 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       .catch(() => setProjectPlaces([]));
   }, [activeRef?.projectId, projects]);
 
-  // Detail editor inner content — shared across right/bottom/popup dock modes
+  // The group crumb shows that group with this task still open and selected there.
+  const showTaskInGroup = useCallback((groupId: string, taskId: string) => {
+    void setAppletUiState<string | null>(ctx, scopedKey(groupScopedKey(`rp:stageFocused:${stageId}`, groupId)), taskId);
+    void setAppletUiState<string | null>(ctx, groupScopedKey(`rp:stageSelected:${ctx.resourceId}`, groupId), taskId);
+    taskGroups.select(groupId);
+  }, [ctx, scopedKey, stageId, taskGroups]);
+
+  // The opened ticket, shared with the Task widget, across right/bottom/popup dock modes
+  const { task: focusedTask, detail: detailEditorContent } = useTicketDetail({
+    focusedTaskId, stage, groupsState: taskGroups.groupsState, activeRef, pipelines: pipelines.details, labels, labelsMap, reload,
+    liveTitle: focusedTaskId ? liveTitleMap[focusedTaskId] : undefined, onLiveTitle: handleLiveTitleChange,
+    tab: detailTab, onTabChange: setDetailTab, logVersion, commentCount: focusedTaskId ? commentSummaryMap.get(focusedTaskId)?.total ?? 0 : 0,
+    focusEntryId: detailFocus && detailFocus.taskId === focusedTaskId ? detailFocus.entryId : null,
+    contentSaveTimerRef, pendingContentSaveRef, viewStates: { get: getTaskViewState, load: getTaskViewStateAsync, save: saveTaskViewState },
+    openTask, showTaskInGroup, onOpenPipeline: (id) => { pipelines.select(id); setStageViewMode("graph"); },
+    onClose: closeDetail, menuSlot: <DetailEditorMenu detailDock={detailDock} setDetailDock={setDetailDock} />,
+    onTaskCtxMenu: setTaskCtxMenu, onNewLabel: labelModal.openNew, onEditLabel: labelModal.openEdit, onError: setDropError,
+    onCommentChange: refreshCommentSummary, onAttachmentsChange: refreshAttachmentCounts,
+  });
   const ownResources = focusedTask?.resources ?? [];
   const inheritedResources = useMemo(() => {
     if (!focusedTaskId || !stage || !focusedTask) return [];
@@ -3025,108 +2884,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const resourceCount = ownResources.length + inheritedResources.length;
   const placesCount = focusedTask?.places?.length ?? 0;
 
-  const detailTrailOf = useMemo(
-    () => (focusedTaskId && stage ? detailTrail(stage.tasks, focusedTaskId, taskGroups.groupsState) : null),
-    [focusedTaskId, stage, taskGroups.groupsState],
-  );
-  // The group crumb shows that group with this task still open and selected there.
-  const showTaskInGroup = useCallback((groupId: string, taskId: string) => {
-    void setAppletUiState<string | null>(ctx, scopedKey(groupScopedKey(`rp:stageFocused:${stageId}`, groupId)), taskId);
-    void setAppletUiState<string | null>(ctx, groupScopedKey(`rp:stageSelected:${ctx.resourceId}`, groupId), taskId);
-    taskGroups.select(groupId);
-  }, [ctx, scopedKey, stageId, taskGroups]);
 
-  const detailEditorContent = focusedTask && activeRef ? (
-    <TaskDetailEditor
-      breadcrumb={detailTrailOf && (
-        <TaskDetailBreadcrumb trail={detailTrailOf} onGroup={(groupId) => showTaskInGroup(groupId, focusedTask.id)} onTask={openTask} />
-      )}
-      contentEditor={{
-        kit: markdownKit,
-        stateId: `rp:taskLive:${ctx.resourceId}:${focusedTask.id}`,
-        onChange: handleContentChange,
-        onImage: handleEditorImage,
-        fileUrl: stageFileUrl,
-        rememberImage: (url, relPath) => { editorImagePaths.current.set(url, relPath); },
-        unresolveImageSrc,
-        onNativeDrop: handleEditorNativeDrop,
-        readOnly,
-      }}
-      relationsSlot={stage ? (
-        <>
-        <TaskDecisionsSection ctx={ctx} resourceId={ctx.resourceId} taskId={focusedTask.id} ticketPrefix={stage.ticketPrefix}
-          onOpenPipeline={(id) => { pipelines.select(id); setStageViewMode("graph"); }} />
-        <TaskRelationsSection
-          task={focusedTask}
-          stage={stage}
-          pipelines={pipelines.details}
-          ticketOf={(task) => ticketLabel(stage.ticketPrefix, task.number)}
-          onOpenTask={openTask}
-          onSelectPipeline={(id) => { pipelines.select(id); setStageViewMode("graph"); }}
-        />
-        </>
-      ) : null}
-      onOpenTask={openTask}
-      logWhere={{
-        ticket: ticketLabel(stage?.ticketPrefix, focusedTask.number),
-        group: detailTrailOf?.group ?? null,
-        parent: detailTrailOf?.parents.at(-1) ?? null,
-        onGroup: (groupId) => showTaskInGroup(groupId, focusedTask.id),
-        onTask: (taskId) => taskId === focusedTask.id ? showTaskInGroup(detailTrailOf?.group?.id ?? ALL_TASKS, taskId) : openTask(taskId),
-      }}
-      ticketOf={(task) => ticketLabel(stage?.ticketPrefix, task.number)}
-      commentCount={commentSummaryMap.get(focusedTask.id)?.total ?? 0}
-      knownAssignees={knownAssignees}
-      ticketId={ticketLabel(stage?.ticketPrefix, focusedTask.number)}
-      onCopyTicketId={() => {
-        const label = ticketLabel(stage?.ticketPrefix, focusedTask.number);
-        if (label) void Promise.resolve(ctx.sdk.clipboard?.write(label)).catch(() => {});
-      }}
-      task={focusedTask}
-      projectId={activeRef.projectId}
-      stageId={activeRef.stageId}
-      titleValue={focusedTaskId && liveTitleMap[focusedTaskId] !== undefined ? liveTitleMap[focusedTaskId] : focusedTask.title}
-      onTitleChange={(v) => {
-        if (!focusedTaskId) return;
-        handleLiveTitleChange(focusedTaskId, v);
-      }}
-      onTitleBlur={async () => {
-        if (!focusedTaskId || !activeRef) return;
-        const val = liveTitleMap[focusedTaskId];
-        if (val !== undefined && val.trim() !== focusedTask.title) {
-          await updateTaskUnified(activeRef.projectId, activeRef.stageId, focusedTaskId, { title: val.trim() });
-          reload();
-        }
-      }}
-      onClose={closeDetail}
-      menuSlot={<DetailEditorMenu detailDock={detailDock} setDetailDock={setDetailDock} />}
-      reload={reload}
-      labels={labels}
-      labelsMap={labelsMap}
-      onTaskCtxMenu={setTaskCtxMenu}
-      onNewLabel={() => { labelTargetRef.current = focusedTaskId; setEditingLabel(null); setShowLabelModal(true); }}
-      onEditLabel={(lbl) => { setEditingLabel(lbl); setShowLabelModal(true); }}
-      tab={detailTab}
-      onTabChange={setDetailTab}
-      resolvedContent={resolvedTaskContent}
-      onContentChange={(html) => handleContentChange(html)}
-      onImage={handleEditorImage}
-      onNativeDrop={handleEditorNativeDrop}
-      onFileDrop={handleEditorFileDrop}
-      unresolveImageSrc={unresolveImageSrc}
-      openFile={async (relPath) => {
-        if (!activeRef) return;
-        await openStageFile(relPath);
-      }}
-      initialViewState={getTaskViewState(focusedTask.id)}
-      onViewStateChange={(vs) => saveTaskViewState(focusedTask.id, vs)}
-      onCommentChange={refreshCommentSummary}
-      logVersion={logVersion}
-      focusEntryId={detailFocus && detailFocus.taskId === focusedTask.id ? detailFocus.entryId : null}
-      onInsertAttachment={handleInsertAttachment}
-      onAttachmentsChange={refreshAttachmentCounts}
-    />
-  ) : null;
 
   return (
     <PeopleProvider ctx={ctx} account={taskGroups.account}>
@@ -3383,36 +3141,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
         </Tabs>
       )}
 
-      <LabelModal
-        open={showLabelModal}
-        label={editingLabel}
-        onClose={() => { setShowLabelModal(false); setEditingLabel(null); }}
-        onSave={async (name, color) => {
-          if (!activeRef) return;
-          if (editingLabel) {
-            await updateLabelUnified(activeRef.projectId, editingLabel.id, { name, color });
-          } else {
-            const newLabel = await createLabelUnified(activeRef.projectId, name, color);
-            // Auto-assign the new label to the task it was asked from
-            const targetId = labelTargetRef.current;
-            if (targetId) {
-              const task = stage ? findTaskById(stage.tasks, targetId) : null;
-              const current = task?.labels ?? [];
-              await updateTaskUnified(activeRef.projectId, activeRef.stageId, targetId, {
-                labels: [...current, newLabel.id],
-              });
-              reload();
-            }
-          }
-          reloadLabels();
-        }}
-        onDelete={async (labelId) => {
-          if (!activeRef) return;
-          await deleteLabelUnified(activeRef.projectId, labelId);
-          reloadLabels();
-          reload();
-        }}
-      />
+      {labelModal.modal}
 
       {/* Over a dialog and an open list too: their items have a menu as well. */}
       <ContextMenu className="z-[200]" state={taskCtxMenu} onClose={() => setTaskCtxMenu(null)} />

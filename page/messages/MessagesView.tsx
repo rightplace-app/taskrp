@@ -45,6 +45,10 @@ export interface MessagesViewProps {
   onFocused(): void;
   /** Counts up when "New message" is chosen in the sidebar. */
   compose: number;
+  /** Where the page around it keeps the opened thread and has the way back to the list, as the widget does. */
+  opened?: { id: string | null; onChange(id: string | null): void };
+  /** A new message is written in a window of its own. */
+  onNewMessage?: () => void;
 }
 
 /** Up to this wide the list and the thread take turns. */
@@ -60,7 +64,7 @@ const READER_MIN_PX = 320;
 /** The rows' context anchor (rule 32). */
 const ITEM_TYPE = "task.message";
 
-export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused, compose }: MessagesViewProps) {
+export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused, compose, opened, onNewMessage }: MessagesViewProps) {
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -73,12 +77,15 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   const [labelId, setLabelId] = useState<string | null>(null);
   const threads = useThreads(ctx, resourceId, { place, query, unread: unreadOnly, important: importantOnly, label: labelId });
   const readOnly = isReadOnly(ctx);
-  const [openId, setOpenId] = useAppletUiState<string | null>(ctx as never, `rp:taskMessageOpen:${resourceId ?? ""}`, null);
+  const [ownOpenId, setOwnOpenId] = useAppletUiState<string | null>(ctx as never, `rp:taskMessageOpen:${resourceId ?? ""}`, null);
+  const openId = opened ? opened.id : ownOpenId, setOpenId = opened?.onChange ?? setOwnOpenId;
   const [newMessage, setNewMessage] = useState(false);
   /** The message that is sent on to somebody else. */
   const [forwarded, setForwarded] = useState<Forwarded | null>(null);
   const writing = newMessage || forwarded !== null;
   const setWriting = useCallback((on: boolean) => { setNewMessage(on); setForwarded(null); }, []);
+  // Back to the list ends a message that is sent on, too.
+  useEffect(() => { if (opened && opened.id === null) setWriting(false); }, [opened?.id, setWriting]);
   const asked = useRef(compose);
   useEffect(() => { if (compose !== asked.current) { asked.current = compose; setWriting(true); } }, [compose]);
   useEffect(() => {
@@ -221,7 +228,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
               value={typed} onChange={(event) => setTyped(event.target.value)} onClear={() => setTyped("")}
               onKeyDown={(event) => { if (event.key === "Escape" && typed) { event.preventDefault(); setTyped(""); } }} />
             <button type="button" className={`comp-task-messages__tool${filtered ? " comp-task-messages__tool--on" : ""}`} title="Filter" aria-label="Filter" aria-pressed={filtered} onClick={filterMenu}><ListFilter size={15} aria-hidden /></button>
-            {!readOnly && <button type="button" className="comp-task-messages__tool" title="New message" aria-label="New message" onClick={() => setWriting(true)}><SquarePen size={15} aria-hidden /></button>}
+            {!readOnly && <button type="button" className="comp-task-messages__tool" title="New message" aria-label="New message" onClick={onNewMessage ?? (() => setWriting(true))}><SquarePen size={15} aria-hidden /></button>}
           </header>
           <Inbox key={`${place}:${query}`} threads={threads} place={place} query={query} filtered={filtered} labels={labels} openId={writing ? null : openId} source={resourceId} now={now} listRef={listRef} selectedIds={selectedIds} onOpen={open} onSelect={select} onMenu={openMenu} />
           {selected.length > 0 && <MessageSelectionBar selected={selected} actions={actions} readOnly={readOnly} onMove={(event) => showMenu(selected, event, "move")} onClear={clearSelection} />}
@@ -242,7 +249,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         </section>
       ) : (!narrow || openId) && (
         <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={openItem && openItem.place !== "archive" ? folders.filter((folder) => openItem.folders.includes(folder.id)).map((folder) => folder.name).join(", ") || undefined : undefined} readOnly={readOnly} hint={items.length > 0}
-          onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow ? () => setOpenId(null) : undefined} />
+          onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow && !opened ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
       <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name, shared) => {
@@ -330,8 +337,7 @@ function emptyText(place: string, narrowed: boolean): [string, string?] {
   return ["No messages", "What your agents send you shows here. Answer it, and they go on."];
 }
 
-/** The list of threads; the widget shows it too. */
-export function Inbox({ threads, place, query, filtered, labels, openId, source, now, listRef: scroller, selectedIds, ...actions }: InboxProps) {
+function Inbox({ threads, place, query, filtered, labels, openId, source, now, listRef: scroller, selectedIds, ...actions }: InboxProps) {
   const recipes = useContextRecipes();
   const { items, loading, error, refused, hasMore, loadMore } = threads;
   const words = useMemo(() => query.split(/\s+/).filter(Boolean), [query]);

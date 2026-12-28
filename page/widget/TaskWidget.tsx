@@ -3,26 +3,28 @@
 // The owner changed four things after the mockup (2026-12-27): the app's own tabs, group rows as in the left sidebar, a search
 // over both lists, and a new message.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronLeft, ExternalLink, SquarePen } from "lucide-react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, SearchInput, SegmentedToggle } from "@rightplace/ui";
+import { ChevronDown, ChevronLeft, ExternalLink } from "lucide-react";
+import { ContextMenu, type ContextMenuState, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, SearchInput, SegmentedToggle } from "@rightplace/ui";
 import { getAppletUiState, setAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { AppletCtxProvider } from "../compat/appletCtx.js";
 import type { Label } from "../compat/stageAtoms";
-import { useNow } from "../feed/FeedRow";
 import { setFrameCtx } from "../host-stubs/frame-ctx.js";
 import { setTaskCtx } from "../host.js";
 import { useBoardValue } from "../lib/boardChanges";
 import { ErrorNote } from "../lib/ErrorNote";
+import { useItemMenu } from "../lib/itemMenu";
 import { PeopleProvider } from "../lib/people";
 import { ticketLabel } from "../lib/ticketNumber";
 import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
 import { itemAddress, messageAddress, resourceAddress, ticketAddress } from "../mentions/mentionText";
-import { call, markMentionsRead, MESSAGES, useThreads } from "../messages/messagesApi";
-import { Inbox } from "../messages/MessagesView";
-import { ThreadView } from "../messages/ThreadView";
+import { call, markMentionsRead, MESSAGES, useMailbox } from "../messages/messagesApi";
+import { MessagesView } from "../messages/MessagesView";
+import { OutcomePicker } from "../pipelines/OutcomePicker";
+import { SubtaskPicker } from "../pipelines/SubtaskPicker";
 import { EMPTY_GROUPS, listGroups } from "../table/groups";
 import "../pages/stages/task-skeleton.css";
 import { boardCtx } from "./boardCtx";
+import { BoardTree, MenuRow, type BoardChoice } from "./BoardTree";
 import { flat, GroupPage, GroupsPage, Lines, Note, TicketPage } from "./BoardPages";
 import { openNewMessage } from "./NewMessage";
 import { useBoard } from "./useBoard";
@@ -34,21 +36,18 @@ const BOARD_TYPE = "rightplace.task.item";
 /** The board the person picked, on this device. */
 const BOARD_KEY = "rp:taskWidgetBoard";
 
-interface BoardChoice { id: string; name: string; project: string | null }
 type Tab = "messages" | "groups";
-interface Page { kind: Tab | "thread" | "group" | "ticket"; id: string }
+/** The messages are one page, whose `id` is the opened thread: the list and the thread are the board's own view. */
+interface Page { kind: Tab | "group" | "ticket"; id: string }
 type Stacks = Record<Tab, Page[]>;
 const START: Stacks = { messages: [{ kind: "messages", id: "" }], groups: [{ kind: "groups", id: "" }] };
 const TABS: readonly Tab[] = ["messages", "groups"];
-/** Typing rests this long before the messages are searched. */
-const SEARCH_MS = 200;
 
-/** The boards on this computer, by name. */
+/** The boards on this computer. */
 async function readBoards({ sdk }: AppletCtx): Promise<BoardChoice[]> {
   const [boards, projects] = await Promise.all([sdk.resources!.listByType(BOARD_TYPE), sdk.projects?.list().catch(() => []) ?? []]);
   const names = new Map(projects.map((project) => [project.id, project.name]));
-  return boards.map(({ id, name, projectId }) => ({ id, name, project: names.get(projectId) ?? null }))
-    .sort((a, b) => a.name.localeCompare(b.name) || (a.project ?? "").localeCompare(b.project ?? ""));
+  return boards.map(({ id, name, projectId }) => ({ id, name, projectId, project: names.get(projectId) ?? null }));
 }
 
 /** Refusals before the person sees one: after 1, 2 and 4 seconds. */
@@ -78,7 +77,7 @@ export function TaskWidget({ ctx }: { ctx: AppletCtx }) {
   const chosen = boards?.find((board) => board.id === saved) ?? (boards?.length === 1 ? boards[0] : undefined);
   const bound = useMemo(() => {
     if (!chosen) return null;
-    const own = boardCtx(ctx, chosen.id);
+    const own = boardCtx(ctx, chosen.id, chosen.projectId);
     setTaskCtx(own);
     setFrameCtx(own);
     return own;
@@ -93,45 +92,33 @@ export function TaskWidget({ ctx }: { ctx: AppletCtx }) {
         {error != null ? <ErrorNote className="comp-task-widget__note" text="The boards could not be read." error={error} />
           : !boards ? <Lines />
           : boards.length === 0 ? <Note>No Task boards yet</Note>
-          : <div className="comp-task-widget__list">{boards.map((board) => (
-            <button key={board.id} type="button" className="comp-task-widget__row comp-task-widget__choice" onClick={() => choose(board.id)} data-rp-id={board.id} data-rp-type="resource:rightplace.task.item" data-rp-label={board.name}>
-              <BoardName board={board} />
-            </button>
-          ))}</div>}
+          : <div className="comp-task-widget__list"><BoardTree boards={boards} onBoard={choose} /></div>}
       </div>
     </section>
   );
 }
 
-const BoardName = ({ board }: { board: BoardChoice }) => (
-  <span className="comp-task-widget__names"><span className="comp-task-widget__cut">{board.name}</span>{board.project && <span className="comp-task-widget__cut comp-task-widget__muted">{board.project}</span>}</span>
-);
-
 interface BoardWidgetProps { ctx: AppletCtx; board: BoardChoice; boards: readonly BoardChoice[]; onBoard(id: string): void; onBoards(): void }
 
 function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWidgetProps) {
   const id = chosen.id;
-  /** What is typed over each list. */
-  const [typed, setTyped] = useState<Record<Tab, string>>({ messages: "", groups: "" });
-  const [query, setQuery] = useState("");
-  useEffect(() => {
-    const next = typed.messages.trim();
-    const timer = setTimeout(() => setQuery(next), next ? SEARCH_MS : 0);
-    return () => clearTimeout(timer);
-  }, [typed.messages]);
-  const threads = useThreads(ctx, id, { place: "inbox", query, unread: false, important: false, label: null });
-  const [labels] = useBoardValue<Label[]>(ctx, id, NO_LABELS, () => call<Label[]>(ctx, "listLabels", {}));
-  const now = useNow();
+  const { counts, account } = useMailbox(ctx, id);
+  /** What is searched in the groups. */
+  const [typed, setTyped] = useState("");
+  const [labels, reloadLabels] = useBoardValue<Label[]>(ctx, id, NO_LABELS, () => call<Label[]>(ctx, "listLabels", {}));
   const [tab, setTab] = useState<Tab>("messages");
   // A tab keeps its place, and Back returns to where the person came from.
   const [stacks, setStacks] = useState<Stacks>(START);
   /** How the shown page came: over the one before it, or from under it. */
   const [motion, setMotion] = useState<"in" | "out" | null>(null);
   const root = useRef<HTMLElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const stack = stacks[tab], top = stack.at(-1)!, before = stack.at(-2);
+  const stack = stacks[tab], top = stack.at(-1)!, before = top.kind === "messages" && top.id ? START.messages[0] : stack.at(-2);
   // The list of messages needs nothing of the board; an opened one names tickets.
-  const { board, error } = useBoard(ctx, top.kind !== "messages");
+  const { board, error, reads, reload } = useBoard(ctx, top.kind !== "messages" || top.id !== "");
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const itemMenu = useItemMenu(setMenu);
+  /** What a ticket could not do. */
+  const [problem, setProblem] = useState<string | null>(null);
 
   const push = useCallback((kind: Page["kind"], pageId: string) => {
     setMotion("in");
@@ -139,11 +126,11 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   }, [tab]);
   const back = useCallback(() => {
     setMotion("out");
-    setStacks((all) => (all[tab].length > 1 ? { ...all, [tab]: all[tab].slice(0, -1) } : all));
+    setStacks((all) => (all[tab].length > 1 ? { ...all, [tab]: all[tab].slice(0, -1) } : { ...all, [tab]: START[tab] }));
   }, [tab]);
   const openTicket = useCallback((ticket: string) => { push("ticket", ticket); markMentionsRead(ctx, ticket); }, [push, ctx]);
   const openGroup = useCallback((group: string) => push("group", group), [push]);
-  const openThread = useCallback((thread: { id: string }) => push("thread", thread.id), [push]);
+  const openThread = useCallback((thread: string | null) => setStacks((all) => ({ ...all, messages: [{ kind: "messages", id: thread ?? "" }, ...all.messages.slice(1)] })), []);
   const openAt = useCallback((address: string) => { void Promise.resolve(ctx.sdk.openExternal?.(address)).catch((cause) => console.warn("[task] the board did not open:", cause)); }, [ctx]);
 
   // The keyboard goes on in the page that is shown.
@@ -172,30 +159,30 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   }), [ctx, id, board, openTicket, openGroup, openAt]);
 
   const numberOf = (ticket: string) => ticketLabel(board?.stage.ticketPrefix, board && flat(board.stage.tasks).find((task) => task.id === ticket)?.number) ?? "Ticket";
-  const nameOf = ({ kind, id: page }: Page) => kind === "messages" ? "Messages" : kind === "groups" ? "Groups" : kind === "thread" ? "Message"
+  const nameOf = ({ kind, id: page }: Page) => kind === "messages" ? (page ? "Message" : "Messages") : kind === "groups" ? "Groups"
     : kind === "ticket" ? numberOf(page) : (board && listGroups(board.groups).find((group) => group.id === page)?.title) ?? "Group";
-  const address = top.kind === "ticket" ? ticketAddress(id, top.id) : top.kind === "thread" ? messageAddress(id, top.id) : top.kind === "group" ? itemAddress(id, "group", top.id)
+  const address = top.kind === "ticket" ? ticketAddress(id, top.id) : top.kind === "messages" && top.id ? messageAddress(id, top.id) : top.kind === "group" ? itemAddress(id, "group", top.id)
     : top.kind === "messages" ? `${resourceAddress(id)}?item=view:${MESSAGES}` : resourceAddress(id);
-  const unread = threads.counts.inbox?.unread ?? 0;
+  const unread = counts.inbox?.unread ?? 0;
 
   const pageOf = ({ kind, id: page }: Page): ReactNode => {
     if (kind === "messages") {
-      return <Inbox key={query} threads={threads} place="inbox" query={query} filtered={false} labels={labels} openId={null} source={id} now={now} listRef={listRef} selectedIds={NONE_SELECTED} onOpen={openThread} onSelect={openThread} onMenu={noMenu} />;
-    }
-    if (kind === "thread") {
-      return <ThreadView plain ctx={ctx} resourceId={id} id={page} item={threads.items.find((thread) => thread.id === page)} now={now} labels={labels} folder={undefined} readOnly={false} hint={false}
-        onShown={(thread, messageIds) => threads.mark([thread.id], true, messageIds)} onSent={() => void threads.refresh()} onGone={() => { back(); void threads.refresh(); }} />;
+      return <MessagesView ctx={ctx} resourceId={id} place="inbox" labels={labels} focus={null} onFocused={nothing} compose={0} opened={{ id: page || null, onChange: openThread }}
+        onNewMessage={ctx.sdk.ui?.openAppletModal && (() => openNewMessage(ctx))} />;
     }
     if (!board) return error != null ? <ErrorNote className="comp-task-widget__note" text="This board could not be read." error={error} /> : <Lines />;
-    if (kind === "groups") return <GroupsPage board={board} query={typed.groups.trim()} onOpen={openGroup} onTicket={openTicket} />;
+    if (kind === "groups") return <GroupsPage board={board} query={typed.trim()} onOpen={openGroup} onTicket={openTicket} />;
     if (kind === "group") return <GroupPage board={board} id={page} onOpen={openTicket} />;
-    return <TicketPage ctx={ctx} board={board} id={page} now={now} onOpen={openTicket} />;
+    return <TicketPage ctx={ctx} board={board} id={page} labels={labels} version={reads} reload={reload} reloadLabels={reloadLabels} onOpen={openTicket} onMenu={setMenu} onError={setProblem}
+      onPipeline={(pipeline) => openAt(itemAddress(id, "pipeline", pipeline))}
+      // The archive is a view of the board, not a group.
+      onGroup={(group) => (listGroups(board.groups).some((one) => one.id === group) ? openGroup(group) : openAt(`${resourceAddress(id)}?item=view:${group}`))} />;
   };
 
   return (
-    <PeopleProvider ctx={ctx} account={threads.account}>
+    <PeopleProvider ctx={ctx} account={account}>
       <MentionBoardProvider board={mentions}>
-        <section ref={root} className="comp-task-widget" aria-label="Task">
+        <section ref={root} className="comp-task-widget" aria-label="Task" {...itemMenu}>
           <header className="comp-task-widget__bar" style={{ height: "var(--toolbar-height)" }}>
             {before ? (
               <button type="button" className="comp-task-widget__back" aria-label={`Back to ${nameOf(before)}`} onClick={back}><ChevronLeft size={18} aria-hidden /><span className="comp-task-widget__cut">{nameOf(before)}</span></button>
@@ -205,15 +192,10 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
                   <button type="button" className="comp-task-widget__board" title={chosen.name}><span className="comp-task-widget__cut">{chosen.name}</span><ChevronDown size={14} aria-hidden /></button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="comp-task-widget__menu">
-                  {boards.map((one) => (
-                    <DropdownMenuItem key={one.id} className="comp-task-widget__menu-item" aria-current={one.id === id ? "true" : undefined} onSelect={() => onBoard(one.id)}>
-                      <Check size={14} aria-hidden className={one.id === id ? undefined : "invisible"} /><BoardName board={one} />
-                    </DropdownMenuItem>
-                  ))}
+                  <BoardTree boards={boards} current={id} onBoard={onBoard} Row={MenuRow} />
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-            {top.kind === "ticket" && <span className="comp-task-widget__number">{numberOf(top.id)}</span>}
             <button type="button" className="comp-task-widget__tool" title="Open in Task" aria-label="Open in Task" onClick={() => openAt(address)}><ExternalLink size={15} aria-hidden /></button>
           </header>
           {!before && (
@@ -225,25 +207,31 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
                   { value: "groups", label: "Groups" },
                 ]} />
               </div>
-              <div className="comp-task-widget__search" style={{ height: "var(--toolbar-height)" }}>
-                <SearchInput key={tab} size="sm" containerClassName="comp-task-messages__search" className="comp-task-messages__search-input" placeholder={tab === "messages" ? "Search messages" : "Search groups and tickets"} aria-label={tab === "messages" ? "Search messages" : "Search groups and tickets"}
-                  value={typed[tab]} onChange={(event) => setTyped({ ...typed, [tab]: event.target.value })} onClear={() => setTyped({ ...typed, [tab]: "" })}
-                  onKeyDown={(event) => { if (event.key === "Escape" && typed[tab]) { event.preventDefault(); setTyped({ ...typed, [tab]: "" }); } }} />
-                {tab === "messages" && ctx.sdk.ui?.openAppletModal && <button type="button" className="comp-task-widget__tool" title="New message" aria-label="New message" onClick={() => openNewMessage(ctx)}><SquarePen size={15} aria-hidden /></button>}
-              </div>
+              {/* The messages bring their own. */}
+              {tab === "groups" && (
+                <div className="comp-task-widget__search" style={{ height: "var(--toolbar-height)" }}>
+                  <SearchInput size="sm" containerClassName="comp-task-messages__search" className="comp-task-messages__search-input" placeholder="Search groups and tickets" aria-label="Search groups and tickets"
+                    value={typed} onChange={(event) => setTyped(event.target.value)} onClear={() => setTyped("")}
+                    onKeyDown={(event) => { if (event.key === "Escape" && typed) { event.preventDefault(); setTyped(""); } }} />
+                </div>
+              )}
             </>
           )}
+          {problem && <button type="button" className="comp-task-widget__problem" role="alert" title="Close" onClick={() => setProblem(null)}>{problem}</button>}
           {/* What lies under the shown page stays there, with its place in the list. */}
           <div className="comp-task-widget__pages">
             {TABS.flatMap((one) => stacks[one].map((page, i) => {
               const shown = one === tab && i === stacks[one].length - 1;
               return (
-                <div key={`${one}:${i}:${page.id}`} className={`comp-task-widget__page${shown ? ` comp-task-widget__page--shown${motion ? ` comp-task-widget__page--${motion}` : ""}` : ""}`} tabIndex={-1} inert={!shown}>
+                <div key={`${one}:${i}:${page.kind === "messages" ? "" : page.id}`} className={`comp-task-widget__page${shown ? ` comp-task-widget__page--shown${motion ? ` comp-task-widget__page--${motion}` : ""}` : ""}`} tabIndex={-1} inert={!shown}>
                   {pageOf(page)}
                 </div>
               );
             }))}
           </div>
+          <ContextMenu state={menu} onClose={() => setMenu(null)} />
+          <OutcomePicker />
+          <SubtaskPicker />
         </section>
       </MentionBoardProvider>
     </PeopleProvider>
@@ -251,5 +239,4 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
 }
 
 const NO_LABELS: Label[] = [];
-const NONE_SELECTED: ReadonlySet<string> = new Set();
-const noMenu = () => {};
+const nothing = () => {};

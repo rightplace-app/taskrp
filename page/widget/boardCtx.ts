@@ -23,7 +23,7 @@ async function lookAgain(listener: () => void): Promise<Off> {
   };
 }
 
-export function boardCtx(ctx: AppletCtx, resourceId: string): AppletCtx {
+export function boardCtx(ctx: AppletCtx, resourceId: string, projectId?: string): AppletCtx {
   const own = (value: unknown): PropertyDescriptor => ({ value, enumerable: true });
   const bound = new Map<string, Method>();
   const methods = new Proxy({} as Record<string, Method>, {
@@ -37,5 +37,5 @@ export function boardCtx(ctx: AppletCtx, resourceId: string): AppletCtx {
     },
   });
   const sdk = Object.create(ctx.sdk, { resourceSync: own({ onChanged: lookAgain }) });
-  return Object.create(ctx, { resourceId: own(resourceId), methods: own(methods), sdk: own(sdk) }) as AppletCtx;
+  return Object.create(ctx, { resourceId: own(resourceId), projectId: own(projectId), methods: own(methods), sdk: own(sdk) }) as AppletCtx;
 }

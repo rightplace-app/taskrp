@@ -10,6 +10,8 @@ import { groupSections, STATUS_ORDER } from "../../page/widget/BoardPages";
 import { STATUS_OPTIONS } from "../../page/pages/stages/statusMeta";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom measures no text, which the ticket's editor asks for.
+Range.prototype.getClientRects = () => [] as never;
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
 
 const task = (id: string, number: number, more: object = {}) => ({ id, number, title: `Ticket ${id}`, status: "todo", labels: [], resources: [], places: [], tabs: [], createdAt: 1, updatedAt: 1, children: [], ...more });
@@ -27,6 +29,9 @@ const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   listMessageThreads: ({ resourceId }) => ({ items: resourceId === "b2" ? [] : [thread], next: null, folders: [], counts: { inbox: { unread: resourceId === "b2" ? 0 : 1 } }, account: "me" }),
   getMessageThread: ({ resourceId }) => ({ thread, account: "me", next: null, messages: [{ id: "m1", threadId: "m1", replyTo: null, format: "markdown", body: `See [TASK-1](https://rightplace.app/open#/resource/${resourceId}?item=task:a)`, sender: agent, writer: null, to: [], sentAt: 1, own: false, readAt: null, deliveries: [] }] }),
   getTaskText: () => ({ content: "Some **words**" }),
+  commentSummaries: () => [{ taskId: "b", total: 1, unread: 0 }],
+  updateTask: () => ({}),
+  listLog: () => [],
   listComments: () => [{ id: "k1", taskId: "a", body: "Looks good", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1, updatedAt: 1 }],
   listMessageContacts: () => ({ agents: [], people: [] }),
   sendMessage: () => ({ id: "m2", threadId: "m1" }),
@@ -49,6 +54,7 @@ const start = async () => {
 const shown = () => host.querySelector<HTMLElement>(".comp-task-widget__page--shown") ?? host;
 const press = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await wait(); };
 const button = (text: string, inside: ParentNode = shown()) => [...inside.querySelectorAll("button")].find((one) => one.textContent!.includes(text));
+const titleField = () => shown().querySelector<HTMLTextAreaElement>(".comp-task-detail-editor__title")!;
 const bar = () => host.querySelector(".comp-task-widget__bar")!;
 
 beforeEach(() => {
@@ -90,15 +96,15 @@ it("a ticket named in a message opens over it, and Back returns to the message, 
   boards = boards.slice(0, 1);
   await start();
   await press(button("Ready to look at"));
-  expect(shown().querySelector(".comp-task-messages__more")).toBeNull();
+  // The message is the board's own: reactions, answers to one message, the menu.
+  expect(shown().querySelector(".comp-task-messages__more")).toBeTruthy();
+  for (const deed of ["Reply to this message", "Forward", "Archive thread"]) expect(shown().querySelector(`[aria-label='${deed}']`)).toBeTruthy();
   // RightPlace lists no people for a global widget: the person's own picture shows all the same.
   expect(shown().querySelector(".comp-task-messages__message--write img")?.getAttribute("src")).toContain("data:image/png");
   await press(shown().querySelector("a.rp-mention"));
-  expect(shown().textContent).toContain("Ticket a");
-  expect(shown().innerHTML).toContain("<strong>words</strong>");
-  expect(shown().textContent).toContain("1 of 1 done");
-  expect(shown().textContent).toContain("Looks good");
-  expect(bar().textContent).toContain("TASK-1");
+  expect(titleField().value).toBe("Ticket a");
+  expect(shown().textContent).toContain("TASK-1");
+  expect(button("Ticket a1")).toBeTruthy();
   await press(bar().querySelector(".comp-task-widget__back"));
   expect(shown().querySelector("a.rp-mention")).toBeTruthy();
   await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
@@ -115,7 +121,7 @@ it("shows the groups under their folders and a group's tickets by status, withou
   expect(shown().textContent).not.toContain("Ticket a1");
   await press(button("Done"));
   await press(button("Ticket a1"));
-  expect(shown().textContent).toContain("Part of Ticket a");
+  expect(shown().querySelector(".comp-task-detail-breadcrumb")?.textContent).toBe("CheckoutTicket a");
   await press(bar().querySelector("[aria-label='Open in Task']"));
   expect(openExternal).toHaveBeenCalledWith("https://rightplace.app/open#/resource/b1?item=task:a1");
   // The other tab keeps its place.
@@ -123,7 +129,7 @@ it("shows the groups under their folders and a group's tickets by status, withou
 });
 
 const type = async (text: string) => {
-  const field = host.querySelector<HTMLInputElement>(".comp-task-widget__search input")!;
+  const field = shown().querySelector<HTMLInputElement>("[aria-label='Search messages']") ?? host.querySelector<HTMLInputElement>(".comp-task-widget__search input")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -131,6 +137,28 @@ const type = async (text: string) => {
   });
   await wait();
 };
+
+it("opens a ticket as the board does: it can be changed, and has its activity and attachments", async () => {
+  boards = boards.slice(0, 1);
+  await start();
+  await press(button("Groups", host));
+  await press(button("Tasks"));
+  await press(button("Ticket b"));
+  const title = titleField();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(title, "A better title");
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { title.focus(); title.blur(); });
+  await wait();
+  expect(calls.find(({ name }) => name === "updateTask")?.params).toMatchObject({ resourceId: "b1", taskId: "b", input: { title: "A better title" } });
+  expect([...shown().querySelectorAll("[role=tab]")].map((tab) => tab.textContent)).toEqual(["Details", "Activity1", "Attachments"]);
+  const activity = [...shown().querySelectorAll<HTMLElement>("[role=tab]")][1];
+  await act(async () => { activity.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+  await wait();
+  expect(shown().textContent).toContain("Looks good");
+  expect(shown().textContent).toContain("Comment");
+});
 
 it("searches messages on the board, and groups and tickets in what it holds", async () => {
   boards = boards.slice(0, 1);
@@ -143,7 +171,7 @@ it("searches messages on the board, and groups and tickets in what it holds", as
   expect(shown().textContent).not.toContain("Tasks0/1");
   await type("TASK-2");
   await press(button("Ticket a1"));
-  expect(shown().textContent).toContain("Part of Ticket a");
+  expect(shown().querySelector(".comp-task-detail-breadcrumb")?.textContent).toBe("CheckoutTicket a");
   await press(bar().querySelector(".comp-task-widget__back"));
   await type("zzzz");
   expect(shown().textContent).toContain("Nothing found");
@@ -152,10 +180,8 @@ it("searches messages on the board, and groups and tickets in what it holds", as
 it("opens the window of a new message over the app, for this board", async () => {
   boards = boards.slice(0, 1);
   await start();
-  await press(host.querySelector("[aria-label='New message']"));
+  await press(shown().querySelector("[aria-label='New message']"));
   expect(openAppletModal).toHaveBeenCalledWith(expect.objectContaining({ appletId: "@rightplace/task", resourceId: "b1", tabPath: "new-message" }));
-  await press(button("Groups", host));
-  expect(host.querySelector("[aria-label='New message']")).toBeNull();
 });
 
 it("reads the board again when it changes, not when another board does", async () => {
@@ -173,6 +199,17 @@ it("reads the board again when it changes, not when another board does", async (
   expect(reads()).toBe(before);
   await act(async () => { tell({ resourceId: "b1" }); await new Promise((done) => setTimeout(done, 300)); });
   expect(reads()).toBe(before + 1);
+});
+
+it("shows the boards under their projects, which open and close", async () => {
+  boards.push({ id: "b3", name: "Far away", type: "rightplace.task.item", projectId: "q" });
+  await start();
+  expect([...host.querySelectorAll("[role=group]")].map((group) => group.textContent)).toEqual(["Home2LaunchOther", "Other1Far away"]);
+  await press(button("Home", host));
+  expect(host.textContent).not.toContain("Launch");
+  await press(button("Home", host));
+  await press(button("Launch", host));
+  expect(host.textContent).toContain("Ready to look at");
 });
 
 it("lists every status, and names a folder with the one it is in", () => {

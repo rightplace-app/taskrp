@@ -1,24 +1,18 @@
-// The board's pages in the widget: its groups, the tickets of one group, and one ticket to read.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+// The board's pages in the widget: its groups, the tickets of one group, and one ticket.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Flag } from "lucide-react";
+import type { ContextMenuState } from "@rightplace/ui";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
-import type { Stage, Task } from "../compat/stageAtoms";
-import { stageFileUrl } from "../host.js";
+import type { Label, Stage, Task } from "../compat/stageAtoms";
 import { useBoardValue } from "../lib/boardChanges";
-import { renderCommentMarkdown } from "../lib/commentMarkdown";
-import { openWebLink } from "../lib/openWebLink";
-import { ActorName, useWho } from "../lib/people";
-import { listComments, type TaskComment } from "../lib/taskActivity";
-import { isHtmlChunk, toEditorMarkdown } from "../lib/taskContentFormat";
+import { commentSummaries } from "../lib/taskActivity";
 import { isOverdue, shortDate } from "../lib/taskDates";
-import { useTaskText } from "../lib/taskText";
 import { ticketLabel } from "../lib/ticketNumber";
-import { useTicketLook } from "../mentions/mentionBoard";
-import { placeOf } from "../mentions/mentionText";
-import { ActorIcon } from "../messages/ActorIcon";
-import { Ago } from "../messages/Ago";
-import { AssigneeIcon, AssigneeName } from "../pages/stages/AssigneePicker";
+import { AssigneeIcon } from "../pages/stages/AssigneePicker";
 import { isFinishedStatus, PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, STATUS_LABEL, StatusIcon } from "../pages/stages/statusMeta";
+import { useLabelModal } from "../pages/stages/useLabelModal";
+import { useTicketDetail } from "../pages/stages/useTicketDetail";
+import { usePipelines } from "../pipelines/usePipelines";
 import { countStatuses, countTasks } from "../table/buildRows";
 import { boardSearchEntries, searchBoard, searchTarget } from "../table/boardSearch";
 import { listGroups, tasksInGroup, type GroupsState, type TaskGroup } from "../table/groups";
@@ -142,7 +136,7 @@ export function GroupPage({ board, id, onOpen }: { board: Board; id: string; onO
   if (!group) return <Note>This group is no longer here.</Note>;
   return (
     <div className="comp-task-widget__list">
-      <h1 className="comp-task-widget__heading comp-task-widget__heading--list">{group.title}</h1>
+      <h1 className="comp-task-widget__heading">{group.title}</h1>
       {tasks.length === 0 && <Note>No tickets</Note>}
       {STATUS_ORDER.map((status) => {
         const rows = tasks.filter((task) => task.status === status), open = !closed.has(status);
@@ -159,101 +153,39 @@ export function GroupPage({ board, id, onOpen }: { board: Board; id: string; onO
   );
 }
 
-const IMAGE = /!\[([^\]]*)\]\((files\/[^)\s]+)\)/;
-
-/** A picture of the board's own files. */
-function BoardImage({ path, alt }: { path: string; alt: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let made: string | null = null, live = true;
-    stageFileUrl(path).then((read) => { made = read; if (live) setUrl(read); else URL.revokeObjectURL(read); }, () => {});
-    return () => { live = false; if (made) URL.revokeObjectURL(made); };
-  }, [path]);
-  return url ? <img className="comp-task-widget__image" src={url} alt={alt} /> : null;
+interface TicketPageProps {
+  ctx: AppletCtx; board: Board; id: string; labels: Label[];
+  /** Counts the reads of the board: its activity is read again with it. */
+  version: number;
+  reload(): unknown; reloadLabels(): unknown;
+  onOpen(id: string): void; onGroup(id: string): void; onPipeline(id: string): void;
+  onMenu(menu: ContextMenuState): void; onError(text: string): void;
 }
 
-/** A text of the board, to read. A mention opens in the widget, a web address in RightPlace's browser. */
-function Text({ ctx, text }: { ctx: AppletCtx; text: string }) {
-  const tickets = useTicketLook();
-  // Every third part is the words and the path of a picture; a link to another file is its name.
-  const parts = useMemo(() => text.replace(/(^|[^!])\[([^\]]+)\]\(files\/[^)\s]+\)/g, "$1$2").split(IMAGE), [text]);
-  return (
-    <div className="comp-task-widget__body" onClick={(event) => {
-      const href = (event.target as Element).closest("a")?.getAttribute("href");
-      if (!href || placeOf(href)) return;
-      event.preventDefault();
-      void openWebLink(ctx, href);
-    }}>
-      {parts.map((part, i) => i % 3 === 0 ? part.trim() && <div key={i} dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(part, tickets) }} />
-        : i % 3 === 1 ? null : <BoardImage key={i} path={part} alt={parts[i - 1]} />)}
-    </div>
-  );
-}
-
-const NO_COMMENTS: TaskComment[] = [];
-
-export function TicketPage({ ctx, board, id, now, onOpen }: { ctx: AppletCtx; board: Board; id: string; now: number; onOpen(id: string): void }) {
-  const all = useMemo(() => flat(board.stage.tasks), [board]);
-  const task = all.find((one) => one.id === id), parent = all.find((one) => one.children.some((child) => child.id === id));
-  const text = useMarkdown(useTaskText(ctx, id));
-  const [comments] = useBoardValue(ctx, `${ctx.resourceId}:${id}`, NO_COMMENTS, () => listComments(ctx, id));
-  const who = useWho();
-  if (!task) return <Note>This ticket is no longer here.</Note>;
-  const Priority = task.priority && PRIORITY_ICON[task.priority];
-  const done = task.children.filter((child) => child.status === "done").length;
-  const newestFirst = [...comments].reverse();
-  return (
-    <article className="comp-task-widget__detail" data-rp-id={task.id} data-rp-type="task.item" data-rp-label={task.title} data-rp-source={ctx.resourceId}>
-      {parent && <button type="button" className="comp-task-widget__link" onClick={() => onOpen(parent.id)}>Part of {parent.title.trim() || "Untitled"}</button>}
-      <h1 className="comp-task-widget__heading">{task.title.trim() || "Untitled"}</h1>
-      <div className="comp-task-widget__chips">
-        <span className="comp-task-widget__chip"><StatusIcon status={task.status} size={13} />{STATUS_LABEL[task.status]}</span>
-        {Priority && <span className="comp-task-widget__chip"><Priority size={13} className={PRIORITY_CLASS[task.priority!]} aria-hidden />{PRIORITY_OPTIONS.find((one) => one.value === task.priority)?.label}</span>}
-        {task.assignee && <span className="comp-task-widget__chip"><AssigneeIcon assignee={task.assignee} size={16} /><span className="comp-task-widget__cut"><AssigneeName assignee={task.assignee} /></span></span>}
-        {task.dueDate && <span className="comp-task-widget__chip"><Due task={task} /></span>}
-      </div>
-      {text === undefined ? <Lines /> : text.trim() ? <Text ctx={ctx} text={text} /> : <p className="comp-task-widget__muted">No details</p>}
-      {task.children.length > 0 && (
-        <section className="comp-task-widget__block">
-          <h2 className="comp-task-widget__label">Sub-tickets<span>{done} of {task.children.length} done</span></h2>
-          {task.children.map((child) => <TicketRow key={child.id} task={child} prefix={board.stage.ticketPrefix} onOpen={onOpen} />)}
-        </section>
-      )}
-      {newestFirst.length > 0 && (
-        <section className="comp-task-widget__block">
-          <h2 className="comp-task-widget__label">Comments</h2>
-          {newestFirst.map((comment) => {
-            const actor = comment.actor ?? { kind: comment.authorKind === "agent" ? "agent" as const : "user" as const, name: comment.author };
-            return (
-              <div key={comment.id} className="comp-task-widget__comment" data-rp-id={comment.id} data-rp-type="task.comment" data-rp-label={comment.body.slice(0, 80)}>
-                <ActorIcon actor={actor} size={28} />
-                <div>
-                  <div className="comp-task-widget__meta"><ActorName className="comp-task-widget__cut comp-task-widget__who" actor={actor}>{who(comment)}</ActorName><Ago at={comment.createdAt} now={now} className="comp-task-widget__muted" /></div>
-                  <Text ctx={ctx} text={comment.body} />
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      )}
-    </article>
-  );
-}
-
-/** The words of an older ticket's HTML, for a RightPlace without the editor that converts it. */
-const wordsOfHtml = (html: string) => new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
-
-/** A ticket's text as Markdown; undefined until it is known. Only the HTML of an older ticket needs the editor, which is large. */
-function useMarkdown(content: string | undefined): string | undefined {
-  const [convert, setConvert] = useState<((html: string) => string) | null>(null);
-  const html = content?.split(/\n{2,}/).some(isHtmlChunk) ?? false;
-  useEffect(() => {
-    if (!html) return;
-    let live = true;
-    void import("@rightplace/markdown-editor").then((kit) => kit.htmlToMarkdown ?? wordsOfHtml, () => wordsOfHtml).then((found) => { if (live) setConvert(() => found); });
-    return () => { live = false; };
-  }, [html]);
-  return useMemo(() => (content === undefined || !html ? content : convert ? toEditorMarkdown(content, convert) : undefined), [content, html, convert]);
+/** The ticket as the board opens it, with everything one can do on it (`useTicketDetail`). */
+export function TicketPage({ ctx, board, id, labels, version, reload, reloadLabels, onOpen, onGroup, onPipeline, onMenu, onError }: TicketPageProps) {
+  const activeRef = useMemo(() => ({ projectId: ctx.projectId ?? "", stageId: board.stage.id }), [ctx.projectId, board.stage.id]);
+  const labelsMap = useMemo(() => Object.fromEntries(labels.map((label) => [label.id, label])), [labels]);
+  const [tab, setTab] = useState("details");
+  const [title, setTitle] = useState<string>();
+  const pipelines = usePipelines();
+  const [comments, reloadComments] = useBoardValue(ctx, `${ctx.resourceId}:${id}`, 0, () => commentSummaries(ctx, [id]).then((rows) => rows[0]?.total ?? 0));
+  const labelModal = useLabelModal({ activeRef, stage: board.stage, reload, reloadLabels });
+  const contentSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingContentSaveRef = useRef<(() => void) | null>(null);
+  // What was typed last is stored when the person goes back.
+  useEffect(() => () => {
+    if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
+    pendingContentSaveRef.current?.();
+  }, []);
+  const { task, detail } = useTicketDetail({
+    focusedTaskId: id, stage: board.stage, groupsState: board.groups, activeRef, pipelines: pipelines.details, labels, labelsMap, reload,
+    liveTitle: title, onLiveTitle: (_id, text) => setTitle(text), tab, onTabChange: setTab, logVersion: version, commentCount: comments, focusEntryId: null,
+    contentSaveTimerRef, pendingContentSaveRef, openTask: onOpen, showTaskInGroup: onGroup, onOpenPipeline: onPipeline,
+    onTaskCtxMenu: onMenu, onNewLabel: labelModal.openNew, onEditLabel: labelModal.openEdit, onError,
+    onCommentChange: () => void reloadComments(), onAttachmentsChange: () => {},
+  });
+  return task ? <div className="comp-task-detail-editor__content comp-task-widget__detail">{detail}{labelModal.modal}</div> : <Note>This ticket is no longer here.</Note>;
 }
 
 export const Note = ({ children }: { children: ReactNode }) => <p className="comp-task-widget__note">{children}</p>;
