@@ -1,10 +1,11 @@
 // The window of a new message, for the widget: a column of 180 px has no room to write in, so RightPlace opens this page of the
 // Applet in a window over the app. It is the composer of the board's own windows, with the same draft.
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import type { About } from "../messages/messageAbout";
 import { useAboutMention } from "../messages/MessageAboutModal";
 import { Lines } from "./BoardPages";
-import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import { flushAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { PeopleProvider } from "../lib/people";
 import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
 import { MessageComposer } from "../messages/MessageComposer";
@@ -15,6 +16,7 @@ import "./task-widget.css";
 import { useBoard } from "./useBoard";
 
 export const NEW_MESSAGE_PATH = "new-message";
+const STORE_MS = 5000;
 
 /** `about`: the item it begins with. */
 export function openNewMessage(ctx: AppletCtx, about?: About): void {
@@ -36,13 +38,21 @@ export function NewMessage({ ctx }: { ctx: AppletCtx }) {
     const kind = query.get("kind") as About["kind"] | null, item = query.get("id");
     return kind && item ? { kind, id: item, title: query.get("title") || undefined } : null;
   }, [ctx]);
-  const close = () => void ctx.sdk.ui?.closeAppletModal();
+  // The page is gone with its window, and a draft is stored a moment after it changed: that a message was sent, or what was
+  // typed last, is stored before the window closes. The composer hands over its last words when it goes.
+  const [open, setOpen] = useState(true);
+  const close = () => {
+    flushSync(() => setOpen(false));
+    // A computer that stores nothing for so long must not keep the window open.
+    const late = new Promise((done) => setTimeout(done, STORE_MS));
+    void Promise.race([flushAppletUiState(ctx).catch(() => {}), late]).then(() => ctx.sdk.ui?.closeAppletModal());
+  };
   return (
     <PeopleProvider ctx={ctx} account={account}>
       <MentionBoardProvider board={mentions}>
         <div className="comp-task-message-about comp-task-new-message">
           {/* Its number and its name are the board's; one that cannot be read has the name it was asked with. */}
-          {!about ? <MessageComposer ctx={ctx} resourceId={id} onSent={close} onClose={close} />
+          {!open ? null : !about ? <MessageComposer ctx={ctx} resourceId={id} onSent={close} onClose={close} />
             : board || error != null ? <ComposeAbout ctx={ctx} resourceId={id} about={about} onClose={close} /> : <Lines />}
         </div>
       </MentionBoardProvider>
