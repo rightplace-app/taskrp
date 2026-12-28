@@ -62,7 +62,6 @@
     "stage:write",
     "stage:delete",
     "events:emit",
-    "focus:read",
     "resources:read",
     "resources:write",
     "resource:config:write",

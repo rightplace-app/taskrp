@@ -42,15 +42,6 @@
 .comp-task-widget__note { padding: 32px 16px; color: var(--muted-foreground); text-align: center; }
 .comp-task-widget__lines { display: flex; flex-direction: column; gap: 18px; padding: 18px 14px; }
 
-/* To-dos: the line to write in, then the Applet they are of. */
-.comp-task-widget__write { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: .5px solid var(--header-border, var(--border)); }
-.comp-task-widget__write > svg { flex: none; color: var(--muted-foreground); }
-.comp-task-widget__write-field { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: inherit; font: inherit; }
-.comp-task-widget__write-field::placeholder { color: var(--muted-foreground); }
-.comp-task-widget__about { display: flex; align-items: center; gap: 6px; padding: 8px 14px 2px; color: var(--muted-foreground); font-weight: 600; }
-.comp-task-widget__about > svg { flex: none; }
-.comp-task-widget__about > span:only-child { font-weight: 400; }
-
 .comp-task-widget__folder { padding: 12px 6px 4px; color: var(--muted-foreground); font-size: inherit; font-weight: 600; }
 .comp-task-widget__group { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; min-height: 32px; padding: 4px 8px; }
 .comp-task-widget__count { color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -63,11 +54,6 @@
 .comp-task-widget__ticket > svg { align-self: start; margin-top: 3px; }
 .comp-task-widget__facts { display: flex; grid-column: 2; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .comp-task-widget__facts > span { display: inline-flex; align-items: center; gap: 4px; }
-.comp-task-widget__check { display: grid; place-items: center; align-self: start; width: 22px; height: 22px; margin: -1px 0 0 -4px; border-radius: 6px; }
-button.comp-task-widget__check:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
-.comp-task-widget__words { display: grid; gap: 1px; text-align: left; }
-.comp-task-widget__words > .comp-task-widget__facts { grid-column: 1; }
-.comp-task-widget__ticket--waiting { display: grid; opacity: .7; }
 .comp-task-widget .comp-task-widget__late { color: var(--task-late); }
 
 .comp-task-widget__heading { padding: 8px 8px 6px; font-size: 1.25em; font-weight: 600; line-height: 1.3; }
