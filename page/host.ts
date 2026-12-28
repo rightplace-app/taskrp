@@ -2,6 +2,7 @@
 // methods. Set once by mount().
 
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import { onDisk } from "./lib/onDisk";
 
 let current: AppletCtx | null = null;
 
@@ -35,8 +36,7 @@ export async function stageFileUrl(relativePath: string): Promise<string> {
 
 /** Open a stage file in the system's default app. */
 export async function openStageFile(relativePath: string): Promise<void> {
-  const abs = String(await method("resolveFilePath")({ resourceId: taskCtx().resourceId, relativePath }));
-  await taskCtx().sdk.localFiles?.openPath(abs);
+  await taskCtx().sdk.localFiles?.openPath(await onDisk(taskCtx(), relativePath));
 }
 
 /** Copy a drop's files into the stage's files/ folder: their stage paths, names and sizes. */
@@ -45,7 +45,9 @@ export async function importDrop(receiptId: string): Promise<Array<{ relativePat
   const claimed = await ctx.sdk.localFiles?.claimDrop(receiptId);
   const sources = claimed?.files ?? [];
   if (sources.length === 0) return [];
-  const folder = String(await method("filesFolder")({ resourceId: ctx.resourceId }));
+  // Makes the folder; its answer is a path inside the project, and RightPlace copies to a whole one (#1052).
+  await method("filesFolder")({ resourceId: ctx.resourceId });
+  const folder = await onDisk(ctx, "files");
   const created = (await ctx.sdk.localFiles?.copyInto(sources, folder)) ?? [];
   const out: Array<{ relativePath: string; name: string; byteLength: number }> = [];
   for (const path of created) {

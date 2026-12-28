@@ -3,6 +3,7 @@
 import type { NativeDrop } from "../lib/dropOver";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBoardChanges } from "../lib/boardChanges";
+import { inFolder, onDisk } from "../lib/onDisk";
 import { call, refusal, type Attachment } from "./messagesApi";
 
 /** A file that is in the board's folder and goes with the next message. */
@@ -43,25 +44,16 @@ export function sizeLabel(bytes: number): string {
 /** Opens a file of the board's folder on this computer in the system's default app. */
 export async function openFile(ctx: unknown, file: string): Promise<void> {
   const { localFiles } = sdkOf(ctx);
-  if (localFiles?.openPath) await localFiles.openPath(await pathOf(ctx, file));
+  if (localFiles?.openPath) await localFiles.openPath(await onDisk(ctx, file));
 }
 
 /** Shows it in Finder, or what the system has for it (owner, 2026-12-28). */
 export async function showFile(ctx: unknown, file: string): Promise<void> {
   const { localFiles } = sdkOf(ctx);
-  if (localFiles?.reveal) await localFiles.reveal(await pathOf(ctx, file));
+  if (localFiles?.reveal) await localFiles.reveal(await onDisk(ctx, file));
   else await openFile(ctx, file);
 }
 export const SHOW_FILE = /Mac/.test(globalThis.navigator?.platform ?? "") ? "Show in Finder" : "Show in folder";
-
-/** Where a file of the board's folder is on this computer. The backend knows it too, for a page that is given no folder (the widget). */
-async function pathOf(ctx: unknown, file: string): Promise<string> {
-  const base = await Promise.resolve(sdkOf(ctx).fileUrls?.base()).catch(() => null);
-  return base ? inFolder(base.folder, file) : call<string>(ctx, "resolveFilePath", { relativePath: file });
-}
-function inFolder(folder: string, file: string): string {
-  return [folder.replace(/[\\/]+$/, ""), ...file.split("/")].join(folder.includes("\\") ? "\\" : "/");
-}
 
 /** An address an `<img>` can load for a file in the board's folder on this computer; null where RightPlace gives none. */
 export async function urlOf(ctx: unknown, file: string): Promise<string | null> {
