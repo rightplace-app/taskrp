@@ -37,10 +37,90 @@ fn after(text: &str, start: &str) -> Vec<String> {
     messages::unique(ids.filter(|id| !id.is_empty()))
 }
 
-/// Whom `text` names, as this board knows them, without `own`. An agent names no agent: two that wake each other would
-/// never stop.
-pub fn parties(ctx: &Ctx, text: &str, own: &Value) -> Res<Vec<Value>> {
-    let (agents, people) = (after(text, AGENT), after(text, USER));
+/// A character of an account's or a connection's id.
+fn id_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+}
+
+/// Where a run of exactly `n` backticks begins in `text`.
+fn backticks(text: &str, n: usize) -> Option<usize> {
+    let mut from = 0;
+    while let Some(at) = text[from..].find('`').map(|at| from + at) {
+        let run = text[at..].chars().take_while(|c| *c == '`').count();
+        if run == n {
+            return Some(at);
+        }
+        from = at + run;
+    }
+    None
+}
+
+/// Markdown without what stands in code, in `` `…` `` and in fenced blocks: a link written there is shown as text.
+fn without_code(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut fence: Option<(char, usize)> = None;
+    for line in text.split_inclusive('\n') {
+        let start = line.trim_start();
+        let mark = start.chars().next().filter(|c| *c == '`' || *c == '~');
+        let run = mark.map_or(0, |m| start.chars().take_while(|c| *c == m).count());
+        if let Some((m, n)) = fence {
+            if mark == Some(m) && run >= n && start[run..].trim().is_empty() {
+                fence = None;
+            }
+            out.push('\n');
+            continue;
+        }
+        if run >= 3 {
+            fence = mark.map(|m| (m, run));
+            out.push('\n');
+            continue;
+        }
+        let mut rest = line;
+        while let Some(at) = rest.find('`') {
+            out.push_str(&rest[..at]);
+            let n = rest[at..].chars().take_while(|c| *c == '`').count();
+            let inside = &rest[at + n..];
+            match backticks(inside, n) {
+                Some(end) => {
+                    out.push(' ');
+                    rest = &inside[end + n..];
+                }
+                None => {
+                    out.push_str(&rest[at..at + n]);
+                    rest = inside;
+                }
+            }
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
+/// The ids `text` names with a link to `start`, each once: `](mention:user/<id>)` in Markdown, `href="mention:user/<id>"` in a
+/// ticket's HTML. The same words outside a link, or in Markdown code, name nobody: a message that only described this form got a
+/// recipient (2026-12-28).
+fn linked(format: &str, text: &str, start: &str) -> Vec<String> {
+    let html = format == "html";
+    let text = if html { text.to_owned() } else { without_code(text) };
+    let ids = text.match_indices(start).filter_map(|(at, _)| {
+        let before = &text[..at];
+        let end = match html {
+            true if before.ends_with("href=\"") => '"',
+            true if before.ends_with("href='") => '\'',
+            false if before.ends_with("](") => ')',
+            _ => return None,
+        };
+        let rest = &text[at + start.len()..];
+        let id: String = rest.chars().take_while(|c| id_char(*c)).collect();
+        (!id.is_empty() && rest[id.len()..].starts_with(end)).then_some(id)
+    });
+    messages::unique(ids.collect::<Vec<_>>().into_iter())
+}
+
+/// Whom `text` (`format`: `markdown` or `html`) names, as this board knows them, without `own`. An agent names no agent: two that
+/// wake each other would never stop.
+pub fn parties(ctx: &Ctx, format: &str, text: &str, own: &Value) -> Res<Vec<Value>> {
+    let (agents, people) = (linked(format, text, AGENT), linked(format, text, USER));
     let mut out: Vec<Value> = Vec::new();
     if !agents.is_empty() && decisions::is_person(own) {
         for mut known in messages::agents(ctx)? {
@@ -146,7 +226,7 @@ pub fn in_ticket(ctx: &Ctx, o: &Obj, rid: &str, task: &str, comment: Option<&str
         let id = format!("mention:{}", comment.unwrap_or(task));
         let old = query(ctx, "SELECT record FROM messages WHERE id=?", json!([id]))?.first().map(|row| parsed(row, "record"));
         let sender = old.as_ref().map_or_else(|| messages::sender(ctx, &who, &Mailbox::of(&who).account), |rec| rec["sender"].clone());
-        let to = parties(ctx, text, &sender)?;
+        let to = parties(ctx, if comment.is_some() { "markdown" } else { "html" }, text, &sender)?;
         if to.is_empty() {
             if old.is_some() {
                 mailbox::erase(ctx, entry, &[&json!(id)], &[], Vec::new(), None)?;

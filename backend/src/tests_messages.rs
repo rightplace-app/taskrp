@@ -799,6 +799,36 @@ fn whom_a_message_names_gets_it_and_an_agent_reads_the_named_tickets_with_it() {
     assert_eq!(changed["to"].as_array().unwrap().len(), 2);
 }
 
+/// 2026-12-28: a message that only described the form of a mention got a recipient with the id "…`만".
+#[test]
+fn only_a_link_names_somebody() {
+    board();
+    two_agents();
+    ryan();
+    let to = |sent: &Value| sent["to"].as_array().unwrap().iter().map(|p| p["agent"]["connectionId"].as_str().or(p["accountId"].as_str()).unwrap_or_default().to_owned()).collect::<Vec<_>>();
+    let one = json!([{"kind": "agent", "connectionId": "conn-1"}]);
+    // The words in a sentence, in code and in a fenced block name nobody.
+    let said = "Its form is `mention:user/…`만 Task's own; mention:user/jay and (mention:agent/conn-2) are words.\n\n```\n[@Jay](mention:user/jay)\n```\n\nIn code: `[@Jay](mention:user/jay)` and ``[@Work 2](mention:agent/conn-2)``.";
+    assert_eq!(to(&send("W1", json!({"to": one, "body": said})).unwrap()), ["conn-1"]);
+    // Nor does an address that is no id, or one with more after it.
+    assert_eq!(to(&send("W2", json!({"to": one, "body": "[@x](mention:user/<accountId>) [@y](mention:user/jay extra) [@z](mention:user/)"})).unwrap()), ["conn-1"]);
+    // A link does, once, also right after code.
+    assert_eq!(to(&send("W3", json!({"to": one, "body": "`code` [@Jay](mention:user/jay) and [@Jay](mention:user/jay), [@Work 2](mention:agent/conn-2)"})).unwrap()), ["conn-1", "conn-2", "jay"]);
+    agent(1);
+    assert_eq!(pickup()["items"].as_array().unwrap().len(), 3);
+    ryan();
+    // A comment is Markdown: the words name nobody, the link does.
+    let ticket = new_ticket("Import");
+    let told = posted().len();
+    call("addComment", json!({"taskId": ticket, "body": "mention:agent/conn-1 and `[@Work 1](mention:agent/conn-1)`"})).unwrap();
+    assert_eq!(posted().len(), told);
+    // A ticket's text is HTML: only an address of a link counts there.
+    call("updateTask", json!({"taskId": ticket, "input": {"content": "<p>[@Work 1](mention:agent/conn-1) mention:agent/conn-1</p><pre><code>href=&quot;mention:agent/conn-1&quot;</code></pre>"}})).unwrap();
+    TEST_NOW.with(|n| n.set(T0 + 60_000));
+    agent(1);
+    assert!(pickup()["items"].as_array().unwrap().is_empty());
+}
+
 #[test]
 fn a_comment_that_names_an_agent_wakes_it_and_it_answers_on_the_ticket() {
     board();

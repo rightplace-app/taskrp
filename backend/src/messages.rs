@@ -450,7 +450,7 @@ fn thread_of(ctx: &Ctx, id: &str) -> Res<String> {
 /// `to` with everybody the text names (`mentions`).
 fn with_named(ctx: &Ctx, mut to: Vec<Value>, format: &str, body: &str, sender: &Value) -> Res<Vec<Value>> {
     if format == FORMATS[0] {
-        for party in mentions::parties(ctx, body, sender)? {
+        for party in mentions::parties(ctx, format, body, sender)? {
             if to.len() < TO_MAX && !to.iter().any(|known| party_key(known) == party_key(&party)) {
                 to.push(party);
             }
