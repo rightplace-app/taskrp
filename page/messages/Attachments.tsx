@@ -64,7 +64,7 @@ export function Attachments({ ctx, files }: { ctx: unknown; files: readonly Atta
 function PictureButton({ ctx, file, onOpen }: { ctx: unknown; file: Attachment; onOpen(): void }) {
   // One an agent sent says neither its size nor has it a small picture.
   const [original, setOriginal] = useState<false | { width: number; height: number } | null>(null);
-  if (original === false && !file.picture) return <FileButton ctx={ctx} file={file} />;
+  if (original === false && !file.picture) return <FileButton ctx={ctx} file={file} onOpen={onOpen} />;
   return (
     <button type="button" className="comp-task-messages__picture" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} style={boxOf(file.width ? file : original || file)} aria-label={`Open ${file.name}`} onClick={onOpen}>
       <Picture ctx={ctx} file={file} className="comp-task-messages__picture-img" onShown={setOriginal} />
@@ -104,7 +104,8 @@ export function PictureView({ ctx, file, onClose }: { ctx: unknown; file: Attach
   );
 }
 
-function FileButton({ ctx, file }: { ctx: unknown; file: Attachment }) {
+/** `onOpen`: a picture that cannot be drawn here; its view gets the original. */
+function FileButton({ ctx, file, onOpen }: { ctx: unknown; file: Attachment; onOpen?(): void }) {
   const { original, get } = useOriginal(ctx, file.id);
   const waiting = original?.state === "asked";
   const open = async () => {
@@ -112,7 +113,7 @@ function FileButton({ ctx, file }: { ctx: unknown; file: Attachment }) {
   };
   const said = waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
   return (
-    <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} title={SHOW_FILE} aria-label={`Show ${file.name}`} onClick={() => void open()}>
+    <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} title={onOpen ? undefined : SHOW_FILE} aria-label={`${onOpen ? "Open" : "Show"} ${file.name}`} onClick={() => (onOpen ? onOpen() : void open())}>
       {waiting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <FileIcon mime={file.mime} />}
       <span className="comp-task-messages__file-text"><span className="comp-task-messages__file-name">{file.name}</span><span className="comp-task-messages__file-size">{said}</span></span>
     </button>

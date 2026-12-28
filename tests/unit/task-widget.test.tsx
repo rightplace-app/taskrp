@@ -327,7 +327,7 @@ it("a file for an answer is copied into the folder of the chosen board, which th
 it("a picture of a message opens large in a window over the app, and a file is shown where it is", async () => {
   boards = boards.slice(0, 1);
   const picture = { id: "F1", file: "files/messages/a.png", name: "a.png", mime: "image/png", size: 5000, width: 1600, height: 900, picture: "data:image/jpeg;base64,AA" };
-  const attached = [picture, { id: "F2", file: "files/messages/Plan.pdf", name: "Plan.pdf", mime: "application/pdf", size: 2048 }];
+  const attached = [picture, { id: "F3", file: "files/messages/b.png", name: "b.png", mime: "image/png", size: 9 }, { id: "F2", file: "files/messages/Plan.pdf", name: "Plan.pdf", mime: "application/pdf", size: 2048 }];
   const read = answers.getMessageThread, reveal = vi.fn(async (_path: string) => {});
   answers.getMessageThread = (params) => { const page = read(params) as { messages: object[] }; return { ...page, messages: page.messages.map((message) => ({ ...message, attachments: attached })) }; };
   answers.getMessageFile = () => ({ state: "here" });
@@ -339,6 +339,10 @@ it("a picture of a message opens large in a window over the app, and a file is s
     await press(button("Ready to look at"));
     await press(shown().querySelector("[aria-label='Open a.png']"));
     expect(openAppletModal).toHaveBeenLastCalledWith(expect.objectContaining({ appletId: "@rightplace/task", resourceId: "b1", tabPath: "picture", title: "a.png", seed: picture }));
+    // One an agent sent has no small picture: by its name, and large all the same.
+    await press(shown().querySelector("[aria-label='Open b.png']"));
+    expect(openAppletModal).toHaveBeenLastCalledWith(expect.objectContaining({ tabPath: "picture", title: "b.png" }));
+    expect(reveal).not.toHaveBeenCalled();
     await press(shown().querySelector("[aria-label='Show Plan.pdf']"));
     expect(reveal).toHaveBeenCalledWith("/boards/launch/files/messages/Plan.pdf");
   } finally { answers.getMessageThread = read; delete answers.getMessageFile; delete answers.resolveFilePath; }
