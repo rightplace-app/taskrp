@@ -780,7 +780,8 @@ fn an_answer_core_did_not_take_is_tried_again_until_the_agent_is_back() {
     CONNECTED.with(|c| c.set(true));
     later(10_000);
     assert_eq!(tick("mac-1"), (0, 0), "not on every run");
-    later(60_000);
+    // The next run of the minute, which may come a moment early.
+    later(49_000);
     assert_eq!(tick("mac-1"), (1, 0));
     assert_eq!(tick("mac-1"), (0, 0));
 }

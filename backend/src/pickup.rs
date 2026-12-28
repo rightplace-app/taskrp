@@ -8,8 +8,9 @@ use std::collections::HashMap;
 /// How far back something is still passed on: as long as Core keeps the connection of an agent it does not
 /// hear from (30 days), so a device that slept misses none.
 pub const RELAY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-/// What Core did not take (its agent is not connected) is tried again this often.
-const RELAY_RETRY_MS: i64 = 60_000;
+/// What Core did not take (its agent is not connected) is tried again this often. Under a minute, so that the run Core
+/// makes every minute (`synced-change` in applet.json) always tries again, and never passes it over by a moment.
+const RELAY_RETRY_MS: i64 = 55_000;
 /// Bytes of bodies one pickup answers with; the rest keeps waiting.
 pub const PICKUP_BYTES: i64 = 512 * 1024;
 /// Core takes 2000 characters.
@@ -430,7 +431,7 @@ fn has_table(ctx: &Ctx, database: &str, name: &str) -> Res<bool> {
 /// of messages over to computers with a Task of before that (`message_files::hand_over`). The notification list
 /// follows what synced in (`notices`).
 ///
-/// Core runs it every few seconds for every board (`crons` in applet.json), with no page open. So a run with nothing to do
+/// Core runs it for every board (`crons` in applet.json) after a synced change and every minute, with no page open. So a run with nothing to do
 /// only reads, as few times as it can (`a_quiet_relay_reads_little`), and a board never opened on this device is left alone. Its permission is a read, or every open page would read
 /// the board again on each run: it changes marks of this device, and the board only while a file is on its way.
 pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
