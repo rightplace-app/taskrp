@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@rightplace/ui";
+import { PicturePage } from "../../page/widget/PicturePage";
 import { TaskWidget } from "../../page/widget/TaskWidget";
 import { groupSections, STATUS_ORDER } from "../../page/widget/BoardPages";
 import { STATUS_OPTIONS } from "../../page/pages/stages/statusMeta";
@@ -48,7 +49,7 @@ const start = async () => {
     calls.push({ name: verb, params });
     return answers[verb]?.(params) ?? (verb.startsWith("list") ? [] : {});
   } });
-  const ctx = { methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
+  const ctx = { tabPath: "panel/task-widget", methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
     ...files, openExternal, workspaces: { openResource }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
     appletState: { get: async ({ scopeKey }: { scopeKey: string }) => stored.get(scopeKey) ?? null, set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { stored.set(scopeKey, valueJson); } },
   } };
@@ -321,4 +322,31 @@ it("a file for an answer is copied into the folder of the chosen board, which th
   expect(calls.filter(({ name }) => name === "addMessageFile").map(({ params }) => params)).toEqual([{ resourceId: "b1" }, { resourceId: "b1", file: "files/messages/Plan.pdf", name: "Plan.pdf" }]);
   expect(shown().textContent).toContain("Plan.pdf");
   expect(shown().textContent).not.toContain("could not be added");
+});
+
+it("a picture of a message opens large in a window over the app, and a file is shown where it is", async () => {
+  boards = boards.slice(0, 1);
+  const picture = { id: "F1", file: "files/messages/a.png", name: "a.png", mime: "image/png", size: 5000, width: 1600, height: 900, picture: "data:image/jpeg;base64,AA" };
+  const attached = [picture, { id: "F2", file: "files/messages/Plan.pdf", name: "Plan.pdf", mime: "application/pdf", size: 2048 }];
+  const read = answers.getMessageThread, reveal = vi.fn(async (_path: string) => {});
+  answers.getMessageThread = (params) => { const page = read(params) as { messages: object[] }; return { ...page, messages: page.messages.map((message) => ({ ...message, attachments: attached })) }; };
+  answers.getMessageFile = () => ({ state: "here" });
+  answers.resolveFilePath = ({ relativePath }) => `/boards/launch/${relativePath}`;
+  // A RightPlace that gives the widget no folder yet.
+  files = { localFiles: { reveal, copyInto: async () => [] }, fileUrls: { base: async () => { throw new Error("permission_denied"); } } };
+  try {
+    await start();
+    await press(button("Ready to look at"));
+    await press(shown().querySelector("[aria-label='Open a.png']"));
+    expect(openAppletModal).toHaveBeenLastCalledWith(expect.objectContaining({ appletId: "@rightplace/task", resourceId: "b1", tabPath: "picture", title: "a.png", seed: picture }));
+    await press(shown().querySelector("[aria-label='Show Plan.pdf']"));
+    expect(reveal).toHaveBeenCalledWith("/boards/launch/files/messages/Plan.pdf");
+  } finally { answers.getMessageThread = read; delete answers.getMessageFile; delete answers.resolveFilePath; }
+  // The window: the original, from the board's folder.
+  await act(async () => { root.unmount(); });
+  root = createRoot(host);
+  const ctx = { resourceId: "b1", tabPath: "picture", methods: {}, sdk: { fileUrls: { base: async () => ({ baseUrl: "rpfile://b1", folder: "/boards/launch" }) }, workspaces: { takeSeed: async () => picture } } };
+  await act(async () => { root.render(<PicturePage ctx={ctx as never} />); });
+  await wait();
+  expect(host.querySelector(".comp-task-messages-picture__img")?.getAttribute("src")).toBe("rpfile://b1/files/messages/a.png");
 });

@@ -20,7 +20,7 @@ const LOOK_COMING_MS = 2_000;
 
 interface Sdk {
   fileUrls?: { base(): Promise<{ baseUrl: string; folder: string }> };
-  localFiles?: { copyInto?(paths: string[], folder: string): Promise<string[]>; openPath?(path: string): Promise<void>; claimDrop?(receiptId: string): Promise<{ files: string[] }> };
+  localFiles?: { copyInto?(paths: string[], folder: string): Promise<string[]>; openPath?(path: string): Promise<void>; reveal?(path: string): Promise<void>; claimDrop?(receiptId: string): Promise<{ files: string[] }> };
   dialog?: { openFile?(opts: { multiple?: boolean }): Promise<string | string[] | null> };
   drops?: { on(cb: (drop: NativeDrop & { directoryNames: string[] }) => void): () => void };
 }
@@ -42,8 +42,22 @@ export function sizeLabel(bytes: number): string {
 
 /** Opens a file of the board's folder on this computer in the system's default app. */
 export async function openFile(ctx: unknown, file: string): Promise<void> {
-  const base = await sdkOf(ctx).fileUrls?.base();
-  if (base) await sdkOf(ctx).localFiles?.openPath?.(inFolder(base.folder, file));
+  const { localFiles } = sdkOf(ctx);
+  if (localFiles?.openPath) await localFiles.openPath(await pathOf(ctx, file));
+}
+
+/** Shows it in Finder, or what the system has for it (owner, 2026-12-28). */
+export async function showFile(ctx: unknown, file: string): Promise<void> {
+  const { localFiles } = sdkOf(ctx);
+  if (localFiles?.reveal) await localFiles.reveal(await pathOf(ctx, file));
+  else await openFile(ctx, file);
+}
+export const SHOW_FILE = /Mac/.test(globalThis.navigator?.platform ?? "") ? "Show in Finder" : "Show in folder";
+
+/** Where a file of the board's folder is on this computer. The backend knows it too, for a page that is given no folder (the widget). */
+async function pathOf(ctx: unknown, file: string): Promise<string> {
+  const base = await Promise.resolve(sdkOf(ctx).fileUrls?.base()).catch(() => null);
+  return base ? inFolder(base.folder, file) : call<string>(ctx, "resolveFilePath", { relativePath: file });
 }
 function inFolder(folder: string, file: string): string {
   return [folder.replace(/[\\/]+$/, ""), ...file.split("/")].join(folder.includes("\\") ? "\\" : "/");

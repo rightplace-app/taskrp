@@ -89,7 +89,7 @@ const SMALL = "data:image/jpeg;base64,c21hbGw=";
 const addMessageFile = vi.fn(async ({ name, file }: { name?: string; data?: string; file?: string }) => ({ file: `files/messages/${name ?? file}`, name: name ?? file, size: 2048 }));
 const discardMessageFile = vi.fn(async () => ({ ok: true }));
 const getMessageFile = vi.fn(async (_p: { id: string }): Promise<{ state: string; path?: string | null; reason?: string }> => ({ state: "here" }));
-const openPath = vi.fn(async () => {}), claimDrop = vi.fn(async () => ({ files: ["/Users/ryan/Plan.pdf"] })), copyInto = vi.fn(async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
+const openPath = vi.fn(async () => {}), reveal = vi.fn(async (_path: string) => {}), claimDrop = vi.fn(async () => ({ files: ["/Users/ryan/Plan.pdf"] })), copyInto = vi.fn(async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
 let dropped: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void;
 const cancelMessage = vi.fn(async ({ id }: { id: string }) => { const before = board.length; board = board.map((t) => ({ ...t, messages: t.messages.filter((m) => m.id !== id) })).filter((t) => t.messages.length > 0); return { threadGone: board.length < before }; });
 const reactMessage = vi.fn(async ({ id, on, ...given }: { id: string; on: boolean; emoji?: string; text?: string }) => {
@@ -107,7 +107,7 @@ const makeCtx = () => ({
     listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, renameMessageThread, editMessage, cancelMessage, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
-  sdk: { openExternal, resources: { list: (project: string) => resourceList(project) }, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
+  sdk: { openExternal, resources: { list: (project: string) => resourceList(project) }, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, reveal, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
 });
 const LABELS = [{ id: "L1", name: "Billing", color: "#8b5cf6" }];
 let props: { place: string; focus: { id: string } | null; compose: number };
@@ -151,7 +151,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [cancelMessage, reactMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [reveal, cancelMessage, reactMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -330,8 +330,9 @@ it("files are pasted, dropped, taken back, and sent with an answer or alone", as
   expect(sendMessage.mock.lastCall![0]).toMatchObject({ body: "", attachments: [{ file: "files/messages/Plan.pdf", name: "Plan.pdf", mime: "application/pdf" }] });
   expect(staged()).toEqual([]);
   const file = host.querySelector<HTMLElement>('[data-message="S1"] .comp-task-messages__file')!;
+  // A file is shown where it is (owner, 2026-12-28).
   await click(file);
-  expect(openPath.mock.calls).toEqual([["/board/files/messages/Plan.pdf"]]);
+  expect([reveal.mock.calls, openPath.mock.calls]).toEqual([[["/board/files/messages/Plan.pdf"]], []]);
 });
 
 it("a picture shows from this computer; of one on another the small one shows, and the original comes when it is opened", async () => {
@@ -355,6 +356,8 @@ it("a picture shows from this computer; of one on another the small one shows, a
   expect([large().getAttribute("src"), document.querySelector(".comp-task-messages-picture__note")]).toEqual(["rpfile://board/files/messages/a.png", null]);
   await click(document.querySelector('[aria-label="Open in the default app"]')!);
   expect(openPath.mock.calls).toEqual([["/board/files/messages/a.png"]]);
+  await click(document.querySelector('[aria-label="Show in folder"], [aria-label="Show in Finder"]')!);
+  expect(reveal.mock.calls).toEqual([["/board/files/messages/a.png"]]);
   await click(document.querySelector('.comp-task-messages-picture__bar [aria-label="Close"]')!);
   // One an agent sent, without a size or a small picture: from here as large as it is, from elsewhere by its name.
   edit(["T1"], (t) => ({ ...t, messages: [message("T1", { readAt: 1, attachments: [{ id: "G", file: "files/messages/g.png", name: "g.png", mime: "image/png", size: 10 }] }), message("T2", { readAt: 1 })] }));

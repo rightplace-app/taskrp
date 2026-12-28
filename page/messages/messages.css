@@ -198,6 +198,7 @@
 .comp-task-messages__staged-file img { flex: none; width: 36px; height: 36px; border-radius: 5px; object-fit: cover; }
 .comp-task-messages__attach { display: flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; margin-left: -4px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-messages__attach:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); }
+.comp-task-messages-picture--window { display: flex; flex-direction: column; height: 100%; }
 .comp-task-messages-picture__bar { display: flex; flex: none; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
 .comp-task-messages-picture__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .comp-task-messages-picture__size { flex: 1; color: var(--muted-foreground); white-space: nowrap; }

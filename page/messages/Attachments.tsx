@@ -1,10 +1,11 @@
 // The files of a message: pictures as pictures, the others by name. What this computer has is shown and opened from its folder;
 // of a picture on another computer the small one shows, and the original comes when the person opens it.
 import { useEffect, useState } from "react";
-import { ExternalLink, File, FileText, Film, Image as ImageIcon, Loader2, X } from "lucide-react";
+import { ExternalLink, File, FileText, Film, FolderOpen, Image as ImageIcon, Loader2, X } from "lucide-react";
 import { Button, Modal } from "@rightplace/ui";
 import type { Attachment } from "./messagesApi";
-import { isImage, openFile, sizeLabel, urlOf, useOriginal, type Original } from "./messageFiles";
+import { isImage, openFile, SHOW_FILE, showFile, sizeLabel, urlOf, useOriginal, type Original } from "./messageFiles";
+import { pictureWindow } from "./pictureWindow";
 
 export function FileIcon({ mime, size = 16 }: { mime: string; size?: number }) {
   const Icon = isImage(mime) ? ImageIcon : mime.startsWith("video/") ? Film : mime.startsWith("text/") || mime === "application/pdf" ? FileText : File;
@@ -43,11 +44,13 @@ export function Attachments({ ctx, files }: { ctx: unknown; files: readonly Atta
   const [open, setOpen] = useState<Attachment | null>(null);
   if (files.length === 0) return null;
   const pictures = files.filter((file) => isImage(file.mime));
+  // In the widget's column a picture would open no larger than it is there.
+  const outside = pictureWindow(ctx);
   return (
     <div className="comp-task-messages__files">
       {pictures.length > 0 && (
         <div className="comp-task-messages__pictures">
-          {pictures.map((file) => <PictureButton key={file.id} ctx={ctx} file={file} onOpen={() => setOpen(file)} />)}
+          {pictures.map((file) => <PictureButton key={file.id} ctx={ctx} file={file} onOpen={() => (outside ? outside(file) : setOpen(file))} />)}
         </div>
       )}
       {files.filter((file) => !pictures.includes(file)).map((file) => <FileButton key={file.id} ctx={ctx} file={file} />)}
@@ -69,23 +72,29 @@ function PictureButton({ ctx, file, onOpen }: { ctx: unknown; file: Attachment; 
   );
 }
 
-function PictureView({ ctx, file, onClose }: { ctx: unknown; file: Attachment; onClose(): void }) {
+/** `onClose` left out: the window around it has its own name and button. */
+export function PictureView({ ctx, file, onClose }: { ctx: unknown; file: Attachment; onClose?(): void }) {
   const { original, get } = useOriginal(ctx, file.id);
   const [shown, setShown] = useState<false | object | null>(null);
   const here = shown === null ? null : shown !== false;
   // Opened means wanted: the original is asked for when only the small picture is here.
   useEffect(() => { if (here === false) void get(); }, [here, get]);
   const came = original?.state === "here";
-  const openOutside = async () => {
-    if ((came ? original : await get())?.state === "here") await openFile(ctx, file.file);
+  const outside = async (open: typeof openFile) => {
+    if ((came ? original : await get())?.state === "here") await open(ctx, file.file);
   };
   return (
     <>
       <header className="comp-task-messages-picture__bar" style={{ height: "var(--toolbar-height)" }}>
-        <span className="comp-task-messages-picture__name">{file.name}</span>
+        {onClose && <span className="comp-task-messages-picture__name">{file.name}</span>}
         <span className="comp-task-messages-picture__size">{sizeLabel(file.size ?? 0)}</span>
-        {here !== false || came ? <Button variant="ghost" size="icon-sm" aria-label="Open in the default app" onClick={() => void openOutside()}><ExternalLink /></Button> : null}
-        <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button>
+        {here !== false || came ? (
+          <>
+            <Button variant="ghost" size="icon-sm" title={SHOW_FILE} aria-label={SHOW_FILE} onClick={() => void outside(showFile)}><FolderOpen /></Button>
+            <Button variant="ghost" size="icon-sm" title="Open in the default app" aria-label="Open in the default app" onClick={() => void outside(openFile)}><ExternalLink /></Button>
+          </>
+        ) : null}
+        {onClose && <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button>}
       </header>
       {here === false && !came && original && (
         <div className="comp-task-messages-picture__note" role="status">{original.state === "asked" ? <><Loader2 size={14} className="animate-spin" aria-hidden />{waitText(file, original)}</> : original.reason}</div>
@@ -99,11 +108,11 @@ function FileButton({ ctx, file }: { ctx: unknown; file: Attachment }) {
   const { original, get } = useOriginal(ctx, file.id);
   const waiting = original?.state === "asked";
   const open = async () => {
-    if ((await get())?.state === "here") await openFile(ctx, file.file);
+    if ((await get())?.state === "here") await showFile(ctx, file.file);
   };
   const said = waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
   return (
-    <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} aria-label={`Open ${file.name}`} onClick={() => void open()}>
+    <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} title={SHOW_FILE} aria-label={`Show ${file.name}`} onClick={() => void open()}>
       {waiting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <FileIcon mime={file.mime} />}
       <span className="comp-task-messages__file-text"><span className="comp-task-messages__file-name">{file.name}</span><span className="comp-task-messages__file-size">{said}</span></span>
     </button>
