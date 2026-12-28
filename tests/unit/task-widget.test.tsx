@@ -194,6 +194,25 @@ it("gives a ticket in a group the board's own menu, and does what it says", asyn
   expect(shown().querySelector(".comp-task-widget__detail")).toBeTruthy();
 });
 
+it("keeps a menu open that is longer than the page and is scrolled", async () => {
+  boards = boards.slice(0, 1);
+  const groups = answers.listGroups;
+  answers.listGroups = () => ({ groups: Array.from({ length: 60 }, (_, i) => ({ id: `g${i}`, title: `Group ${i}` })), assignment: {} });
+  try {
+    await start();
+    await press(button("Groups", host));
+    await press(button("Tasks"));
+    await menuOf(button("Ticket b"));
+    await pick("Move to group…");
+    await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+    const menu = document.querySelector(".comp-context-menu")!;
+    expect(menu.className).toContain("comp-task-widget__context--long");
+    await act(async () => { menu.dispatchEvent(new Event("scroll")); });
+    await pick("Group 59");
+    expect(calls.find(({ name }) => name === "moveTaskToGroup")?.params).toMatchObject({ taskId: "b", groupId: "g59" });
+  } finally { answers.listGroups = groups; }
+});
+
 it("gives a group the menu it has in the left sidebar, and renames it in place", async () => {
   boards = boards.slice(0, 1);
   await start();

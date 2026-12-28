@@ -24,3 +24,13 @@ export function drillMenu(menu: ContextMenuState, show: (menu: ContextMenuState)
   });
   return { ...menu, items };
 }
+
+/** The menu's own guess of its height: 28 px a line, 9 a separator. A longer one than the page is put at the top, and scrolls. */
+export const isLong = ({ items }: ContextMenuState) => items.reduce((sum, item) => sum + (item.separator ? 9 : 28), 8) > window.innerHeight - 16;
+
+/** RightPlace closes a menu when anything scrolls, the menu itself too (until its Core UI knows better). Answers the end of it. */
+export function letMenusScroll(): () => void {
+  const own = (event: Event) => { if (event.target instanceof Element && event.target.closest(".comp-context-menu")) event.stopImmediatePropagation(); };
+  window.addEventListener("scroll", own, true);
+  return () => window.removeEventListener("scroll", own, true);
+}

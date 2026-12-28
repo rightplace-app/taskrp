@@ -29,6 +29,7 @@ import "../pages/stages/task-skeleton.css";
 import { boardCtx } from "./boardCtx";
 import { BoardTree, MenuRow, type BoardChoice } from "./BoardTree";
 import { flat, GroupPage, GroupsPage, Lines, Note, TicketPage } from "./BoardPages";
+import { isLong, letMenusScroll } from "./drillMenu";
 import { openNewMessage } from "./NewMessage";
 import { useBoard } from "./useBoard";
 import { useBoardMenus } from "./useBoardMenus";
@@ -125,6 +126,7 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   const { board, error, reads, reload } = useBoard(ctx, top.kind !== "messages" || top.id !== "");
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const itemMenu = useItemMenu(setMenu);
+  useEffect(letMenusScroll, []);
   /** What a ticket could not do. */
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -254,7 +256,7 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
               );
             }))}
           </div>
-          <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard className="comp-task-widget__context" />
+          <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard className={`comp-task-widget__context${menu && isLong(menu) ? " comp-task-widget__context--long" : ""}`} />
           {menus.windows}
           <OutcomePicker />
           <SubtaskPicker />
