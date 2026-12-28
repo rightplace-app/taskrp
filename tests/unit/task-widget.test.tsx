@@ -31,6 +31,7 @@ const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getTaskText: () => ({ content: "Some **words**" }),
   commentSummaries: () => [{ taskId: "b", total: 1, unread: 0 }],
   updateTask: () => ({}),
+  listDecisions: () => ({ items: [], next: null, total: 2, counts: { open: 2, waiting: 0, settled: 0 } }),
   addTask: () => task("a1", 9),
   listLog: () => [],
   listComments: () => [{ id: "k1", taskId: "a", body: "Looks good", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1, updatedAt: 1 }],
@@ -204,6 +205,19 @@ it("gives a group the menu it has in the left sidebar, and renames it in place",
   await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   await wait();
   expect(calls.find(({ name }) => name === "updateGroup")?.params).toMatchObject({ resourceId: "b1", groupId: "g1", input: { title: "Payments" } });
+});
+
+it("has the board's Decisions after the groups, with how many wait for an answer", async () => {
+  boards = boards.slice(0, 1);
+  await start();
+  const tabs = () => [...host.querySelectorAll("[role=tablist][aria-label=Task] [role=tab]")].map((tab) => tab.textContent);
+  expect(tabs()).toEqual(["Messages1", "Groups", "Decisions2"]);
+  await press(button("Decisions", host));
+  expect(shown().querySelector(".comp-task-decisions")).toBeTruthy();
+  expect(shown().textContent).toContain("Waiting for pickup");
+  expect(calls.filter(({ name }) => name === "listDecisions").every(({ params }) => params.resourceId === "b1")).toBe(true);
+  await press(bar().querySelector("[aria-label='Open in Task']"));
+  expect(openExternal).toHaveBeenLastCalledWith("https://rightplace.app/open#/resource/b1?item=view:decisions");
 });
 
 it("searches messages on the board, and groups and tickets in what it holds", async () => {

@@ -26,6 +26,9 @@ const EMPTY: Draft = { title: "", body: "", to: null };
 /** Typing rests this long before it is kept. */
 const KEEP_MS = 400;
 
+/** Nothing to keep: no words, and nobody they go to. */
+const isBlank = ({ title, body, to }: Draft) => title.trim() === "" && body.trim() === "" && (to ?? []).length === 0;
+
 /** The draft of one thread, or of a new message: kept while it is typed, gone once it is stored on the board. */
 function useDraft(ctx: unknown, resourceId: string | null | undefined, of: string, first: Draft) {
   const [kept, keep] = useAppletUiState<Draft>(ctx as never, `rp:messageDraft:${resourceId ?? ""}:${of}`, EMPTY);
@@ -59,7 +62,7 @@ function useDraft(ctx: unknown, resourceId: string | null | undefined, of: strin
     const since = now.current?.body;
     set(since && since !== draft.body ? { ...draft, body: `${draft.body}\n\n${since}`, mentions: [...draft.mentions ?? [], ...now.current?.mentions ?? []] } : draft);
   }, [set]);
-  return { draft: typed ?? (kept && JSON.stringify(kept) !== JSON.stringify(EMPTY) ? kept : first), set, leave, done, back };
+  return { draft: typed ?? (kept && !isBlank(kept) ? kept : first), set, leave, done, back };
 }
 
 /** Whom an answer goes to when the person names nobody: who wrote last, person or agent; under one's own message,

@@ -56,6 +56,12 @@ it("is empty the next time, once its message was sent", async () => {
   expect(subject().value).toBe("");
 });
 
+it("takes a draft of spaces for none", async () => {
+  stored.set(DRAFT, JSON.stringify({ title: " ", body: " ", to: [] }));
+  await start();
+  expect(subject().value).toBe("");
+});
+
 it("keeps what was typed last when it is closed at once, and all of it when the message is refused", async () => {
   await start();
   await type(subject(), "Half a thought");
