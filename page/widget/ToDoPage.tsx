@@ -27,12 +27,15 @@ export function ToDoPage({ ctx, board, seen, reload, onOpen, onError, field }: T
   const [written, setWritten] = useState<readonly Written[]>([]);
   const [showDone, setShowDone] = useState(false);
   const here = typeof seen === "object" ? seen : null;
-  const known = useMemo(() => new Set(flat(board.stage.tasks).map((task) => task.id)), [board]);
-  // What the board has is drawn from the board.
-  useEffect(() => { setWritten((now) => (now.some(({ id }) => known.has(id)) ? now.filter(({ id }) => !known.has(id)) : now)); }, [known]);
+  const known = useMemo(() => new Map(flat(board.stage.tasks).map((task) => [task.id, task])), [board]);
+  // What the board has is drawn from the board, once its link is there too.
+  useEffect(() => {
+    const there = ({ id, about }: Written) => { const task = known.get(id); return !!task && (about === null || isAbout(task, about)); };
+    setWritten((now) => (now.some(there) ? now.filter((one) => !there(one)) : now));
+  }, [known]);
   const all = useMemo(() => (here ? toDosOf(board, here.resourceId) : []), [board, here]);
   const open = all.filter((task) => !isFinishedStatus(task.status)), done = all.filter((task) => isFinishedStatus(task.status));
-  const waiting = written.filter(({ id, about }) => about === (here?.resourceId ?? null) && !known.has(id));
+  const waiting = written.filter(({ id, about }) => about === (here?.resourceId ?? null) && !all.some((task) => task.id === id));
 
   const add = () => {
     const title = text.trim();
@@ -41,7 +44,15 @@ export function ToDoPage({ ctx, board, seen, reload, onOpen, onError, field }: T
     const one: Written = { id: crypto.randomUUID(), title, about: here?.resourceId ?? null };
     setWritten((now) => [one, ...now]);
     setText("");
-    call(ctx, "addTask", { input: { id: one.id, title, ...(here ? { resources: [linkTo(here)] } : {}) }, author: "You", authorKind: "user" }).then(() => reload(), (cause) => {
+    call(ctx, "addTask", { input: { id: one.id, title }, author: "You", authorKind: "user" }).then(async () => {
+      if (here) {
+        await call(ctx, "updateTask", { taskId: one.id, input: { resources: [linkTo(here)] }, author: "You", authorKind: "user" }).catch((cause) => {
+          setWritten((now) => now.filter(({ id }) => id !== one.id));
+          onError(refusal(cause, `“${title}” is on the board, but it could not be linked to ${here.name}. Open it there to link it.`));
+        });
+      }
+      await reload();
+    }, (cause) => {
       setWritten((now) => now.filter(({ id }) => id !== one.id));
       setText((now) => now || title);
       onError(refusal(cause, "The to-do could not be saved. Your text is kept."));

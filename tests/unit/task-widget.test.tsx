@@ -32,7 +32,7 @@ const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getMessageThread: ({ resourceId }) => ({ thread, account: "me", next: null, messages: [{ id: "m1", threadId: "m1", replyTo: null, format: "markdown", body: `See [TASK-1](https://rightplace.app/open#/resource/${resourceId}?item=task:a)`, sender: agent, writer: null, to: [], sentAt: 1, own: false, readAt: null, deliveries: [] }] }),
   getTaskText: () => ({ content: "Some **words**" }),
   commentSummaries: () => [{ taskId: "b", total: 1, unread: 0 }],
-  updateTask: () => ({}),
+  updateTask: ({ taskId, input }) => { const one = added.find((task) => (task as { id: string }).id === taskId); if (one) Object.assign(one, input); return {}; },
   addTask: ({ input }) => { added.push(task(String((input as { id: string }).id), 9, input as object)); return added.at(-1); },
   listLog: () => [],
   listComments: () => [{ id: "k1", taskId: "a", body: "Looks good", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1, updatedAt: 1 }],
@@ -178,14 +178,15 @@ it("writes a to-do for the Applet in view in one line, and follows the screen", 
   await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   await wait();
   expect(field.value).toBe("");
-  expect(calls.find(({ name }) => name === "addTask")?.params).toMatchObject({ resourceId: "b1", input: { title: "Check the prices", resources: [{ resourceType: "docs", resourceId: "doc", items: [] }] } });
+  expect(calls.find(({ name }) => name === "addTask")?.params).toMatchObject({ resourceId: "b1", input: { title: "Check the prices" } });
+  expect(calls.find(({ name }) => name === "updateTask")?.params).toMatchObject({ resourceId: "b1", input: { resources: [{ resourceType: "docs", resourceId: "doc", items: [] }] } });
   expect(shown().textContent!.match(/Check the prices/g)).toHaveLength(1);
   await act(async () => { look({ resourceId: "shop", resourceType: "shopify" }); });
   await wait();
   expect(shown().textContent).toContain("Ticket shop");
   expect(shown().textContent).not.toContain("Check the prices");
   await press(shown().querySelector("[aria-label='Mark “Ticket shop” as done']"));
-  expect(calls.find(({ name }) => name === "updateTask")?.params).toMatchObject({ taskId: "shop", input: { status: "done" } });
+  expect(calls.filter(({ name }) => name === "updateTask").at(-1)?.params).toMatchObject({ taskId: "shop", input: { status: "done" } });
   await act(async () => { look({ resourceId: null, resourceType: null }); });
   await wait();
   expect(shown().textContent).toContain("No Applet open");

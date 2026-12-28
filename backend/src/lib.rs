@@ -643,12 +643,6 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
     let parent_id = opt_str(&input, "parentId")?;
     let after_id = opt_str(&input, "afterId")?;
     let own_id = opt_str(&input, "id")?;
-    // The Applets it is about, as `updateTask` takes them.
-    let resources = match input.get("resources") {
-        None => json!([]),
-        Some(v @ Value::Array(_)) => v.clone(),
-        Some(_) => return Err(params_invalid()),
-    };
     if own_id.as_deref().is_some_and(|id| !is_uuid(id)) {
         return Err(params_invalid());
     }
@@ -672,7 +666,7 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
             None => groups::home_group(ctx, None)?,
         };
         let task = json!({
-            "id": own_id.clone().unwrap_or_else(new_uuid), "groupId":group, "title": title, "status": "todo", "labels": [], "resources": resources.clone(), "places": [], "tabs": [],
+            "id": own_id.clone().unwrap_or_else(new_uuid), "groupId":group, "title": title, "status": "todo", "labels": [], "resources": [], "places": [], "tabs": [],
             "createdAt": now, "updatedAt": now, "children": [],
         });
         let mut task = task;
