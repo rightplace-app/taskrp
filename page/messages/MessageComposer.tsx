@@ -12,7 +12,7 @@ import { dropIsOver } from "../lib/dropOver";
 import { MentionField } from "../mentions/MentionField";
 import { agentAddress, personAddress, withLinks, type Mention } from "../mentions/mentionText";
 import { sdkOf, sizeLabel, stageBytes, stagePaths, useStagedFiles } from "./messageFiles";
-import { partyKey, refusal, sameAgent, sendMessage, useContacts, type Contact, type Message, type NewMessage, type Party } from "./messagesApi";
+import { partyKey, partyOf, refusal, sameAgent, sendMessage, useContacts, type Message, type NewMessage, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
 
 const MAC = navigator.platform.startsWith("Mac");
@@ -81,8 +81,10 @@ const NONE: Mention[] = [];
 export function withParty(to: Party[], mention: Mention, { agents, people }: Pick<ReturnType<typeof useContacts>, "agents" | "people">): Party[] {
   const agent = agents.find((one) => one.agent?.connectionId && agentAddress(one.agent.connectionId) === mention.address);
   const person = people.find((one) => one.accountId && personAddress(one.accountId) === mention.address);
-  const { reach: _reach, ...party } = agent ?? person ?? {} as Contact;
-  return !party.kind || to.some((one) => partyKey(one) === partyKey(party)) ? to : [...to, party];
+  const contact = agent ?? person;
+  if (!contact) return to;
+  const party = partyOf(contact);
+  return to.some((one) => partyKey(one) === partyKey(party)) ? to : [...to, party];
 }
 
 /** Whom one can write to: the agents of the board, and everybody who can use it, also before they wrote anything; the

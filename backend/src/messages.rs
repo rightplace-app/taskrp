@@ -549,8 +549,29 @@ pub fn people(ctx: &Ctx) -> Res<Vec<Value>> {
     Ok(rows.iter().map(|row| json!({"kind": "user", "accountId": row["account"], "name": row["name"]})).collect())
 }
 
+/// How often and when last the person `account` wrote to each agent in the last 30 days, onto `agents` (`used`, `usedAt`; owner,
+/// 2026-12-28: those come first in a list). Counted in the messages themselves, so it is the same on every computer.
+fn add_used(ctx: &Ctx, account: &str, agents: &mut [Value]) -> Res<()> {
+    let rows = query(
+        ctx,
+        "SELECT json_extract(t.value,'$.agent') AS agent, count(*) AS n, max(m.sent_at) AS at FROM messages m, json_each(m.record,'$.to') t \
+         WHERE m.author=?1 AND m.sent_at>?2 AND json_extract(t.value,'$.kind')='agent' GROUP BY json_extract(t.value,'$.agent.connectionId'), json_extract(t.value,'$.agent.conversation')",
+        json!([format!("user:{account}"), now() - CONTACT_MS]),
+    )?;
+    // One conversation can have been written to under several connections.
+    let written: Vec<(Value, i64, i64)> = rows.iter().map(|row| (json!({"agent": parsed(row, "agent")}), row["n"].as_i64().unwrap_or(0), row["at"].as_i64().unwrap_or(0))).collect();
+    for agent in agents {
+        let (used, at) = written.iter().filter(|(to, ..)| pickup::is_agent(to, agent)).fold((0, 0), |(n, last), (_, more, at)| (n + more, last.max(*at)));
+        if used > 0 {
+            agent["used"] = json!(used);
+            agent["usedAt"] = json!(at);
+        }
+    }
+    Ok(())
+}
+
 /// `listMessageContacts {}` → `{agents, people}`: whom a person can write to. An agent has `reach`
-/// (`pickup::reach`): how a message would get to it.
+/// (`pickup::reach`): how a message would get to it, and `used` and `usedAt` when the person wrote to it.
 pub fn list_message_contacts(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -558,7 +579,9 @@ pub fn list_message_contacts(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     let (mut agents, people) = db::locked(ctx, &rid, |_| {
         let people: Vec<Value> = people(ctx)?.into_iter().filter(|p| p["accountId"] != me.as_str()).collect();
-        Ok((agents(ctx)?, people))
+        let mut agents = agents(ctx)?;
+        add_used(ctx, &me, &mut agents)?;
+        Ok((agents, people))
     })?;
     // Not while the board is held: every other read of it would wait for Core's answers.
     let reaches = pickup::reaches(ctx, &agents);

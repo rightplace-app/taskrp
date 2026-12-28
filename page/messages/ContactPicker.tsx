@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { X } from "lucide-react";
 import { agentName, personName, usePeople } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
-import { partyKey, type Contact, type Contacts, type Party } from "./messagesApi";
+import { partyKey, partyOf, type Contact, type Contacts, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
 import "../pages/stages/task-skeleton.css";
 
@@ -64,8 +64,7 @@ export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocu
   }, [contacts, chosen, text, all, open]);
   const flat = groups.flatMap((group) => group.items);
   const add = (contact: Contact) => {
-    const { reach: _reach, ...party } = contact;
-    onChange([...to, party]);
+    onChange([...to, partyOf(contact)]);
     setText("");
     setAt(0);
     // Closed, or it would stand over the title; typing opens it for another one.

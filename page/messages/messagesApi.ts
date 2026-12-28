@@ -27,7 +27,14 @@ export interface Party {
 }
 /** How a message gets to an agent: at once, at its next call, not connected; null: it runs on another computer. */
 export type Reach = "listening" | "contact" | "none" | null;
-export interface Contact extends Party { reach?: Reach }
+export interface Contact extends Party {
+  reach?: Reach;
+  /** How many messages the person wrote to this agent in the last 30 days, and when the last one. */
+  used?: number;
+  usedAt?: number;
+}
+/** A contact as a message names it. */
+export const partyOf = ({ reach: _reach, used: _used, usedAt: _usedAt, ...party }: Contact): Party => party;
 
 export interface ThreadItem {
   id: string;
@@ -444,9 +451,11 @@ export interface NewMessage { title?: string; replyTo?: string; /** `replyTo` wa
 const address = ({ kind, name, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId, ...(name ? { name } : {}) } : { kind });
 
 /** Sends as the person. The key makes a second try of the same text send nothing twice. */
-export function sendMessage(ctx: unknown, { to, attachments, ...message }: NewMessage): Promise<{ id: string; threadId: string }> {
+export async function sendMessage(ctx: unknown, { to, attachments, ...message }: NewMessage): Promise<{ id: string; threadId: string }> {
   const files = attachments?.map(({ size: _size, ...file }) => file);
-  return call(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}), ...(files && files.length > 0 ? { attachments: files } : {}) });
+  const sent = await call<{ id: string; threadId: string }>(ctx, "sendMessage", { ...message, ...(to ? { to: to.map(address) } : {}), ...(files && files.length > 0 ? { attachments: files } : {}) });
+  noteUsed(ctx, to ?? []);
+  return sent;
 }
 
 export const saveFolder = (ctx: unknown, name: string, id?: string, shared?: boolean) => call<Folder>(ctx, "saveMessageFolder", { name, ...(id ? { id } : shared ? { shared } : {}) });
@@ -499,6 +508,35 @@ const lastContacts = new Map<string, Contacts>();
 const contactReads = new WeakMap<object, Map<string, Promise<Contacts>>>();
 const contactsKey = (resourceId: string) => `rp:taskContacts:${resourceId}`;
 
+/** This many of the agents written to last stand first, whatever was written to more often. */
+const LAST_USED = 3;
+
+/** The agents in the order they are offered (owner, 2026-12-28): the last three the person wrote to, then those written to most
+ *  often, then the rest by how a message gets to them. One that cannot be reached stands after all that can. */
+export function inOrder(agents: readonly Contact[]): Contact[] {
+  const last = new Set(agents.filter((a) => a.usedAt && a.reach !== "none").sort((a, b) => b.usedAt! - a.usedAt!).slice(0, LAST_USED));
+  const rank = (a: Contact) => [a.reach === "none" ? 1 : 0, last.has(a) ? -a.usedAt! : 0, -(a.used ?? 0), -(a.usedAt ?? 0), NEAR[String(a.reach ?? null)]];
+  return agents.map((agent, i) => ({ agent, by: [...rank(agent), i] }))
+    .sort((x, y) => x.by.map((value, k) => value - y.by[k]).find((difference) => difference !== 0) ?? 0)
+    .map(({ agent }) => agent);
+}
+
+function keepContacts(ctx: unknown, resourceId: string, known: Contacts): Contacts {
+  lastContacts.set(resourceId, known);
+  // Another window begins with it, and so does the next start.
+  void setAppletUiState(ctx as never, contactsKey(resourceId), known).catch(() => {});
+  return known;
+}
+
+/** The person wrote to `to`: they stand first the next time, before the list is read again. */
+function noteUsed(ctx: unknown, to: readonly Party[]) {
+  const resourceId = (ctx as { resourceId?: string | null } | null)?.resourceId;
+  const known = resourceId ? lastContacts.get(resourceId) : undefined;
+  if (!known || !to.some((party) => party.kind === "agent")) return;
+  const now = Date.now();
+  keepContacts(ctx, resourceId!, { ...known, agents: inOrder(known.agents.map((agent) => (to.some((party) => party.kind === "agent" && sameAgent(party, agent)) ? { ...agent, used: (agent.used ?? 0) + 1, usedAt: now } : agent))) });
+}
+
 /** Reads them, once for all who ask meanwhile: RightPlace is asked about each agent, which takes a second on a board with a hundred. */
 function readContacts(ctx: unknown, resourceId: string): Promise<Contacts> {
   const running = contactReads.get(ctx as object) ?? new Map<string, Promise<Contacts>>();
@@ -506,17 +544,13 @@ function readContacts(ctx: unknown, resourceId: string): Promise<Contacts> {
   const now = running.get(resourceId);
   if (now) return now;
   const read = call<Contacts>(ctx, "listMessageContacts", {}).then(({ agents, people }) => {
-    const known: Contacts = { agents: agents.map((a, i) => ({ a, i })).sort((x, y) => NEAR[String(x.a.reach)] - NEAR[String(y.a.reach)] || x.i - y.i).map(({ a }) => a), people };
-    lastContacts.set(resourceId, known);
-    // Another window begins with it, and so does the next start.
-    void setAppletUiState(ctx as never, contactsKey(resourceId), known).catch(() => {});
-    return known;
+    return keepContacts(ctx, resourceId, { agents: inOrder(agents), people });
   }).finally(() => running.delete(resourceId));
   running.set(resourceId, read);
   return read;
 }
 
-/** Whom one can write to: the agents that can be reached first. As they were last read at once (owner, 2026-12-28), and read
+/** Whom one can write to, the agents in their order (`inOrder`). As they were last read at once (owner, 2026-12-28), and read
  *  again behind that, also on `reload`. `loading`: nothing is known yet. */
 export function useContacts(ctx: unknown, resourceId: string | null | undefined): Contacts & { loading: boolean; reload(): void } {
   const of = resourceId ?? "";

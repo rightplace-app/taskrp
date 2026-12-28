@@ -193,7 +193,7 @@ Who somebody is comes from Core (`caller()`), never from a parameter. A call by 
 | `moveMessages` | `stage:write` | `{threadIds, to: "inbox" \| "archive" \| "unarchive" \| <folderId>}`, or `{threadIds, add?, remove?}` with folder ids (section 13) |
 | `labelMessages` | `stage:write` | `{threadIds, add?, remove?}` |
 | `renameMessageThread` | `stage:write` | `{id, title}` → `{id, title, was}`; `id` of the thread or any of its messages |
-| `listMessageContacts` | `stage:read` | → `{people, agents}`; an agent has `reach` |
+| `listMessageContacts` | `stage:read` | → `{people, agents}`; an agent has `reach`, and `used` and `usedAt` when the person wrote to it in the last 30 days. The page lists the last three written to first, then those written to most (owner, 2026-12-28) |
 | `saveMessageFolder` | `stage:write` | `{id?, name, shared?}` → `{id, name, shared?}` |
 | `markMessages`, `deleteMessages`, `deleteMessageFolder`, `saveMessageFilter`, `applyMessageFilter` | `stage:write`, delete ones `stage:delete` | page only, not tools |
 

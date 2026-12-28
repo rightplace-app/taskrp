@@ -1036,6 +1036,33 @@ fn a_retried_call_sends_once_and_a_used_key_drops_nothing_in_silence() {
 }
 
 #[test]
+fn an_agent_says_how_often_and_when_last_the_person_wrote_to_it() {
+    board();
+    for n in 1..=3 {
+        agent(n);
+        send(&format!("A{n}"), json!({})).unwrap();
+    }
+    ryan();
+    for (id, to, minutes) in [("B1", "A1", 1), ("B2", "A1", 2), ("B3", "A2", 3)] {
+        at(minutes);
+        reply(id, to);
+    }
+    // What somebody else wrote does not count for Ryan.
+    jay();
+    at(4);
+    send("J", json!({"to": [{"kind": "agent", "connectionId": "conn-3"}]})).unwrap();
+    let used = || {
+        let known = call("listMessageContacts", json!({})).unwrap();
+        let mut all: Vec<_> = known["agents"].as_array().unwrap().iter().map(|a| (a["agent"]["connectionId"].as_str().unwrap().to_owned(), a["used"].as_i64(), a["usedAt"].as_i64())).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(used(), vec![("conn-1".into(), None, None), ("conn-2".into(), None, None), ("conn-3".into(), Some(1), Some(T0 + 4 * MINUTE))]);
+    ryan();
+    assert_eq!(used(), vec![("conn-1".into(), Some(2), Some(T0 + 2 * MINUTE)), ("conn-2".into(), Some(1), Some(T0 + 3 * MINUTE)), ("conn-3".into(), None, None)]);
+}
+
+#[test]
 fn how_a_hundred_agents_are_reached_is_one_question() {
     board();
     for n in 1..=3 {

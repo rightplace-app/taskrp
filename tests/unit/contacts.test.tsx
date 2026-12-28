@@ -61,3 +61,29 @@ it("a read that fails keeps what is known, and ends the wait where nothing is", 
   await end(new Error("busy"));
   expect([lines().length, loading()]).toEqual([0, false]);
 });
+
+it("the agents written to last stand first, then those written to most, and one that cannot be reached after all that can", async () => {
+  const { inOrder } = await import("../../page/messages/messagesApi");
+  const used = (name: string, reach: Contact["reach"], count: number, at: number) => ({ ...agent(name, reach), used: count, usedAt: at });
+  const names = (agents: Contact[]) => inOrder(agents).map((one) => one.name);
+  expect(names([
+    agent("new", "listening"), used("gone", "none", 90, 99), used("most", "contact", 40, 10), used("some", "listening", 5, 20),
+    used("last", "contact", 1, 90), used("second", null, 1, 80), used("third", "listening", 2, 70), agent("quiet", "contact"), agent("off", "none"),
+  ])).toEqual(["last", "second", "third", "most", "some", "new", "quiet", "gone", "off"]);
+});
+
+it("an agent that was just written to stands first the next time, before the list is read again", async () => {
+  await start();
+  await end({ agents: [agent("Ann", "listening"), agent("Ben", "contact")], people: [] });
+  const { sendMessage, partyOf } = await import("../../page/messages/messagesApi");
+  const ben = { ...agent("Ben", "contact"), used: 3, usedAt: 5 };
+  expect(partyOf(ben)).not.toHaveProperty("used");
+  await act(async () => { await sendMessage({ resourceId: "r1", methods: { "@rightplace/task.sendMessage": async () => ({ id: "m", threadId: "m" }) }, sdk: {} }, { title: "Hello", body: "", to: [partyOf(ben)], dedupeKey: "k" }); });
+  await act(async () => root.unmount());
+  const { useContacts } = await import("../../page/messages/messagesApi");
+  let shown: string[] = [];
+  function Names() { shown = useContacts({ resourceId: "r1", methods: { "@rightplace/task.listMessageContacts": read } }, "r1").agents.map((one) => one.name!); return null; }
+  root = createRoot(host);
+  await act(async () => { root.render(<Names />); });
+  expect(shown).toEqual(["Ben", "Ann"]);
+});
