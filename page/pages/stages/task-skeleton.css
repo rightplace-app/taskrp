@@ -48,3 +48,30 @@
 .comp-task-skeleton__column { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 275px; padding: 0 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--foreground) 2%, transparent); }
 .comp-task-skeleton__column-head { display: flex; align-items: center; gap: 8px; height: var(--toolbar-height); padding: 0 6px; }
 .comp-task-skeleton__card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); }
+
+/* Calendar */
+.comp-task-skeleton__bar--chip { height: 18px; }
+.comp-task-skeleton__calendar { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.comp-task-skeleton__weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: none; border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent); }
+.comp-task-skeleton__weekdays > span { display: flex; align-items: center; height: 28px; padding: 0 8px; }
+.comp-task-skeleton__week { display: grid; flex: 1; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 124px; border-bottom: 1px solid color-mix(in srgb, var(--border) 30%, transparent); }
+.comp-task-skeleton__day { display: flex; flex-direction: column; gap: 10px; padding: 8px; border-right: 1px solid color-mix(in srgb, var(--border) 20%, transparent); }
+
+/* Timeline */
+.comp-task-skeleton__timeline { flex: 1; min-height: 0; padding-top: 48px; overflow: hidden; }
+.comp-task-skeleton__timeline-row { display: flex; align-items: center; height: 36px; border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent); }
+.comp-task-skeleton__timeline-name { flex: none; box-sizing: border-box; width: 260px; padding: 0 12px; }
+.comp-task-skeleton__timeline-days { display: flex; flex: 1; align-items: center; min-width: 0; }
+
+/* Graph */
+.comp-task-skeleton__graph { display: flex; flex: 1; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.comp-task-skeleton__graph-at { width: 100%; height: 100%; }
+.comp-task-skeleton__graph-whole { width: 77%; height: 77%; }
+.comp-task-skeleton__node { fill: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.comp-task-skeleton__node--group { fill: color-mix(in srgb, var(--foreground) 3%, transparent); }
+
+/* The steps of a shown pipeline, under the view */
+.comp-task-skeleton__pipeline { flex: none; border-top: 0.5px solid var(--header-border, var(--border)); }
+.comp-task-skeleton__pipeline-head { display: flex; align-items: center; gap: 8px; height: var(--toolbar-height, 32px); padding: 0 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
+.comp-task-skeleton__steps { display: flex; gap: 6px; padding: 8px 12px; overflow: hidden; }
+.comp-task-skeleton__step { display: flex; flex: none; flex-direction: column; gap: 8px; box-sizing: border-box; width: 180px; height: 64px; padding: 9px; border: 1px solid var(--border); border-radius: 8px; }

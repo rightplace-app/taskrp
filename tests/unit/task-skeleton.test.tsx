@@ -28,6 +28,23 @@ describe("TaskSkeleton", () => {
     expect((await render(createElement(TaskSkeleton, { mode: "kanban" }))).querySelectorAll(".comp-task-skeleton__column").length).toBe(5);
   });
 
+  it("the calendar, the timeline and the graph have shapes of their own", async () => {
+    const calendar = await render(createElement(TaskSkeleton, { mode: "calendar" })), timeline = await render(createElement(TaskSkeleton, { mode: "gantt" })), graph = await render(createElement(TaskSkeleton, { mode: "graph" }));
+    expect([calendar.querySelectorAll(".comp-task-skeleton__day").length, timeline.querySelectorAll(".comp-task-skeleton__timeline-row").length, graph.querySelectorAll(".comp-task-skeleton__node").length]).toEqual([35, 8, 6]);
+    expect([calendar, timeline, graph].some((host) => host.querySelector(".comp-task-skeleton__table"))).toBe(false);
+  });
+
+  it("a graph waits in its own outline, where it was looked at, with its steps under it", async () => {
+    stored.values = {
+      "rp:taskPipelineSelected:g": "P1", "rp:stageViewMode:g:group:pipeline:P1": "graph",
+      "rp:taskGraphViewport:g:pipeline:P1": { x: -40, y: 12, zoom: 0.5 }, "rp:taskGraphShape:g:pipeline:P1": [[16, 16, 210, 60, 0], [306, 16, 210, 60, 0]],
+    };
+    const host = await render(createElement(OpeningSkeleton, { ctx: { resourceId: "g" } as never }));
+    expect(host.querySelectorAll(".comp-task-skeleton__node").length).toBe(2);
+    expect(host.querySelector(".comp-task-skeleton__graph g")?.getAttribute("transform")).toBe("translate(-40 12) scale(0.5)");
+    expect(host.querySelector(".comp-task-skeleton__steps")).not.toBeNull();
+  });
+
   it("draws only the background until the stored view is known", async () => {
     const host = await render(createElement(TaskSkeleton, { mode: null }));
     expect(host.querySelector(".comp-task-skeleton")?.children.length).toBe(0);

@@ -14,3 +14,11 @@ export function isShown(box: Box, { x, y, zoom }: GraphViewport, size: { width: 
   const height = Math.min(top + box.height * zoom, size.height) - Math.max(top, 0);
   return width >= box.width * zoom / 2 && height >= box.height * zoom / 2;
 }
+
+/** What a graph looked like, kept on this device for its placeholder: left, top, width, height, and 1 for a group around tickets. */
+export type GraphShape = Array<[number, number, number, number, 0 | 1]>;
+const SHAPE_MAX = 160;
+export const shapeKeyOf = (viewportKey: string) => viewportKey.replace("rp:taskGraphViewport:", "rp:taskGraphShape:");
+export function shapeOf(nodes: ReadonlyArray<Box & { kind: string }>): GraphShape {
+  return nodes.slice(0, SHAPE_MAX).map((node) => [Math.round(node.x), Math.round(node.y), Math.round(node.width), Math.round(node.height), node.kind === "group" ? 1 : 0]);
+}

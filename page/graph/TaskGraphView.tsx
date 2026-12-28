@@ -2,7 +2,8 @@
 // right. Draw a line between two nodes to make one block the other; click a line to change or
 // remove it. The selected pipeline is drawn over it: step numbers, the running step with the
 // working light and its runner, the path, return arrows and the end summary.
-import { isShown, viewportKeyOf } from "./viewport";
+import { GraphSkeleton } from "./GraphSkeleton";
+import { isShown, shapeKeyOf, shapeOf, viewportKeyOf, type GraphShape } from "./viewport";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { itemActions } from "../messages/messageAbout";
 import {
@@ -13,7 +14,7 @@ import "@xyflow/react/dist/base.css";
 import { Check, ChevronRight, Diamond, GitBranch, Layers, Link2, Play, Rows3, Trash2, Workflow, X } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { SegmentedToggle, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
-import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { getAppletUiState, setAppletUiState, useAppletUiState } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
 import type { Stage, Task } from "../compat/stageAtoms";
@@ -312,6 +313,13 @@ function Graph(props: TaskGraphViewProps) {
   const [mode, setMode] = useAppletUiState<"tickets" | "groups">(ctx, `rp:taskGraphMode:${ctx.resourceId}`, "tickets");
   const viewportKey = viewportKeyOf(ctx.resourceId, { pipelineId: pipeline?.id, focusGroup, mode });
   const [savedViewport, setSavedViewport] = useAppletUiState<Viewport | null>(ctx, viewportKey, null);
+  // The place is read once; until then the graph would open whole and keep that in its stead.
+  const [readKey, setReadKey] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getAppletUiState<Viewport | null>(ctx, viewportKey, null).catch(() => null).then(() => { if (live) setReadKey(viewportKey); });
+    return () => { live = false; };
+  }, [ctx, viewportKey]);
   const [follow, setFollow] = useState(true);
   // Tickets with no relation are left out unless asked for (owner, 2026-12-19).
   const [showUnconnected, setShowUnconnected] = useAppletUiState<boolean>(ctx, `rp:taskGraphUnconnected:${ctx.resourceId}`, false);
@@ -329,6 +337,13 @@ function Graph(props: TaskGraphViewProps) {
     drawAll: !!pipeline,
   }), [stage, groups, groupOf, focusGroup, mode, pipeline, showUnconnected]);
   const laid = useMemo(() => layoutGraph(model), [model]);
+  // Its outline is kept for the placeholder of the next opening, when it changed.
+  const outline = useMemo(() => JSON.stringify(shapeOf(laid)), [laid]);
+  useEffect(() => {
+    if (outline === "[]") return;
+    const timer = window.setTimeout(() => void setAppletUiState<GraphShape>(ctx, shapeKeyOf(viewportKey), JSON.parse(outline)).catch(() => { /* a plain one next time */ }), 800);
+    return () => window.clearTimeout(timer);
+  }, [ctx, viewportKey, outline]);
   const overlay: PipelineOverlay | null = useMemo(() => (pipeline ? pipelineOverlay(pipeline, now, reducedMotion) : null), [pipeline, now, reducedMotion]);
 
   // A check mark pops once when a step passes while the page is open.
@@ -519,7 +534,7 @@ function Graph(props: TaskGraphViewProps) {
   return (
     <div ref={root} className={`comp-task-graph${overlay?.state === "done" ? " comp-task-graph--done" : ""}${reducedMotion ? " comp-task-graph--still" : ""}`}>
       <Markers id={markers} />
-      <ReactFlow
+      {readKey !== viewportKey ? <GraphSkeleton shape={shapeOf(laid)} viewport={savedViewport} /> : <ReactFlow
         key={viewportKey}
         // The library's own defaults follow the window (it marks its root with this; see task-graph.css).
         colorMode={darkTheme ? "dark" : "light"}
@@ -595,7 +610,7 @@ function Graph(props: TaskGraphViewProps) {
             <button type="button" className="comp-task-graph__error-close" aria-label="Dismiss" onClick={() => setError(null)}><X size={12} /></button>
           </Panel>
         )}
-      </ReactFlow>
+      </ReactFlow>}
       {empty && (
         <div className="comp-task-graph__empty">
           <Layers size={18} />

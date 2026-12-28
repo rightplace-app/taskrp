@@ -10,6 +10,8 @@ import { INSIGHTS } from "../../insights/insightsApi";
 import { InsightsSkeleton } from "../../insights/InsightsSkeleton";
 import { isMessagesRow } from "../../messages/messagesApi";
 import { MessagesSkeleton } from "../../messages/MessagesSkeleton";
+import { shapeKeyOf, viewportKeyOf, type GraphShape, type GraphViewport } from "../../graph/viewport";
+import { ARCHIVE } from "../../table/archive";
 import { ALL_TASKS } from "../../table/buildRows";
 import { groupScopedKey } from "../../table/groupViewState";
 import { resolveViewMode, type TaskViewMode } from "../../table/viewMode";
@@ -17,40 +19,47 @@ import { TaskSkeleton, viewModeKey } from "./TaskSkeleton";
 import "./panel-skeletons.css";
 
 export type OpeningView = TaskViewMode | "decisions" | "feed" | "messages" | "insights";
+/** What the board opens in, with the outline of a graph and whether a pipeline's steps stand under it. */
+export interface Opening { view: OpeningView; graph?: { shape: GraphShape | null; viewport: GraphViewport | null }; pipeline?: boolean }
 type Ctx = Parameters<typeof getAppletUiState>[0] & { resourceId?: string | null };
 
 /** What the person last had open on this board, as the page will read it. */
-async function readOpeningView(ctx: Ctx): Promise<OpeningView> {
+async function readOpening(ctx: Ctx): Promise<Opening> {
   const read = <T,>(key: string, none: T) => getAppletUiState<T>(ctx, key, none).catch(() => none);
   const id = ctx.resourceId;
   const [pipeline, group] = await Promise.all([read<string | null>(`rp:taskPipelineSelected:${id}`, null), read(`rp:stageTableGroup:${id}`, ALL_TASKS)]);
   if (!pipeline) {
-    if (group === DECISIONS) return "decisions";
-    if (group === FEED) return "feed";
-    if (group === INSIGHTS) return "insights";
-    if (isMessagesRow(group)) return "messages";
+    if (group === DECISIONS) return { view: "decisions" };
+    if (group === FEED) return { view: "feed" };
+    if (group === INSIGHTS) return { view: "insights" };
+    if (isMessagesRow(group)) return { view: "messages" };
   }
   const [own, board] = await Promise.all([
     read<string | null>(groupScopedKey(viewModeKey(id), pipeline ? `pipeline:${pipeline}` : group), null), read(viewModeKey(id), "list"),
   ]);
-  return resolveViewMode(own ?? board);
+  const view = resolveViewMode(own ?? board);
+  if (view !== "graph") return { view, pipeline: !!pipeline };
+  const mode = await read<string>(`rp:taskGraphMode:${id}`, "tickets");
+  const key = viewportKeyOf(id, { pipelineId: pipeline ?? undefined, focusGroup: group === ALL_TASKS || group === ARCHIVE ? null : group, mode });
+  const [shape, viewport] = await Promise.all([read<GraphShape | null>(shapeKeyOf(key), null), read<GraphViewport | null>(key, null)]);
+  return { view, graph: { shape, viewport }, pipeline: !!pipeline };
 }
 
 /** The last answer: the page's own placeholder goes on where the one before it stopped. */
-let known: { resourceId: string | null | undefined; view: OpeningView } | null = null;
+let known: { resourceId: string | null | undefined; opening: Opening } | null = null;
 
-/** The view the board will open in; null until the stored choice is read. */
-export function useOpeningView(ctx: Ctx): OpeningView | null {
-  const [view, setView] = useState<OpeningView | null>(() => (known && known.resourceId === ctx.resourceId ? known.view : null));
+/** What the board will open in; null until the stored choice is read. */
+export function useOpening(ctx: Ctx): Opening | null {
+  const [opening, setOpening] = useState<Opening | null>(() => (known && known.resourceId === ctx.resourceId ? known.opening : null));
   useEffect(() => {
     let current = true;
-    void readOpeningView(ctx).then((read) => {
-      known = { resourceId: ctx.resourceId, view: read };
-      if (current) setView(read);
+    void readOpening(ctx).then((read) => {
+      known = { resourceId: ctx.resourceId, opening: read };
+      if (current) setOpening(read);
     });
     return () => { current = false; };
   }, [ctx]);
-  return view;
+  return opening;
 }
 
 const Bar = ({ width, end }: { width: string; end?: boolean }) => (
@@ -68,7 +77,8 @@ function Frame({ name, bar, children }: { name: "decisions" | "feed" | "insights
 }
 
 export function OpeningSkeleton({ ctx }: { ctx: Ctx }) {
-  const view = useOpeningView(ctx);
+  const opening = useOpening(ctx);
+  const view = opening?.view ?? null;
   if (view === "decisions" || view === "feed" || view === "insights" || view === "messages") {
     return (
       <div className="comp-task-skeleton comp-task-skeleton--view">
@@ -86,5 +96,5 @@ export function OpeningSkeleton({ ctx }: { ctx: Ctx }) {
       </div>
     );
   }
-  return <TaskSkeleton mode={view} />;
+  return <TaskSkeleton mode={view} graph={opening?.graph} pipeline={opening?.pipeline} />;
 }

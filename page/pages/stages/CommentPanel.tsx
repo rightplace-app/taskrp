@@ -48,12 +48,14 @@ interface CommentPanelProps {
   /** Above the list. */
   tools?: ReactNode;
   emptyText?: string;
+  /** False while it is covered: what nobody sees is not marked read. */
+  inView?: boolean;
 }
 
 const NO_COMMENTS: TaskComment[] = [];
 const NO_OTHERS: NonNullable<CommentPanelProps["others"]> = [];
 
-export default function CommentPanel({ taskId, projectId, stageId, onChange, focusId, others = NO_OTHERS, othersLoading = false, tools, emptyText = "No comments yet" }: CommentPanelProps) {
+export default function CommentPanel({ taskId, projectId, stageId, onChange, focusId, others = NO_OTHERS, othersLoading = false, tools, emptyText = "No comments yet", inView = true }: CommentPanelProps) {
   const who = useWho();
   const { me } = usePeople();
   const readOnly = useReadOnly();
@@ -100,7 +102,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
   // Seen comments are marked read, which clears the card's badge: after everything here is shown, and only when
   // one is unread. The mark is a write, and every write makes the whole board read itself again (about 10 s, 2026-12-24).
   useEffect(() => {
-    if (reading || mine?.failed) return;
+    if (!inView || reading || mine?.failed) return;
     let live = true;
     void (async () => {
       const [row] = await commentSummaries(ctx, [taskId]);
@@ -109,7 +111,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
       onChange?.();
     })().catch(() => { /* the badge stays until the next opening */ });
     return () => { live = false; };
-  }, [reading, mine?.failed, ctx, taskId, onChange]);
+  }, [inView, reading, mine?.failed, ctx, taskId, onChange]);
 
   // Comments of other people, agents and devices appear while the tab is open; a draft or an edit stays.
   useBoardChanges(ctx, () => void reload());

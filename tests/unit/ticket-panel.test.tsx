@@ -136,3 +136,16 @@ it("never shows one ticket's comments under another", async () => {
 it("opens a board's kept tab under its new name", () => {
   expect(["overview", "details", "comment", "log", "attachments", "?"].map(shownTab)).toEqual(["details", "details", "comment", "comment", "attachments", "details"]);
 });
+
+it("a tab that was looked at stays behind the shown one and is not read again; another ticket starts anew", async () => {
+  const list = vi.spyOn(ctx.methods as Record<string, () => Promise<unknown>>, "@rightplace/task.listAttachments");
+  await show("attachments");
+  await show("comment");
+  const files = host.querySelector(".comp-task-attachments");
+  expect(files).not.toBeNull();
+  await show("attachments");
+  expect(host.querySelector(".comp-task-attachments")).toBe(files);
+  expect(list).toHaveBeenCalledTimes(1);
+  await show("details", { id: "t2" });
+  expect(host.querySelector(".comp-task-attachments")).toBeNull();
+});

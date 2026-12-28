@@ -44,9 +44,11 @@
   background: var(--background);
 }
 
-/* Detail tab panels: the Details editor stays mounted, so an inactive panel must hide. */
+/* Detail tab panels: they stay mounted behind the shown one. Hidden with their size kept, so nothing is measured and drawn
+   again when a tab comes back (#1051). */
 .comp-task-detail-editor__tab-panel { position: absolute; inset: 0; display: flex; flex-direction: column; margin: 0; }
-.comp-task-detail-editor__tab-panel[data-state="inactive"],
+.comp-task-detail-editor__tab-panel[data-state="inactive"] { visibility: hidden; pointer-events: none; }
+.comp-task-detail-editor__tab-panel[data-state="inactive"] * { visibility: hidden; }
 .comp-task-detail-editor__tab-panel[hidden] { display: none; }
 /* The Live editor scrolls inside itself, so it needs the tab's height: without it the editor grows
    to its content and the tab panel cuts the rest off (nothing scrolls). */

@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import { GraphSkeleton } from "../../graph/GraphSkeleton";
+import type { GraphShape, GraphViewport } from "../../graph/viewport";
 import type { TaskViewMode } from "../../table/viewMode";
 import "./task-skeleton.css";
 
@@ -82,14 +85,57 @@ function BoardSkeleton() {
   );
 }
 
-/** Placeholder in the shape of the view the board opens in, shown while it loads. */
-export function TaskSkeleton({ mode }: { mode: TaskViewMode | null }) {
+/** Weeks of days, as the month. */
+function CalendarSkeleton() {
+  return (
+    <div className="comp-task-skeleton__calendar">
+      <div className="comp-task-skeleton__weekdays">{Array.from({ length: 7 }, (_, day) => <span key={day}><Bar width="28px" className="comp-task-skeleton__bar--small" /></span>)}</div>
+      {[0, 1, 2, 3, 4].map((week) => (
+        <div key={week} className="comp-task-skeleton__week">
+          {Array.from({ length: 7 }, (_, day) => (
+            <span key={day} className="comp-task-skeleton__day">
+              <Bar width="14px" className="comp-task-skeleton__bar--small" />
+              {(week * 7 + day) % 4 === 1 && <Bar width={TITLE_WIDTHS[(week + day) % TITLE_WIDTHS.length] + 20} className="comp-task-skeleton__bar--chip" />}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Names on the left and bars along the days. */
+function TimelineSkeleton() {
+  return (
+    <div className="comp-task-skeleton__timeline">
+      {TITLE_WIDTHS.map((width, i) => (
+        <div key={i} className="comp-task-skeleton__timeline-row">
+          <span className="comp-task-skeleton__timeline-name"><Bar width={width} /></span>
+          <span className="comp-task-skeleton__timeline-days"><span style={{ width: `${(i * 9) % 50}%` }} /><Bar width={18 + (width % 5) * 5} className="comp-task-skeleton__bar--chip" /></span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const VIEWS: Record<Exclude<TaskViewMode, "graph">, () => ReactNode> = { table: TableSkeleton, list: ListSkeleton, kanban: BoardSkeleton, calendar: CalendarSkeleton, gantt: TimelineSkeleton };
+
+/** Placeholder in the shape of the view the board opens in, shown while it loads. `graph`: its outline of the last time.
+ *  `pipeline`: a pipeline is shown, with its steps under the view. */
+export function TaskSkeleton({ mode, graph, pipeline = false }: { mode: TaskViewMode | null; graph?: { shape: GraphShape | null; viewport: GraphViewport | null }; pipeline?: boolean }) {
+  const View = mode && mode !== "graph" ? VIEWS[mode] : null;
   return (
     <div className="comp-task-skeleton" role="status" aria-label="Loading tickets">
       {mode && (
         <>
           <Toolbar />
-          {mode === "kanban" ? <BoardSkeleton /> : mode === "list" ? <ListSkeleton /> : <TableSkeleton />}
+          {View ? <View /> : <GraphSkeleton shape={graph?.shape} viewport={graph?.viewport} />}
+          {pipeline && (
+            <div className="comp-task-skeleton__pipeline">
+              <div className="comp-task-skeleton__pipeline-head"><span className="comp-task-skeleton__dot" /><Bar width="180px" /></div>
+              <div className="comp-task-skeleton__steps">{TITLE_WIDTHS.map((width, i) => <span key={i} className="comp-task-skeleton__step"><Bar width={width + 20} /><Bar width={width} className="comp-task-skeleton__bar--small" /></span>)}</div>
+            </div>
+          )}
         </>
       )}
     </div>

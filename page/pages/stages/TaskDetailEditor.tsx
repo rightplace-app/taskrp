@@ -8,7 +8,7 @@ import { useBoundStageApi } from "../../compat/useBoundStageApi";
 // affordances (dock switcher menu, editor view-state) are
 // optional props; everything else is required.
 
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import { X, Circle, Plus, Pencil, ListTree, CalendarDays, Flag } from "lucide-react";
 import {
@@ -70,6 +70,15 @@ const DETAIL_TAB_TRIGGER_CLASS = "comp-task-detail-editor__tab";
 // The panel's display lives in task-detail.css: an inactive panel (the Details editor is
 // always mounted) must be hidden, and a utility `flex` class would override `hidden`.
 const DETAIL_TAB_CONTENT_CLASS = "comp-task-detail-editor__tab-panel";
+
+/** The tabs this ticket was looked at in. They stay as they are behind the shown one: read and drawn again at every change
+ *  of tab, they flickered (#1051). */
+function useKeptTabs(taskId: string, shown: string): ReadonlySet<string> {
+  const kept = useRef({ taskId, tabs: new Set<string>() });
+  if (kept.current.taskId !== taskId) kept.current = { taskId, tabs: new Set() };
+  kept.current.tabs.add(shown);
+  return kept.current.tabs;
+}
 
 /** The tab to show for the kept one: boards remember the names of the five tabs there were until
  *  2026-12-24. Overview is above the tabs now, and the Log is in Activity (kept as "comment"). */
@@ -275,6 +284,7 @@ export default function TaskDetailEditor({
   const { updateTaskUnified } = useBoundStageApi();
   const { copyLabel } = useCopyContext();
   const readOnly = useReadOnly();
+  const kept = useKeptTabs(task.id, shownTab(tab));
   const statusLabel = STATUS_LABEL[task.status] ?? task.status;
   const PriorityIcon = PRIORITY_ICON[task.priority ?? "none"] ?? Circle;
   const priorityLabel = PRIORITY_OPTIONS.find((opt) => opt.value === (task.priority ?? "none"))?.label ?? "None";
@@ -511,11 +521,11 @@ export default function TaskDetailEditor({
             )}
           </TabsContent>
           {/* Its history: comments and changes in one line of time */}
-          <TabsContent value="comment" className={DETAIL_TAB_CONTENT_CLASS}>
-            <ActivityPanel taskId={task.id} projectId={projectId} stageId={stageId} onCommentChange={onCommentChange} logVersion={logVersion} focusId={focusEntryId} where={logWhere} />
+          <TabsContent value="comment" className={DETAIL_TAB_CONTENT_CLASS} forceMount={kept.has("comment") || undefined}>
+            <ActivityPanel inView={shownTab(tab) === "comment"} taskId={task.id} projectId={projectId} stageId={stageId} onCommentChange={onCommentChange} logVersion={logVersion} focusId={focusEntryId} where={logWhere} />
           </TabsContent>
           {/* Attachments tab — files uploaded to / referenced by the task */}
-          <TabsContent value="attachments" className={DETAIL_TAB_CONTENT_CLASS}>
+          <TabsContent value="attachments" className={DETAIL_TAB_CONTENT_CLASS} forceMount={kept.has("attachments") || undefined}>
             <AttachmentPanel
               taskId={task.id}
               projectId={projectId}

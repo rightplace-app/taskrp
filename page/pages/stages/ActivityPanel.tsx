@@ -18,9 +18,11 @@ export interface ActivityPanelProps {
   /** A comment or a change to bring into view (opened from the Feed). */
   focusId?: string | null;
   where?: LogWhere;
+  /** False while another tab of the ticket covers it. */
+  inView?: boolean;
 }
 
-export default function ActivityPanel({ taskId, projectId, stageId, onCommentChange, logVersion, focusId, where }: ActivityPanelProps) {
+export default function ActivityPanel({ taskId, projectId, stageId, onCommentChange, logVersion, focusId, where, inView = true }: ActivityPanelProps) {
   const [shown, setShown] = useState<Shown>("all");
   // An entry opened from the Feed is always in "All"; set while rendering, so it is there when it is looked for.
   const [focused, setFocused] = useState(focusId);
@@ -36,7 +38,7 @@ export default function ActivityPanel({ taskId, projectId, stageId, onCommentCha
   const all = shown === "all";
   return (
     <CommentPanel
-      taskId={taskId} projectId={projectId} stageId={stageId} onChange={onCommentChange} focusId={focusId}
+      taskId={taskId} projectId={projectId} stageId={stageId} onChange={onCommentChange} focusId={focusId} inView={inView}
       others={all ? changes : undefined} othersLoading={all && loading} emptyText={all ? "No activity yet" : "No comments yet"}
       tools={<div className="comp-task-activity__tools"><SegmentedToggle<Shown> aria-label="What Activity shows" value={shown} onChange={setShown} options={SHOWN} /></div>}
     />

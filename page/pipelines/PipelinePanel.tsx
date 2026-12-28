@@ -2,9 +2,12 @@
 // view) with Start, Pass and Fail per step, and Start, Pause, Resume and Cancel for the whole.
 // A person and an agent see the same state: both go through the same methods.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getAppletUiState, setAppletUiState } from "@rightplace/applet-sdk/v2";
+import { CopyContextIcon } from "../compat/CopyContextIcon";
+import { useCopyContext } from "../compat/copyContext";
 import { itemActions } from "../messages/messageAbout";
 import { useAppletCtx } from "../compat/appletCtx.js";
-import { Ban, Check, MoreHorizontal, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Ban, Check, LocateFixed, MoreHorizontal, Pause, Play, RotateCcw, X } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useConfirm } from "@rightplace/ui";
 import { pipelineRemovalItems } from "./pipelineActions";
 import { useBoundStageApi } from "../compat/useBoundStageApi";
@@ -35,6 +38,8 @@ function errorText(error: unknown): string {
   return text;
 }
 
+
+const laneKey = (pipelineId: string) => `rp:taskPipelineLane:${pipelineId}`;
 
 function useReducedMotion(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -99,6 +104,32 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
+  // Where the steps were scrolled to stays with each pipeline (#1055); one that was never moved opens at the step it is at.
+  const at = overlay.running ?? overlay.steps.find((mark) => mark.state === "pending") ?? null;
+  const toStep = (smooth: boolean) => {
+    const el = lane.current;
+    const card = at && el?.querySelector<HTMLElement>(`[data-step="${CSS.escape(at.stepId)}"]`);
+    if (!el || !card) return;
+    const left = card.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft - (el.clientWidth - card.offsetWidth) / 2;
+    el.scrollTo?.({ left, behavior: smooth && !reducedMotion ? "smooth" : "auto" });
+  };
+  const toStepRef = useRef(toStep);
+  toStepRef.current = toStep;
+  useEffect(() => {
+    const el = lane.current;
+    if (!el) return;
+    const key = laneKey(pipeline.id);
+    let live = true, timer: number | undefined, kept: number | null = null;
+    const save = () => { window.clearTimeout(timer); timer = undefined; if (kept !== null) void setAppletUiState(ctx, key, kept).catch(() => { /* opens at its step next time */ }); };
+    const onScroll = () => { kept = Math.round(el.scrollLeft); window.clearTimeout(timer); timer = window.setTimeout(save, 300); };
+    void getAppletUiState<number | null>(ctx, key, null).catch(() => null).then((left) => {
+      if (!live) return;
+      if (left === null) toStepRef.current(false); else el.scrollLeft = left;
+      el.addEventListener("scroll", onScroll, { passive: true });
+    });
+    return () => { live = false; el.removeEventListener("scroll", onScroll); if (timer !== undefined) save(); };
+  }, [ctx, pipeline.id]);
+  const { copyPipeline, copyTask } = useCopyContext();
   const state = pipeline.state;
   const live = state === "running";
   // Start is offered only where startStep would accept it: a ready ticket, no other step running.
@@ -118,6 +149,9 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
           </span>
         )}
         <span className="comp-task-pipeline__spacer" />
+        {at && (
+          <button type="button" className="comp-task-pipeline__close comp-task-pipeline__locate" aria-label={overlay.running ? "Go to the running step" : "Go to the next step"} title={overlay.running ? "Go to the running step" : "Go to the next step"} onClick={() => toStep(true)}><LocateFixed size={14} /></button>
+        )}
         {!readOnly && <>
         {state === "draft" && <Button size="sm" onClick={() => run(api.startPipeline(pipeline.id))}><Play size={12} /> Start</Button>}
         {state === "running" && <Button size="sm" variant="outline" onClick={() => run(api.pausePipeline(pipeline.id))}><Pause size={12} /> Pause</Button>}
@@ -130,7 +164,7 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
             <button type="button" className="comp-task-pipeline__close" aria-label="Pipeline menu" title="More"><MoreHorizontal size={14} /></button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="comp-task-pipeline__menu w-60">
-            {[...itemActions(ctx, "pipeline", pipeline.id), ...pipelineRemovalItems(pipeline, api, confirm, onClose, (message) => setError(errorText(message)))].map((item) => {
+            {[...itemActions(ctx, "pipeline", pipeline.id), { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyPipeline(pipeline.id, pipeline.title) }, ...pipelineRemovalItems(pipeline, api, confirm, onClose, (message) => setError(errorText(message)))].map((item) => {
               const Icon = item.icon;
               return (
                 <DropdownMenuItem key={item.label} disabled={item.disabled} className={`comp-task-pipeline__menu-item${item.danger ? " comp-task-pipeline__menu-item--danger" : ""}`} onSelect={item.onAction}>
@@ -158,7 +192,7 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
             : back?.reason && mark.state === "pending" ? `Went back: ${back.reason}` : null;
           return (
             <li key={mark.stepId} className={`comp-task-pipeline__step comp-task-pipeline__step--${mark.state}${quiet ? ` is-${quiet}` : ""}`}
-              title={STEP_LABEL[mark.state] ?? mark.state}
+              title={STEP_LABEL[mark.state] ?? mark.state} data-step={mark.stepId}
               data-rp-id={mark.taskId} data-rp-type="task.item" data-rp-label={task?.title ?? mark.stepId}>
               <div className="comp-task-pipeline__step-top">
                 <span className="comp-task-pipeline__step-number">{mark.state === "passed" ? <Check size={10} strokeWidth={3} /> : mark.index}</span>
@@ -174,13 +208,16 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
               )}
               {mark.attempt > 1 && <span className="comp-task-pipeline__attempt" title={`Attempt ${mark.attempt}`}>×{mark.attempt}</span>}
               {/* Actions show on hover only. */}
-              {!readOnly && <div className="comp-task-pipeline__step-actions">
+              <div className="comp-task-pipeline__step-actions">
+                {task && <button type="button" className="comp-task-pipeline__icon" title="Copy context" aria-label="Copy context" onClick={() => void copyTask(task)}><CopyContextIcon size={13} /></button>}
+                {!readOnly && <>
                 {live && mark.state === "pending" && stepReady(mark.stepId) && !overlay.running && (
                   <button type="button" className="comp-task-pipeline__icon" title="Start this step" aria-label="Start" onClick={() => run(api.startStep(pipeline.id, mark.stepId))}><Play size={12} /></button>
                 )}
                 {running && <button type="button" className="comp-task-pipeline__icon" title="Mark done: its ticket goes to Done and the pipeline moves on" aria-label="Mark done" onClick={() => void pass(mark)}><Check size={13} /></button>}
                 {running && <button type="button" className="comp-task-pipeline__icon" title="Send back: redo from this or an earlier step" aria-label="Send back" onClick={() => setFailing(mark)}><RotateCcw size={12} /></button>}
-              </div>}
+                </>}
+              </div>
             </li>
           );
         })}
