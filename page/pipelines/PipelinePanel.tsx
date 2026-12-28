@@ -2,6 +2,8 @@
 // view) with Start, Pass and Fail per step, and Start, Pause, Resume and Cancel for the whole.
 // A person and an agent see the same state: both go through the same methods.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { newTabItem } from "../lib/openInNewTab";
+import { useAppletCtx } from "../compat/appletCtx.js";
 import { Ban, Check, MoreHorizontal, Pause, Play, RotateCcw, X } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useConfirm } from "@rightplace/ui";
 import { pipelineRemovalItems } from "./pipelineActions";
@@ -48,6 +50,7 @@ export interface PipelinePanelProps {
 }
 
 export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDecision }: PipelinePanelProps) {
+  const ctx = useAppletCtx();
   const readOnly = useReadOnly();
   const api = useBoundStageApi();
   const confirm = useConfirm();
@@ -127,7 +130,7 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
             <button type="button" className="comp-task-pipeline__close" aria-label="Pipeline menu" title="More"><MoreHorizontal size={14} /></button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="comp-task-pipeline__menu w-60">
-            {pipelineRemovalItems(pipeline, api, confirm, onClose, (message) => setError(errorText(message))).map((item) => {
+            {[...newTabItem(ctx, "pipeline", pipeline.id), ...pipelineRemovalItems(pipeline, api, confirm, onClose, (message) => setError(errorText(message)))].map((item) => {
               const Icon = item.icon;
               return (
                 <DropdownMenuItem key={item.label} disabled={item.disabled} className={`comp-task-pipeline__menu-item${item.danger ? " comp-task-pipeline__menu-item--danger" : ""}`} onSelect={item.onAction}>

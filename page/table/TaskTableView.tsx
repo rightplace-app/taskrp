@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { newTabItem } from "../lib/openInNewTab";
 import { Archive, ArchiveRestore, ChevronRight, Plus } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
@@ -156,6 +157,7 @@ export function TaskTableView(props: Props) {
     onContextMenu({
       x, y,
       items: [
+        ...newTabItem(ctx, "task", task.id),
         { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
         ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
         separator,
@@ -210,7 +212,7 @@ export function TaskTableView(props: Props) {
         { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
       ],
     });
-  }, [taskById, parentOf, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, moveTask, pipelineActions]);
+  }, [ctx, taskById, parentOf, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, moveTask, pipelineActions]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.

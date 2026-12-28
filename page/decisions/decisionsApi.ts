@@ -327,8 +327,9 @@ export function answerPrompt(d: Decision, ticket: string, resourceId: string | n
 /** Open, or answered and not picked up. */
 export const isPending = (d: Decision) => d.state === "open" || !!d.waitsForPickup;
 
-/** What a link can name on a board. `linkCard` (backend/src/link_card.rs) shows the same ones. */
-export type LinkKind = "task" | "group" | "pipeline" | "decision" | "message";
+/** What a link can name on a board. `linkCard` (backend/src/link_card.rs) shows the same ones, but for `view`: a row of the
+ *  sidebar (the Feed, a folder of messages), which only "Open in new tab" names. */
+export type LinkKind = "task" | "group" | "pipeline" | "decision" | "message" | "view";
 
 /** The id of what a link names: `/resource/<id>?item=<kind>:<id>`, or `?decision=<id>` and `?message=<id>` of a notification. */
 export function linkedItem(tabPath: string | null | undefined, kind: LinkKind): string | null {

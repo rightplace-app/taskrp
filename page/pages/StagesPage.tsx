@@ -1,4 +1,5 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
+import { newTabItem } from "../lib/openInNewTab";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { useSetAtom } from "jotai";
@@ -710,6 +711,7 @@ interface TodoItemProps {
 
 /** Memoized: a key in one row, or the caret going to the next, must not draw every row of the board. */
 const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors, depth, numberPrefix, isFocused, isHighlighted, labelsMap, labels, onFocus, onContextMenu, onTitleChange, onKeyDown, onHighlight, highlightIds, projectId, stageId, onReload, hideBreadcrumb, labelDisplayMode = "dots", onOpen, liveTitle, onNewLabel, onRename }: TodoItemProps) {
+  const ctx = useAppletCtx();
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
   const { copyTask } = useCopyContext();
@@ -781,6 +783,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
           x: e.clientX,
           y: e.clientY,
           items: [
+            ...newTabItem(ctx, "task", task.id),
             { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
             ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
             { label: "", separator: true, onAction: () => {} },
@@ -1361,6 +1364,7 @@ interface KanbanCardProps {
 }
 
 function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus, onContextMenu, projectId, stageId, onReload, labelDisplayMode = "dots", isFocused, isHighlighted, onHighlight, onOpen, liveTitle, onNewLabel, dropPlace, onEnter }: KanbanCardProps) {
+  const ctx = useAppletCtx();
   const { updateTaskUnified, deleteTaskUnified } = useBoundStageApi();
   const confirmDelete = useConfirm();
   const { copyTask } = useCopyContext();
@@ -1402,6 +1406,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           x: e.clientX,
           y: e.clientY,
           items: [
+            ...newTabItem(ctx, "task", task.id),
             { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
             ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
             { label: "", separator: true, onAction: () => {} },
@@ -2159,6 +2164,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       const row = pipelines.list.find((entry) => entry.id === id);
       if (!row) return [];
       return [
+        ...newTabItem(ctx, "pipeline", row.id),
         { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyPipeline(row.id, row.title) },
         ...pipelineRemovalItems(row, pipelineApi, confirmPipeline, () => { if (pipelines.selectedId === id) pipelines.select(null); void pipelines.refresh(); }, () => void pipelines.refresh()),
       ];
@@ -2166,7 +2172,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     startFromGroup: (groupId, title) => setPipelineSource({ groupIds: [groupId], title }),
     ...(readOnly ? {} : { onReorder: pipelines.reorder }),
     loading: !pipelines.loaded,
-  }), [pipelineRows, pipelines, copyPipeline, readOnly]);
+  }), [ctx, pipelineRows, pipelines, copyPipeline, readOnly]);
   // A ticket picked in the sidebar's search opens over whatever is shown (openTask is made below).
   const openTaskRef = useRef<(id: string) => void>(() => {});
   const ticketSearch = useMemo(() => ({ ticketPrefix: stage?.ticketPrefix, onOpenTask: (id: string) => openTaskRef.current(id) }), [stage?.ticketPrefix]);
@@ -2494,6 +2500,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const linksReady = !!stage && pipelines.loaded;
   useLinkedItem(ctx, "task", ctx.resourceId, linksReady, openTask);
   useLinkedItem(ctx, "group", ctx.resourceId, linksReady, taskGroups.select);
+  useLinkedItem(ctx, "view", ctx.resourceId, linksReady, taskGroups.select);
   useLinkedItem(ctx, "pipeline", ctx.resourceId, linksReady, pipelines.select);
   const openComments = useCallback((id: string) => {
     openTask(id);

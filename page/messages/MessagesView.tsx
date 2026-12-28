@@ -2,6 +2,7 @@
 // this page), the opened thread on the right; a narrow pane shows one of them. Folders, Sent and Archive are rows of the
 // board's sidebar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { newTabItem } from "../lib/openInNewTab";
 import { Archive, ArrowLeft, Bookmark, Check, FolderInput, Folders, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
 import { Button, ContextMenu, ResizeHandle, SearchInput, useConfirm, useResize, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
@@ -179,7 +180,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   }, [ctx, resourceId, board, confirm, copyMessage, actions]);
   const showMenu = (about: readonly ThreadItem[], event: MouseEvent, only?: "move") => {
     event.preventDefault();
-    const all = menuItems(about, { actions, folders, labels, readOnly });
+    const all = menuItems(about, { newTab: (id) => newTabItem(ctx, "message", id), actions, folders, labels, readOnly });
     setMenu({ x: event.clientX, y: event.clientY, items: only ? all.find((item) => item.label === "Move to")?.children ?? [] : all });
   };
   /** On a selected row the menu is about the whole selection, on any other about that row. */
@@ -259,9 +260,10 @@ interface MenuContext {
   folders: readonly Folder[];
   labels: readonly Label[];
   readOnly: boolean;
+  newTab(id: string): ContextMenuItem[];
 }
 
-function menuItems(threads: readonly ThreadItem[], { actions, folders: all, labels, readOnly }: MenuContext): ContextMenuItem[] {
+function menuItems(threads: readonly ThreadItem[], { newTab, actions, folders: all, labels, readOnly }: MenuContext): ContextMenuItem[] {
   // A conversation of others that a link opened is not the person's to show to everybody.
   const folders = threads.some((thread) => thread.place === null) ? all.filter((folder) => !folder.shared) : all;
   const item = (text: string, icon: ContextMenuItem["icon"], onAction: () => void, more?: Partial<ContextMenuItem>): ContextMenuItem => ({ label: text, icon, onAction, ...more });
@@ -272,6 +274,7 @@ function menuItems(threads: readonly ThreadItem[], { actions, folders: all, labe
   // One's own can have been marked by a filter.
   const markable = threads.filter((thread) => !isOwn(thread) || thread.important);
   return [
+    ...(threads.length === 1 ? newTab(threads[0].id) : []),
     ...(threads.some((thread) => thread.unread > 0) ? [item("Mark as read", MailOpen, () => actions.mark(threads, true))] : []),
     ...(others.some((thread) => thread.unread === 0) ? [item("Mark as unread", Mail, () => actions.mark(threads, false))] : []),
     ...(readOnly || markable.length === 0 ? [] : [markable.every((thread) => thread.important)

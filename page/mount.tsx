@@ -5,6 +5,7 @@ import { ConfirmProvider } from "@rightplace/ui";
 import { flushAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { AppletCtxProvider } from "./compat/appletCtx.js";
 import "./lib/colors.css";
+import "./lib/actor.css";
 import StagesPage from "./pages/StagesPage";
 import { setTaskCtx } from "./host.js";
 import { setFrameCtx } from "./host-stubs/frame-ctx.js";

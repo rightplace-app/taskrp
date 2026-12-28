@@ -9,12 +9,14 @@ export function fullTime(at: number): string {
 /** "to you, Release work". `account`: the person who reads. */
 export function toWhom(message: Pick<Message, "to">, account: string | undefined, names: ReadonlyMap<string, string>): string {
   if (message.to.length === 0) return "";
-  const one = (party: Party) => {
-    if (party.kind === "everyone") return "everyone";
-    if (party.kind === "user" && party.accountId === account) return "you";
-    return names.get(partyKey(party)) || party.name || "someone else";
-  };
-  return `to ${[...new Set(message.to.map(one))].join(", ")}`;
+  return `to ${[...new Set(message.to.map((party) => partyText(party, account, names)))].join(", ")}`;
+}
+
+/** One of those a message goes to. */
+export function partyText(party: Party, account: string | undefined, names: ReadonlyMap<string, string>): string {
+  if (party.kind === "everyone") return "everyone";
+  if (party.kind === "user" && party.accountId === account) return "you";
+  return names.get(partyKey(party)) || party.name || "someone else";
 }
 
 /** How a message gets to an agent, said before it is written (as on a decision card). */

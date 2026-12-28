@@ -1,11 +1,14 @@
 // "Copy context" on everything the page shows, handled once at the page's root: a right-click that no item's own menu took
-// looks for the item it stands on (`data-rp-type`, `data-rp-id`, `data-rp-label`, on every item) and offers its context.
+// looks for the item it stands on (`data-rp-type`, `data-rp-id`, `data-rp-label`, on every item) and offers its context, and the
+// item in a new tab.
 // What an item needs beside that stands on it or around it: `data-context-task` (the ticket a comment, a log line or a
 // file belongs to; on the ticket's detail also the ticket itself, with `data-context-title`) and `data-context-pipeline`.
 import { useMemo, useRef, type MouseEvent, type PointerEvent } from "react";
 import type { ContextMenuState } from "@rightplace/ui";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useCopyContext, type ContextRequest, type ItemFacts } from "../compat/copyContext";
+import { useAppletCtx } from "../compat/appletCtx.js";
+import { linkOf, newTabItem } from "./openInNewTab";
 
 /** Where the app's own menu is wanted: writing, and a link with its address. */
 const NATIVE = "input, textarea, select, a[href], [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']";
@@ -28,6 +31,7 @@ export function requestAt(target: Element, requestOf: (facts: ItemFacts) => Cont
 /** Handlers for the root of a page; `show` opens its menu. */
 export function useItemMenu(show: (menu: ContextMenuState) => void) {
   const { itemRequest, copy } = useCopyContext();
+  const ctx = useAppletCtx();
   /** What was selected when the button went down: a right-click on a word selects it, before the menu is asked for. */
   const selected = useRef(false);
   return useMemo(() => ({
@@ -39,11 +43,12 @@ export function useItemMenu(show: (menu: ContextMenuState) => void) {
       if (event.defaultPrevented || !(event.target instanceof Element) || event.target.closest(NATIVE)) return;
       // Text that the person selected is copied with the app's own menu.
       if (selected.current) return;
-      const request = requestAt(event.target, itemRequest);
+      const link: { to?: ReturnType<typeof linkOf> } = {};
+      const request = requestAt(event.target, (facts) => { const found = itemRequest(facts); if (found) link.to = linkOf(facts); return found; });
       if (!request) return;
       event.preventDefault();
       window.getSelection()?.removeAllRanges();
-      show({ x: event.clientX, y: event.clientY, items: [{ label: "Copy context", icon: CopyContextIcon, onAction: () => void copy(request) }] });
+      show({ x: event.clientX, y: event.clientY, items: [...(link.to ? newTabItem(ctx, link.to.kind, link.to.id) : []), { label: "Copy context", icon: CopyContextIcon, onAction: () => void copy(request) }] });
     },
-  }), [itemRequest, copy, show]);
+  }), [itemRequest, copy, show, ctx]);
 }

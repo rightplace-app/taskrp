@@ -45,7 +45,7 @@
 .comp-task-feed__log-mark { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50%; align-self: center; background: var(--muted-foreground); box-shadow: 0 0 0 3px var(--background); }
 .comp-task-feed__log-mark--pipeline, .comp-task-feed__log-mark--progress { background: var(--background); border: 1.5px solid var(--muted-foreground); }
 .comp-task-feed__log-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.comp-task-feed__log-text b { font-weight: 500; color: color-mix(in srgb, var(--foreground) 80%, var(--muted-foreground)); }
+.comp-task-feed__log-text :is(b, .comp-task-feed__name) { font-weight: 500; color: color-mix(in srgb, var(--foreground) 80%, var(--muted-foreground)); }
 .comp-task-feed__fold { flex: none; padding: 0 6px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-feed__fold:hover, .comp-task-feed__fold[aria-expanded="true"] { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); }
 .comp-task-feed__folded { margin-left: 18px; }

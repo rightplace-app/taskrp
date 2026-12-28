@@ -14,7 +14,7 @@ import {
 } from "../../lib/taskActivity";
 import { renderCommentMarkdown as renderMarkdown } from "../../lib/commentMarkdown";
 import { useFocusEntry } from "../../lib/focusEntry";
-import { ActorAvatar, usePeople, useWho } from "../../lib/people";
+import { ActorAvatar, ActorName, usePeople, useWho } from "../../lib/people";
 import { useReadOnly } from "../../lib/readOnly";
 import { ActivitySkeleton } from "./PanelSkeletons";
 import { MentionField } from "../../mentions/MentionField";
@@ -174,7 +174,7 @@ export default function CommentPanel({ taskId, projectId, stageId, onChange, foc
                 letterClass={`text-xs font-semibold${c.authorKind === "agent" ? " bg-blue-500/15 text-blue-500" : ""}`} />
               <div className="comp-task-comments__body flex-1 min-w-0">
                 <div className="comp-task-comments__meta flex items-center gap-1.5">
-                  <span className="comp-task-comments__author font-medium">{who(c)}</span>
+                  <ActorName className="comp-task-comments__author font-medium" actor={{ kind: c.authorKind, name: c.author, ...c.actor }}>{who(c)}</ActorName>
                   <span className="comp-task-comments__time text-muted-foreground">{relTime(c.createdAt)}</span>
                   {c.updatedAt > c.createdAt && (
                     <span className="comp-task-comments__edited text-muted-foreground">(edited)</span>

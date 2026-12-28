@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Archive, Plus, CircleDot, Pencil, Tag, MessageSquare, Activity } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
-import { useWho } from "../../lib/people";
+import { ActorName, useWho } from "../../lib/people";
 import { listLog, type TaskLogEntry } from "../../lib/taskActivity";
 
 function relTime(ms: number): string {
@@ -76,7 +76,7 @@ export function LogRow({ entry, taskId, where }: { entry: TaskLogEntry; taskId: 
     >
       <span className="comp-task-log__icon" aria-hidden="true"><Icon size={12} /></span>
       <div className="comp-task-log__body">
-        <span className="comp-task-log__author">{who(entry)}</span>{" "}
+        <ActorName className="comp-task-log__author" actor={{ kind: entry.authorKind, name: entry.author, ...entry.actor }}>{who(entry)}</ActorName>{" "}
         {entry.action === "created" && where ? <CreatedLine taskId={taskId} where={where} /> : <span className="comp-task-log__message">{entry.message}</span>}{" "}
         <time className="comp-task-log__time" dateTime={new Date(entry.createdAt).toISOString()} title={new Date(entry.createdAt).toLocaleString()}>· {relTime(entry.createdAt)}</time>
       </div>

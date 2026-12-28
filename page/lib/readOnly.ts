@@ -1,4 +1,5 @@
 import { useMaybeAppletCtx } from "../compat/appletCtx";
+import { OPEN_IN_NEW_TAB } from "./openInNewTab";
 
 /** Whether the person may only look at this board (a Viewer of a shared one). RightPlace refuses their changes, so what
  *  changes something is not offered. Read whenever a view is drawn: the role can change while the page is open. */
@@ -9,7 +10,7 @@ export function useReadOnly(): boolean {
 }
 
 /** The items of a menu that change nothing on the board. */
-const LOOKING = new Set(["Copy context", "Open", "Open sub-pipeline"]);
+const LOOKING = new Set(["Copy context", "Open", "Open sub-pipeline", OPEN_IN_NEW_TAB]);
 
 export const menuFor = <Item extends { label?: string }>(readOnly: boolean, items: Item[]): Item[] =>
   readOnly ? items.filter((item) => LOOKING.has(item.label ?? "")) : items;

@@ -3,6 +3,7 @@
 // remove it. The selected pipeline is drawn over it: step numbers, the running step with the
 // working light and its runner, the path, return arrows and the end summary.
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { newTabItem } from "../lib/openInNewTab";
 import {
   Background, Controls, Handle, Panel, Position, ReactFlow, ReactFlowProvider, getBezierPath, useReactFlow,
   EdgeLabelRenderer, type Connection, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
@@ -471,17 +472,19 @@ function Graph(props: TaskGraphViewProps) {
     const raw = node.id.slice(2);
     const items: ContextMenuItem[] = node.id.startsWith("g:")
       ? [
+          ...newTabItem(ctx, "group", raw),
           { label: "Copy context", icon: CopyContextIcon, onAction: () => void copyGroup(raw, groups.find((entry) => entry.id === raw)?.title ?? "Group") },
           { label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ groupIds: [raw] }) },
         ]
       : [
           { label: "Open", onAction: () => onOpen(raw) },
+          ...newTabItem(ctx, "task", raw),
           ...subPipelineItems(raw),
           ...(pipeline ? [] : [{ label: "Start pipeline", icon: Play, onAction: () => onStartPipeline({ taskIds: [raw] }) }]),
           ...(onCopyTask ? [{ label: "Copy context", icon: CopyContextIcon, onAction: () => onCopyTask(raw) }] : []),
         ];
     onContextMenu({ x: event.clientX, y: event.clientY, items });
-  }, [onContextMenu, onOpen, onStartPipeline, onCopyTask, copyGroup, groups, pipeline, subPipelineItems]);
+  }, [ctx, onContextMenu, onOpen, onStartPipeline, onCopyTask, copyGroup, groups, pipeline, subPipelineItems]);
 
   const empty = model.nodes.length === 0;
   return (

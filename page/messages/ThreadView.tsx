@@ -1,6 +1,6 @@
 // An opened thread: its title, the place to answer, and the messages with the newest on top, as an inbox has them (owner,
 // 2026-12-23: a new message must not be somewhere to scroll to). No bar over it.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { ArrowLeft, ArrowUp, Cloud, Copy, MoreHorizontal, Reply } from "lucide-react";
 import { Button, useConfirm } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
@@ -13,7 +13,7 @@ import { placeOf, withLinks, withoutLinks, type Mention } from "../mentions/ment
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { confirmMessageCancel } from "../table/confirmDelete";
 import { Tip } from "../lib/Tip";
-import { agentName, usePeople, useWho } from "../lib/people";
+import { ActorName, agentName, usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
 import { Attachments } from "./Attachments";
@@ -25,7 +25,7 @@ import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { isWebAddress } from "./messageHtml";
 import { isOpen, partyKey, quoted, refusal, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
-import { deliveryText, fullTime, pasteText, toWhom } from "./messageText";
+import { deliveryText, fullTime, partyText, pasteText, toWhom } from "./messageText";
 
 /** This many of the newest are always there; the read ones before them are one line (owner, 2026-12-24). */
 const SHOWN = 5;
@@ -286,7 +286,7 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
       {shown.map((message, i) => (
         fold?.has(message.id)
           ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} deeds={message.sending ? undefined : deeds} newest={i === 0} answered={quoted(messages, message)} onJump={jump} smooth={!first.has(message.id)} />
+          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} nameOf={(party) => partyText(party, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} deeds={message.sending ? undefined : deeds} newest={i === 0} answered={quoted(messages, message)} onJump={jump} smooth={!first.has(message.id)} />
       ))}
       {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
@@ -306,6 +306,7 @@ interface MessageItemProps {
   message: Message;
   now: number;
   to: string;
+  nameOf(party: Party): string;
   scroller: RefObject<HTMLDivElement | null>;
   onOpenLink(url: string): void;
   /** While it can still be changed. */
@@ -321,7 +322,7 @@ interface MessageItemProps {
   smooth: boolean;
 }
 
-function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
   const who = useWho();
   const all = usePeople();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
@@ -345,7 +346,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
       <ActorIcon actor={message.sender} size={28} />
       <div className="comp-task-messages__content">
         <div className="comp-task-messages__meta">
-          <span className="comp-task-messages__sender">{message.own ? "You" : who({ author: message.sender.name, actor: message.sender })}</span>
+          <ActorName className="comp-task-messages__sender" actor={message.sender}>{message.own ? "You" : who({ author: message.sender.name, actor: message.sender })}</ActorName>
           {/* An agent on another computer: a cloud and that computer's name (owner, 2026-12-24), judged as a decision judges its asker. */}
           {message.senderHere === false && (
             <span className="comp-task-messages__elsewhere" title={`On another computer${message.sender.deviceName ? ` (${message.sender.deviceName})` : ""}`}>
@@ -353,7 +354,10 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
             </span>
           )}
           {message.writer && <span>written by {message.writer.name}</span>}
-          <span className="comp-task-messages__whom" title={to}>{to}</span>
+          <span className="comp-task-messages__whom" title={to}>
+            {message.to.length > 0 && "to "}
+            {message.to.map((party, i) => <Fragment key={partyKey(party)}>{i > 0 && ", "}<ActorName actor={party}>{nameOf(party)}</ActorName></Fragment>)}
+          </span>
           {message.editedAt && <span>edited</span>}
           <span className="comp-task-messages__sent">
             {/* Beside the time, as in the list (owner, 2026-12-24). */}

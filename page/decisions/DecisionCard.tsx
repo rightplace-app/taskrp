@@ -4,12 +4,13 @@
 // An answered, canceled or expired decision is the same card, read-only and short. In the Decisions
 // view (`batch`) the card also reports its answer, so the view's Submit answers can send several at once.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { newTabOpener, OPEN_IN_NEW_TAB } from "../lib/openInNewTab";
 import TextareaAutosize from "react-textarea-autosize";
-import { Check, Copy, Loader2, MoreHorizontal } from "lucide-react";
+import { ExternalLink, Check, Copy, Loader2, MoreHorizontal } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { useTicketLook } from "../mentions/mentionBoard";
-import { ActorAvatar, agentName, usePeople } from "../lib/people";
+import { ActorAvatar, ActorName, agentName, usePeople } from "../lib/people";
 import { ticketKey } from "../feed/feedText";
 import { actorName as recordedName, ago, answerDecision, answerPrompt, answerSummary, askedOn, cancelDecision, closedOn, errorCode, errorField, SKIPPED, type Decision, type DecisionAnswer } from "./decisionsApi";
 import { copyText, useCopyContext } from "../compat/copyContext";
@@ -120,6 +121,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const { copyDecision } = useCopyContext();
   const agent = d.askedBy?.kind === "agent";
   const all = usePeople();
+  const newTab = newTabOpener(all.ctx);
   const actorName = (actor: Parameters<typeof recordedName>[0]) => (actor?.kind === "agent" && agentName(all, actor)) || recordedName(actor);
   const name = actorName(d.askedBy);
   const machine = agent ? askedOn(d) : null;
@@ -214,7 +216,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     >
       <ActorAvatar actor={d.askedBy ?? { kind: "agent", name }} size={28} className="comp-task-decision__avatar" />
       <div className="comp-task-decision__head">
-        <span className="comp-task-decision__actor">{name}</span>
+        <ActorName className="comp-task-decision__actor" actor={d.askedBy ?? { kind: "agent", name }}>{name}</ActorName>
         {machine && <span className={`comp-task-decision__machine${d.askedHere === false ? " comp-task-decision__machine--other" : ""}`} title={machine}>{machine}</span>}
         {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
         {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
@@ -226,6 +228,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
             <button type="button" className="comp-task-decision__menu" aria-label="More"><MoreHorizontal size={14} /></button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {newTab && <DropdownMenuItem onSelect={() => newTab("decision", d.id)}><ExternalLink size={13} />{OPEN_IN_NEW_TAB}</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => void copyDecision(d.id, d.question)}><CopyContextIcon size={13} />Copy context</DropdownMenuItem>
             {open && !readOnly && <DropdownMenuItem onSelect={() => void cancel()}>Cancel question</DropdownMenuItem>}
           </DropdownMenuContent>

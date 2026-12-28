@@ -7,7 +7,7 @@ import { useTicketLook } from "../mentions/mentionBoard";
 import type { FeedItem } from "./feedApi";
 import { agoLabel, pipelineText, ticketKey } from "./feedText";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
-import { ActorAvatar, usePeople, useWho } from "../lib/people";
+import { ActorAvatar, ActorName, usePeople, useWho } from "../lib/people";
 
 export interface FeedRowProps {
   item: FeedItem;
@@ -72,7 +72,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
       {/* An agent's comment shows its picture, else its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes), a person's their picture. */}
       <ActorAvatar actor={item.actor} size={28} className="comp-task-feed__avatar" />
       <div className="comp-task-feed__head">
-        <span className="comp-task-feed__actor">{name}</span>
+        <ActorName className="comp-task-feed__actor" actor={item.actor}>{name}</ActorName>
         {agent && <span className="comp-task-feed__muted">· agent</span>}
         {item.comment?.edited && <span className="comp-task-feed__muted">· edited</span>}
         <time className="comp-task-feed__time" dateTime={new Date(item.at).toISOString()} title={fullTime(item.at)}>{agoLabel(item.at, now)}</time>
@@ -129,7 +129,7 @@ function LogLine({ item, ticketPrefix, selected, onOpen, fold, summary }: FeedRo
         ? <span className="comp-task-feed__log-mark comp-task-feed__log-mark--app" aria-hidden="true" dangerouslySetInnerHTML={{ __html: logIcon }} />
         : <span className={`comp-task-feed__log-mark comp-task-feed__log-mark--${item.kind}`} aria-hidden="true" />}
       <span className="comp-task-feed__log-text">
-        <b>{name}</b> {what}
+        <ActorName className="comp-task-feed__name" actor={item.actor}>{name}</ActorName> {what}
         {key && <>{sep}<b>{key}</b>{item.task?.title ? ` ${item.task.title}` : ""}</>}
       </span>
       {fold}

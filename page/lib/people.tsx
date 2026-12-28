@@ -108,6 +108,31 @@ export interface ActorAvatarProps {
   letterClass?: string;
 }
 
+interface Opener { sdk?: { participants?: { open(who: { accountId: string } | { connectionId: string }): Promise<void> } } }
+
+/** Opens RightPlace's window about somebody (owner, 2026-12-27); null where it has none, or nothing to show: an agent of
+ *  somebody else, a person without an account. */
+export function useOpenActor(): (who: Somebody) => (() => void) | null {
+  const all = usePeople();
+  return useCallback((who) => {
+    const open = (all.ctx as Opener).sdk?.participants?.open;
+    const connectionId = who.kind === "agent" ? all.agent(who.agent?.connectionId)?.connectionId : undefined;
+    const accountId = who.kind === "user" ? accountOf(all, who) : undefined;
+    const target = connectionId ? { connectionId } : accountId ? { accountId } : null;
+    return open && target ? () => void open(target).catch((error) => console.warn("[task] no window:", error)) : null;
+  }, [all]);
+}
+
+/** A name; a click on it opens the window about them. Not for a place inside a button. */
+export function ActorName({ actor, className = "", children }: { actor: Somebody; className?: string; children: ReactNode }) {
+  const open = useOpenActor()(actor);
+  if (!open) return <span className={className}>{children}</span>;
+  return (
+    <button type="button" className={`${className} comp-task-actor`} title="Show details"
+      onClick={(event) => { event.stopPropagation(); open(); }} onKeyDown={(event) => event.stopPropagation()}>{children}</button>
+  );
+}
+
 /** The person's picture; the agent's, else its program's icon or the first letter. */
 export function ActorAvatar({ actor, size, className, extra = "", title, letterClass = "" }: ActorAvatarProps) {
   const all = usePeople();

@@ -1,0 +1,5 @@
+/* A name that opens the window about them: text that shows under the pointer that it can be pressed. */
+/* `:where`: the place it stands in says how the name looks. */
+:where(.comp-task-actor) { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.comp-task-actor:hover { text-decoration: underline; text-underline-offset: 2px; }
+.comp-task-actor:focus-visible { outline: 1px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
