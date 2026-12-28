@@ -1,7 +1,7 @@
 // The task groups of one board, shared by the Table, List and Board views: the selected group,
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { newTabItem } from "../lib/openInNewTab";
+import { itemActions } from "../messages/messageAbout";
 import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, Mail, MessageCircleQuestion, Play, Rows3, Send, SquarePen } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
@@ -277,7 +277,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   }, [groupStore, groupItems, groupsState, confirm, savedGroup, setSavedGroup, showThenStore]);
 
   const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
-    ...newTabItem(ctx, "group", groupId),
+    ...itemActions(ctx, "group", groupId),
     { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
     ...(pipelines ? [{ label: "Start pipeline", icon: Play, onAction: () => pipelines.startFromGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "Pipeline") }] : []),
     ...(groupId !== DEFAULT_GROUP.id || deletionTarget(groupsState, groupId) ? [separator] : []),
@@ -297,7 +297,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   /** The menu of a view: Messages and what is under it, the Feed, Insights, Decisions, All tasks, Archive. */
   const viewMenuItems = useCallback((row: string): ContextMenuItem[] => {
     const request = viewRequest(contexts, row, groupItems.find((item) => item.id === row)?.label ?? "");
-    const own: ContextMenuItem[] = [...newTabItem(ctx, "view", row), ...(request ? [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => void copy(request) }] : [])];
+    const own: ContextMenuItem[] = [...itemActions(ctx, "view", row), ...(request ? [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => void copy(request) }] : [])];
     const folder = mailbox.folders.find((entry) => placeRow(entry.id) === row);
     if (!folder) {
       return row !== MESSAGES ? own : [
@@ -430,7 +430,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
           return;
         }
         const label = search?.results?.find((item) => item.id === action.id)?.label ?? "";
-        if (found.kind === "ticket") menu(host, action.token, [...newTabItem(ctx, "task", found.id), { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask({ id: found.id, title: label }) }]);
+        if (found.kind === "ticket") menu(host, action.token, [...itemActions(ctx, "task", found.id), { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask({ id: found.id, title: label }) }]);
         else if (found.kind === "pipeline" && pipelines) menu(host, action.token, pipelines.menuItems(found.id));
         else if (found.kind === "group" && storedGroups) menu(host, action.token, groupMenuItems(found.id));
         else if (found.kind === "view") menu(host, action.token, viewMenuItems(found.id));

@@ -101,14 +101,16 @@ export interface MessageComposerProps {
   onAnswered?(): void;
   /** A new message that sends another one on. */
   forwarded?: Forwarded;
+  /** A new message about an item of the board, which its text begins with. */
+  about?: { key: string; mention: Mention };
   onSent(threadId: string): void;
   /** Closes a new message; its text stays as a draft. */
   onClose?(): void;
 }
 
-export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, forwarded, onSent, onClose }: MessageComposerProps) {
-  const of = thread?.id ?? (forwarded ? `forward:${forwarded.id}` : "new");
-  const [first] = useState<Draft>(() => (forwarded ? { ...EMPTY, title: forwardTitle(forwarded.title) } : EMPTY));
+export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, forwarded, about, onSent, onClose }: MessageComposerProps) {
+  const of = thread?.id ?? (forwarded ? `forward:${forwarded.id}` : about ? `about:${about.key}` : "new");
+  const [first] = useState<Draft>(() => (forwarded ? { ...EMPTY, title: forwardTitle(forwarded.title) } : about ? { ...EMPTY, title: about.mention.token, body: `${about.mention.token}\n`, mentions: [about.mention] } : EMPTY));
   const { draft, set, leave, done, back } = useDraft(ctx, resourceId, of, first);
   const attached = useStagedFiles(ctx, `${resourceId ?? ""}:${of}`);
   const { files, add } = attached;

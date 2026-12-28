@@ -11,6 +11,8 @@ import { PeopleProvider } from "../../page/lib/people";
 import { answered } from "../../page/messages/MessageComposer";
 import { MentionBoardProvider } from "../../page/mentions/mentionBoard";
 import { MessagesView } from "../../page/messages/MessagesView";
+import { MessageAboutModal } from "../../page/messages/MessageAboutModal";
+import { itemActions, SEND_ABOUT } from "../../page/messages/messageAbout";
 import { folded } from "../../page/messages/ThreadView";
 import { reacted, type Given, type Message, type Party } from "../../page/messages/messagesApi";
 import { deliveryText, pasteText, toWhom } from "../../page/messages/messageText";
@@ -465,6 +467,31 @@ it("the person reacts with an emoji or a few words, and sees who gave what", asy
   reactMessage.mockRejectedValueOnce(Object.assign(new Error("At most 20 different emoji on one message."), { code: "message_reactions_many" }));
   await click(part().querySelector(".comp-task-messages__reaction")!);
   expect([chips()[0], host.querySelector('.comp-task-messages__thread > [role="alert"]')!.textContent]).toEqual([expect.stringContaining("👍1|"), "At most 20 different emoji on one message."]);
+});
+
+it("a message about an item is written in a window that names it, and closes when it is sent", async () => {
+  const task = { id: "t7", number: 7, title: "Import of banks", status: "todo", children: [], updatedAt: 1 };
+  const mentions = { ctx, resourceId: "r1", projectId: "p1", tasks: [task], groups: { groups: [], assignment: {} }, prefix: "TASK", recent: [], openTicket: () => {} };
+  wrap = (page) => <MentionBoardProvider board={mentions as never}>{page}<MessageAboutModal ctx={ctx} resourceId="r1" /></MentionBoardProvider>;
+  await render();
+  const box = () => document.querySelector(".comp-task-message-about");
+  const entry = () => itemActions(ctx, "task", "t7").find((item) => item.label === SEND_ABOUT)!;
+  expect(box()).toBeNull();
+  await act(async () => { entry().onAction!(); });
+  await settle();
+  const window = box()!;
+  expect(window.querySelector<HTMLInputElement>(".comp-task-messages__subject")!.value).toBe("TASK-7 Import of banks");
+  expect(window.querySelector("textarea")!.value).toBe("TASK-7 Import of banks\n");
+  await act(async () => { window.querySelector<HTMLInputElement>(".comp-task-messages__to-input")!.focus(); });
+  await settle();
+  await act(async () => { window.querySelector<HTMLButtonElement>(".comp-task-messages__contact")!.click(); });
+  await act(async () => { [...window.querySelectorAll("button")].find((button) => button.textContent!.startsWith("Send"))!.click(); });
+  await settle();
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ title: "TASK-7 Import of banks", body: "[TASK-7 Import of banks](https://rightplace.app/open#/resource/r1?item=task:t7)" });
+  expect(box()).toBeNull();
+  // A place of the sidebar is nothing to write about.
+  expect(itemActions(ctx, "view", "feed").some((item) => item.label === SEND_ABOUT)).toBe(false);
+  wrap = (page) => page;
 });
 
 it("@ names an agent, / a ticket: the field shows the words, the board gets links, and the agent gets the message", async () => {

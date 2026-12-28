@@ -1,5 +1,6 @@
 import { useBoundStageApi } from "../compat/useBoundStageApi";
-import { newTabItem } from "../lib/openInNewTab";
+import { itemActions } from "../messages/messageAbout";
+import { MessageAboutModal } from "../messages/MessageAboutModal";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { useSetAtom } from "jotai";
@@ -783,7 +784,7 @@ const TodoItem = memo(function TodoItem({ task, parentTitle, parentId, ancestors
           x: e.clientX,
           y: e.clientY,
           items: [
-            ...newTabItem(ctx, "task", task.id),
+            ...itemActions(ctx, "task", task.id),
             { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
             ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
             { label: "", separator: true, onAction: () => {} },
@@ -1406,7 +1407,7 @@ function KanbanCard({ task, ancestors, labelsMap, labels, subtaskCount, onFocus,
           x: e.clientX,
           y: e.clientY,
           items: [
-            ...newTabItem(ctx, "task", task.id),
+            ...itemActions(ctx, "task", task.id),
             { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
             ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
             { label: "", separator: true, onAction: () => {} },
@@ -2164,7 +2165,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       const row = pipelines.list.find((entry) => entry.id === id);
       if (!row) return [];
       return [
-        ...newTabItem(ctx, "pipeline", row.id),
+        ...itemActions(ctx, "pipeline", row.id),
         { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyPipeline(row.id, row.title) },
         ...pipelineRemovalItems(row, pipelineApi, confirmPipeline, () => { if (pipelines.selectedId === id) pipelines.select(null); void pipelines.refresh(); }, () => void pipelines.refresh()),
       ];
@@ -3447,6 +3448,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     </OpenCommentsContext.Provider>
     </CommentSummaryContext.Provider>
     </>
+    <MessageAboutModal ctx={ctx} resourceId={ctx.resourceId} />
     </MentionBoardProvider>
     </PeopleProvider>
   );

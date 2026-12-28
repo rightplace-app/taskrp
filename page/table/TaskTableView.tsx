@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
-import { newTabItem } from "../lib/openInNewTab";
+import { itemActions } from "../messages/messageAbout";
 import { Archive, ArchiveRestore, ChevronRight, Plus } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
@@ -157,7 +157,7 @@ export function TaskTableView(props: Props) {
     onContextMenu({
       x, y,
       items: [
-        ...newTabItem(ctx, "task", task.id),
+        ...itemActions(ctx, "task", task.id),
         { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
         ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
         separator,

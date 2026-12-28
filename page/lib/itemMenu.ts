@@ -8,7 +8,8 @@ import type { ContextMenuState } from "@rightplace/ui";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useCopyContext, type ContextRequest, type ItemFacts } from "../compat/copyContext";
 import { useAppletCtx } from "../compat/appletCtx.js";
-import { linkOf, newTabItem } from "./openInNewTab";
+import { itemActions } from "../messages/messageAbout";
+import { linkOf } from "./openInNewTab";
 
 /** Where the app's own menu is wanted: writing, and a link with its address. */
 const NATIVE = "input, textarea, select, a[href], [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']";
@@ -43,12 +44,12 @@ export function useItemMenu(show: (menu: ContextMenuState) => void) {
       if (event.defaultPrevented || !(event.target instanceof Element) || event.target.closest(NATIVE)) return;
       // Text that the person selected is copied with the app's own menu.
       if (selected.current) return;
-      const link: { to?: ReturnType<typeof linkOf> } = {};
-      const request = requestAt(event.target, (facts) => { const found = itemRequest(facts); if (found) link.to = linkOf(facts); return found; });
+      const link: { to?: ReturnType<typeof linkOf>; title?: string } = {};
+      const request = requestAt(event.target, (facts) => { const found = itemRequest(facts); if (found) { link.to = linkOf(facts); link.title = found.title; } return found; });
       if (!request) return;
       event.preventDefault();
       window.getSelection()?.removeAllRanges();
-      show({ x: event.clientX, y: event.clientY, items: [...(link.to ? newTabItem(ctx, link.to.kind, link.to.id) : []), { label: "Copy context", icon: CopyContextIcon, onAction: () => void copy(request) }] });
+      show({ x: event.clientX, y: event.clientY, items: [...(link.to ? itemActions(ctx, link.to.kind, link.to.id, link.title) : []), { label: "Copy context", icon: CopyContextIcon, onAction: () => void copy(request) }] });
     },
   }), [itemRequest, copy, show, ctx]);
 }
