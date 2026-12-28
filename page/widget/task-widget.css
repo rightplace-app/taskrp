@@ -66,6 +66,7 @@
 .comp-task-widget__check { display: grid; place-items: center; align-self: start; width: 22px; height: 22px; margin: -1px 0 0 -4px; border-radius: 6px; }
 button.comp-task-widget__check:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
 .comp-task-widget__words { display: grid; gap: 1px; text-align: left; }
+.comp-task-widget__words > .comp-task-widget__facts { grid-column: 1; }
 .comp-task-widget__ticket--waiting { display: grid; opacity: .7; }
 .comp-task-widget .comp-task-widget__late { color: var(--task-late); }
 
