@@ -21,6 +21,7 @@ const thread = { id: "m1", title: "Ready to look at", count: 1, others: 1, unrea
 let host: HTMLDivElement, root: Root, stored: Map<string, string>, calls: { name: string; params: Record<string, unknown> }[], refusals: number, boards: { id: string; name: string; type: string; projectId: string }[], tell: (payload: unknown) => void;
 const openAppletModal = vi.fn(async (_view: unknown) => ({}));
 const openExternal = vi.fn(async (_url: string) => {});
+const openResource = vi.fn(async (_asked: { resourceId: string; tabPath?: string }) => {}), openSomebody = vi.fn(async (_who: object) => {});
 const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getStage: ({ resourceId }) => ({ id: resourceId, title: "x", ticketPrefix: "TASK", tasks: resourceId === "b2" ? [] : [
     task("a", 1, { status: "in-progress", priority: "high", children: [task("a1", 2, { status: "done" })] }), task("b", 3), task("gone", 4, { archivedAt: 5 }),
@@ -33,7 +34,7 @@ const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   updateTask: () => ({}),
   listDecisions: () => ({ items: [], next: null, total: 2, counts: { open: 2, waiting: 0, settled: 0 } }),
   addTask: () => task("a1", 9),
-  listLog: () => [],
+  listLog: ({ taskId }) => [{ id: "l1", taskId, action: "created", message: "created", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1 }],
   listComments: () => [{ id: "k1", taskId: "a", body: "Looks good", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1, updatedAt: 1 }],
   listMessageContacts: () => ({ agents: [], people: [] }),
   sendMessage: () => ({ id: "m2", threadId: "m1" }),
@@ -46,7 +47,7 @@ const start = async () => {
     return answers[verb]?.(params) ?? (verb.startsWith("list") ? [] : {});
   } });
   const ctx = { methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
-    openExternal, workspaces: { openResource: async () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
+    openExternal, workspaces: { openResource }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
     appletState: { get: async ({ scopeKey }: { scopeKey: string }) => stored.get(scopeKey) ?? null, set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { stored.set(scopeKey, valueJson); } },
   } };
   root = createRoot(host);
@@ -61,7 +62,7 @@ const bar = () => host.querySelector(".comp-task-widget__bar")!;
 
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
-  stored = new Map(); calls = []; refusals = 0; openExternal.mockClear();
+  stored = new Map(); calls = []; refusals = 0; openExternal.mockClear(); openResource.mockClear(); openSomebody.mockClear();
   boards = [{ id: "b1", name: "Launch", type: "rightplace.task.item", projectId: "p" }, { id: "b2", name: "Other", type: "rightplace.task.item", projectId: "p" }];
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); });
@@ -94,7 +95,7 @@ it("opens the only board by itself, and names it in every call", async () => {
   expect(calls.find(({ name }) => name === "markMessages")?.params).toMatchObject({ messageIds: ["m1"], read: true });
 });
 
-it("a ticket named in a message opens over it, and Back returns to the message, then to the list", async () => {
+it("a ticket named in a message opens in a new tab, the people of a message in their window, and Back returns to the list", async () => {
   boards = boards.slice(0, 1);
   await start();
   await press(button("Ready to look at"));
@@ -104,11 +105,11 @@ it("a ticket named in a message opens over it, and Back returns to the message, 
   // RightPlace lists no people for a global widget: the person's own picture shows all the same.
   expect(shown().querySelector(".comp-task-messages__message--write img")?.getAttribute("src")).toContain("data:image/png");
   await press(shown().querySelector("a.rp-mention"));
-  expect(titleField().value).toBe("Ticket a");
-  expect(shown().textContent).toContain("TASK-1");
-  expect(button("Ticket a1")).toBeTruthy();
-  await press(bar().querySelector(".comp-task-widget__back"));
+  expect(openResource).toHaveBeenCalledWith({ resourceId: "b1", tabPath: expect.stringMatching(/^\/tab\/resource\/b1\?item=task%3Aa&tab=/) });
   expect(shown().querySelector("a.rp-mention")).toBeTruthy();
+  // The widget has no board of its own, so it names the one the message is on.
+  await press(shown().querySelector("button.comp-task-messages__sender"));
+  expect(openSomebody).toHaveBeenCalledWith({ connectionId: agent.agent.connectionId, resourceId: "b1" });
   await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(host.querySelector("[role=tablist]")).toBeTruthy();
 });
@@ -160,6 +161,12 @@ it("opens a ticket as the board does: it can be changed, and has its activity an
   await wait();
   expect(shown().textContent).toContain("Looks good");
   expect(shown().textContent).toContain("Comment");
+  // "created TASK-3 in Tasks": the ticket in a new tab, the group here.
+  const link = (text: string) => [...shown().querySelectorAll(".comp-task-log__link")].find((one) => one.textContent === text);
+  await press(link("TASK-3"));
+  expect(openResource).toHaveBeenCalledWith({ resourceId: "b1", tabPath: expect.stringContaining("item=task%3Ab") });
+  await press(link("Tasks"));
+  expect(shown().querySelector(".comp-task-widget__heading")?.textContent).toBe("Tasks");
 });
 
 const menuOf = async (row: Element | null | undefined) => {

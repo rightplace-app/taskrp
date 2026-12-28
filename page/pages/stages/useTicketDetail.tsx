@@ -58,6 +58,8 @@ export interface TicketDetailParams {
   viewStates?: { get(taskId: string): EditorViewState | undefined; load(taskId: string): Promise<unknown>; save(taskId: string, state: EditorViewState): void };
   openTask(taskId: string): void;
   showTaskInGroup(groupId: string, taskId: string): void;
+  /** The ticket's own number in its activity; left out, it shows the ticket in its group. */
+  showSelf?(taskId: string): void;
   onOpenPipeline(id: string): void;
   onClose?: () => void;
   menuSlot?: ReactNode;
@@ -71,7 +73,7 @@ export interface TicketDetailParams {
 
 export function useTicketDetail({
   focusedTaskId, stage, groupsState, activeRef, pipelines, labels, labelsMap, reload, liveTitle, onLiveTitle, tab, onTabChange, logVersion, commentCount, focusEntryId,
-  contentSaveTimerRef, pendingContentSaveRef, viewStates, openTask, showTaskInGroup, onOpenPipeline, onClose, menuSlot, onTaskCtxMenu, onNewLabel, onEditLabel, onError,
+  contentSaveTimerRef, pendingContentSaveRef, viewStates, openTask, showTaskInGroup, showSelf, onOpenPipeline, onClose, menuSlot, onTaskCtxMenu, onNewLabel, onEditLabel, onError,
   onCommentChange, onAttachmentsChange,
 }: TicketDetailParams): { task: Task | null; detail: ReactNode } {
   const ctx = useAppletCtx();
@@ -276,7 +278,7 @@ export function useTicketDetail({
         group: detailTrailOf?.group ?? null,
         parent: detailTrailOf?.parents.at(-1) ?? null,
         onGroup: (groupId) => showTaskInGroup(groupId, focusedTask.id),
-        onTask: (taskId) => taskId === focusedTask.id ? showTaskInGroup(detailTrailOf?.group?.id ?? ALL_TASKS, taskId) : openTask(taskId),
+        onTask: (taskId) => taskId === focusedTask.id ? showSelf ? showSelf(taskId) : showTaskInGroup(detailTrailOf?.group?.id ?? ALL_TASKS, taskId) : openTask(taskId),
       }}
       ticketOf={(task) => ticketLabel(stage?.ticketPrefix, task.number)}
       commentCount={commentCount}

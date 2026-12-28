@@ -13,6 +13,7 @@ import { setTaskCtx } from "../host.js";
 import { useBoardValue } from "../lib/boardChanges";
 import { ErrorNote } from "../lib/ErrorNote";
 import { useItemMenu } from "../lib/itemMenu";
+import { newTabOpener } from "../lib/openInNewTab";
 import { PeopleProvider } from "../lib/people";
 import { ticketLabel } from "../lib/ticketNumber";
 import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
@@ -146,6 +147,8 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
     setStacks((all) => (all[tab].length > 1 ? { ...all, [tab]: all[tab].slice(0, -1) } : { ...all, [tab]: START[tab] }));
   }, [tab]);
   const openTicket = useCallback((ticket: string) => { push("ticket", ticket); markMentionsRead(ctx, ticket); }, [push, ctx]);
+  /** A ticket that is named somewhere (a message, a decision, another ticket) opens in a tab of its own (owner, 2026-12-28); the rows of the groups open here. */
+  const showTicket = useCallback((ticket: string) => { const open = newTabOpener(ctx); if (open) open("task", ticket); else openTicket(ticket); }, [ctx, openTicket]);
   const openGroup = useCallback((group: string) => push("group", group), [push]);
   const openThread = useCallback((thread: string | null) => setStacks((all) => ({ ...all, messages: [{ kind: "messages", id: thread ?? "" }, ...all.messages.slice(1)] })), []);
   const openAt = useCallback((address: string) => { void Promise.resolve(ctx.sdk.openExternal?.(address)).catch((cause) => console.warn("[task] the board did not open:", cause)); }, [ctx]);
@@ -171,14 +174,14 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   }, [back]);
 
   const mentions = useMemo<MentionBoard>(() => ({
-    ctx, resourceId: id, projectId: null, tasks: board?.stage.tasks ?? [], groups: board?.groups ?? EMPTY_GROUPS, prefix: board?.stage.ticketPrefix, recent: [], openTicket,
+    ctx, resourceId: id, projectId: null, tasks: board?.stage.tasks ?? [], groups: board?.groups ?? EMPTY_GROUPS, prefix: board?.stage.ticketPrefix, recent: [], openTicket: showTicket,
     // Pipelines are not in the widget: the board shows them.
     openPlace: (kind, place) => {
       if (kind === "group") openGroup(place);
       else if (kind === "decision") { setDecision(place); showTab("decisions"); }
       else openAt(itemAddress(id, kind, place));
     },
-  }), [ctx, id, board, openTicket, openGroup, openAt, showTab]);
+  }), [ctx, id, board, showTicket, openGroup, openAt, showTab]);
 
   const numberOf = (ticket: string) => ticketLabel(board?.stage.ticketPrefix, board && flat(board.stage.tasks).find((task) => task.id === ticket)?.number) ?? "Ticket";
   const nameOf = ({ kind, id: page }: Page) => kind === "messages" ? (page ? "Message" : "Messages") : kind === "groups" ? "Groups" : kind === "decisions" ? "Decisions"
@@ -195,11 +198,11 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
       return <MessagesView ctx={ctx} resourceId={id} place="inbox" labels={labels} focus={null} onFocused={nothing} compose={0} opened={{ id: page || null, onChange: openThread }}
         onNewMessage={ctx.sdk.ui?.openAppletModal && (() => openNewMessage(ctx))} />;
     }
-    if (kind === "decisions") return shownOnce.current.has("decisions") && <Decisions ctx={ctx} prefix={board?.stage.ticketPrefix} focusId={decision} onOpenTicket={openTicket} onOpenPipeline={(pipeline) => openAt(itemAddress(id, "pipeline", pipeline))} />;
+    if (kind === "decisions") return shownOnce.current.has("decisions") && <Decisions ctx={ctx} prefix={board?.stage.ticketPrefix} focusId={decision} onOpenTicket={showTicket} onOpenPipeline={(pipeline) => openAt(itemAddress(id, "pipeline", pipeline))} />;
     if (!board) return error != null ? <ErrorNote className="comp-task-widget__note" text="This board could not be read." error={error} /> : <Lines />;
     if (kind === "groups") return <GroupsPage board={board} query={typed.trim()} onOpen={openGroup} onTicket={openTicket} menus={menus} />;
     if (kind === "group") return <GroupPage board={board} id={page} onOpen={openTicket} menus={menus} />;
-    return <TicketPage ctx={ctx} board={board} id={page} labels={labels} version={reads} reload={reload} reloadLabels={reloadLabels} onOpen={openTicket} onMenu={setMenu} onError={setProblem}
+    return <TicketPage ctx={ctx} board={board} id={page} labels={labels} version={reads} reload={reload} reloadLabels={reloadLabels} onOpen={showTicket} onMenu={setMenu} onError={setProblem}
       onPipeline={(pipeline) => openAt(itemAddress(id, "pipeline", pipeline))}
       // The archive is a view of the board, not a group.
       onGroup={(group) => (listGroups(board.groups).some((one) => one.id === group) ? openGroup(group) : openAt(`${resourceAddress(id)}?item=view:${group}`))} />;

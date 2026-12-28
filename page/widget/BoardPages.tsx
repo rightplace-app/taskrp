@@ -195,7 +195,7 @@ export function TicketPage({ ctx, board, id, labels, version, reload, reloadLabe
   const { task, detail } = useTicketDetail({
     focusedTaskId: id, stage: board.stage, groupsState: board.groups, activeRef, pipelines: pipelines.details, labels, labelsMap, reload,
     liveTitle: title, onLiveTitle: (_id, text) => setTitle(text), tab, onTabChange: setTab, logVersion: version, commentCount: comments, focusEntryId: null,
-    contentSaveTimerRef, pendingContentSaveRef, openTask: onOpen, showTaskInGroup: onGroup, onOpenPipeline: onPipeline,
+    contentSaveTimerRef, pendingContentSaveRef, openTask: onOpen, showTaskInGroup: onGroup, showSelf: onOpen, onOpenPipeline: onPipeline,
     onTaskCtxMenu: onMenu, onNewLabel: labelModal.openNew, onEditLabel: labelModal.openEdit, onError,
     onCommentChange: () => void reloadComments(), onAttachmentsChange: () => {},
   });

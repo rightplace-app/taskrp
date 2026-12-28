@@ -108,18 +108,20 @@ export interface ActorAvatarProps {
   letterClass?: string;
 }
 
-interface Opener { sdk?: { participants?: { open(who: { accountId: string } | { connectionId: string }): Promise<void> } } }
+interface Opener { resourceId?: string | null; sdk?: { participants?: { open(who: ({ accountId: string } | { connectionId: string }) & { resourceId?: string }): Promise<void> } } }
 
 /** Opens RightPlace's window about somebody (owner, 2026-12-27); null where it has none, or nothing to show: an agent of
  *  somebody else, a person without an account. */
 export function useOpenActor(): (who: Somebody) => (() => void) | null {
   const all = usePeople();
   return useCallback((who) => {
-    const open = (all.ctx as Opener).sdk?.participants?.open;
+    const { resourceId, sdk } = all.ctx as Opener;
+    const open = sdk?.participants?.open;
     const connectionId = who.kind === "agent" ? all.agent(who.agent?.connectionId)?.connectionId : undefined;
     const accountId = who.kind === "user" ? accountOf(all, who) : undefined;
     const target = connectionId ? { connectionId } : accountId ? { accountId } : null;
-    return open && target ? () => void open(target).catch((error) => console.warn("[task] no window:", error)) : null;
+    // The widget's page has no Resource of its own: it names the board (RightPlace takes that from Core UI 0.111.0 on).
+    return open && target ? () => void open(resourceId ? { ...target, resourceId } : target).catch((error) => console.warn("[task] no window:", error)) : null;
   }, [all]);
 }
 
