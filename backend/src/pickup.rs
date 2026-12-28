@@ -27,20 +27,54 @@ pub fn is_agent(a: &Value, b: &Value) -> bool {
 /// How something would get to the agent `party`, for the person: `listening` (at once), `contact` (at its next call),
 /// `none` (not connected); `None` when this device cannot know: an agent of another one, or a Core without the operation.
 pub fn reach(ctx: &Ctx, party: &Value) -> Option<&'static str> {
-    if party["deviceId"].as_str() != decisions::this_device().as_deref() {
-        return None;
-    }
-    let connection = party["agent"]["connectionId"].as_str()?;
+    let connection = connection_here(party)?;
     match ctx.op("agentConnections.status", json!({ "connectionId": connection })) {
-        Ok(status) => Some(match (status["reach"].as_str(), status["connected"] == true, status["listening"] == true) {
-            (Some("none"), ..) | (None, false, _) => "none",
-            (Some("listening"), ..) | (None, true, true) => "listening",
-            _ => "contact",
-        }),
+        Ok(status) => Some(reach_in(&status)),
         // Core forgot the connection, or it no longer works on this board: a message is refused too.
         Err(error) if error.message.contains("agent_connection_") => Some("none"),
         Err(_) => None,
     }
+}
+
+/// The connection of an agent of this device: only its own Core knows it.
+fn connection_here(party: &Value) -> Option<&str> {
+    party["agent"]["connectionId"].as_str().filter(|_| party["deviceId"].as_str() == decisions::this_device().as_deref())
+}
+
+fn reach_in(status: &Value) -> &'static str {
+    match (status["reach"].as_str(), status["connected"] == true, status["listening"] == true) {
+        (Some("none"), ..) | (None, false, _) => "none",
+        (Some("listening"), ..) | (None, true, true) => "listening",
+        _ => "contact",
+    }
+}
+
+/// Connections Core answers for in one call.
+const AT_ONCE: usize = 200;
+
+/// `reach` of many, in their order: Core is asked once for all of them, one after the other where it cannot do that yet (a
+/// board with a hundred agents then waits a second, seen 2026-12-28).
+pub fn reaches(ctx: &Ctx, parties: &[Value]) -> Vec<Option<&'static str>> {
+    let here = messages::unique(parties.iter().filter_map(connection_here).map(str::to_owned));
+    let mut known: HashMap<String, Option<&'static str>> = HashMap::new();
+    if here.len() > 1 {
+        for ids in here.chunks(AT_ONCE) {
+            let Ok(answer) = ctx.op("agentConnections.status", json!({ "connectionIds": ids })) else { break };
+            for id in ids {
+                let status = &answer["connections"][id.as_str()];
+                match status["error"].as_str() {
+                    _ if status.is_null() => {}
+                    None => {
+                        known.insert(id.clone(), Some(reach_in(status)));
+                    }
+                    Some(error) => {
+                        known.insert(id.clone(), error.contains("agent_connection_").then_some("none"));
+                    }
+                }
+            }
+        }
+    }
+    parties.iter().map(|party| connection_here(party).and_then(|id| known.get(id).copied().unwrap_or_else(|| reach(ctx, party)))).collect()
 }
 
 /// The text's number in the agent's connection, by which its way can be followed; `None`: not taken.

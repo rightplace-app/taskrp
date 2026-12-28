@@ -15,6 +15,9 @@ thread_local!(static POSTED: RefCell<Vec<Value>> = const { RefCell::new(Vec::new
 thread_local!(static WITHDRAWN: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) });
 thread_local!(static NOTICES: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) });
 thread_local!(static READS: Cell<usize> = const { Cell::new(0) });
+// Whether Core answers for several connections in one call, and how often it was asked.
+thread_local!(static MANY_AT_ONCE: Cell<bool> = const { Cell::new(true) });
+thread_local!(static STATUS_CALLS: Cell<usize> = const { Cell::new(0) });
 thread_local!(static CONNECTED: Cell<bool> = const { Cell::new(true) });
 // A Viewer of a shared board: Core refuses writes to the synced database.
 thread_local!(static VIEWER: Cell<bool> = const { Cell::new(false) });
@@ -31,6 +34,7 @@ fn board() {
     ));
     FILE.with(|f| *f.borrow_mut() = path.clone());
     CONNECTED.with(|c| c.set(true));
+    MANY_AT_ONCE.with(|c| c.set(true));
     VIEWER.with(|c| c.set(false));
     POSTED.with(|p| p.borrow_mut().clear());
     WITHDRAWN.with(|p| p.borrow_mut().clear());
@@ -63,7 +67,19 @@ fn board() {
             NOTICES.with(|n| n.borrow_mut().iter_mut().filter(|e| e["key"] == p["key"]).for_each(|e| e["waiting"] = json!(false)));
             Ok(json!({"resolved": true}))
         }
-        "agentConnections.status" => Ok(json!({"connected": true, "listening": true, "reach": "listening"})),
+        "agentConnections.status" => {
+            STATUS_CALLS.with(|n| n.set(n.get() + 1));
+            let one = json!({"connected": true, "listening": true, "reach": "listening"});
+            match p["connectionIds"].as_array() {
+                None => Ok(one),
+                Some(_) if !MANY_AT_ONCE.with(Cell::get) => Err(("invalid_params".into(), "unexpected parameter connectionIds".into())),
+                Some(ids) => Ok(json!({"connections": ids.iter().map(|id| {
+                    let id = id.as_str().unwrap().to_owned();
+                    let status = if id == "conn-2" { json!({"error": "agent_connection_not_target"}) } else { one.clone() };
+                    (id, status)
+                }).collect::<Map<String, Value>>()})),
+            }
+        }
         "agentConnections.device" => Ok(json!({"name": "Studio Mac"})),
         "agentConnections.withdraw" => {
             WITHDRAWN.with(|w| w.borrow_mut().push(p["seq"].as_i64().unwrap()));
@@ -1017,6 +1033,31 @@ fn a_retried_call_sends_once_and_a_used_key_drops_nothing_in_silence() {
         send(id, json!({"replyTo": "A", "body": "Go", "dedupeKey": "draft-1"})).unwrap();
     }
     assert_eq!((posted().len(), thread("A")["messages"].as_array().unwrap().len()), (1, 2));
+}
+
+#[test]
+fn how_a_hundred_agents_are_reached_is_one_question() {
+    board();
+    for n in 1..=3 {
+        agent(n);
+        send(&format!("A{n}"), json!({})).unwrap();
+    }
+    agent_of("ryan", "studio", "c4", "conn-4");
+    send("A4", json!({})).unwrap();
+    ryan();
+    let reaches = || {
+        STATUS_CALLS.with(|n| n.set(0));
+        let known = call("listMessageContacts", json!({})).unwrap();
+        let mut all: Vec<(String, Option<String>)> = known["agents"].as_array().unwrap().iter().map(|a| (a["agent"]["connectionId"].as_str().unwrap().to_owned(), a["reach"].as_str().map(str::to_owned))).collect();
+        all.sort();
+        (all, STATUS_CALLS.with(Cell::get))
+    };
+    let named = |two: &str| vec![("conn-1".to_owned(), Some("listening".to_owned())), ("conn-2".to_owned(), Some(two.to_owned())), ("conn-3".to_owned(), Some("listening".to_owned())), ("conn-4".to_owned(), None)];
+    // One that no longer works on this board cannot be reached; one of another computer is not asked about.
+    assert_eq!(reaches(), (named("none"), 1));
+    // A Core that cannot do that yet is asked one after the other.
+    MANY_AT_ONCE.with(|c| c.set(false));
+    assert_eq!(reaches(), (named("listening"), 4));
 }
 
 #[test]

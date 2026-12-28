@@ -556,14 +556,16 @@ pub fn list_message_contacts(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let me = Mailbox::of(&decisions::who(&o)?).account;
     let rid = bound_resource(ctx, &o)?;
-    Ok(db::locked(ctx, &rid, |_| {
-        let mut agents = agents(ctx)?;
-        for agent in agents.iter_mut() {
-            agent["reach"] = json!(pickup::reach(ctx, agent));
-        }
+    let (mut agents, people) = db::locked(ctx, &rid, |_| {
         let people: Vec<Value> = people(ctx)?.into_iter().filter(|p| p["accountId"] != me.as_str()).collect();
-        Ok(json!({"agents": agents, "people": people}))
-    })?)
+        Ok((agents(ctx)?, people))
+    })?;
+    // Not while the board is held: every other read of it would wait for Core's answers.
+    let reaches = pickup::reaches(ctx, &agents);
+    for (agent, reach) in agents.iter_mut().zip(reaches) {
+        agent["reach"] = json!(reach);
+    }
+    Ok(json!({"agents": agents, "people": people}))
 }
 
 // ---------------------------------------------------------------------------
