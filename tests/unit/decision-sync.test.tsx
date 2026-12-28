@@ -66,7 +66,11 @@ it("Core's schedule does it with no page open, as a read: a write would reload e
     nativeCapabilities: { isolatedMethods: string[] };
   };
   const handler = "@rightplace/task.relayToAgents";
-  expect(manifest.crons).toEqual([expect.objectContaining({ handler, autoStart: "resource-resume", intervalMs: 10_000 })]);
+  expect(manifest.crons).toEqual([
+    expect.objectContaining({ id: "synced-decisions", handler, autoStart: "resource-resume", intervalMs: 10_000 }),
+    // A second after other devices' changes arrive, else once a minute (TASK-472).
+    expect.objectContaining({ kind: "synced-change", cron: "synced-decisions", idleIntervalMs: 60_000 }),
+  ]);
   expect(manifest.scopes).toEqual(expect.arrayContaining(["cron:register", "notifications:send"]));
   expect(manifest.nativeCapabilities.isolatedMethods).toContain(handler);
   expect(manifest.methods.find((m) => m.name === handler)?.permission).toBe("stage:read");
