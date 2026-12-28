@@ -1,6 +1,6 @@
 // Reactions, one component for messages, comments and the Feed (#1058; owner, 2026-12-24): emoji as in Slack, and a text of up to 256 characters as a bubble whose words show
 // on hover. One field gives both: what is typed is the text, and finds an emoji.
-import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import { MessageCircle, SmilePlus } from "lucide-react";
 import * as RPUI from "@rightplace/ui";
 import { agoLabel } from "../feed/feedText";
@@ -115,7 +115,13 @@ function Panel({ reactions, onClose, onReact }: { reactions: readonly Reaction[]
   const own = reactions.find((reaction) => reaction.text !== undefined && reaction.mine)?.text;
   const [text, setText] = useState(own ?? "");
   const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => { panel.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  // Inside a narrow page: it ended outside, and showing it moved the whole list aside.
+  const [place, setPlace] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const at = panel.current?.parentElement?.getBoundingClientRect();
+    if (at) { const width = Math.min(328, window.innerWidth - 16); setPlace({ width, left: Math.max(8, Math.min(at.left, window.innerWidth - width - 8)) - at.left }); }
+  }, []);
+  useEffect(() => { if (place) panel.current?.scrollIntoView?.({ block: "nearest" }); }, [place]);
   const said = text.trim().replace(/\s+/g, " ");
   const emoji = findEmoji(text === own ? "" : text);
   const has = (one: string) => reactions.some((reaction) => reaction.emoji === one && reaction.mine);
@@ -129,7 +135,7 @@ function Panel({ reactions, onClose, onReact }: { reactions: readonly Reaction[]
     if (event.key === "Escape") onClose(); else give();
   };
   return (
-    <div ref={panel} className="comp-task-messages__react-panel" role="dialog" aria-label="React" onKeyDown={onKey}>
+    <div ref={panel} className="comp-task-messages__react-panel" style={place ?? { width: 0, overflow: "hidden" }} role="dialog" aria-label="React" onKeyDown={onKey}>
       <GrowingText autoFocus minRows={1} value={text} placeholder="React with a few words, or find an emoji" aria-label="Reaction"
         onFocus={(event) => event.target.setSelectionRange(event.target.value.length, event.target.value.length)}
         onChange={(event) => setText([...event.target.value].slice(0, REACTION_TEXT_MAX).join(""))} />
