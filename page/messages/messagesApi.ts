@@ -501,9 +501,9 @@ export function useContacts(ctx: unknown, resourceId: string | null | undefined)
 }
 
 /** The folders and the unread numbers for the sidebar. */
-export function useMailbox(ctx: unknown, resourceId: string | null | undefined): { folders: Folder[]; counts: Counts; account?: string; reload(): void } {
-  const [{ folders, counts, account }, reload] = useBoardValue<Omit<Page, "items" | "next">>(ctx, resourceId, EMPTY, () => call<Page>(ctx, "listMessageThreads", { limit: 1 }));
-  return { folders, counts, account, reload: () => void reload() };
+export function useMailbox(ctx: unknown, resourceId: string | null | undefined): { folders: Folder[]; counts: Counts; account?: string; /** The first read has ended. */ loaded: boolean; reload(): void } {
+  const [{ folders, counts, account }, reload, loaded] = useBoardValue<Omit<Page, "items" | "next">>(ctx, resourceId, EMPTY, () => call<Page>(ctx, "listMessageThreads", { limit: 1 }));
+  return { folders, counts, account, loaded, reload: () => void reload() };
 }
 
 /** The person looks at a ticket: what named them on it calls for them no more. */

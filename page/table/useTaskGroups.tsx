@@ -98,7 +98,10 @@ export interface TicketSearch {
   onOpenTask(id: string): void;
 }
 
-export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar, tickets?: TicketSearch): TaskGroups {
+/** The views show without their numbers after this long. */
+export const LONGEST_SKELETON_MS = 5_000;
+
+export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar, tickets?: TicketSearch, tasksLoaded = true): TaskGroups {
   const ctx = useAppletCtx();
   // Who may only look reads the groups; the store that changes them is not there for them.
   const readOnly = useReadOnly();
@@ -136,6 +139,8 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const [groupsState, setGroupsState] = useState<GroupsState>(EMPTY_GROUPS);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
+  /** The store whose first read has ended, also a failed one. */
+  const [readStore, setReadStore] = useState<{ store: GroupStore | undefined } | null>(null);
   /** The store shown now: a read of an earlier one is dropped. */
   const shownStore = useRef(storedGroups);
   shownStore.current = storedGroups;
@@ -155,6 +160,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     } catch (error) {
       if (shownStore.current === storedGroups) setGroupError(String(error));
     }
+    if (shownStore.current === storedGroups) setReadStore((last) => (last && last.store === storedGroups ? last : { store: storedGroups }));
   }), [storedGroups, moves]);
   /** Shows a change at once and stores it; a refused one goes back. */
   const showThenStore = useCallback((apply: (state: GroupsState) => GroupsState, store: () => Promise<unknown>) => {
@@ -202,6 +208,18 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const [namedFolder, setNamedFolder] = useState<Partial<MessageFolder> | null>(null);
   /** The folder whose filter is shown. */
   const [filteredFolder, setFilteredFolder] = useState<MessageFolder | null>(null);
+  // Until all the numbers of a part are read it shows as a skeleton, not as empty rows that fill in later.
+  const numbersRead = decisionCounts.loaded === true && mailbox.loaded;
+  // The rows are also the way to the views: a number that does not come does not keep them away.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    setWaited(false);
+    if (!tasksLoaded || numbersRead) return;
+    const timer = setTimeout(() => setWaited(true), LONGEST_SKELETON_MS);
+    return () => clearTimeout(timer);
+  }, [ctx.resourceId, tasksLoaded, numbersRead]);
+  const viewsLoading = !tasksLoaded || (!numbersRead && !waited);
+  const groupsLoading = !tasksLoaded || !readStore || readStore.store !== storedGroups;
   const messageItems = useMemo<RailItem[]>(() => {
     const unread = (place: string) => mailbox.counts[place]?.unread ?? 0;
     const row = (place: string, label: string, Icon: RailItem["Icon"], count = 0): RailItem => ({ id: placeRow(place), label, count, noCount: count === 0, Icon, view: true, depth: 1 });
@@ -400,8 +418,9 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         reorderable: !!pipelines.onReorder && hostFeatures?.includes("listReorder") === true, all: allPipelines,
       } } : {}),
       folded,
+      loading: { views: viewsLoading && hostFeatures?.includes("listLoading") === true, groups: groupsLoading },
     }),
-    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines, allPipelines, folded],
+    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines, allPipelines, folded, viewsLoading, groupsLoading],
   );
   const menu = (host: SidebarHostMenuPresenter, token: string, items: Parameters<SidebarHostMenuPresenter["presentMenu"]>[1]) => {
     const shown = menuFor(readOnly, items);
@@ -509,7 +528,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const rail = hostSidebar ? null : (
     <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Ticket groups">
       {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
-      <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : group} onSelect={selectGroup} onMenu={openGroupMenu}
+      <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : group} onSelect={selectGroup} onMenu={openGroupMenu} loading={{ views: viewsLoading, groups: groupsLoading }}
         actions={groupStore ? { renamingId, onAdd: startAddGroup, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
       <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
         setLiveNavWidth(save ? null : width);

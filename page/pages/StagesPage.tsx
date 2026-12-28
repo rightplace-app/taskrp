@@ -2177,7 +2177,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // A ticket picked in the sidebar's search opens over whatever is shown (openTask is made below).
   const openTaskRef = useRef<(id: string) => void>(() => {});
   const ticketSearch = useMemo(() => ({ ticketPrefix: stage?.ticketPrefix, onOpenTask: (id: string) => openTaskRef.current(id) }), [stage?.ticketPrefix]);
-  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar, ticketSearch);
+  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar, ticketSearch, stage !== null || loadError !== null);
   /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */
   const feedShown = taskGroups.feed && !pipelines.selected;
   /** The sidebar's Decisions row is selected (docs/decisions-design.md). */

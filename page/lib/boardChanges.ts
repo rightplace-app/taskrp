@@ -85,8 +85,10 @@ export function useBoardChanges(ctx: unknown, refresh: Listener): void {
 /** What `read` says about the mounted board: `first` until it was read, then read again after every change. One read at a
  *  time, and each one that ends is shown. A busy board changes faster than it is read, so a read that gave way to the next
  *  change would never show anything. A failed read leaves what is shown; the next change tries again. */
-export function useBoardValue<T>(ctx: unknown, resourceId: string | null | undefined, first: T, read: () => Promise<T>): [T, () => Promise<void>] {
+export function useBoardValue<T>(ctx: unknown, resourceId: string | null | undefined, first: T, read: () => Promise<T>): [T, () => Promise<void>, boolean] {
   const [value, setValue] = useState(first);
+  /** The reader whose first read has ended, also a failed one: another board starts again. */
+  const [ended, setEnded] = useState<{ reload: unknown }>({ reload: null });
   const latest = useRef(read);
   latest.current = read;
   const live = useRef<unknown>(null);
@@ -96,6 +98,7 @@ export function useBoardValue<T>(ctx: unknown, resourceId: string | null | undef
         const now = await latest.current();
         if (live.current === run) setValue(now);
       } catch { /* above */ }
+      if (live.current === run) setEnded((last) => (last.reload === run ? last : { reload: run }));
     });
     return run;
   }, [ctx, resourceId]);
@@ -105,5 +108,5 @@ export function useBoardValue<T>(ctx: unknown, resourceId: string | null | undef
     return () => { live.current = null; };
   }, [reload]);
   useBoardChanges(ctx, () => void reload());
-  return [value, reload];
+  return [value, reload, ended.reload === reload];
 }

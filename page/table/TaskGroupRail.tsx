@@ -2,6 +2,7 @@ import { useEffect, useRef, type ComponentType, type MouseEvent } from "react";
 import { Plus } from "lucide-react";
 import { Input } from "@rightplace/ui";
 import { groupStrings } from "./groupStrings";
+import "../pages/stages/task-skeleton.css";
 
 export interface RailItem {
   id: string;
@@ -41,6 +42,8 @@ interface Props {
   onSelect(id: string): void;
   /** The menu of a row; of a folder of groups too. */
   onMenu(id: string, event: MouseEvent): void;
+  /** Not read yet: skeleton rows in place of the views or the groups. */
+  loading?: { views: boolean; groups: boolean };
   /** Present only when the store offers groups. */
   actions?: {
     renamingId: string | null;
@@ -91,13 +94,29 @@ function ProgressRing({ value, max }: { value: number; max: number }) {
   );
 }
 
+const WIDTHS = ["62%", "48%", "70%", "40%"];
+/** Rows that are still being read. */
+const RailSkeleton = ({ rows }: { rows: number }) => (
+  <div className="comp-task-table__rail-skeleton" role="status" aria-label="Loading">
+    {Array.from({ length: rows }, (_, i) => (
+      <div key={i} className="comp-task-table__list" aria-hidden="true">
+        <span className="comp-task-table__nav-icon"><span className="comp-task-skeleton__dot" /></span>
+        <span className="comp-task-skeleton__bar" style={{ width: WIDTHS[i % WIDTHS.length] }} />
+      </div>
+    ))}
+  </div>
+);
+
 /** The group list of the Task table: All tasks, the default group while it exists and the user's groups, with the group actions when offered. */
-export function TaskGroupRail({ items, selected, onSelect, onMenu, actions }: Props) {
+export function TaskGroupRail({ items, selected, onSelect, onMenu, loading, actions }: Props) {
+  const read = items.filter((item) => !(item.view ? loading?.views : loading?.groups));
+  const firstGroup = read.find((item) => !item.view);
   return (
     <>
-      {items.map((item, index) => (
+      {loading?.views && <RailSkeleton rows={items.filter((item) => item.view).length} />}
+      {read.map((item) => (
         <div key={item.id}>
-          {index === items.findIndex((entry) => !entry.view) && <h2 className="comp-task-table__group-heading">Groups</h2>}
+          {item === firstGroup && <h2 className="comp-task-table__group-heading">Groups</h2>}
           {item.folder ? (
             <div className="comp-task-table__folder" style={{ paddingLeft: 5 + (item.depth ?? 0) * 14 }} data-rp-id={item.id} data-rp-type="task.group-folder" data-rp-label={item.label}
               onContextMenu={(event) => { event.preventDefault(); onMenu(item.id, event); }}>
@@ -121,6 +140,7 @@ export function TaskGroupRail({ items, selected, onSelect, onMenu, actions }: Pr
           )}
         </div>
       ))}
+      {loading?.groups && <><h2 className="comp-task-table__group-heading">Groups</h2><RailSkeleton rows={4} /></>}
       {actions && (
         <>
           <button type="button" className="comp-task-table__group-add" onClick={actions.onAdd}>

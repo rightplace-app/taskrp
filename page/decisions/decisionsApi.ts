@@ -224,12 +224,12 @@ export function useOpenDecisionCount(ctx: unknown, resourceId: string | null | u
   return useDecisionCounts(ctx, resourceId).open;
 }
 
-export interface DecisionCounts { open: number; waiting: number; closed: number }
+export interface DecisionCounts { open: number; waiting: number; closed: number; /** The first read has ended. */ loaded?: boolean }
 const NO_COUNTS: DecisionCounts = { open: 0, waiting: 0, closed: 0 };
 
 /** The board's decisions by list, read again on every board change. */
 export function useDecisionCounts(ctx: unknown, resourceId: string | null | undefined): DecisionCounts {
-  const [counts, reload] = useBoardValue<DecisionCounts>(ctx, resourceId, NO_COUNTS, async () => {
+  const [counts, reload, loaded] = useBoardValue<DecisionCounts>(ctx, resourceId, NO_COUNTS, async () => {
     // One call: every read of the board waits its turn there.
     const { total, counts: all } = await listDecisions(ctx, "open", { limit: 1 }) as { total?: number; counts?: { open: number; waiting: number; settled: number } };
     return { open: all?.open ?? total ?? 0, waiting: all?.waiting ?? 0, closed: all?.settled ?? 0 };
@@ -240,7 +240,7 @@ export function useDecisionCounts(ctx: unknown, resourceId: string | null | unde
     const timer = setInterval(reload, COUNT_REFRESH_MS);
     return () => clearInterval(timer);
   }, [watching, reload]);
-  return counts;
+  return useMemo(() => ({ ...counts, loaded }), [counts, loaded]);
 }
 
 /** "Claude Code" for an agent, the account's name or "You" for the person. */

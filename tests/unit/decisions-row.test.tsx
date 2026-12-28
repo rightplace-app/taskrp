@@ -35,7 +35,7 @@ beforeEach(async () => {
   app.ctx = {
     resourceId: "r1",
     sdk: { appletState: { get: async (key: string) => kept.get(key) ?? null, set: async (key: string, value: unknown) => { kept.set(key, value); } } },
-    methods: new Proxy({}, { get: (_, name) => async () => (String(name).endsWith("listDecisions") ? { items: [], next: null, total: open, counts: { open, waiting: 2, settled: 5 } } : new Promise(() => {})) }),
+    methods: new Proxy({}, { get: (_, name) => async () => (String(name).endsWith("listDecisions") ? { items: [], next: null, total: open, counts: { open, waiting: 2, settled: 5 } } : String(name).endsWith("listMessageThreads") ? { account: "a", items: [], next: null, counts: {}, folders: [], notify: "all" } : new Promise(() => {})) }),
   };
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);

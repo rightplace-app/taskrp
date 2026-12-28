@@ -231,6 +231,8 @@ export interface GroupSidebarInput {
     /** Show every pipeline, not only the live ones. */ all?: boolean };
   /** The sections the person folded (PIPELINES_SECTION, GROUPS_SECTION). */
   folded?: readonly string[];
+  /** Not read yet: skeleton rows in place of rows without their numbers (owner, 2026-12-28). The views need a host with sidebarFeatures "listLoading". */
+  loading?: { views?: boolean; groups?: boolean };
 }
 
 const isView = (id: string) => id === DECISIONS || id === FEED || isMessagesRow(id) || id === INSIGHTS || id === ALL_TASKS || id === ARCHIVE;
@@ -304,7 +306,7 @@ export function groupSidebarItems(items: GroupSidebarInput["items"], contexts?: 
   return items.filter((item) => !isView(item.id)).map((item) => toItem(item, contexts));
 }
 
-export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, countBadge, nested, contexts, search, folded }: GroupSidebarInput): SidebarModel {
+export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, error, folders, pipelines, unreadDot, countBadge, nested, contexts, search, folded, loading }: GroupSidebarInput): SidebarModel {
   const views = items.filter((item) => isView(item.id));
   /** The rows under Messages on a host that does not indent them. */
   const flat = (row: SidebarItem): SidebarItem => {
@@ -341,7 +343,9 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
     ...(search ? { toolbar: { search: { placeholder: "Search tickets, pipelines, groups", ...search } } } : {}),
     ...(error ? { notice: { text: error, tone: "attention" } } : {}),
     body: [
-      { type: "list", id: VIEWS_BLOCK, items: views.map(viewItem).map((row) => (nested ? row : flat(row))), selected: isView(selected) ? [selected] : [] },
+      loading?.views
+        ? { type: "list", id: VIEWS_BLOCK, items: [], loadingRows: views.length } as SidebarModel["body"][number]
+        : { type: "list", id: VIEWS_BLOCK, items: views.map(viewItem).map((row) => (nested ? row : flat(row))), selected: isView(selected) ? [selected] : [] },
       // Layout A: the views, then Pipelines and Groups as sections under thin dividers (a host
       // without "blockDivider" drops the lines and keeps the sections).
       { type: "divider", id: "task-divider-views" },
@@ -381,7 +385,8 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
           ...(folders ? [{ type: "button" as const, id: ADD_FOLDER_ACTION, icon: "FolderPlus", label: groupStrings.newFolder }] : []),
           { type: "button" as const, id: ADD_GROUP_ACTION, icon: "Plus", label: groupStrings.addGroup },
         ] } : {}),
-        content: {
+        ...(loading?.groups ? { loading: true } : {}),
+        content: loading?.groups ? { type: "tree", id: GROUPS_BLOCK, items: [] } : {
           type: "tree",
           id: GROUPS_BLOCK,
           items: groupSidebarItems(items, contexts),

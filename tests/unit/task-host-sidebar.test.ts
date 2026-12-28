@@ -11,6 +11,19 @@ const items = [
 ];
 
 describe("buildGroupSidebarModel", () => {
+  it("shows skeleton rows, not empty numbers, for what is not read yet", () => {
+    const base = { items, selected: ALL_TASKS, canAdd: true, renamingId: null, error: null };
+    const parts = (loading?: { views?: boolean; groups?: boolean }) => {
+      const { body } = buildGroupSidebarModel({ ...base, loading });
+      const views = body.find((block) => block.id === VIEWS_BLOCK) as { items: unknown[]; loadingRows?: number };
+      const groups = body.find((block) => block.id === GROUPS_SECTION) as { loading?: boolean; content: { items: unknown[] } };
+      return { views: [views.items.length, views.loadingRows], groups: [groups.content.items.length, groups.loading] };
+    };
+    expect(parts({ views: true, groups: true })).toEqual({ views: [0, 1], groups: [0, true] });
+    expect(parts({ views: true })).toEqual({ views: [0, 1], groups: [2, undefined] });
+    expect(parts()).toEqual({ views: [1, undefined], groups: [2, undefined] });
+  });
+
   it("the selected sub-pipeline opens its parent until the person closes it", () => {
     const row = (id: string, parentId: string | null) => ({ id, title: id, state: "draft", passedCount: 0, stepCount: 2, parentId }) as unknown as PipelineSidebarRow;
     const shown = (closed: string[]) => {
