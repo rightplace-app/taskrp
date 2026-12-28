@@ -174,10 +174,16 @@ it("gives a ticket in a group the board's own menu, and does what it says", asyn
   await press(button("Groups", host));
   await press(button("Tasks"));
   expect(await menuOf(button("Ticket b"))).toEqual([
-    "Open in new tab", "Send message about this", "Copy context", "Start pipeline", "Mark as Done", "Status", "Label", "Add ticket below", "Add sub-ticket", "Move to group", "Archive", "Delete",
+    "Open in new tab", "Send message about this", "Copy context", "Start pipeline", "Mark as Done", "Status…", "Label…", "Add ticket below", "Add sub-ticket", "Move to group…", "Archive", "Delete",
   ]);
   await pick("Mark as Done");
   expect(calls.find(({ name }) => name === "updateTask")?.params).toMatchObject({ resourceId: "b1", taskId: "b", input: { status: "done" } });
+  // A list opens in the place of the menu, with the way back above it.
+  await menuOf(button("Ticket b"));
+  await pick("Move to group…");
+  expect([...document.querySelectorAll(".comp-context-menu__item")].map((item) => item.textContent)).toEqual(["Move to group", "Tasks", "Checkout"]);
+  await pick("Checkout");
+  expect(calls.find(({ name }) => name === "moveTaskToGroup")?.params).toMatchObject({ resourceId: "b1", taskId: "b", groupId: "g1" });
   await menuOf(button("Ticket b"));
   await pick("Send message about this");
   expect(openAppletModal).toHaveBeenLastCalledWith(expect.objectContaining({ resourceId: "b1", tabPath: "new-message?kind=task&id=b&title=" }));

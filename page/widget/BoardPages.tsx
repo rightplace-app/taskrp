@@ -4,7 +4,9 @@ import { ChevronRight, Flag } from "lucide-react";
 import type { ContextMenuState } from "@rightplace/ui";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { Label, Stage, Task } from "../compat/stageAtoms";
+import { useBoundStageApi } from "../compat/useBoundStageApi";
 import { useBoardValue } from "../lib/boardChanges";
+import { refusal } from "../messages/messagesApi";
 import { commentSummaries } from "../lib/taskActivity";
 import { isOverdue, shortDate } from "../lib/taskDates";
 import { ticketLabel } from "../lib/ticketNumber";
@@ -183,10 +185,12 @@ export function TicketPage({ ctx, board, id, labels, version, reload, reloadLabe
   const labelModal = useLabelModal({ activeRef, stage: board.stage, reload, reloadLabels });
   const contentSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingContentSaveRef = useRef<(() => void) | null>(null);
+  const leaveTitle = useRef(() => {});
   // What was typed last is stored when the person goes back.
   useEffect(() => () => {
     if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
     pendingContentSaveRef.current?.();
+    leaveTitle.current();
   }, []);
   const { task, detail } = useTicketDetail({
     focusedTaskId: id, stage: board.stage, groupsState: board.groups, activeRef, pipelines: pipelines.details, labels, labelsMap, reload,
@@ -195,7 +199,15 @@ export function TicketPage({ ctx, board, id, labels, version, reload, reloadLabe
     onTaskCtxMenu: onMenu, onNewLabel: labelModal.openNew, onEditLabel: labelModal.openEdit, onError,
     onCommentChange: () => void reloadComments(), onAttachmentsChange: () => {},
   });
-  return task ? <div className="comp-task-detail-editor__content comp-task-widget__detail">{detail}{labelModal.modal}</div> : <Note>This ticket is no longer here.</Note>;
+  const { updateTaskUnified } = useBoundStageApi();
+  leaveTitle.current = () => {
+    if (task && title !== undefined && title.trim() !== task.title) void updateTaskUnified(activeRef.projectId, activeRef.stageId, id, { title: title.trim() }).then(() => reload(), (cause) => onError(refusal(cause, "The title could not be saved.")));
+  };
+  // A new ticket opens to be named.
+  const page = useRef<HTMLDivElement>(null);
+  const unnamed = task !== null && task.title === "" && title === undefined;
+  useEffect(() => { if (unnamed) page.current?.querySelector<HTMLTextAreaElement>(".comp-task-detail-editor__title")?.focus(); }, [unnamed]);
+  return task ? <div ref={page} className="comp-task-detail-editor__content comp-task-widget__detail">{detail}{labelModal.modal}</div> : <Note>This ticket is no longer here.</Note>;
 }
 
 export const Note = ({ children }: { children: ReactNode }) => <p className="comp-task-widget__note">{children}</p>;

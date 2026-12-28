@@ -140,7 +140,8 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   useEffect(() => {
     if (shownDepth.current === depth) return;
     shownDepth.current = depth;
-    root.current?.querySelector<HTMLElement>(".comp-task-widget__page--shown")?.focus({ preventScroll: true });
+    const page = root.current?.querySelector<HTMLElement>(".comp-task-widget__page--shown");
+    if (page && !page.contains(document.activeElement)) page.focus({ preventScroll: true });
   }, [depth]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -231,7 +232,7 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
               );
             }))}
           </div>
-          <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
+          <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard className="comp-task-widget__context" />
           {menus.windows}
           <OutcomePicker />
           <SubtaskPicker />

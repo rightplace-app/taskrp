@@ -25,6 +25,9 @@
 .comp-task-widget__leaf { padding-left: 24px; }
 :is(.comp-task-widget__branch, .comp-task-widget__leaf):hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); }
 
+/* As many groups as there are: it scrolls. */
+.comp-task-widget__context { max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; }
+.comp-task-widget__group--renaming { grid-template-columns: 16px minmax(0, 1fr); }
 .comp-task-widget__pages { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .comp-task-widget__page { position: absolute; inset: 0; visibility: hidden; overflow: auto; overflow-wrap: anywhere; outline: none; background: var(--background); }
 .comp-task-widget > .comp-task-widget__page { position: relative; inset: auto; flex: 1; min-height: 0; visibility: visible; }

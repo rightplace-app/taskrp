@@ -18,6 +18,7 @@ import { deletionTarget, EMPTY_GROUPS, groupIdOfRoot, type TaskGroup } from "../
 import { useResourceDbStore } from "../table/ResourceDbStore";
 import { ticketMenu } from "../table/ticketMenu";
 import { flat, type Board } from "./BoardPages";
+import { drillMenu } from "./drillMenu";
 import { openNewMessage } from "./NewMessage";
 
 interface BoardMenusParams {
@@ -52,7 +53,7 @@ export function useBoardMenus({ ctx, board, labels, reload, reloadLabels, show, 
   const run = useCallback((work: () => Promise<unknown>) => work().then(() => reload(), (cause) => onError(refusal(cause, `The change could not be saved. ${cause instanceof Error ? cause.message : ""}`.trim()))), [reload, onError]);
   const open = (event: MouseEvent, items: ContextMenuItem[]) => {
     event.preventDefault();
-    show({ x: event.clientX, y: event.clientY, items });
+    show(drillMenu({ x: event.clientX, y: event.clientY, items }, show));
   };
 
   const onTicketMenu = (task: Task, event: MouseEvent) => {
