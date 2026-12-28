@@ -15,6 +15,7 @@ import type { Forwarded } from "./forward";
 import { wordsOf } from "./MessageActions";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import { confirmMessagesDelete } from "../table/confirmDelete";
+import { holdMessages } from "./holdMessages";
 import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
 import { useNow } from "../feed/FeedRow";
 import { useSmoothMoves } from "../lib/smoothMoves";
@@ -151,12 +152,14 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
       newFolder: (some) => setFolderFor(ids(some)),
       copy: (some) => void copyMessages(some.map(({ id, title }) => ({ id, title: title ?? "Message" }))),
       remove: async (some) => {
-        if (!(await confirmMessagesDelete(confirm, some.map((thread) => thread.title ?? "Message")))) return;
+        const hold = holdMessages(ctx, { threadIds: ids(some) });
+        if (!(await confirmMessagesDelete(confirm, some.map((thread) => thread.title ?? "Message")))) return hold.letGo();
+        hold.end();
         close(some);
         remove(ids(some));
       },
     };
-  }, [openId, setOpenId, mark, move, label, flag, remove, copyMessages, confirm, folders, toldShared, setToldShared]);
+  }, [openId, setOpenId, mark, move, label, flag, remove, copyMessages, confirm, folders, toldShared, setToldShared, ctx]);
   const who = useWho();
   const forward = useCallback((message: Message, title: string) => {
     clearSelection();

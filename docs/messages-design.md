@@ -99,6 +99,11 @@ a page's drag ends at its own edge.
   gets it as a new message. Only the person who wrote it, and refused (`message_picked_up`) once one agent has it, or when it went to
   people only, who may have read it. What the agent was told is taken back and told again; what it picks up is the text as it is then.
   An agent of another computer was told by that one: it may have seen the old text, and picks up the new one.
+- **While the person changes a message, no agent gets it**, nor while the question stands whether it is cancelled or its thread deleted (owner,
+  2026-12-28). `holdMessages {ids?, threadIds?, hold}` writes `heldUntil` on the deliveries nobody picked up: what the agent was told is taken
+  back, `pickUpMessages` answers that there is nothing yet and that it will be told again, and its other calls are not refused. A saved change
+  lets it go with the new text; given up, it is told anew. The time is five minutes and the page says it again every two, so a page that was
+  closed keeps no message for good. An agent on another computer is held when the board has synced there; one that picked it up before has it.
 - **A message no agent has picked up can be cancelled** (owner, 2026-12-24): **Cancel** beside Edit, after a question.
   `cancelMessage {id}`: only the person who wrote it, refused with `message_picked_up` as an edit is. It leaves the board with its files,
   and the text its agent was woken with is taken back; an agent that saw it already gets nothing at its pickup, and is told to leave it.

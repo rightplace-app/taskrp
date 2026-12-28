@@ -430,6 +430,105 @@ fn a_message_nobody_picked_up_goes_to_another_agent_instead() {
     assert!(code(call("editMessage", json!({"id": "C", "body": "x", "to": to(1)}))).contains("message_picked_up"));
 }
 
+/// While the person changes a message, or is asked whether it goes, its agent does not get it (owner, 2026-12-28).
+#[test]
+fn a_message_that_is_being_changed_reaches_no_agent() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    assert!(code(call("holdMessages", json!({"ids": ["A"], "hold": true}))).contains("message_person_only"));
+    ryan();
+    at(1);
+    reply("B", "A");
+    let hold = |on: bool| call("holdMessages", json!({"ids": ["B"], "hold": on})).unwrap()["held"].clone();
+    // Somebody else on the board holds nothing of it.
+    jay();
+    assert_eq!(hold(true), json!([]));
+    ryan();
+    assert_eq!(hold(true), json!(["B"]));
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().clone()), [1]);
+    let none = || {
+        agent(1);
+        let got = pickup();
+        assert_eq!((&got["items"], &got["receipt"]), (&json!([]), &Value::Null));
+        assert!(got["text"].as_str().unwrap().contains("Nothing to pick up yet"), "{got}");
+        assert_eq!(call("pickUpMessages", json!({"ids": ["B"]})).unwrap()["items"], json!([]));
+        // It holds up no other work of the agent.
+        call("addTask", json!({"input": {"title": "Work"}})).unwrap();
+        ryan();
+    };
+    none();
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(posted().len(), 1, "nobody is told of it");
+    // Said again before its time is over, it stays held.
+    at(4);
+    assert_eq!(hold(true), json!(["B"]));
+    at(8);
+    call("relayToAgents", json!({})).unwrap();
+    none();
+    assert_eq!(posted().len(), 1);
+    // The person changes nothing after all: told again, once.
+    assert_eq!(hold(false), json!([]));
+    hold(false);
+    call("relayToAgents", json!({})).unwrap();
+    assert!(posted().len() == 2 && posted()[1].contains("Body of B"), "{:?}", posted());
+
+    // Saved: the new text goes out with it, and what the page says afterwards tells nobody again.
+    hold(true);
+    call("editMessage", json!({"id": "B", "body": "Do the sixth."})).unwrap();
+    hold(false);
+    call("relayToAgents", json!({})).unwrap();
+    assert!(posted().len() == 3 && posted()[2].contains("Do the sixth."), "{:?}", posted());
+    // Saved as it was.
+    hold(true);
+    call("editMessage", json!({"id": "B", "body": "Do the sixth."})).unwrap();
+    assert_eq!(posted().len(), 4);
+
+    // The page was closed: it goes out by itself.
+    hold(true);
+    at(14);
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(posted().len(), 5);
+    agent(1);
+    assert_eq!(pickup()["items"][0]["body"], "Do the sixth.");
+    // Too late: the page learns it.
+    ryan();
+    assert_eq!(hold(true), json!([]));
+
+    // A thread that may be deleted, and one taken back.
+    reply("C", "A");
+    assert_eq!(call("holdMessages", json!({"threadIds": ["A"], "hold": true})).unwrap()["held"], json!(["C"]));
+    none();
+    call("cancelMessage", json!({"id": "C"})).unwrap();
+    assert_eq!(call("holdMessages", json!({"ids": ["C"], "hold": false})).unwrap()["held"], json!([]));
+    agent(1);
+    assert!(pickup()["text"].as_str().unwrap().contains("the person took it back"));
+}
+
+/// Held on one computer, while the agent of another one was told before the board synced.
+#[test]
+fn a_message_held_elsewhere_is_taken_back_from_the_agent_and_told_again() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    reply("B", "A");
+    let until = |minutes: i64| {
+        let at = T0 + minutes * MINUTE;
+        FILE.with(|f| Connection::open(&*f.borrow()).unwrap().execute("UPDATE message_deliveries SET record=json_set(record,'$.heldUntil',?1)", [at]).unwrap());
+    };
+    until(5);
+    at(1);
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!((posted().len(), WITHDRAWN.with(|w| w.borrow().clone())), (1, vec![1]));
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(WITHDRAWN.with(|w| w.borrow().len()), 1, "once");
+    until(0);
+    at(2);
+    call("relayToAgents", json!({})).unwrap();
+    assert_eq!(posted().len(), 2);
+}
+
 #[test]
 fn a_person_cancels_a_message_until_it_is_picked_up() {
     board();

@@ -361,12 +361,21 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         let to = with_named(ctx, to, rec["format"].as_str().unwrap_or_default(), &body, &rec["sender"])?;
         let keys = |list: &[Value]| list.iter().map(party_key).collect::<std::collections::BTreeSet<_>>();
         let same_text = row["body"] == body.as_str();
-        if same_text && keys(&to) == keys(rec["to"].as_array().map_or(&[], Vec::as_slice)) {
+        // It was held while the person changed it (`holdMessages`), so nobody knows of it now.
+        let free = pickup::let_go(&id, &deliveries);
+        let held = !free.is_empty();
+        let same = same_text && keys(&to) == keys(rec["to"].as_array().map_or(&[], Vec::as_slice));
+        if same && !held {
             return Ok((rec, None));
         }
         let files: Vec<message_files::Given> = message_files::of(ctx, &[&rec["id"]], false)?.remove(&id).unwrap_or_default().into_iter().map(|file| (file, None)).collect();
         if trim(&body).is_empty() && files.is_empty() && rec["title"].is_null() {
             return Err(E::Method(refuse("message_empty", "A message needs a body.".into(), json!({ "field": "body" }))));
+        }
+        if same {
+            db::commit_with(ctx, entry, free, None)?;
+            let text = message_files::said(&body, &files);
+            return Ok((rec, Some((deliveries.into_iter().map(|d| d["to"].clone()).collect(), Vec::new(), Vec::new(), to_js_string(&row["subject"]), text))));
         }
         rec["preview"] = json!(if trim(&body).is_empty() { message_files::names(&files) } else { preview(rec["format"].as_str().unwrap_or(FORMATS[0]), &body) });
         rec["editedAt"] = json!(now());
@@ -382,10 +391,11 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         let mut writes = vec![stmt("UPDATE messages SET record=?, body=? WHERE id=?", json!([rec.to_string(), body, id]))];
         writes.extend(gone.iter().map(|to| stmt("DELETE FROM message_deliveries WHERE message_id=? AND reader=?", json!([id, agent_key(to)]))));
         writes.extend(new.iter().map(|to| pickup::delivery(&id, to)));
+        writes.extend(free);
         writes.extend(filed);
         db::commit_with(ctx, entry, writes, None)?;
         let text = message_files::said(&body, &files);
-        Ok((rec, Some((if same_text { Vec::new() } else { kept }, gone, new, to_js_string(&row["subject"]), text))))
+        Ok((rec, Some((if same_text && !held { Vec::new() } else { kept }, gone, new, to_js_string(&row["subject"]), text))))
     })?;
     if let Some((kept, gone, new, subject, text)) = told {
         for to in &gone {

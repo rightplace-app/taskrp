@@ -4525,6 +4525,60 @@
       ]
     },
     {
+      "name": "@rightplace/task.holdMessages",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "While a person changes a message they sent, or is asked whether it goes: no agent is told of it and none picks it up. Of the messages and threads named, those the person wrote and nobody has picked up. It ends by itself after five minutes without another call. Agents cannot.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Messages."
+          },
+          "threadIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Threads, for every message in them."
+          },
+          "hold": {
+            "type": "boolean",
+            "description": "false lets them go: the agents are told again."
+          }
+        },
+        "required": [
+          "hold"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "held": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The messages that are held now. One that is not named was picked up already."
+          }
+        }
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
       "name": "@rightplace/task.reactMessage",
       "category": "messages",
       "permission": "stage:write",

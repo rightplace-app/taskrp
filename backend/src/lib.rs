@@ -20,7 +20,7 @@ use filters::{apply_message_filter, save_message_filter};
 mod mailbox;
 use mailbox::{delete_message_folder, delete_messages, flag_messages, label_messages, mark_messages, move_messages, save_message_folder, save_message_settings};
 mod pickup;
-use pickup::{pick_up_messages, relay_to_agents};
+use pickup::{hold_messages, pick_up_messages, relay_to_agents};
 use feed::list_feed;
 mod folders;
 mod groups;
@@ -96,6 +96,7 @@ checked! {
     checked_edit_message = edit_message,
     checked_rename_message_thread = rename_message_thread,
     checked_cancel_message = cancel_message,
+    checked_hold_messages = hold_messages,
     checked_react_message = react_message,
     checked_add_message_file = add_message_file,
     checked_discard_message_file = discard_message_file,
@@ -187,6 +188,7 @@ rp_applet_guest::methods! {
     editMessage => checked_edit_message,
     renameMessageThread => checked_rename_message_thread,
     cancelMessage => checked_cancel_message,
+    holdMessages => checked_hold_messages,
     reactMessage => checked_react_message,
     addMessageFile => checked_add_message_file,
     discardMessageFile => checked_discard_message_file,

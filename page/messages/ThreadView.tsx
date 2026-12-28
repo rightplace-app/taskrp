@@ -13,6 +13,7 @@ import { placeOf, withLinks, withoutLinks, type Mention } from "../mentions/ment
 import { RenameInput } from "../table/TaskGroupRail";
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { confirmMessageCancel } from "../table/confirmDelete";
+import { holdMessages } from "./holdMessages";
 import { Tip } from "../lib/Tip";
 import { ActorName, agentName, usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
@@ -70,10 +71,11 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   const scroller = useRef<HTMLDivElement>(null);
   const stopAnswering = useCallback(() => setAnswering(null), []);
   const cancelOne = useCallback(async (message: Message) => {
-    if (!(await confirmMessageCancel(confirm, message.deliveries.map((delivery) => agentName(all, delivery.to) || "The agent").join(", ")))) return;
+    const hold = holdMessages(ctx, { ids: [message.id] });
+    if (!(await confirmMessageCancel(confirm, message.deliveries.map((delivery) => agentName(all, delivery.to) || "The agent").join(", ")))) return hold.letGo();
     setProblem(null);
-    await cancel(message.id).then((gone) => { if (gone) onGone(); }, (cause) => setProblem(refusal(cause, "The message could not be cancelled.")));
-  }, [confirm, cancel, onGone, all]);
+    await cancel(message.id).then((gone) => { hold.end(); if (gone) onGone(); }, (cause) => { hold.letGo(); setProblem(refusal(cause, "The message could not be cancelled.")); });
+  }, [ctx, confirm, cancel, onGone, all]);
   const reactTo = useCallback((message: Message, given: Given, on: boolean) => {
     setProblem(null);
     react(message.id, given, on).catch((cause) => setProblem(refusal(cause, "The reaction could not be saved.")));
@@ -344,24 +346,39 @@ interface MessageItemProps {
   smooth: boolean;
 }
 
+const PICKED_UP = "It was picked up already, so it stays as it is. Send another message.";
+
 function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
   const who = useWho();
   const all = usePeople();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
   const [editing, setEditing] = useState<{ body: string; mentions: Mention[]; to: Party[]; error?: string } | null>(null);
+  /** The change is on its way to the board. */
+  const [saving, setSaving] = useState(false);
+  const busy = editing !== null || saving;
+  // No agent gets it meanwhile. What is saved lets it go by itself, with the new text.
+  useEffect(() => {
+    if (!busy) return;
+    let live = true;
+    const hold = holdMessages(ctx, { ids: [message.id] });
+    void hold.held.then((held) => { if (live && held && !held.includes(message.id)) setEditing((now) => now && { ...now, error: PICKED_UP }); });
+    return () => { live = false; hold.letGo(); };
+  }, [busy, ctx, message.id]);
   // Files stand for the text, and so does the title of a thread's first message.
   const mayBeEmpty = (message.attachments?.length ?? 0) > 0 || (message.replyTo === null && message.own);
   const waiting = message.deliveries.filter((delivery) => delivery.pickedUpAt === null);
   const startEdit = () => { const { text, mentions } = message.format === "markdown" ? withoutLinks(message.body) : { text: message.body, mentions: [] }; setEditing({ body: text, mentions, to: chosen }); };
   const save = async () => {
     const body = editing ? withLinks(editing.body.trim(), editing.mentions) : "";
-    if ((!body && !mayBeEmpty) || !onChange) return setEditing((now) => now && { ...now, error: body ? "It was picked up already, so it stays as it is. Send another message." : undefined });
+    if ((!body && !mayBeEmpty) || !onChange) return setEditing((now) => now && { ...now, error: body ? PICKED_UP : undefined });
     const { to, mentions } = editing!;
     const typed = editing!.body;
     const moved = [...to.map(partyKey)].sort().join() !== chosen.map(partyKey).sort().join();
     setEditing(null);
     if (body === message.body && !moved) return;
+    setSaving(true);
     await onChange(message.id, body, moved ? to : undefined).catch((cause) => setEditing({ body: typed, mentions, to, error: refusal(cause, "The change could not be saved. Your text is kept.") }));
+    setSaving(false);
   };
   return (
     <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>

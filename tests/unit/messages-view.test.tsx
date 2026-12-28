@@ -92,6 +92,8 @@ const getMessageFile = vi.fn(async (_p: { id: string }): Promise<{ state: string
 const openPath = vi.fn(async () => {}), reveal = vi.fn(async (_path: string) => {}), claimDrop = vi.fn(async () => ({ files: ["/Users/ryan/Plan.pdf"] })), copyInto = vi.fn(async (paths: string[], folder: string) => paths.map((path) => `${folder}/${path.split("/").pop()}`));
 let dropped: (drop: { receiptId: string; names: string[]; directoryNames: string[] }) => void;
 const cancelMessage = vi.fn(async ({ id }: { id: string }) => { const before = board.length; board = board.map((t) => ({ ...t, messages: t.messages.filter((m) => m.id !== id) })).filter((t) => t.messages.length > 0); return { threadGone: board.length < before }; });
+let tooLate = false;
+const holdMessages = vi.fn(async ({ ids, threadIds = [], hold }: { ids?: string[]; threadIds?: string[]; hold: boolean }) => ({ held: !hold || tooLate ? [] : ids ?? board.filter((t) => threadIds.includes(t.id)).flatMap((t) => t.messages.filter((m) => m.own).map((m) => m.id)) }));
 const reactMessage = vi.fn(async ({ id, on, ...given }: { id: string; on: boolean; emoji?: string; text?: string }) => {
   board = board.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, reactions: reacted(m.reactions ?? [], given as Given, on, { kind: "user", name: "Ryan", accountId: "ryan" }, 9) } : m)) }));
   return {};
@@ -104,7 +106,7 @@ const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, renameMessageThread, editMessage, cancelMessage, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, renameMessageThread, editMessage, cancelMessage, holdMessages, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
   sdk: { openExternal, resources: { list: (project: string) => resourceList(project) }, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, reveal, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
@@ -151,7 +153,7 @@ beforeEach(async () => {
   sent = 0;
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { resized = run; } observe() {} disconnect() {} });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
-  for (const mock of [reveal, cancelMessage, reactMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
+  for (const mock of [reveal, cancelMessage, holdMessages, reactMessage, openExternal, openAppletTool, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, addMessageFile, discardMessageFile, getMessageFile, openPath, copyInto, createContext, listMessageThreads, getMessageThread]) mock.mockClear();
   copied.length = 0;
   folders = [{ id: "F1", name: "Releases" }];
   board = [make("C", { writer: { kind: "agent", name: "Codex" } }), make("B", { format: "html", body: '<p id="x">Hi</p><script>window.ran=1</script>' }), make("A", { readAt: 5 })];
@@ -284,6 +286,55 @@ it("a message can be changed until it is picked up", async () => {
   expect([field("Message text").value, part("M2").querySelector('[role="alert"]')!.textContent]).toEqual(["Too late", "It was picked up already."]);
   await act(async () => { field("Message text").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(part("M2").querySelector(".comp-task-messages__body")!.textContent).toBe("Mine, better");
+});
+
+it("no agent gets a message while it is changed, or while the person is asked whether it goes", async () => {
+  const waiting = { deliveries: [{ to: AGENT, pickedUpAt: null, receipt: null, reach: "contact" as const }] };
+  board = [{ ...make("T1"), messages: [message("T1", { readAt: 1 }), own("M2", waiting)] }, make("A", { readAt: 5 })];
+  await again();
+  await click(rows()[0]);
+  const part = () => host.querySelector('[data-message="M2"]')!;
+  const said = () => holdMessages.mock.calls.splice(0).map(([asked]) => asked);
+  const on = { ids: ["M2"], hold: true }, off = { ids: ["M2"], hold: false };
+  const edit = () => click(part().querySelector('[aria-label="Edit message"]')!);
+  const cancel = () => click(part().querySelector('[aria-label="Cancel message"]')!);
+  await edit();
+  expect(said()).toEqual([on]);
+  // Not changed after all.
+  await click([...part().querySelectorAll("button")].find((one) => one.textContent === "Cancel")!);
+  expect(said()).toEqual([off]);
+  // Held until the new text is on the board.
+  let stored = () => {};
+  editMessage.mockImplementationOnce(() => new Promise((done) => { stored = () => done({}); }));
+  await edit();
+  await type("Message text", "Better");
+  await click(button("Save")!);
+  expect(said()).toEqual([on]);
+  await act(async () => { stored(); });
+  await settle();
+  expect(said()).toEqual([off]);
+  // The question whether it goes.
+  await cancel();
+  expect(said()).toEqual([on]);
+  await answer("Keep it");
+  expect(said()).toEqual([off]);
+  // Another thread is opened over an open editor.
+  await edit();
+  await click(rows()[1]);
+  expect(said()).toEqual([on, off]);
+  await click(rows()[0]);
+  // A moment too late: said at once, not after the person wrote it anew.
+  tooLate = true;
+  try { await edit(); } finally { tooLate = false; }
+  expect(part().querySelector('[role="alert"]')!.textContent).toContain("It was picked up already");
+  await click([...part().querySelectorAll("button")].find((one) => one.textContent === "Cancel")!);
+  expect(said()).toEqual([on]);
+  // The whole thread.
+  await mouse(rows()[0], "contextmenu");
+  await pick("Delete");
+  expect(said()).toEqual([{ threadIds: ["T1"], hold: true }]);
+  await answer("Cancel");
+  expect(said()).toEqual([off]);
 });
 
 it("a message nobody picked up can go to another agent instead", async () => {

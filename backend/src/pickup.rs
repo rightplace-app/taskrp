@@ -111,6 +111,76 @@ pub fn withdraw(ctx: &Ctx, ids: &[(String, &Value)]) {
     }
 }
 
+/// What an agent gets that was told of a message its writer holds.
+const HELD: &str = "Nothing to pick up yet: the person is changing the message to you, or may take it back. You are told again when it is ready. Go on with your work.";
+/// How long a message is held without a word from the page that holds it: one that was closed must not keep it for good.
+const HOLD_MS: i64 = 5 * 60 * 1000;
+
+fn is_held(record: &Value) -> bool {
+    record["heldUntil"].as_i64().is_some_and(|until| until > now())
+}
+
+/// The writes that end the hold on the deliveries of `message`; none when none is held.
+pub fn let_go(message: &str, deliveries: &[Value]) -> Vec<Value> {
+    let held = deliveries.iter().filter(|record| !record["heldUntil"].is_null());
+    held.map(|record| stmt("UPDATE message_deliveries SET record=json_remove(record,'$.heldUntil') WHERE reader=? AND message_id=?", json!([messages::agent_key(&record["to"]), message]))).collect()
+}
+
+/// `holdMessages {ids?, threadIds?, hold}` → `{held}`: while a person changes a message or is asked whether it goes, no agent is told of it and
+/// none picks it up (owner, 2026-12-28). Of the messages and threads named, those the person wrote and nobody has picked up; `held` names
+/// them, so the page learns that one was picked up a moment ago. The page says it again every other minute (`HOLD_MS`). Let go, it is told anew.
+pub fn hold_messages(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let list = |key: &str| if o.contains_key(key) { str_list(&o, key) } else { Ok(Vec::new()) };
+    let (ids, threads) = (list("ids")?, list("threadIds")?);
+    let hold = o.get("hold").and_then(Value::as_bool).ok_or_else(|| refuse("message_invalid", "Say hold: true or false.".into(), json!({ "field": "hold" })))?;
+    let who = decisions::who(&o)?;
+    if !decisions::is_person(&who) {
+        return Err(refuse("message_person_only", "Only a person holds a message they sent.".into(), Value::Null));
+    }
+    let author = mailbox::Mailbox::of(&who).author;
+    let rid = bound_resource(ctx, &o)?;
+    let (held, changed) = db::locked(ctx, &rid, |entry| {
+        let rows = query(
+            ctx,
+            &format!("SELECT d.record, m.id, m.record AS message, m.body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
+                      WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND m.author=?1 AND (m.id IN (SELECT value FROM json_each(?2)) OR m.thread_id IN (SELECT value FROM json_each(?3))) ORDER BY m.sent_at, m.id"),
+            json!([author, json!(ids).to_string(), json!(threads).to_string()]),
+        )?;
+        let until = now() + HOLD_MS;
+        let mut writes = Vec::new();
+        for row in &rows {
+            let record = parsed(row, "record");
+            if hold {
+                writes.push(stmt("UPDATE message_deliveries SET record=json_set(record,'$.heldUntil',?) WHERE reader=? AND message_id=?", json!([until, messages::agent_key(&record["to"]), row["id"]])));
+            } else {
+                writes.extend(let_go(row["id"].as_str().unwrap_or_default(), &[record]));
+            }
+        }
+        if !writes.is_empty() {
+            db::commit_with(ctx, entry, writes, None)?;
+        }
+        let held = messages::unique(rows.iter().map(|row| to_js_string(&row["id"])));
+        // Held already, or never held: nobody is to be told anything.
+        let changed: Vec<Value> = rows.into_iter().filter(|row| is_held(&parsed(row, "record")) != hold).collect();
+        let named: Vec<&Value> = changed.iter().map(|row| &row["id"]).collect();
+        let files = message_files::of(ctx, &named, false)?;
+        Ok((held, changed.iter().map(|row| {
+            let given: Vec<message_files::Given> = files.get(row["id"].as_str().unwrap_or_default()).cloned().unwrap_or_default().into_iter().map(|file| (file, None)).collect();
+            (parsed(row, "message"), parsed(row, "record")["to"].clone(), to_js_string(&row["title"]), message_files::said(row["body"].as_str().unwrap_or_default(), &given))
+        }).collect::<Vec<_>>()))
+    })?;
+    for (message, to, subject, text) in &changed {
+        // Also before it is told again: an agent of a moment ago was told it by the regular run.
+        take_back(ctx, message["id"].as_str().unwrap_or_default(), to);
+        if !hold {
+            tell(ctx, message, subject, text, to);
+        }
+    }
+    Ok(json!({ "held": if hold { held } else { Vec::new() } }))
+}
+
 /// Random, not counted: two devices that are offline must not give the same number.
 pub fn receipt_number() -> String {
     format!("R-{}", new_uuid().chars().filter(char::is_ascii_alphanumeric).take(8).collect::<String>().to_uppercase())
@@ -254,8 +324,10 @@ pub fn next_step(ctx: &Ctx, rid: &str, me: &Value) -> String {
     format!("Sent. Go on with work that needs no answer; {wait}. An answer is picked up with {} (skill work-by-message).", call_line(rid))
 }
 
-/// Waiting for the agent ?1 (connection), ?2 (conversation) of ?3 (product).
-const WAITING: &str = "json_extract(d.record,'$.pickedUpAt') IS NULL AND (d.reader=?1 OR (json_extract(d.record,'$.to.agent.conversation')=?2 AND json_extract(d.record,'$.to.agent.product')=?3))";
+/// Not picked up, and not held by its writer (`hold_messages`); the present time follows.
+const FREE: &str = "json_extract(d.record,'$.pickedUpAt') IS NULL AND COALESCE(json_extract(d.record,'$.heldUntil'),0)<=";
+/// For the agent ?1 (connection), ?2 (conversation) of ?3 (product).
+const MINE: &str = "(d.reader=?1 OR (json_extract(d.record,'$.to.agent.conversation')=?2 AND json_extract(d.record,'$.to.agent.product')=?3))";
 const TITLE: &str = concat!(messages::subject!(), " AS title");
 
 pub fn agent_params(me: &Value) -> [Value; 3] {
@@ -286,7 +358,7 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
         let rows = query(
             ctx,
             &format!("SELECT d.reader, d.message_id, d.record, m.thread_id, length(CAST(m.body AS BLOB)) AS size FROM message_deliveries d JOIN messages m ON m.id=d.message_id \
-                      WHERE ({WAITING} AND m.sent_at<={now}) OR (json_extract(d.record,'$.pickedUpAt') IS NULL AND d.message_id IN (SELECT value FROM json_each(?4))) ORDER BY m.sent_at, m.id"),
+                      WHERE {FREE}{now} AND (({MINE} AND m.sent_at<={now}) OR d.message_id IN (SELECT value FROM json_each(?4))) ORDER BY m.sent_at, m.id"),
             json!([connection, conversation, product, json!(ids).to_string()]),
         )?;
         let mut bytes = 0;
@@ -308,6 +380,10 @@ pub fn pick_up_messages(ctx: &Ctx, params: Value) -> R {
             Ok(out)
         };
         if taken.is_empty() {
+            let held = query(ctx, &format!("SELECT d.message_id FROM message_deliveries d WHERE json_extract(d.record,'$.pickedUpAt') IS NULL AND json_extract(d.record,'$.heldUntil')>{now} AND {MINE} LIMIT 1"), json!([connection, conversation, product]))?;
+            if !held.is_empty() {
+                return with_reactions(json!({"receipt": null, "text": HELD, "items": [], "more": 0}));
+            }
             return with_reactions(json!({"receipt": null, "text": "No new messages. If you were just told of one, the person took it back: leave it.", "items": [], "more": 0}));
         }
         let receipt = receipt_number();
@@ -388,7 +464,7 @@ fn answered(ctx: &Ctx, message: &Value) -> Res<String> {
 /// The messages that wait for `me`, in words, and as data.
 fn waiting_messages(ctx: &Ctx, me: &Value, rid: &str) -> Option<(String, Value)> {
     let now = now();
-    let rows = query(ctx, &format!("SELECT d.record, m.id, m.record AS message, substr(m.body,1,2000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id WHERE {WAITING} AND m.sent_at<={now} ORDER BY m.sent_at, m.id"), json!(agent_params(me)))
+    let rows = query(ctx, &format!("SELECT d.record, m.id, m.record AS message, substr(m.body,1,2000) AS body, {TITLE} FROM message_deliveries d JOIN messages m ON m.id=d.message_id WHERE {FREE}{now} AND {MINE} AND m.sent_at<={now} ORDER BY m.sent_at, m.id"), json!(agent_params(me)))
         // A board not opened on this device yet has no table: nothing can wait, and the method opens it.
         .unwrap_or_default();
     if rows.is_empty() {
@@ -431,7 +507,7 @@ pub fn refuse_while_waiting(ctx: &Ctx) -> Result<(), MethodError> {
 
 /// The deliveries to agents of this device that Core has no text of yet, as `(mark, row)`. Reads only.
 fn mail_to_tell(ctx: &Ctx, here: &str) -> Res<Vec<(String, Value)>> {
-    let named = mail_in(mail_read(here).rows(ctx)?);
+    let named: Vec<_> = mail_in(mail_read(here).rows(ctx)?).into_iter().filter(|(_, row)| !is_held(&parsed(row, "record"))).collect();
     let open = untold(ctx, &named.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?;
     Ok(named.into_iter().filter(|(id, _)| open.contains(id)).collect())
 }
@@ -532,7 +608,15 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         out
     };
     let mut waiting: Vec<String> = decisions::answers_in(&answers?).iter().map(|r| to_js_string(&r["id"])).collect();
-    waiting.extend(mail_in(mail?).into_iter().map(|(id, _)| id));
+    let (held, mail): (Vec<_>, Vec<_>) = mail_in(mail?).into_iter().partition(|(_, row)| is_held(&parsed(row, "record")));
+    waiting.extend(mail.into_iter().map(|(id, _)| id));
+    // Held on another computer after its agent here was told: taken back, and told anew when it is let go.
+    if !held.is_empty() {
+        let open = untold(ctx, &held.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?;
+        for (_, row) in held.iter().filter(|(id, _)| !open.contains(id)) {
+            take_back(ctx, parsed(row, "message")["id"].as_str().unwrap_or_default(), &parsed(row, "record")["to"]);
+        }
+    }
     if untold(ctx, &waiting)?.is_empty() {
         return Ok(answer(0));
     }
