@@ -48,6 +48,15 @@
       "mountApplet": true
     }
   ],
+  "widgetPanels": [
+    {
+      "id": "task-widget",
+      "label": "Task",
+      "iconName": "GalleryVerticalEnd",
+      "global": true,
+      "order": 45
+    }
+  ],
   "scopes": [
     "stage:read",
     "stage:write",

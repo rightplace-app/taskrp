@@ -330,7 +330,8 @@ function emptyText(place: string, narrowed: boolean): [string, string?] {
   return ["No messages", "What your agents send you shows here. Answer it, and they go on."];
 }
 
-function Inbox({ threads, place, query, filtered, labels, openId, source, now, listRef: scroller, selectedIds, ...actions }: InboxProps) {
+/** The list of threads; the widget shows it too. */
+export function Inbox({ threads, place, query, filtered, labels, openId, source, now, listRef: scroller, selectedIds, ...actions }: InboxProps) {
   const recipes = useContextRecipes();
   const { items, loading, error, refused, hasMore, loadMore } = threads;
   const words = useMemo(() => query.split(/\s+/).filter(Boolean), [query]);

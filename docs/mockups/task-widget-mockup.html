@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task widget — mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Mockup of a Task widget in the app's right widget panel (180 to 450 px wide). Static data, no backend.
+     One column that works like a phone: a list, and a press opens the detail over it. Colours are the app's
+     tokens (rightplace-core/src/styles/theme-tokens.css); rows follow messages.css, task-table.css and task-detail.css. */
+  :root {
+    --background: oklch(0.98 0 0); --foreground: oklch(0.15 0 0); --card: oklch(0.975 0 0); --popover: oklch(1 0 0);
+    --primary: oklch(0.2 0 0); --primary-foreground: oklch(0.98 0 0); --muted-foreground: oklch(0.45 0 0);
+    --border: oklch(0 0 0 / 16%); --header-border: oklch(0.88 0 0); --pane: oklch(0.955 0 0);
+    --blue: oklch(0.55 0.21 260); --yellow: oklch(0.68 0.15 80); --green: oklch(0.6 0.15 163); --red: oklch(0.6 0.22 27); --orange: oklch(0.65 0.19 45);
+    --late: oklch(0.5 0.12 65); --toolbar-height: 32px;
+    font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--foreground);
+  }
+  :root.dark {
+    --background: oklch(0 0 0); --foreground: oklch(0.985 0 0); --card: oklch(0.21 0.006 285.885); --popover: oklch(0.21 0.006 285.885);
+    --primary: oklch(0.92 0.004 286.32); --primary-foreground: oklch(0.21 0.006 285.885); --muted-foreground: oklch(0.705 0.015 286.067);
+    --border: oklch(1 0 0 / 14%); --header-border: oklch(0.24 0 0); --pane: oklch(0.145 0 0);
+    --blue: oklch(0.68 0.17 258); --yellow: oklch(0.8 0.16 86); --green: oklch(0.7 0.15 163); --late: oklch(0.8 0.14 80); color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; overflow: hidden; background: var(--pane); }
+  button, textarea { font: inherit; color: inherit; }
+  button { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+  h1, h2, p, ul { margin: 0; padding: 0; } ul { list-style: none; }
+  svg.i { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+  .muted { color: var(--muted-foreground); }
+
+  /* Around the widget: not part of the design. */
+  .mock-app { display: flex; height: 100%; }
+  .mock-pane { flex: 1; min-width: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; color: var(--muted-foreground); }
+  .mock-switch { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; }
+  .mock-switch button { padding: 3px 10px; border-radius: 6px; }
+  .mock-switch button[aria-pressed=true] { background: color-mix(in srgb, var(--foreground) 10%, transparent); color: var(--foreground); }
+  .mock-panel { position: relative; display: flex; flex-direction: column; flex: none; width: 320px; border-left: .5px solid var(--header-border); background: var(--background); }
+  .mock-resize { position: absolute; z-index: 5; top: 0; left: -6px; width: 12px; height: 100%; cursor: col-resize; }
+  .mock-resize:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+  .mock-tabs { display: flex; flex: none; align-items: center; gap: 2px; height: var(--toolbar-height); padding: 0 8px; border-bottom: .5px solid var(--header-border); overflow: hidden; }
+  .mock-tabs span { position: relative; display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 6px; opacity: .4; }
+  .mock-tabs span.on { background: color-mix(in srgb, var(--foreground) 10%, transparent); opacity: 1; }
+  @media (max-width: 620px) { .mock-pane { display: none; } .mock-panel { flex: 1; width: auto !important; border: 0; } }
+
+  /* The widget */
+  .comp-task-widget { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+  .comp-task-widget__bar { display: flex; flex: none; align-items: center; gap: 4px; height: var(--toolbar-height); padding: 0 6px; border-bottom: .5px solid var(--header-border); white-space: nowrap; }
+  .comp-task-widget__board, .comp-task-widget__back { display: flex; align-items: center; gap: 5px; min-width: 0; height: 24px; padding: 0 6px; border-radius: 6px; }
+  .comp-task-widget__board { font-weight: 600; }
+  .comp-task-widget__back { padding-left: 2px; }
+  .comp-task-widget__back svg { width: 18px; height: 18px; }
+  .comp-task-widget__cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comp-task-widget__tool { display: grid; flex: none; place-items: center; width: 26px; height: 24px; margin-left: auto; border-radius: 6px; color: var(--muted-foreground); }
+  :is(.comp-task-widget__board, .comp-task-widget__back, .comp-task-widget__tool, .comp-task-widget__tab):hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+  .comp-task-widget__tabs { display: flex; flex: none; height: var(--toolbar-height); border-bottom: .5px solid var(--header-border); }
+  .comp-task-widget__tab { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 0 6px; color: var(--muted-foreground); }
+  .comp-task-widget__tab[aria-selected=true] { color: var(--foreground); font-weight: 600; box-shadow: inset 0 -2px var(--foreground); }
+  .comp-task-widget__unread { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-foreground); font-size: 12px; font-weight: 600; }
+  .comp-task-widget__page { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+  .comp-task-widget__page--in { animation: tw-in 120ms ease-out; }
+  .comp-task-widget__page--out { animation: tw-out 120ms ease-out; }
+  @keyframes tw-in { from { transform: translateX(40%); opacity: 0; } }
+  @keyframes tw-out { from { transform: translateX(-40%); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .comp-task-widget * { animation: none !important; } }
+
+  .comp-task-widget__list { padding: 6px; }
+  .comp-task-widget__row { position: relative; display: grid; align-items: center; width: 100%; border-radius: 8px; }
+  .comp-task-widget__row:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+
+  /* Message rows: from and time, the title, two lines of the last message */
+  .comp-task-widget__message { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 1px 10px; padding: 9px 8px 10px 14px; }
+  .comp-task-widget__message + .comp-task-widget__message { margin-top: 2px; }
+  .comp-task-widget__message > .avatar { align-self: start; }
+  .comp-task-widget__dot { position: absolute; top: 17px; left: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+  .comp-task-widget__title, .comp-task-widget__preview { grid-column: 2 / -1; }
+  .comp-task-widget__message.is-unread .comp-task-widget__title { font-weight: 600; }
+  .comp-task-widget__preview { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted-foreground); }
+  .avatar { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: color-mix(in srgb, var(--c, var(--foreground)) 20%, var(--background)); font-size: 11px; font-weight: 600; line-height: 1; }
+  .avatar.agent { border-radius: 6px; }
+  .avatar.big { width: 28px; height: 28px; }
+  .avatar.small { width: 16px; height: 16px; font-size: 9px; } .avatar.small svg { width: 11px; height: 11px; }
+
+  /* Group rows */
+  .comp-task-widget__folder { padding: 12px 6px 4px; color: var(--muted-foreground); font-weight: 600; }
+  .comp-task-widget__group { grid-template-columns: 25px minmax(0, 1fr) auto auto 14px; gap: 8px; min-height: 36px; padding: 5px; }
+  .comp-task-widget__tile { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--border); border-radius: 7px; }
+  .comp-task-widget__count { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+  /* Ticket rows, a section for each status */
+  .comp-task-widget__section { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 6px; border-radius: 6px; color: var(--muted-foreground); font-weight: 600; }
+  .comp-task-widget__ticket + .comp-task-widget__section, .comp-task-widget__section + .comp-task-widget__section { margin-top: 8px; }
+  .comp-task-widget__section:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+  .comp-task-widget__section[aria-expanded=true] svg { transform: rotate(90deg); }
+  .comp-task-widget__ticket { grid-template-columns: 14px minmax(0, 1fr); gap: 1px 9px; padding: 7px 8px; }
+  .comp-task-widget__ticket > svg { align-self: start; margin-top: 3px; }
+  .comp-task-widget__ticket .is-finished { color: var(--muted-foreground); }
+  .comp-task-widget__facts { display: flex; grid-column: 2; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  .comp-task-widget__facts > span:not(.avatar) { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* Details */
+  .comp-task-widget__detail { padding: 14px 14px 28px; }
+  .comp-task-widget__heading { font-size: 17.5px; font-weight: 600; line-height: 1.3; }
+  .comp-task-widget__composer { margin: 12px 0 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+  .comp-task-widget__composer:focus-within { border-color: color-mix(in srgb, var(--foreground) 35%, transparent); }
+  .comp-task-widget__composer textarea { display: block; width: 100%; height: 34px; padding: 6px 10px; border: 0; outline: 0; background: none; resize: none; }
+  .comp-task-widget__composer.is-open textarea { height: 76px; }
+  .comp-task-widget__send { display: none; justify-content: flex-end; padding: 0 6px 6px; }
+  .comp-task-widget__composer.is-open .comp-task-widget__send { display: flex; }
+  .comp-task-widget__send button { height: 26px; padding: 0 12px; border-radius: 6px; background: var(--primary); color: var(--primary-foreground); font-weight: 500; }
+  .comp-task-widget__send button:disabled { opacity: .7; cursor: default; }
+  .comp-task-widget__part { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 10px; padding-bottom: 18px; }
+  .comp-task-widget__part:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: 6px; left: 13px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 13%, transparent); }
+  .comp-task-widget__meta { display: flex; align-items: center; gap: 8px; min-height: 28px; white-space: nowrap; }
+  .comp-task-widget__meta b { font-weight: 600; } .comp-task-widget__meta > :last-child { margin-left: auto; }
+  .comp-task-widget__body { line-height: 1.6; } .comp-task-widget__body p + p { margin-top: .7em; }
+  .comp-task-widget__link { display: inline; color: var(--blue); } .comp-task-widget__link:hover { text-decoration: underline; }
+  .comp-task-widget__chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+  .comp-task-widget__chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; white-space: nowrap; }
+  .comp-task-widget__block { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .comp-task-widget__block > h2 { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--muted-foreground); }
+  .comp-task-widget__block .comp-task-widget__ticket { width: calc(100% + 16px); margin: 0 -8px; }
+
+  .comp-task-widget__menu { position: absolute; z-index: 10; top: 30px; left: 6px; width: min(260px, calc(100% - 12px)); padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); box-shadow: 0 8px 30px rgba(0,0,0,.18); }
+  .comp-task-widget__menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; border-radius: 6px; }
+  .comp-task-widget__menu button:hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+  .comp-task-widget__menu svg { visibility: hidden; } .comp-task-widget__menu [aria-checked=true] svg { visibility: visible; }
+  .comp-task-widget__menu .comp-task-widget__unread { margin-left: auto; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="mock-app">
+  <div class="mock-pane">
+    <div>Whatever is open in the app stays here.<br>Drag the widget's left edge to resize it (180 to 450 px).</div>
+    <div class="mock-switch" id="widths"></div>
+    <div class="mock-switch" id="themes"></div>
+  </div>
+  <aside class="mock-panel" id="panel">
+    <div class="mock-resize" id="resize"></div>
+    <div class="mock-tabs" id="icons"></div>
+    <section class="comp-task-widget" id="widget" aria-label="Task"></section>
+  </aside>
+</div>
+<script>
+const P = {
+  back: '<path d="m15 18-6-6 6-6"/>', next: '<path d="m9 18 6-6-6-6"/>', down: '<path d="m6 9 6 6 6-6"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+  open: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  task: '<path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>', note: '<path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9z"/><path d="M15 3v6h6"/>',
+  pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', sync: '<path d="M21 12a9 9 0 0 1-15 6.7L3 16M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M3 21v-5h5"/>', bot: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4H8M9 13v2M15 13v2"/>',
+  flag: '<path d="M4 22V4s1-1 4-1 5 2 8 2 4-1 4-1v11s-1 1-4 1-5-2-8-2-4 1-4 1"/>',
+  backlog: '<circle cx="12" cy="12" r="10" stroke-dasharray="1.5 3.5"/>', todo: '<circle cx="12" cy="12" r="10"/>', doing: '<circle cx="12" cy="12" r="10"/><path d="M12 6.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/>',
+  review: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', done: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  urgent: '<path d="M7.9 2h8.2L22 7.9v8.2L16.100 22H7.900L2 16.100V7.900z"/><path d="M12 8v4M12 16h.01"/>', high: '<path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8"/>', medium: '<path d="M2 20h.01M7 20v-4M12 20v-8"/>', low: '<path d="M2 20h.01M7 20v-4"/>',
+};
+const icon = (name, color) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"${color ? ` style="color:${color}"` : ""}>${P[name]}</svg>`;
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+const WHO = { you: ["You", "Y", "var(--blue)"], mina: ["Mina Park", "M", "var(--orange)"], leo: ["Leo Hart", "L", "var(--green)"], build: ["Build agent", 0, "var(--blue)"], copy: ["Copy agent", 0, "var(--yellow)"] };
+const avatar = (id, size = "") => `<span class="avatar ${size}${WHO[id][1] ? "" : " agent"}" style="--c:${WHO[id][2]}" title="${WHO[id][0]}">${WHO[id][1] || icon("bot")}</span>`;
+const STATUS = { doing: ["In Progress", "var(--blue)"], review: ["Review", "var(--yellow)"], todo: ["Todo", ""], backlog: ["Backlog", "var(--muted-foreground)"], done: ["Done", "var(--green)"] };
+const PRIORITY = { urgent: ["Urgent", "var(--red)"], high: ["High", "var(--orange)"], medium: ["Medium", ""], low: ["Low", "var(--muted-foreground)"] };
+
+const BOARDS = ["Website launch", "Home renovation"];
+const FOLDERS = [["", ["tasks"]], ["Website", ["pages", "checkout"]], ["After launch", ["support"]]];
+const GROUPS = { tasks: "Tasks", pages: "Pages and copy", checkout: "Checkout", support: "Support" };
+// number, group, title, status, priority, assignee, due, text, parent
+const TICKETS = [
+  [41, "tasks", "Decide the launch date", "todo", "urgent", "you", "Dec 30", "Pages and checkout must both be in review before we pick a day."],
+  [38, "tasks", "Move the domain to the new host", "done", "high", "leo", "", "The old host stays up for a week."],
+  [52, "pages", "Rewrite the pricing page", "doing", "high", "copy", "Dec 29", "Three plans, one sentence for each. The yearly price comes first."],
+  [53, "pages", "Shorten the plan names", "done", "medium", "copy", "", "One word for each plan.", 52],
+  [54, "pages", "Write the questions under the table", "doing", "medium", "copy", "", "Six questions at most.", 52],
+  [55, "pages", "Check the prices in euros", "todo", "low", "mina", "", "Rounded to whole euros.", 52],
+  [47, "pages", "New photos for the About page", "review", "medium", "mina", "", "Five photos are in the shared folder. Two of them still need a crop for phones."],
+  [49, "pages", "Translate the home page into Korean", "backlog", "low", "", "", "After the English text is final."],
+  [61, "checkout", "Card form loses the postcode after an error", "review", "urgent", "build", "Dec 27", "Enter a wrong card number, press Pay, and the postcode is empty again. The form should keep everything except the security code."],
+  [62, "checkout", "Send a receipt by email", "doing", "medium", "build", "Jan 3", "Plain text, with the invoice attached."],
+  [60, "checkout", "Test payments on a phone", "todo", "high", "leo", "Dec 30", "iPhone and Android, on mobile data."],
+  [58, "checkout", "Add the yearly plan", "done", "high", "build", "", "Twelve months for the price of ten."],
+  [70, "support", "Write the first five help articles", "backlog", "medium", "", "", "Start with sign-in and billing."],
+].map(([n, group, title, status, priority, who, due, text, parent]) => ({ n, group, title, status, priority, who, due, text, parent }));
+const COMMENTS = { 61: [["build", "12m", "Fixed. The form now keeps every field except the security code."], ["leo", "3h", "Happens on Safari too."]], 47: [["mina", "Yesterday", "The two wide ones are the ones to crop."]] };
+// Newest message first, as in the Task page.
+const THREADS = [
+  { id: "m1", title: "Card form is ready to review", unread: true, parts: [["build", "12m", "The postcode stays after a failed payment now. I tried it with four test cards.\n\nThe ticket is #61. Can you look at it before I go on with the receipt?"], ["you", "3h", "Please fix the postcode first, it blocks the launch."]] },
+  { id: "m2", title: "Which price comes first?", unread: true, parts: [["copy", "48m", "I have two versions of the pricing page. Yearly first reads better, monthly first is easier to compare.\n\nWhich one do you want in #52?"]] },
+  { id: "m3", title: "Photos for the About page", parts: [["mina", "Yesterday", "Five are in the shared folder. I like the second one for the top of the page."], ["you", "Yesterday", "Could you send me the photos from Tuesday?"]] },
+  { id: "m4", title: "Test on real phones", waiting: true, parts: [["you", "Yesterday", "Could you try the whole payment on mobile data, not on Wi-Fi?"]], to: "leo" },
+  { id: "m5", title: "Domain moved", parts: [["leo", "Dec 23", "The new host answers for the domain now. The old one stays up for a week."]] },
+];
+
+const ticket = (n) => TICKETS.find((t) => t.n === n);
+const inGroup = (g) => TICKETS.filter((t) => t.group === g);
+const linked = (s) => s.split("\n\n").map((p) => `<p>${esc(p).replace(/#(\d+)/g, (_, n) => `<button class="comp-task-widget__link" data-go="ticket:${n}">TASK-${n}</button>`)}</p>`).join("");
+
+/* A stack for each tab: a tab keeps its place, and Back returns to where the person came from. */
+const state = { board: 0, tab: "messages", stacks: { messages: [{ page: "messages" }], groups: [{ page: "groups" }] }, closed: new Set(["done"]), menu: false };
+const stack = () => state.stacks[state.tab];
+const top_ = () => stack().at(-1);
+const unread = () => (state.board === 0 ? THREADS.filter((t) => t.unread).length : 0);
+
+const nameOf = ({ page, id }) => page === "messages" ? "Messages" : page === "groups" ? "Groups" : page === "group" ? GROUPS[id] : page === "ticket" ? `TASK-${id}` : "Message";
+const anchor = (type, id, label) => `data-rp-type="${type}" data-rp-id="${id}" data-rp-label="${esc(label)}"`;
+
+function ring(list) {
+  const len = 2 * Math.PI * 4.5; let at = 0;
+  const arc = (status) => { const share = len * list.filter((t) => t.status === status).length / list.length; const out = share ? `<circle cx="6" cy="6" r="4.5" fill="none" stroke="${STATUS[status][1]}" stroke-width="2" stroke-dasharray="${share} ${len}" stroke-dashoffset="${-at}" transform="rotate(-90 6 6)"/>` : ""; at += share; return out; };
+  return `<svg width="14" height="14" viewBox="0 0 12 12" role="img" aria-label="${list.filter((t) => t.status === "done").length} of ${list.length} done"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-width="2" opacity=".2"/>${arc("done")}${arc("review")}${arc("doing")}</svg>`;
+}
+function ticketRow(t) {
+  const [, color] = STATUS[t.status];
+  return `<button class="comp-task-widget__row comp-task-widget__ticket" data-go="ticket:${t.n}" ${anchor("task.item", t.n, t.title)}>${icon(t.status, color)}
+    <span class="${t.status === "done" ? "is-finished" : ""}">${esc(t.title)}</span>
+    <span class="comp-task-widget__facts"><span>TASK-${t.n}</span>${t.priority === "urgent" || t.priority === "high" ? `<span title="${PRIORITY[t.priority][0]}">${icon(t.priority, PRIORITY[t.priority][1])}</span>` : ""}${t.due ? `<span>${icon("flag")}${t.due}</span>` : ""}${t.who ? avatar(t.who, "small") : ""}</span></button>`;
+}
+const part = ([who, ago, text]) => `<li class="comp-task-widget__part">${avatar(who, "big")}<div><div class="comp-task-widget__meta"><b class="comp-task-widget__cut">${WHO[who][0]}</b><span class="muted">${ago}</span></div><div class="comp-task-widget__body">${linked(text)}</div></div></li>`;
+
+const PAGES = {
+  messages: () => state.board ? `<p class="muted" style="padding:32px 16px;text-align:center">No messages</p>` : `<div class="comp-task-widget__list">${THREADS.map((t) => {
+    const [who, ago, text] = t.parts[0];
+    return `<button class="comp-task-widget__row comp-task-widget__message${t.unread ? " is-unread" : ""}" data-go="thread:${t.id}" ${anchor("task.message", t.id, t.title)}>
+      ${t.unread ? '<span class="comp-task-widget__dot" role="img" aria-label="Unread"></span>' : ""}${avatar(t.to ?? who)}
+      <span class="comp-task-widget__cut muted">${t.to ? `To ${WHO[t.to][0]}` : WHO[who][0]}</span><span class="muted">${ago}</span>
+      <span class="comp-task-widget__title comp-task-widget__cut">${esc(t.title)}</span>
+      <span class="comp-task-widget__preview">${esc(text.replace(/\s+/g, " ").replace(/#(\d+)/g, "TASK-$1"))}</span></button>`;
+  }).join("")}</div>`,
+  thread: (id) => { const t = THREADS.find((x) => x.id === id); return `<article class="comp-task-widget__detail"><h1 class="comp-task-widget__heading">${esc(t.title)}</h1>
+    <form class="comp-task-widget__composer"><textarea aria-label="Reply" placeholder="Reply" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><div class="comp-task-widget__send"><button disabled>Send</button></div></form>
+    <ul>${t.parts.map(part).join("")}</ul></article>`; },
+  groups: () => state.board ? `<p class="muted" style="padding:32px 16px;text-align:center">No groups</p>` : `<div class="comp-task-widget__list">${FOLDERS.map(([name, ids]) => (name ? `<h2 class="comp-task-widget__folder" style="font-size:14px">${name}</h2>` : "") + ids.map((g) => `<button class="comp-task-widget__row comp-task-widget__group" data-go="group:${g}" ${anchor("task.group-row", g, GROUPS[g])}>
+      <span class="comp-task-widget__tile">${icon("list")}</span><span class="comp-task-widget__cut">${GROUPS[g]}</span>${ring(inGroup(g))}<span class="comp-task-widget__count">${inGroup(g).length}</span><span class="muted" style="display:flex">${icon("next")}</span></button>`).join("")).join("")}</div>`,
+  group: (id) => `<div class="comp-task-widget__list"><h1 class="comp-task-widget__heading" style="padding:8px 8px 6px">${GROUPS[id]}</h1>${Object.keys(STATUS).map((s) => { const rows = inGroup(id).filter((t) => t.status === s), shut = state.closed.has(s);
+    return rows.length ? `<button class="comp-task-widget__section" data-fold="${s}" aria-expanded="${!shut}">${icon("next")}<span>${STATUS[s][0]}</span><span style="font-weight:400">${rows.length}</span></button>${shut ? "" : rows.map(ticketRow).join("")}` : ""; }).join("")}</div>`,
+  ticket: (n) => { const t = ticket(+n), subs = TICKETS.filter((x) => x.parent === t.n), notes = COMMENTS[t.n] ?? [], up = t.parent && ticket(t.parent);
+    return `<article class="comp-task-widget__detail">${up ? `<button class="comp-task-widget__link" data-go="ticket:${up.n}">Part of ${esc(up.title)}</button>` : ""}<h1 class="comp-task-widget__heading">${esc(t.title)}</h1>
+    <div class="comp-task-widget__chips"><span class="comp-task-widget__chip">${icon(t.status, STATUS[t.status][1])}${STATUS[t.status][0]}</span><span class="comp-task-widget__chip">${icon(t.priority, PRIORITY[t.priority][1])}${PRIORITY[t.priority][0]}</span>${t.who ? `<span class="comp-task-widget__chip">${avatar(t.who, "small")}${WHO[t.who][0]}</span>` : ""}${t.due ? `<span class="comp-task-widget__chip">${icon("flag")}${t.due}</span>` : ""}</div>
+    <div class="comp-task-widget__body">${linked(t.text)}</div>
+    ${subs.length ? `<section class="comp-task-widget__block"><h2>Sub-tickets<span style="font-weight:400">${subs.filter((x) => x.status === "done").length} of ${subs.length} done</span></h2>${subs.map(ticketRow).join("")}</section>` : ""}
+    ${notes.length ? `<section class="comp-task-widget__block"><h2>Comments</h2><ul>${notes.map(part).join("")}</ul></section>` : ""}</article>`; },
+};
+
+const root = document.getElementById("widget");
+function draw(motion = "") {
+  const here = top_(), before = stack().at(-2);
+  root.innerHTML = (before
+    ? `<header class="comp-task-widget__bar"><button class="comp-task-widget__back" data-back aria-label="Back to ${esc(nameOf(before))}">${icon("back")}<span class="comp-task-widget__cut">${esc(nameOf(before))}</span></button>${here.page === "ticket" ? `<span class="muted" style="margin-left:auto">TASK-${here.id}</span>` : ""}<button class="comp-task-widget__tool"${here.page === "ticket" ? ' style="margin-left:0"' : ""} title="Open in Task" aria-label="Open in Task">${icon("open")}</button></header>`
+    : `<header class="comp-task-widget__bar"><button class="comp-task-widget__board" data-menu aria-haspopup="menu" aria-expanded="${state.menu}"><span class="comp-task-widget__cut">${BOARDS[state.board]}</span>${icon("down")}</button><button class="comp-task-widget__tool" title="Open in Task" aria-label="Open in Task">${icon("open")}</button></header>
+      <div class="comp-task-widget__tabs" role="tablist">${[["messages", "Messages"], ["groups", "Groups"]].map(([id, label]) => `<button class="comp-task-widget__tab" role="tab" aria-selected="${state.tab === id}" data-tab="${id}"><span class="comp-task-widget__cut">${label}</span>${id === "messages" && unread() ? `<span class="comp-task-widget__unread" aria-label="${unread()} unread">${unread()}</span>` : ""}</button>`).join("")}</div>`)
+    + `<div class="comp-task-widget__page ${motion && `comp-task-widget__page--${motion}`}">${PAGES[here.page](here.id)}</div>`
+    + (state.menu ? `<div class="comp-task-widget__menu" role="menu">${BOARDS.map((b, i) => `<button role="menuitemradio" aria-checked="${i === state.board}" data-board="${i}">${icon("check")}<span class="comp-task-widget__cut">${b}</span></button>`).join("")}</div>` : "");
+  root.querySelector(".comp-task-widget__page").scrollTop = here.scroll ?? 0;
+}
+const keep = () => { top_().scroll = root.querySelector(".comp-task-widget__page").scrollTop; };
+function back() { if (stack().length > 1) { stack().pop(); draw("out"); } }
+
+root.addEventListener("click", (e) => {
+  const hit = (name) => e.target.closest(`[data-${name}]`)?.dataset[name];
+  const go = hit("go"), tab = hit("tab"), fold = hit("fold"), board = hit("board");
+  const menuPress = hit("menu") !== undefined;
+  if (go) { keep(); const [page, id] = go.split(":"); if (page === "thread") THREADS.find((t) => t.id === id).unread = false; stack().push({ page, id }); return draw("in"); }
+  if (hit("back") !== undefined) return back();
+  if (tab) { keep(); state.tab = tab; state.menu = false; return draw(); }
+  if (fold) { keep(); state.closed.has(fold) ? state.closed.delete(fold) : state.closed.add(fold); return draw(); }
+  if (board) { state.board = +board; state.menu = false; return draw(); }
+  if (menuPress || state.menu) { keep(); state.menu = menuPress && !state.menu; draw(); }
+});
+root.addEventListener("focusin", (e) => { if (e.target.matches("textarea")) e.target.closest("form").classList.add("is-open"); });
+root.addEventListener("input", (e) => { e.target.closest("form").querySelector("button").disabled = !e.target.value.trim(); });
+root.addEventListener("submit", (e) => { e.preventDefault(); const text = e.target.querySelector("textarea").value.trim(); if (!text) return; const t = THREADS.find((x) => x.id === top_().id); t.parts.unshift(["you", "now", text]); draw(); });
+addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target.matches("textarea")) return e.target.closest("form").requestSubmit();
+  if (e.key !== "Escape") return;
+  if (state.menu) { state.menu = false; draw(); } else if (e.target.matches("textarea")) e.target.blur(); else back();
+});
+
+/* Mock controls */
+const panel = document.getElementById("panel");
+const switcher = (id, options, pick, first) => { const el = document.getElementById(id); el.innerHTML = options.map(([v, l]) => `<button data-v="${v}" aria-pressed="${v === first}">${l}</button>`).join(""); el.onclick = (e) => { const v = e.target.dataset.v; if (!v) return; for (const b of el.children) b.setAttribute("aria-pressed", b.dataset.v === v); pick(v); }; };
+switcher("widths", [["180", "Narrowest"], ["320", "Usual"], ["450", "Widest"]], (v) => { panel.style.width = `${v}px`; }, "320");
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+const theme = (v) => document.documentElement.classList.toggle("dark", v === "dark");
+switcher("themes", [["light", "Light"], ["dark", "Dark"]], theme, dark ? "dark" : "light"); theme(dark ? "dark" : "light");
+document.getElementById("icons").innerHTML = ["pulse", "note", "task", "sync"].map((n) => `<span class="${n === "task" ? "on" : ""}">${icon(n)}</span>`).join("");
+document.getElementById("resize").onpointerdown = (e) => { e.preventDefault(); const move = (m) => { panel.style.width = `${Math.min(450, Math.max(180, innerWidth - m.clientX))}px`; }; addEventListener("pointermove", move); addEventListener("pointerup", () => removeEventListener("pointermove", move), { once: true }); };
+draw();
+</script>
+</body>
+</html>

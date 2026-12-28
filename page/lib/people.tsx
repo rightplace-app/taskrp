@@ -138,7 +138,9 @@ export function ActorAvatar({ actor, size, className, extra = "", title, letterC
   const all = usePeople();
   if (actor.kind === "user") {
     const account = accountOf(all, actor);
-    const person = !actor.accountId && isMe(all, actor) ? "me" : { accountId: account, name: actor.name === "You" ? null : actor.name };
+    // Where nobody is listed, as in the widget, RightPlace still knows the person at this computer.
+    const listed = all.people.some((person) => person.accountId === account);
+    const person = !listed && isMe(all, actor) ? "me" : { accountId: account, name: actor.name === "You" ? null : actor.name };
     return <PersonAvatar ctx={all.ctx} person={person} size={size} title={title} className={`${className} ${className}--person`} />;
   }
   const connectionId = actor.agent?.connectionId;

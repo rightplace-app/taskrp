@@ -13,6 +13,8 @@ import StageSettingsPage from "./pages/StageSettingsPage";
 import { TabLinkContext } from "./lib/tabLink";
 import { installPressRepairForPage } from "./lib/pressAfterComposition";
 import { OpeningSkeleton } from "./pages/stages/OpeningSkeleton";
+import { NEW_MESSAGE_PATH, NewMessage } from "./widget/NewMessage";
+import { TaskWidget, WIDGET_PATH } from "./widget/TaskWidget";
 
 export interface MountReturn {
   unmount: () => void | Promise<void>;
@@ -55,7 +57,7 @@ export function mount(container: HTMLElement, ctx: MountCtxLike): MountReturn {
   setFrameCtx(ctx);
   // The host owns the generic settings shell; Task supplies its Settings body (manifest tabs).
   if (ctx.tabPath === "agent" || ctx.tabPath === "automate") return { unmount: () => {} };
-  const content = ctx.tabPath === "board" || ctx.tabPath === "settings" ? createElement(StageSettingsPage) : createElement(StageResource, { ctx });
+  const content = ctx.tabPath === WIDGET_PATH ? createElement(TaskWidget, { ctx }) : ctx.tabPath === NEW_MESSAGE_PATH ? createElement(NewMessage, { ctx }) : ctx.tabPath === "board" || ctx.tabPath === "settings" ? createElement(StageSettingsPage) : createElement(StageResource, { ctx });
   const root: Root = createRoot(container);
   const render = (tabPath: string | undefined) => root.render(createElement(TabLinkContext.Provider, { value: tabPath },
     createElement(Provider, null, createElement(ConfirmProvider, null, createElement(AppletCtxProvider, { value: ctx, children: content })))));

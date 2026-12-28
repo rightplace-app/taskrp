@@ -45,19 +45,21 @@ export interface ThreadViewProps {
   hint: boolean;
   /** Messages the person has not read are on the page. */
   onShown(thread: ThreadItem, messageIds: string[]): void;
-  onMenu(thread: ThreadItem, event: MouseEvent): void;
+  onMenu?(thread: ThreadItem, event: MouseEvent): void;
   onSent(threadId: string): void;
   /** The thread is gone with the message the person cancelled. */
   onGone(): void;
-  onForward(message: Message, title: string): void;
-  onArchive(thread: ThreadItem): void;
+  onForward?(message: Message, title: string): void;
+  onArchive?(thread: ThreadItem): void;
   /** The menu of one message of the thread. */
-  onMessageMenu(thread: ThreadItem, message: Message, event: MouseEvent): void;
+  onMessageMenu?(thread: ThreadItem, message: Message, event: MouseEvent): void;
   /** In a narrow pane: to the list. */
   onBack?: () => void;
+  /** To read and to answer only, as in the widget: nothing else is offered. */
+  plain?: boolean;
 }
 
-export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onForward, onArchive, onMessageMenu, onBack }: ThreadViewProps) {
+export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onForward, onArchive, onMessageMenu, onBack, plain }: ThreadViewProps) {
   const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited, item.reacted]) : null;
   const { page, error, loadEarlier, send, change, cancel, react } = useThread(ctx, resourceId, id, version);
   const confirm = useConfirm();
@@ -78,13 +80,13 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
     react(message.id, given, on).catch((cause) => setProblem(refusal(cause, "The reaction could not be saved.")));
   }, [react]);
   const thread = item ?? page?.thread ?? null;
-  const deeds = useMemo<MessageDeeds | undefined>(() => (readOnly || !thread ? undefined : {
+  const deeds = useMemo<MessageDeeds | undefined>(() => (readOnly || plain || !thread ? undefined : {
     onReact: reactTo,
     onReply: (message) => { setAnswering(message); scroller.current?.scrollTo?.({ top: 0 }); },
-    onForward: (message) => onForward(message, thread.title ?? "Message"),
-    ...(thread.place === "archive" ? {} : { onArchive: () => onArchive(thread) }),
-    onMore: (message, event) => onMessageMenu(thread, message, event),
-  }), [readOnly, thread, reactTo, onForward, onArchive, onMessageMenu]);
+    onForward: (message) => onForward?.(message, thread.title ?? "Message"),
+    ...(thread.place === "archive" ? {} : { onArchive: () => onArchive?.(thread) }),
+    onMore: (message, event) => onMessageMenu?.(thread, message, event),
+  }), [readOnly, plain, thread, reactTo, onForward, onArchive, onMessageMenu]);
   const messages = page?.messages;
   const board = useMentionBoard();
   const openLink = useCallback((url: string) => {
@@ -111,7 +113,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
               {thread && (
                 <div className="comp-task-messages__head">
                   <h1 className="comp-task-messages__heading">{thread.title ?? "No subject"}</h1>
-                  <button type="button" className="comp-task-messages__more" title="More" aria-label="More" onClick={(event) => onMenu(thread, event)}><MoreHorizontal size={16} aria-hidden /></button>
+                  {!plain && <button type="button" className="comp-task-messages__more" title="More" aria-label="More" onClick={(event) => onMenu?.(thread, event)}><MoreHorizontal size={16} aria-hidden /></button>}
                   <Tags thread={thread} labels={labels} folder={folder} />
                 </div>
               )}
@@ -122,7 +124,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
                 </div>
               )}
               {problem && <div className="comp-task-messages__error" role="alert">{problem}</div>}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} deeds={deeds} onEarlier={page.next ? loadEarlier : undefined} />
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly || plain ? undefined : change} onCancel={readOnly || plain ? undefined : cancelOne} deeds={deeds} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
             </article>
