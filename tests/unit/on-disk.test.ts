@@ -10,13 +10,13 @@ const make = (sdk: object) => {
     "@rightplace/task.filesFolder": vi.fn(async () => `${PLACE}/files`),
     "@rightplace/task.statFile": async () => ({ size: 9 }),
   };
-  return { resourceId: "r1", projectId: "p", methods, sdk: { projects: { list: async () => [{ id: "other", folderPath: "/other" }, { id: "p", folderPath: "/Users/ryan/Project" }] }, ...sdk } };
+  return { resourceId: "r1", methods, sdk };
 };
 
-it("comes from the page's own folder, else from the project's", async () => {
+it("is below the folder RightPlace gives, and unknown where it gives none", async () => {
   expect(await onDisk(make({ fileUrls: { base: async () => ({ folder: "C:\\Work\\board\\" }) } }), "files/a.png")).toBe("C:\\Work\\board\\files\\a.png");
-  expect(await onDisk(make({ fileUrls: { base: async () => { throw new Error("permission_denied"); } } }), "files/a.png")).toBe("/Users/ryan/Project/rightplace/tasks/board/files/a.png");
-  await expect(onDisk({ ...make({}), projectId: "gone" }, "files/a.png")).rejects.toThrow();
+  await expect(onDisk(make({ fileUrls: { base: async () => { throw new Error("permission_denied"); } } }), "files/a.png")).rejects.toThrow("permission_denied");
+  await expect(onDisk(make({}), "files/a.png")).rejects.toThrow("not known");
 });
 
 it("a ticket's file is opened, and one dropped on its Details is copied, at the whole path (#1052)", async () => {

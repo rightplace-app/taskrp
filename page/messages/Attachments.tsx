@@ -108,10 +108,12 @@ export function PictureView({ ctx, file, onClose }: { ctx: unknown; file: Attach
 function FileButton({ ctx, file, onOpen }: { ctx: unknown; file: Attachment; onOpen?(): void }) {
   const { original, get } = useOriginal(ctx, file.id);
   const waiting = original?.state === "asked";
+  const [refused, setRefused] = useState(false);
   const open = async () => {
-    if ((await get())?.state === "here") await showFile(ctx, file.file);
+    setRefused(false);
+    if ((await get())?.state === "here") await showFile(ctx, file.file).catch(() => setRefused(true));
   };
-  const said = waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
+  const said = refused ? "It cannot be shown from here. Open the message in Task." : waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
   return (
     <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} title={onOpen ? undefined : SHOW_FILE} aria-label={`${onOpen ? "Open" : "Show"} ${file.name}`} onClick={() => (onOpen ? onOpen() : void open())}>
       {waiting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <FileIcon mime={file.mime} />}

@@ -50,7 +50,7 @@ const start = async () => {
     return answers[verb]?.(params) ?? (verb.startsWith("list") ? [] : {});
   } });
   const ctx = { tabPath: "panel/task-widget", methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
-    ...files, openExternal, workspaces: { openResource }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home", folderPath: "/home" }] },
+    ...files, openExternal, workspaces: { openResource }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
     appletState: { get: async ({ scopeKey }: { scopeKey: string }) => stored.get(scopeKey) ?? null, set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { stored.set(scopeKey, valueJson); } },
   } };
   root = createRoot(host);
@@ -331,9 +331,8 @@ it("a picture of a message opens large in a window over the app, and a file is s
   const read = answers.getMessageThread, reveal = vi.fn(async (_path: string) => {});
   answers.getMessageThread = (params) => { const page = read(params) as { messages: object[] }; return { ...page, messages: page.messages.map((message) => ({ ...message, attachments: attached })) }; };
   answers.getMessageFile = () => ({ state: "here" });
-  answers.resolveFilePath = ({ relativePath }) => `rightplace/tasks/launch/${relativePath}`;
-  // A RightPlace that gives the widget no folder yet.
-  files = { localFiles: { reveal, copyInto: async () => [] }, fileUrls: { base: async () => { throw new Error("permission_denied"); } } };
+  let gives = false;
+  files = { localFiles: { reveal, copyInto: async () => [] }, fileUrls: { base: async () => { if (!gives) throw new Error("permission_denied"); return { baseUrl: "rpfile://b1", folder: "/boards/launch" }; } } };
   try {
     await start();
     await press(button("Ready to look at"));
@@ -344,8 +343,13 @@ it("a picture of a message opens large in a window over the app, and a file is s
     expect(openAppletModal).toHaveBeenLastCalledWith(expect.objectContaining({ tabPath: "picture", title: "b.png" }));
     expect(reveal).not.toHaveBeenCalled();
     await press(shown().querySelector("[aria-label='Show Plan.pdf']"));
-    expect(reveal).toHaveBeenCalledWith("/home/rightplace/tasks/launch/files/messages/Plan.pdf");
-  } finally { answers.getMessageThread = read; delete answers.getMessageFile; delete answers.resolveFilePath; }
+    // A RightPlace that gives the widget no folder yet: it says so.
+    expect(shown().textContent).toContain("Open the message in Task.");
+    gives = true;
+    await press(shown().querySelector("[aria-label='Show Plan.pdf']"));
+    expect(reveal).toHaveBeenCalledWith("/boards/launch/files/messages/Plan.pdf");
+    expect(shown().textContent).not.toContain("Open the message in Task.");
+  } finally { answers.getMessageThread = read; delete answers.getMessageFile; }
   // The window: the original, from the board's folder.
   await act(async () => { root.unmount(); });
   root = createRoot(host);
