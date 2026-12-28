@@ -26,6 +26,7 @@ mod folders;
 mod groups;
 mod status;
 mod waiting;
+mod from_data;
 mod link_card;
 use db::{mutate_task_aux, query, stmt};
 use folders::{add_group_folder, delete_group_folder, move_group_to_folder, update_group_folder};
@@ -54,6 +55,7 @@ use pipelines::{
 use dates::list_scheduled;
 use status::group_status;
 use waiting::resource_count;
+use from_data::create_from_data;
 use link_card::link_card;
 use relations::{add_relation, list_relations, remove_relation, set_outcome_options, set_relation_condition};
 
@@ -172,6 +174,7 @@ rp_applet_guest::methods! {
     getStage => get_stage,
     getTaskText => get_task_text,
     addTask => checked_add_task,
+    createFromData => create_from_data,
     updateTask => checked_update_task,
     deleteTask => checked_delete_task,
     moveTask => checked_move_task,
@@ -640,6 +643,11 @@ fn is_uuid(id: &str) -> bool {
 }
 
 fn add_task(ctx: &Ctx, params: Value) -> R {
+    new_task(ctx, params, None)
+}
+
+/// `content`: the ticket's text from the start, so that nobody sees it empty first.
+fn new_task(ctx: &Ctx, params: Value, content: Option<String>) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let input = req_obj(&o, "input")?;
@@ -674,6 +682,9 @@ fn add_task(ctx: &Ctx, params: Value) -> R {
             "createdAt": now, "updatedAt": now, "children": [],
         });
         let mut task = task;
+        if let Some(content) = content.filter(|text| !text.is_empty()) {
+            task["content"] = json!(content);
+        }
         if let Some(Some(p)) = &priority {
             task["priority"] = json!(p);
         }
@@ -1524,6 +1535,8 @@ mod tests_relations;
 mod tests_dates;
 #[cfg(test)]
 mod tests_status;
+#[cfg(test)]
+mod tests_from_data;
 #[cfg(test)]
 mod tests_link_card;
 #[cfg(test)]

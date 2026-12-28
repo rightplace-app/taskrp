@@ -105,7 +105,8 @@ import { TaskCalendarView } from "../calendar/TaskCalendarView";
 import { TaskGanttView } from "../gantt/TaskGanttView";
 import type { PipelineSidebar } from "../table/useTaskGroups";
 import type { PipelineSidebarRow } from "../table/task-host-sidebar";
-import { menuFor, useReadOnly } from "../lib/readOnly";
+import { isReadOnly, menuFor, useReadOnly } from "../lib/readOnly";
+import { useTakeItems } from "../lib/takeItems";
 import { useTaskText } from "../lib/taskText";
 
 
@@ -2733,6 +2734,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     };
   }, [ctx, ctx.resourceId, reload, handleStageDeleted]);
 
+  const pageRef = useRef<HTMLDivElement>(null);
+  const taking = useTakeItems(pageRef, ctx, isReadOnly(ctx), () => void reload());
+
   // ── Comment summaries (unread badges on cards across all view modes) ──
   const [commentSummaryMap, setCommentSummaryMap] = useState<Map<string, CommentInfo>>(new Map());
   const allTaskIds = useMemo(() => {
@@ -2896,7 +2900,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     <PipelineActionsContext.Provider value={pipelineActions}>
     <AttachmentCountContext.Provider value={attachmentCountMap}>
     <WorkingTasksContext.Provider value={workingTaskIds}>
-    <div className="page-stages flex flex-col h-full bg-background" {...itemMenu}>
+    <div ref={pageRef} className={`page-stages flex flex-col h-full bg-background${taking.over ? " page-stages--taking outline-2 -outline-offset-2 outline-primary" : ""}`} {...itemMenu}>
+      {taking.problem && <div className="page-stages__drop-error" role="alert">{taking.problem}</div>}
       {stage && loadError && <div className="page-stages__load-error" role="alert">{loadError}</div>}
       {dropError && <div className="page-stages__drop-error" role="alert">{dropError}</div>}
       {activityError && <div className="page-stages__activity-error" role="alert">{activityError}</div>}

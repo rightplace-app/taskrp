@@ -94,6 +94,12 @@ fn day(date: &str, time: &str) -> String {
     if time.is_empty() { shown } else { format!("{shown}, {time}") }
 }
 
+/// A ticket as links and notices name it: `TASK-12 Fix the import`.
+pub(crate) fn ticket_title(ctx: &Ctx, id: &str) -> Res<Option<String>> {
+    let row = query(ctx, "SELECT number, title, (SELECT ticket_prefix FROM board LIMIT 1) AS prefix FROM tasks WHERE id=?", json!([id]))?.pop();
+    Ok(row.map(|row| ticket_name(str_of(&row, "prefix"), &row["number"], str_of(&row, "title"))))
+}
+
 fn ticket(ctx: &Ctx, id: &str) -> Res<Option<Value>> {
     let Some(row) = query(ctx, TICKET_SQL, json!([id, TEXT_READ]))?.pop() else { return Ok(None) };
     let tone = match str_of(&row, "status") {

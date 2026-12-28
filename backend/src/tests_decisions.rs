@@ -1012,7 +1012,7 @@ fn the_boards_changes_are_refused_while_an_answer_waits() {
 /// Every method that changes the board checks, but these.
 #[test]
 fn every_change_of_the_manifest_is_checked() {
-    let free = ["create", "bootstrap", "answerDecision", "answerDecisions", "cancelDecision", "pickUpDecisions", "pickUpMessages"];
+    let free = ["create", "createFromData", "bootstrap", "answerDecision", "answerDecisions", "cancelDecision", "pickUpDecisions", "pickUpMessages"];
     let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
     board();
     agent("c1");

@@ -4,7 +4,7 @@ use crate::tests::{call, sql};
 use rp_applet_guest::testing::{set_caller, set_op_handler};
 use rusqlite::Connection;
 
-fn board() {
+pub(crate) fn board() {
     let path = std::env::temp_dir().join(format!(
         "task-link-card-{}-{:?}-{}.db",
         std::process::id(),
