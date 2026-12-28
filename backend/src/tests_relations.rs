@@ -341,6 +341,35 @@ fn pipelines_archive_restore_and_delete_keep_tickets() {
     assert_eq!(titles, vec!["a", "b"]);
 }
 
+/// A paused pipeline is archived and deleted as it is, and pausing twice is no error (#1069).
+#[test]
+fn a_paused_pipeline_is_archived_and_deleted() {
+    let _db = board();
+    add("a", json!({}));
+    add("b", json!({"parentId": "a"}));
+    uuid("p1");
+    let p = call("createPipeline", json!({"title":"One","taskIds":["a"]})).unwrap();
+    let (id, step) = (to_js_string(&p["id"]), to_js_string(&p["steps"][0]["stepId"]));
+    call("startPipeline", json!({"pipelineId": id})).unwrap();
+    call("startStep", json!({"pipelineId": id, "stepId": step})).unwrap();
+    uuid("p2");
+    let sub = to_js_string(&call("createSubPipeline", json!({"pipelineId": id, "stepId": step})).unwrap()["id"]);
+    call("startPipeline", json!({"pipelineId": sub})).unwrap();
+    let once = call("pausePipeline", json!({"pipelineId": id})).unwrap();
+    let twice = call("pausePipeline", json!({"pipelineId": id})).unwrap();
+    assert_eq!((&twice["state"], twice["events"].as_array().unwrap().len()), (&json!("paused"), once["events"].as_array().unwrap().len()));
+    call("archivePipeline", json!({"pipelineId": id})).unwrap();
+    assert_eq!(call("getPipeline", json!({"pipelineId": sub})).unwrap()["state"], "paused", "what ran inside it stops with it");
+    assert!(code(call("resumePipeline", json!({"pipelineId": id}))).contains("pipeline_archived"));
+    call("restorePipeline", json!({"pipelineId": id})).unwrap();
+    call("resumePipeline", json!({"pipelineId": id})).unwrap();
+    assert!(code(call("deletePipeline", json!({"pipelineId": id}))).contains("pipeline_active"));
+    call("pausePipeline", json!({"pipelineId": id})).unwrap();
+    call("deletePipeline", json!({"pipelineId": id})).unwrap();
+    assert_eq!(call("listPipelines", json!({})).unwrap(), json!([]));
+    assert_eq!(stage()["tasks"][0]["title"], "a", "its tickets stay");
+}
+
 #[test]
 fn groups_and_pipelines_are_reordered_and_the_order_is_kept() {
     let _db = board();

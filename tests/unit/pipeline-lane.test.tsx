@@ -12,6 +12,7 @@ vi.mock("@rightplace/applet-sdk/v2", async (original) => ({
   setAppletUiState: vi.fn(async (_ctx: unknown, key: string, value: unknown) => { stored.values[key] = value; }),
 }));
 import { AppletCtxProvider } from "../../page/compat/appletCtx";
+import { pipelineRemovalItems } from "../../page/pipelines/pipelineActions";
 import { PipelinePanel } from "../../page/pipelines/PipelinePanel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,4 +54,9 @@ it("a step hands its context on", async () => {
   await show("P1");
   await act(async () => host.querySelector<HTMLElement>("[data-step='b'] [aria-label='Copy context']")!.click());
   expect(write.mock.calls[0][0]).toContain("Ticket b");
+});
+
+it("only a running pipeline has to be paused before it is archived or deleted", () => {
+  const items = (state: string) => pipelineRemovalItems({ id: "P1", title: "Release", state }, {} as never, async () => true, () => {}, () => {}).map((item) => !item.disabled);
+  expect([items("running"), items("paused"), items("done")]).toEqual([[false, false], [true, true], [true, true]]);
 });

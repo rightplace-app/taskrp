@@ -28,8 +28,8 @@ interface PipelineRemoval {
 type Confirm = (options: { title: string; description: string; confirmLabel: string; cancelLabel: string; variant?: "warning" }) => Promise<boolean>;
 
 /**
- * Archive and Delete for a pipeline (sidebar row menu and the panel): a running or paused one
- * says it must be paused or canceled first. Delete asks first and never touches the tickets.
+ * Archive and Delete for a pipeline (sidebar row menu and the panel): a running one says it must
+ * be paused or canceled first. Delete asks first and never touches the tickets.
  */
 export function pipelineRemovalItems(
   pipeline: { id: string; title: string; state: string },
@@ -38,7 +38,7 @@ export function pipelineRemovalItems(
   onDone: (archivedOrDeleted: "archived" | "deleted") => void,
   onError: (message: string) => void,
 ): ContextMenuItem[] {
-  const active = pipeline.state === "running" || pipeline.state === "paused";
+  const active = pipeline.state === "running";
   const run = (work: Promise<unknown>, what: "archived" | "deleted") => void work.then(() => onDone(what)).catch((cause) => onError(String(cause)));
   return [
     {

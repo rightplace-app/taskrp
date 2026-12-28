@@ -34,6 +34,8 @@ function errorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   if (text.includes("step_not_ready")) return "That step still waits on another ticket.";
   if (text.includes("pipeline_not_running")) return "Start or resume the pipeline first.";
+  if (text.includes("pipeline_state_invalid")) return "The pipeline has changed meanwhile. Look at its state and try again.";
+  if (text.includes("pipeline_active")) return "Pause or cancel the pipeline first.";
   if (text.includes("outcome_required")) return "Choose the decision's outcome to pass this step.";
   return text;
 }
@@ -68,7 +70,8 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
   const overlay = useMemo(() => pipelineOverlay(pipeline, now, reducedMotion), [pipeline, now, reducedMotion]);
   const [error, setError] = useState<string | null>(null);
   const [failing, setFailing] = useState<StepMark | null>(null);
-  const run = (work: Promise<unknown>) => void work.then(() => setError(null)).catch((cause) => setError(errorText(cause)));
+  const [busy, setBusy] = useState(false);
+  const run = (work: Promise<unknown>) => { setBusy(true); void work.then(() => setError(null)).catch((cause) => setError(errorText(cause))).finally(() => setBusy(false)); };
 
   const pass = async (mark: StepMark) => {
     const task = findTask(stage.tasks, mark.taskId);
@@ -165,11 +168,11 @@ export function PipelinePanel({ pipeline, stage, onClose, onOpenTask, onOpenDeci
           <button type="button" className="comp-task-pipeline__close comp-task-pipeline__locate" aria-label={overlay.running ? "Go to the running step" : "Go to the next step"} title={overlay.running ? "Go to the running step" : "Go to the next step"} onClick={() => toStep(true)}><LocateFixed size={14} /></button>
         )}
         {!readOnly && <>
-        {state === "draft" && <Button size="sm" onClick={() => run(api.startPipeline(pipeline.id))}><Play size={12} /> Start</Button>}
-        {state === "running" && <Button size="sm" variant="outline" onClick={() => run(api.pausePipeline(pipeline.id))}><Pause size={12} /> Pause</Button>}
-        {state === "paused" && <Button size="sm" onClick={() => run(api.resumePipeline(pipeline.id))}><Play size={12} /> Resume</Button>}
+        {state === "draft" && <Button size="sm" disabled={busy} onClick={() => run(api.startPipeline(pipeline.id))}><Play size={12} /> Start</Button>}
+        {state === "running" && <Button size="sm" disabled={busy} variant="outline" onClick={() => run(api.pausePipeline(pipeline.id))}><Pause size={12} /> Pause</Button>}
+        {state === "paused" && <Button size="sm" disabled={busy} onClick={() => run(api.resumePipeline(pipeline.id))}><Play size={12} /> Resume</Button>}
         {(state === "draft" || state === "running" || state === "paused") && (
-          <Button size="sm" variant="ghost" onClick={() => void cancel()}><Ban size={12} /> Cancel</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void cancel()}><Ban size={12} /> Cancel</Button>
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

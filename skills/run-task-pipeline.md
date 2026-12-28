@@ -149,8 +149,8 @@ then resume it:
 
 ## Archive or delete
 
-Only a pipeline that is not running or paused (pause or cancel it first;
-otherwise `pipeline_active`):
+Only a pipeline that is not running (pause or cancel it first; otherwise
+`pipeline_active`). Its sub-pipelines go with it:
 - `@rightplace/task.archivePipeline` `{"pipelineId":"…"}` hides it from the
   board's list and frees its tickets; `@rightplace/task.restorePipeline`
   brings it back (a draft whose tickets were taken meanwhile is refused

@@ -109,11 +109,11 @@ fn held_tasks(ctx: &Ctx, except: Option<&str>) -> Res<Vec<(String, String, Strin
         .collect())
 }
 
-/// Task ids of steps whose pipeline is running or paused: such tasks cannot be deleted.
+/// Task ids of steps whose pipeline is running or paused, and not archived: such tasks cannot be deleted.
 pub fn tasks_in_running_pipelines(ctx: &Ctx) -> Res<Vec<String>> {
     Ok(query(
         ctx,
-        "SELECT s.task_id FROM pipeline_steps s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.state IN ('running','paused')",
+        "SELECT s.task_id FROM pipeline_steps s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.state IN ('running','paused') AND p.archived_at IS NULL",
         json!([]),
     )?
     .iter()
@@ -503,7 +503,16 @@ fn transition(ctx: &Ctx, params: Value, from: &[&str], to: &str, kind: &str) -> 
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |entry, board| {
         let p = pipeline_row(ctx, &id)?;
+        // Asked for again: the page showed Pause until the board was read anew, and a call whose answer came too late is sent
+        // twice. It is where it should be; an error told the person that the pause had failed (#1069).
+        if p["state"] == to {
+            return shape(ctx, &board, &id);
+        }
         require_state(&p, from, "pipeline_state_invalid")?;
+        // An archived one gave its tickets away.
+        if to == "running" && !p["archived_at"].is_null() {
+            return fail_with("pipeline_archived", json!({"pipelineId": id}));
+        }
         let now = now_sec();
         let mut parent_writes = Vec::new();
         if to == "running" {
@@ -581,9 +590,9 @@ pub fn cancel_pipeline(ctx: &Ctx, p: Value) -> R {
 /// Migration 008: a pipeline can be archived (hidden from the board's list, kept, restorable).
 pub const ARCHIVE_PIPELINES_MIGRATION: &str = "ALTER TABLE pipelines ADD COLUMN archived_at INTEGER;";
 
-/// A running or paused pipeline is pause/cancel-first for archive and delete.
+/// A running pipeline is paused or canceled before it is archived or deleted; its sub-pipelines go with it as they are.
 fn require_idle(p: &Value) -> Res<()> {
-    if matches!(p["state"].as_str(), Some("running" | "paused")) {
+    if p["state"] == "running" {
         return fail_with("pipeline_active", json!({"state": p["state"]}));
     }
     Ok(())
@@ -610,9 +619,6 @@ fn set_archived(ctx: &Ctx, params: Value, archive: bool) -> R {
         let subs = descendants(ctx, &id)?;
         if archive {
             require_idle(&p)?;
-            for sub in &subs {
-                require_idle(sub)?;
-            }
         } else if p["state"] != "canceled" {
             let held: Vec<String> = steps_of(ctx, &id)?
                 .iter()
@@ -632,6 +638,12 @@ fn set_archived(ctx: &Ctx, params: Value, archive: bool) -> R {
         // Its sub-pipelines go and come back with it.
         for sub in &subs {
             writes.push(db::stmt("UPDATE pipelines SET archived_at=? WHERE id=?", json!([stamp, sub["id"]])));
+            // One that still ran inside a paused pipeline stops too: nothing works on what nobody sees.
+            if archive && sub["state"] == "running" {
+                let sid = to_js_string(&sub["id"]);
+                writes.push(db::stmt("UPDATE pipelines SET state='paused' WHERE id=?", json!([sid])));
+                writes.push(event(ctx, &sid, record("paused", &who, json!({"byParent": id})))?);
+            }
         }
         db::commit_with(ctx, entry, writes, None)?;
         shape(ctx, &board, &id)
@@ -643,16 +655,16 @@ pub fn delete_pipeline(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "pipelineId")?;
+    let who = author(&o)?;
     let rid = bound_resource(ctx, &o)?;
     Ok(with_bound_stage(ctx, &rid, |entry, _| {
         let p = pipeline_row(ctx, &id)?;
         require_idle(&p)?;
         let subs = descendants(ctx, &id)?;
-        for sub in &subs {
-            require_idle(sub)?;
-        }
         let mut writes = Vec::new();
         for pid in std::iter::once(json!(id)).chain(subs.iter().map(|s| s["id"].clone())) {
+            // A paused one may still ask something.
+            writes.extend(crate::decisions::cancel_linked(ctx, &to_js_string(&pid), None, &who.actor, "pipeline deleted")?);
             writes.push(db::stmt("DELETE FROM pipeline_events WHERE pipeline_id=?", json!([pid])));
             writes.push(db::stmt("DELETE FROM pipeline_steps WHERE pipeline_id=?", json!([pid])));
             writes.push(db::stmt("DELETE FROM pipelines WHERE id=?", json!([pid])));
