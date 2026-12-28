@@ -1068,9 +1068,9 @@ it("says to whom a message went, and how far it got", () => {
   const names = new Map([["user:jay", "Jay"]]);
   expect(toWhom({ to: [RYAN, { kind: "user", accountId: "jay", name: null }, AGENT, { kind: "everyone" }] }, "ryan", names)).toBe("to you, Jay, Release work, everyone");
   expect(toWhom({ to: [{ kind: "user", accountId: "kim", name: null }] }, "ryan", names)).toBe("to someone else");
-  const at = (reach: "listening" | "contact" | "none" | null) => deliveryText({ to: AGENT, pickedUpAt: null, receipt: null, reach }, false);
+  const at = (reach: "listening" | "contact" | "none" | null) => deliveryText({ to: AGENT, pickedUpAt: null, receipt: null, reach }, null);
   expect([at("listening"), at("contact"), at("none"), at(null)]).toEqual(["Waiting", "Waiting · gets it at its next step", "Waiting · not connected", "Waiting · runs on another computer"]);
-  expect(deliveryText({ to: AGENT, pickedUpAt: Date.now(), receipt: "R-1" }, true)).toMatch(/^Release work: Picked up /);
+  expect(deliveryText({ to: AGENT, pickedUpAt: Date.now(), receipt: "R-1" }, "Release work")).toMatch(/^Release work: Picked up /);
   expect(pasteText({ id: "M1", body: "Go on" }, "Import", "r1")).toContain('@rightplace/task.pickUpMessages {"resourceId":"r1","ids":["M1"],"next":"…"}');
 });
 

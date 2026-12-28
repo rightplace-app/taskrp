@@ -7,7 +7,7 @@ import type { TaskActor } from "../lib/taskActivity";
 export const FEED = "feed";
 
 /** A comment's reactions, grouped by emoji (F11). */
-export interface Reaction { emoji: string; count: number; mine: boolean; names: string[]; /** Who, beside `names`. */ actors?: { kind: "user" | "agent"; name: string; accountId?: string | null }[] }
+export interface Reaction { emoji: string; count: number; mine: boolean; names: string[]; /** Who, beside `names`. */ actors?: { kind: "user" | "agent"; name: string; accountId?: string | null; agent?: TaskActor["agent"] }[] }
 
 export const REACTION_EMOJI = ["👍", "🎉", "👀", "✅", "❤️"] as const;
 

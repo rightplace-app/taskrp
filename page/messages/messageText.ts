@@ -1,9 +1,6 @@
 // The words of the Messages view: who, to whom, how far.
 import { agoLabel } from "../feed/feedText";
-import { actorLabel, type TaskActor } from "../lib/taskActivity";
 import { partyKey, type Delivery, type Message, type Party, type Reach } from "./messagesApi";
-
-export const nameOf = (actor: TaskActor) => actorLabel({ author: actor.name, actor });
 
 export function fullTime(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -29,10 +26,10 @@ const LATER: Record<string, string> = { listening: "", contact: "gets it at its 
 const LATE_MS = 5 * 60_000;
 export const isLate = (since: number, now: number) => now - since >= LATE_MS;
 
-/** Under one's own message, and in the tip of its mark: "Waiting · gets it at its next step", "Picked up 5m ago". `named`: several agents have it. */
-export function deliveryText(delivery: Delivery, named: boolean, now?: number): string {
+/** Under one's own message, and in the tip of its mark: "Waiting · gets it at its next step", "Picked up 5m ago". `name`: whose it is, where several agents have it. */
+export function deliveryText(delivery: Delivery, name: string | null, now?: number): string {
   const state = delivery.pickedUpAt !== null ? `Picked up ${agoLabel(delivery.pickedUpAt, now)}` : ["Waiting", LATER[String(delivery.reach ?? null)]].filter(Boolean).join(" · ");
-  return named ? `${delivery.to.name}: ${state}` : state;
+  return name ? `${name}: ${state}` : state;
 }
 
 /** What the person pastes to an agent RightPlace cannot reach. */

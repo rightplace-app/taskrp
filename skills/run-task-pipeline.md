@@ -6,9 +6,8 @@ It lives in the board's Pipelines section; the person sees it in the sidebar,
 on the Graph view and in the pipeline panel, live while you work. Every step
 points to a ticket, and a ticket is in at most one pipeline at a time.
 
-Bind each call to the user's Task Resource (`"resourceId":"…"`). Pass
-`"author":"<your product name, e.g. Claude Code>"` and `"authorKind":"agent"`
-on every pipeline call, so the board shows who runs the step.
+Bind each call to the user's Task Resource (`"resourceId":"…"`). The
+board shows who runs the step: the name of your conversation. Pass no `author`.
 
 ## Rules while you work on a pipeline (required)
 
@@ -146,7 +145,6 @@ then resume it:
    running, else `step_not_running`). It keeps its attempt, its ticket goes
    back to To do, its open decisions are canceled, and a `step_reopened`
    event records who and why. It can then be moved like any pending step.
-   Pass `"author"` and `"authorKind"` so the events name you.
 3. `resumePipeline` `{"pipelineId":"…"}`; `nextStep` follows the new order.
 
 ## Archive or delete

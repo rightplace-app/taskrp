@@ -8,8 +8,8 @@ the notification; the ticket's Log and the Feed record who asked and who
 answered.
 
 Do not ask in chat prose instead, and do not ask what you can find out
-yourself. Bind each call to the user's Task Resource (`"resourceId":"…"`) and
-pass `"author":"<your product name, e.g. Claude Code>"`, `"authorKind":"agent"`.
+yourself. Bind each call to the user's Task Resource (`"resourceId":"…"`).
+RightPlace knows who you are: your entries show the name of your conversation. Pass no `author`.
 
 ## 1. Ask
 

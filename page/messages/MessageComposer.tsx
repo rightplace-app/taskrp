@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent,
 import { Loader2, Paperclip, Reply, X } from "lucide-react";
 import { Button } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
-import { personName, usePeople } from "../lib/people";
+import { agentName, personName, usePeople } from "../lib/people";
 import { FileIcon } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
 import { forwardedBody, forwardedFiles, forwardHead, forwardTitle, type Forwarded } from "./forward";
@@ -221,11 +221,11 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
       )}
       {answers && (
         <div className="comp-task-messages__answering">
-          <Reply size={13} aria-hidden /><span>{answers.own ? "You" : answers.sender.name}: {wordsOf(answers).slice(0, 160)}</span>
+          <Reply size={13} aria-hidden /><span>{answers.own ? "You" : answers.sender.kind === "agent" ? agentName(all, answers.sender) : answers.sender.name}: {wordsOf(answers).slice(0, 160)}</span>
           <button type="button" className="comp-task-messages__chip-remove" aria-label="Answer the thread instead" onClick={onAnswered}><X size={12} aria-hidden /></button>
         </div>
       )}
-      <MentionField ref={field} closed={!whole} minRows={thread ? 2 : 8} value={draft.body} mentions={mentions} placeholder={forwarded ? "Add a word (optional)" : !thread ? "Message (optional)" : !whole && to.length === 1 ? `Reply to ${to[0].kind === "user" ? personName(all, to[0]) : to[0].name ?? "everyone"}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
+      <MentionField ref={field} closed={!whole} minRows={thread ? 2 : 8} value={draft.body} mentions={mentions} placeholder={forwarded ? "Add a word (optional)" : !thread ? "Message (optional)" : !whole && to.length === 1 ? `Reply to ${to[0].kind === "user" ? personName(all, to[0]) : to[0].kind === "agent" ? agentName(all, to[0]) || "the agent" : to[0].name ?? "everyone"}` : "Reply"} aria-label={thread ? "Reply" : "Message"}
         onKeyDown={(event) => {
           // From the beginning of the text back to the title.
           const { selectionStart, selectionEnd, value } = event.currentTarget;

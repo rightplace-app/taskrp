@@ -52,6 +52,22 @@ it("an unshared board keeps its older entries the person's own, also where Right
   expect(drawn()[2][0]).toBe(MINE);
 });
 
+it("an agent has its nickname and picture, else the title of its conversation, never only its program's name", async () => {
+  const agent = (connectionId: string | undefined, name?: string) => ({ kind: "agent" as const, name: "Claude Code", agent: { product: "claude-code", connectionId, name } });
+  const entries = [agent("c1", "HQ"), agent("c2", "Fix login"), agent(undefined)];
+  let known = [{ connectionId: "c1", name: "Boss", ownName: "HQ", picture: JAYS as string | null, product: "claude-code" }], changed = () => {};
+  const asked: string[][] = [];
+  const ctx = { sdk: { agentProfiles: { list: async (ids: string[]) => { asked.push(ids); return known; }, onChanged: async (cb: () => void) => { changed = cb; return () => {}; } } } };
+  await act(async () => { root.render(<PeopleProvider ctx={ctx} account="ryan">{entries.map((actor, i) => <Entry key={i} actor={actor as never} />)}</PeopleProvider>); });
+  await settle();
+  expect(drawn()).toEqual([[JAYS, "Boss"], [null, "Fix login"], [null, "Claude Code"]]);
+  // One question for everything drawn, and only about agents the records name.
+  expect(asked).toEqual([["c1", "c2"]]);
+  known = [{ ...known[0], name: "Chief", picture: null }];
+  await act(async () => { changed(); }); await settle();
+  expect(drawn()[0]).toEqual([null, "Chief"]);
+});
+
 it("one's own reaction comes and goes beside another person's", () => {
   const jay = { kind: "user" as const, name: "Jay", accountId: "jay" };
   const start = [{ emoji: "👍", count: 1, mine: false, names: ["Jay"], actors: [jay] }];

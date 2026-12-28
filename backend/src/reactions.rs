@@ -47,7 +47,7 @@ pub fn grouped(rec: &Value) -> Value {
                 }
                 let names: Vec<Value> = of.iter().map(|r| r["actor"]["name"].clone()).collect();
                 Some(json!({"emoji": e, "count": of.len(), "mine": of.iter().any(|r| actor::same(&r["actor"], &me)), "names": names,
-                    "actors": of.iter().map(|r| json!({"kind": r["actor"]["kind"], "name": r["actor"]["name"], "accountId": r["actor"]["accountId"]})).collect::<Vec<_>>()}))
+                    "actors": of.iter().map(|r| json!({"kind": r["actor"]["kind"], "name": r["actor"]["name"], "accountId": r["actor"]["accountId"], "agent": r["actor"]["agent"]})).collect::<Vec<_>>()}))
             })
             .collect(),
     )

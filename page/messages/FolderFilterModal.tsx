@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import { Button, Checkbox, Modal } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
-import { personName, usePeople } from "../lib/people";
+import { agentName, personName, usePeople } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { applyFilter, call, partyKey, refusal, saveFilter, useContacts, type FolderFilter, type Folder, type Party, type PartyMatch } from "./messagesApi";
 import "./folder-filter.css";
@@ -147,7 +147,7 @@ export function FolderFilterModal({ ctx, resourceId, folder, onSaved, onClose }:
   function entryOf(match: PartyMatch): Entry<PartyMatch> {
     if ("text" in match) return { key: `text:${match.text.toLowerCase()}`, name: `“${match.text}”`, value: match };
     const { party } = match;
-    return { key: partyKey(party), name: party.kind === "user" ? personName(all, party) : party.kind === "everyone" ? EVERYONE.name! : party.name ?? "An agent", value: match, party };
+    return { key: partyKey(party), name: party.kind === "user" ? personName(all, party) : party.kind === "everyone" ? EVERYONE.name! : agentName(all, party) || "An agent", value: match, party };
   }
   const labelEntry = (id: string): Entry<string> => {
     const label = labels?.find((one) => one.id === id);

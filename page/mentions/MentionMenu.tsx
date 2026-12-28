@@ -3,7 +3,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import { createPortal } from "react-dom";
 import { Box } from "lucide-react";
 import { fuzzyMatchText } from "../lib/fuzzyText";
-import { personName, usePeople } from "../lib/people";
+import { agentName, personName, usePeople } from "../lib/people";
 import { ticketLabel } from "../lib/ticketNumber";
 import { ActorIcon } from "../messages/ActorIcon";
 import { useAddressees } from "../messages/MessageComposer";
@@ -48,8 +48,9 @@ function People({ board, trigger, ...menu }: MentionMenuProps & { board: Mention
   const { agents, people } = useAddressees(board.ctx, board.resourceId);
   const all = usePeople();
   const items = useMemo<Item[]>(() => [
-    ...agents.filter((agent) => agent.agent?.connectionId && words(agent.name ?? "", trigger.query)).slice(0, MOST).map((agent): Item => ({
-      key: `agent:${agent.agent!.connectionId}`, group: "Agents", icon: <ActorIcon actor={agent} size={16} />, label: agent.name ?? "Agent", detail: REACH[String(agent.reach)],
+    ...agents.map((agent) => ({ agent, name: agentName(all, agent) || "Agent" })).filter(({ agent, name }) => agent.agent?.connectionId && words(`${name} ${agent.name ?? ""}`, trigger.query)).slice(0, MOST).map(({ agent, name }): Item => ({
+      key: `agent:${agent.agent!.connectionId}`, group: "Agents", icon: <ActorIcon actor={agent} size={16} />, label: name, detail: REACH[String(agent.reach)],
+      // A nickname is this person's own: the text, which others may read, has the agent's name.
       mention: { token: `@${agent.name ?? "Agent"}`, address: agentAddress(agent.agent!.connectionId!) },
     })),
     ...people.map((person) => ({ person, name: personName(all, person) })).filter(({ person, name }) => person.accountId && words(name, trigger.query)).slice(0, MOST).map(({ person, name }): Item => ({

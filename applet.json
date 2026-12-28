@@ -558,7 +558,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Who makes the change, for the task's log, until RightPlace passes the caller itself. Defaults to \"Agent\"."
+            "description": "Who makes the change, for the task's log, used only where RightPlace does not name the caller. Leave it out."
           },
           "authorKind": {
             "type": "string",
@@ -580,7 +580,7 @@
                       "id": {
                         "type": "string",
                         "minLength": 1,
-                        "description": "Account id of the person, or the agent's product id (for example claude-code)."
+                        "description": "Account id of the person, the agent's product id (for example claude-code), or \"me\" for the agent that calls."
                       },
                       "name": {
                         "type": "string",
@@ -653,7 +653,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Who makes the change, for the task's log, until RightPlace passes the caller itself. Defaults to \"Agent\"."
+            "description": "Who makes the change, for the task's log, used only where RightPlace does not name the caller. Leave it out."
           },
           "authorKind": {
             "type": "string",
@@ -675,7 +675,7 @@
                       "id": {
                         "type": "string",
                         "minLength": 1,
-                        "description": "Account id of the person, or the agent's product id (for example claude-code)."
+                        "description": "Account id of the person, the agent's product id (for example claude-code), or \"me\" for the agent that calls."
                       },
                       "name": {
                         "type": "string",

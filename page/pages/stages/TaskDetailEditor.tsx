@@ -19,7 +19,7 @@ import {
 import TipTapEditor, { type EditorViewState } from "../../compat/TipTapEditor.js";
 import { TaskContentEditor, type TaskContentEditorProps } from "./TaskContentEditor";
 import { type Task, type Label, type TaskAssignee } from "../../compat/stageAtoms.js";
-import { AssigneeIcon, AssigneePicker } from "./AssigneePicker";
+import { AssigneeIcon, AssigneeName, AssigneePicker } from "./AssigneePicker";
 import { STATUS_LABEL, STATUS_OPTIONS, StatusIcon, PRIORITY_OPTIONS, PRIORITY_ICON, PRIORITY_CLASS } from "./statusMeta";
 import ActivityPanel from "./ActivityPanel";
 import { TaskDateField } from "./TaskDateField";
@@ -363,7 +363,7 @@ export default function TaskDetailEditor({
           onChange={async (assignee) => { await updateTaskUnified(projectId, stageId, task.id, { assignee }); reload(); }}>
           <button type="button" disabled={readOnly} className={`comp-task-overview__chip${task.assignee ? "" : " comp-task-overview__chip--empty"}`}
             aria-label={`Assignee: ${task.assignee?.name ?? "None"}`}>
-            <AssigneeIcon assignee={task.assignee} />{task.assignee?.name ?? "Assignee"}
+            <AssigneeIcon assignee={task.assignee} />{task.assignee ? <AssigneeName assignee={task.assignee} /> : "Assignee"}
           </button>
         </AssigneePicker>
         <TaskDateField name="Start" date={task.startDate} time={task.startTime} icon={<CalendarDays size={13} className="opacity-70" />}

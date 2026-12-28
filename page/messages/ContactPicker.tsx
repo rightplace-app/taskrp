@@ -1,7 +1,7 @@
 // The To line of a message: whom it goes to as chips, and a field that finds agents and people of the board.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
-import { personName, usePeople } from "../lib/people";
+import { agentName, personName, usePeople } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { partyKey, type Contact, type Contacts, type Party } from "./messagesApi";
 import { REACH } from "./messageText";
@@ -35,17 +35,18 @@ export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocu
     setRoom(el && row ? Math.floor(row.getBoundingClientRect().top - el.getBoundingClientRect().top) - 4 : null);
   }, [open, to.length]);
   const all = usePeople();
-  const name = (party: Party) => party.kind === "user" ? personName(all, party) : party.name ?? "Everyone";
+  const name = (party: Party) => party.kind === "user" ? personName(all, party) : party.kind === "agent" ? agentName(all, party) || "An agent" : party.name ?? "Everyone";
   const listId = useId();
   const chosen = useMemo(() => new Set(to.map(partyKey)), [to]);
   const groups = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-    const fits = (contact: Contact) => !chosen.has(partyKey(contact)) && words.every((word) => (contact.name ?? "").toLowerCase().includes(word));
+    const fits = (contact: Contact) => !chosen.has(partyKey(contact)) && words.every((word) => name(contact).toLowerCase().includes(word));
     return [
       { title: "Agents", items: contacts.agents.filter(fits) },
       { title: "People", items: [...contacts.people, EVERYONE].filter(fits) },
     ].filter((group) => group.items.length > 0);
-  }, [contacts, chosen, text]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `name` follows `all`
+  }, [contacts, chosen, text, all]);
   const flat = groups.flatMap((group) => group.items);
   const add = (contact: Contact) => {
     const { reach: _reach, ...party } = contact;
@@ -95,7 +96,7 @@ export function ContactPicker({ to, contacts, onChange, onOpen, onDone, autoFocu
                   <button type="button" key={partyKey(contact)} id={`${listId}-${index}`} role="option" tabIndex={-1} aria-selected={index === at}
                     className={`comp-task-messages__contact${index === at ? " comp-task-messages__contact--at" : ""}`} onMouseMove={() => setAt(index)} onClick={() => add(contact)}>
                     <ActorIcon actor={contact} size={16} />
-                    <span className="comp-task-messages__contact-name">{contact.name}</span>
+                    <span className="comp-task-messages__contact-name">{contact.kind === "agent" ? name(contact) : contact.name}</span>
                     {contact.kind === "agent" && <span className="comp-task-messages__contact-reach">{REACH[String(contact.reach ?? null)]}</span>}
                   </button>
                 );

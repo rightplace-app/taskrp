@@ -26,6 +26,12 @@ describe("groupFeed", () => {
     expect(shape([log("c", 3 * min), comment("x", 2 * min), log("a", 1 * min)])).toEqual([["c"], ["x"], ["a"]]);
   });
 
+  it("tells agents apart by their connection, not by a name they share", () => {
+    const by = (item: FeedItem, connectionId: string, name = "Claude Code"): FeedItem => ({ ...item, actor: { kind: "agent", name, agent: { connectionId } } });
+    expect(shape([by(log("b", 10 * min), "c1"), by(log("a", 9 * min), "c2")])).toEqual([["b"], ["a"]]);
+    expect(shape([by(log("b", 10 * min), "c1", "New title"), by(log("a", 9 * min), "c1")])).toEqual([["b", "a"]]);
+  });
+
   it("never folds a comment and keeps items without a ticket apart", () => {
     expect(shape([comment("b", 2 * min), comment("a", 1 * min)])).toEqual([["b"], ["a"]]);
     expect(shape([log("b", 2 * min, "Claude Code", null), log("a", 1 * min, "Claude Code", null)])).toEqual([["b"], ["a"]]);

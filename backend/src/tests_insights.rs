@@ -322,7 +322,8 @@ fn history_of_the_board() {
     at(NOON - 2 * HOUR);
     chat("Page work", "c1", "claude-code");
     let c = comment("b");
-    assert_eq!(c["actor"], json!({"kind": "agent", "name": "Claude Code", "agent": {"product": "claude-code"}}));
+    // What Core calls it, not the program's name it passed.
+    assert_eq!(c["actor"], json!({"kind": "agent", "name": "Page work", "agent": {"product": "claude-code"}}));
     chat("Other chat", "c2", "codex");
     pipeline("p", &["b", "c"]);
     step("startStep", "p", "b", me.clone());

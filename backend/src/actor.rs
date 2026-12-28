@@ -8,8 +8,9 @@ fn caller() -> Option<rp_applet_guest::Caller> {
     rp_applet_guest::caller().filter(|c| c.kind == "user" || c.kind == "agent")
 }
 
-/// The actor of this call: `{kind, name}`, of a person with `accountId`, of an agent with `agent`. An agent may say
-/// which name its entries show (`author`).
+/// The actor of this call: `{kind, name}`, of a person with `accountId`, of an agent with `agent`. An agent has the name
+/// Core gives it, the title of its conversation: what it says itself (`author`) is mostly its program's name, and then
+/// nobody can tell two of them apart (owner, 2026-12-27). It counts only where Core names no agent.
 pub fn of(o: &Obj) -> Result<Value, MethodError> {
     let said = opt_str(o, "author")?.filter(|a| !a.is_empty());
     let kind = opt_enum(o, "authorKind", &["user", "agent"])?;
@@ -26,27 +27,32 @@ pub fn of(o: &Obj) -> Result<Value, MethodError> {
     }
     // An agent that drives the page sends what the page sends.
     let said = said.filter(|name| caller.is_none() || name != "You");
-    let mut actor = json!({"kind": "agent", "name": said.or(own).unwrap_or_else(|| "Agent".into())});
+    let mut actor = json!({"kind": "agent", "name": own.or(said).unwrap_or_else(|| "Agent".into())});
     with_agent(&mut actor);
     Ok(actor)
 }
 
-/// Whether two records name one person or agent. People by their account, never by a name: two can have one. An older
-/// record without an account counts as the caller's, so that its maker can still take it back.
+/// Whether two records name one person or agent. People by their account, agents by their connection or conversation,
+/// never by a name: two can have one, and it changes. An older record without them counts by its name, one without an
+/// account as the caller's, so that its maker can still take it back.
 pub fn same(a: &Value, b: &Value) -> bool {
     if a["kind"] != b["kind"] {
         return false;
     }
     if a["kind"] != "user" {
-        return a["name"] == b["name"];
+        let both = |key: &str| Some((a["agent"][key].as_str()?, b["agent"][key].as_str()?));
+        return match (both("connectionId"), both("conversation")) {
+            (None, None) => a["name"] == b["name"],
+            (connection, conversation) => [connection, conversation].iter().flatten().any(|(x, y)| x == y),
+        };
     }
     a["accountId"].is_null() || b["accountId"].is_null() || a["accountId"] == b["accountId"]
 }
 
 /// Adds which agent Core says is calling. `product` ("claude-code", "codex", ...): Insights counts work by it (owner,
 /// 2026-12-23: by kind of agent, not by conversation). The conversation, its title and its computer: a person can write to
-/// an agent that worked here (`messages::agents`). The shown name stays what the caller passed. Nothing for a person, or
-/// when Core names no agent.
+/// an agent that worked here (`messages::agents`), and the page finds the nickname and picture its person gave it by the
+/// connection. Nothing for a person, or when Core names no agent.
 pub fn with_agent(record: &mut Value) {
     if let Some(caller) = rp_applet_guest::caller().filter(|c| c.kind == "agent") {
         if let Some(agent) = &caller.agent {
@@ -84,7 +90,8 @@ pub fn entry(task_id: &str, action: &str, message: String, actor: &Value) -> Val
     })
 }
 
-/// `input.assignee`: absent (None), null (clear) or `{kind, id, name}`.
+/// `input.assignee`: absent (None), null (clear) or `{kind, id, name}`. An agent that takes a task itself says the id
+/// `me`: it is stored by its connection and its own name, not as "any Claude Code".
 pub fn assignee_param(input: &Obj) -> Result<Option<Value>, MethodError> {
     match input.get("assignee") {
         None => Ok(None),
@@ -95,6 +102,12 @@ pub fn assignee_param(input: &Obj) -> Result<Option<Value>, MethodError> {
             let name = req_str(a, "name")?;
             if id.is_empty() || name.is_empty() || a.len() != 3 {
                 return Err(params_invalid());
+            }
+            if kind == "agent" && id == "me" {
+                let me = caller().filter(|c| c.kind == "agent").ok_or_else(params_invalid)?;
+                let id = me.agent.as_ref().map(|a| a.connection_id.clone().unwrap_or_else(|| a.product.clone())).filter(|id| !id.is_empty()).ok_or_else(params_invalid)?;
+                let own = me.name.trim();
+                return Ok(Some(json!({"kind": kind, "id": id, "name": if own.is_empty() { name.as_str() } else { own }})));
             }
             Ok(Some(json!({"kind": kind, "id": id, "name": name})))
         }

@@ -30,9 +30,13 @@ feed AS (
   SELECT i.*, t.number AS number, t.title AS title, t.status AS status, t.archived_at AS archived_at,
          CASE WHEN g.id IS NULL THEN 'tasks' ELSE g.id END AS group_id,
          coalesce(json_extract(i.record,'$.actor.kind'), json_extract(i.record,'$.authorKind'), 'agent') AS actor_kind,
-         coalesce(json_extract(i.record,'$.actor.name'), json_extract(i.record,'$.author'), 'Agent') AS actor_name,
+         coalesce(json_extract(i.record,'$.actor.name'), json_extract(i.record,'$.author'), 'Agent') AS actor_said,
+         -- The agent's own name before the one it passed, which in entries until 2026-12-27 is mostly its program's.
+         coalesce(nullif(json_extract(i.record,'$.actor.agent.name'),''), nullif(json_extract(i.record,'$.agent.name'),''),
+                  json_extract(i.record,'$.actor.name'), json_extract(i.record,'$.author'), 'Agent') AS actor_name,
          json_extract(i.record,'$.actor.accountId') AS actor_account,
-         coalesce(json_extract(i.record,'$.actor.agent.product'), json_extract(i.record,'$.agent.product')) AS actor_product
+         coalesce(json_extract(i.record,'$.actor.agent.product'), json_extract(i.record,'$.agent.product')) AS actor_product,
+         coalesce(json_extract(i.record,'$.actor.agent.connectionId'), json_extract(i.record,'$.agent.connectionId')) AS actor_connection
     FROM items i
     LEFT JOIN tasks t ON t.id = i.task_id
     LEFT JOIN root r ON r.id = i.task_id
@@ -41,13 +45,13 @@ feed AS (
    WHERE i.task_id IS NULL OR t.id IS NOT NULL
 )
 SELECT kind, task_id, id, at, record, pipeline_id, pipeline_title, step_rank, number, title, status, archived_at,
-       group_id, actor_kind, actor_name, actor_account, actor_product
+       group_id, actor_kind, actor_name, actor_account, actor_product, actor_connection
   FROM feed
  WHERE kind IN (SELECT value FROM json_each(?1))
    AND (?2 IS NULL OR group_id IN (SELECT value FROM json_each(?2)))
    AND (?3 IS NULL OR task_id IN (SELECT value FROM json_each(?3)))
    AND (?4 IS NULL OR actor_kind = ?4)
-   AND CASE WHEN ?9 IS NULL THEN ?5 IS NULL OR actor_name = ?5
+   AND CASE WHEN ?9 IS NULL THEN ?5 IS NULL OR ?5 IN (actor_name, actor_said)
        ELSE actor_kind = 'user' AND (actor_account = ?9 OR (actor_account IS NULL AND ?5 IS NOT NULL AND actor_name = ?5)) END
    AND (?6 IS NULL OR at < ?6 OR (at = ?6 AND id < ?7))
  ORDER BY at DESC, id DESC
@@ -135,12 +139,15 @@ fn item(row: &Value) -> Res<Value> {
         "kind": kind, "id": row["id"], "at": row["at"], "taskId": row["task_id"], "task": task,
         "actor": {"kind": row["actor_kind"], "name": row["actor_name"]},
     });
-    // Whose picture it shows, and which program an agent is.
+    // Whose picture it shows, which program an agent is, and which agent.
     if row["actor_account"].is_string() {
         out["actor"]["accountId"] = row["actor_account"].clone();
     }
     if row["actor_product"].is_string() {
         out["actor"]["agent"] = json!({"product": row["actor_product"]});
+        if row["actor_connection"].is_string() {
+            out["actor"]["agent"]["connectionId"] = row["actor_connection"].clone();
+        }
     }
     match kind.as_str() {
         "comment" => {

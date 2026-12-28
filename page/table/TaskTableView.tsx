@@ -25,7 +25,7 @@ import type { TaskGroups } from "./useTaskGroups";
 import { hasSelectionModifier, TASK_ITEM_TYPE, type TaskSelection } from "./taskSelection";
 import "./task-table.css";
 import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, priorityRank } from "../pages/stages/statusMeta";
-import { AssigneeIcon, AssigneePicker, assigneesOf } from "../pages/stages/AssigneePicker";
+import { AssigneeIcon, AssigneeName, AssigneePicker, assigneesOf } from "../pages/stages/AssigneePicker";
 import { TaskDateField } from "../pages/stages/TaskDateField";
 import { datePatch, isOverdue } from "../lib/taskDates";
 import { startPipelineItem, usePipelineActions } from "../pipelines/pipelineActions";
@@ -342,7 +342,7 @@ export function TaskTableView(props: Props) {
         return (
           <AssigneePicker value={row.assignee} known={knownAssignees} onChange={(assignee) => editCell(row.id, "assignee", assignee)}>
             <button type="button" disabled={readOnly} className="comp-task-table__assignee" aria-label={`Assignee: ${row.assignee?.name ?? "None"}`}>
-              {row.assignee ? <><AssigneeIcon assignee={row.assignee} /><span className="comp-task-table__assignee-name">{row.assignee.name}</span></> : null}
+              {row.assignee ? <><AssigneeIcon assignee={row.assignee} /><span className="comp-task-table__assignee-name"><AssigneeName assignee={row.assignee} /></span></> : null}
             </button>
           </AssigneePicker>
         );

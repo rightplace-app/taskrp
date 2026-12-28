@@ -10,12 +10,14 @@ export interface TaskActor {
   deviceName?: string;
   /** page | ui | cli | mcp | browser | automation | schedule | applet */
   via?: string;
-  agent?: { product?: string; connectionId?: string; conversation?: string };
+  /** `name`: the title its conversation had then. */
+  agent?: { product?: string; connectionId?: string | null; conversation?: string; name?: string | null } | null;
 }
 
-/** The name to show for an entry: the actor's, with a note when an agent drove the app's UI. */
-export function actorLabel(entry: { author: string; actor?: TaskActor }): string {
-  const name = entry.actor?.name || entry.author;
+/** The name to show for an entry: the actor's, with a note when an agent drove the app's UI. `known`: what RightPlace calls
+ *  this agent now. The entry's own name of an agent is often only its program's ("Claude Code"). */
+export function actorLabel(entry: { author: string; actor?: TaskActor }, known?: string): string {
+  const name = known || entry.actor?.agent?.name || entry.actor?.name || entry.author;
   return entry.actor?.kind === "agent" && entry.actor.via === "ui" ? `${name} (through the app)` : name;
 }
 

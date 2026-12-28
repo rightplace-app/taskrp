@@ -112,9 +112,7 @@ Headings, lists (nested, with checkboxes), tables, quotes, code, bold, italic an
   "resourceId": "<the board>",
   "title": "Invoice import: works, one bank left",
   "body": "The import works for four of five banks. The fifth sends a format we do not read yet.\n\n## Done\n- Invoices arrive by themselves every morning.\n- Duplicates are recognised, also after a rename.\n\n## Checked\n- In the app with last month's 212 invoices: all sums match.\n- Not checked: a file over 50 MB.\n\n## Left\n| Bank | State |\n|---|---|\n| North | waits for a sample file |\n\n## For you\nSend one statement of North Bank.",
-  "dedupeKey": "invoice-import-2026-12",
-  "author": "<your product name, e.g. Claude Code>",
-  "authorKind": "agent"
+  "dedupeKey": "invoice-import-2026-12"
 }
 ```
 
@@ -130,9 +128,7 @@ Only when the layout carries the meaning (a drawing, a chart, a side by side vie
   "title": "Storage: sync now takes a third",
   "format": "html",
   "body": "<p>A synced board now takes a third of the storage it took last week.</p><h2>Before and after</h2><svg viewBox=\"0 0 320 70\" role=\"img\" aria-label=\"90 MB before, 31 MB after\"><g fill=\"var(--report-accent)\"><rect y=\"4\" width=\"270\" height=\"24\"/><rect y=\"38\" width=\"93\" height=\"24\"/></g><g fill=\"var(--report-foreground)\" font-size=\"13\"><text x=\"276\" y=\"21\">90 MB</text><text x=\"99\" y=\"55\">31 MB</text></g></svg><h2>Checked</h2><p>On two computers, for a day. Not checked: a board with more than 5,000 tickets.</p><h2>For you</h2><p>Nothing.</p>",
-  "dedupeKey": "storage-2026-12",
-  "author": "<your product name>",
-  "authorKind": "agent"
+  "dedupeKey": "storage-2026-12"
 }
 ```
 

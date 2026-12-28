@@ -6,7 +6,6 @@
 //   several tickets in a row, each within 10 minutes of the previous one, shows as one line
 //   "Claude Code set priority on 22 tickets" with "+21" (owner);
 // - comments are never folded and end a burst.
-// Later, when Core passes `actor.agent.conversation`, it joins the burst key.
 import type { FeedItem } from "./feedApi";
 
 export const BURST_GAP_MS = 10 * 60 * 1000;
@@ -19,8 +18,12 @@ export interface FeedEntry {
   mode?: "burst" | "sweep";
 }
 
-/** People by their account: two can have one name, and one can change theirs. */
-const sameActor = (a: FeedItem["actor"], b: FeedItem["actor"]) => a.kind === b.kind && (a.accountId && b.accountId ? a.accountId === b.accountId : a.name === b.name);
+/** People by their account, agents by their connection: two can have one name, and one can change theirs. */
+const sameActor = (a: FeedItem["actor"], b: FeedItem["actor"]) => {
+  if (a.kind !== b.kind) return false;
+  const [mine, theirs] = a.kind === "agent" ? [a.agent?.connectionId, b.agent?.connectionId] : [a.accountId, b.accountId];
+  return mine && theirs ? mine === theirs : a.name === b.name;
+};
 
 /** What a sweep did, without the actor: "set priority on 22 tickets". */
 export function sweepText(entry: FeedEntry): string {

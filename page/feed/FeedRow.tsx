@@ -7,7 +7,7 @@ import { useTicketLook } from "../mentions/mentionBoard";
 import type { FeedItem } from "./feedApi";
 import { agoLabel, pipelineText, ticketKey } from "./feedText";
 import { agentApp, agentIconSvg } from "../lib/agentIcons";
-import { ActorAvatar, useWho } from "../lib/people";
+import { ActorAvatar, usePeople, useWho } from "../lib/people";
 
 export interface FeedRowProps {
   item: FeedItem;
@@ -69,7 +69,7 @@ function CommentCard({ item, ticketPrefix, selected, onOpen, actions, after }: F
       data-rp-label={item.comment?.body}
       data-context-task={item.taskId ?? undefined}
     >
-      {/* An agent's comment shows its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes), a person's their picture. */}
+      {/* An agent's comment shows its picture, else its app's icon (Claude Code, Codex, Grok, OpenCode, Hermes), a person's their picture. */}
       <ActorAvatar actor={item.actor} size={28} className="comp-task-feed__avatar" />
       <div className="comp-task-feed__head">
         <span className="comp-task-feed__actor">{name}</span>
@@ -102,8 +102,9 @@ function LogLine({ item, ticketPrefix, selected, onOpen, fold, summary }: FeedRo
   const now = useNow();
   const name = useWho()({ author: item.actor.name, actor: item.actor });
   const key = summary ? null : ticketKey(ticketPrefix, item.task?.number);
-  // On the timeline an agent's line carries its app's icon instead of the dot.
+  // On the timeline an agent's line carries its picture or its app's icon instead of the dot.
   const logIcon = agentIconSvg(agentApp(item.actor));
+  const pictured = !!usePeople().agent(item.actor.agent?.connectionId)?.picture;
   const what = summary ?? (item.kind === "log"
     ? item.log?.action === "created" ? "created" : item.log?.message ?? ""
     : pipelineText(item));
@@ -124,7 +125,7 @@ function LogLine({ item, ticketPrefix, selected, onOpen, fold, summary }: FeedRo
       onClick={() => onOpen(item)}
       onKeyDown={(e) => { if (e.key === "Enter") onOpen(item); }}
     >
-      {logIcon
+      {pictured ? <ActorAvatar actor={item.actor} size={13} className="comp-task-feed__log-mark" /> : logIcon
         ? <span className="comp-task-feed__log-mark comp-task-feed__log-mark--app" aria-hidden="true" dangerouslySetInnerHTML={{ __html: logIcon }} />
         : <span className={`comp-task-feed__log-mark comp-task-feed__log-mark--${item.kind}`} aria-hidden="true" />}
       <span className="comp-task-feed__log-text">

@@ -355,3 +355,44 @@ fn a_board_is_read_without_texts_and_one_text_alone() {
     assert_eq!(call("getTaskText", json!({"taskId":id})).unwrap(), json!({"taskId":id,"content":"The text"}));
     assert!(call("getTaskText", json!({"taskId":"gone"})).is_err());
 }
+
+/// Owner, 2026-12-27: tickets showed "Claude Code" for every agent, since each passed its program's name.
+#[test]
+fn an_agent_has_the_name_and_connection_core_gives_it() {
+    let agent = |name: &str, connection: &str| {
+        rp_applet_guest::testing::set_caller(Some(rp_applet_guest::Caller {
+            kind: "agent".into(), name: name.into(), via: "cli".into(), account_id: Some("ryan".into()),
+            agent: Some(rp_applet_guest::CallerAgent { product: "claude-code".into(), conversation: connection.into(), connection_id: Some(connection.into()) }),
+            ..Default::default()
+        }));
+    };
+    let file = board();
+    add("t");
+    agent("Fix login", "one");
+    at(1_000);
+    uuid("c1");
+    let said = call("addComment", json!({"taskId":"t","body":"done","author":"Claude Code"})).unwrap();
+    assert_eq!((said["author"].as_str(), said["actor"]["name"].as_str()), (Some("Fix login"), Some("Fix login")));
+    // An entry of before: the program's name shown, the agent's own beside it.
+    at(2_000);
+    Connection::open(&file).unwrap().execute("UPDATE comments SET record=json_set(record,'$.author','Claude Code','$.actor.name','Claude Code')", []).unwrap();
+    let old = feed(json!({"kinds":["comment"]}))["items"][0].clone();
+    assert_eq!(old["actor"], json!({"kind":"agent","name":"Fix login","agent":{"product":"claude-code","connectionId":"one"}}));
+    // It is found by either name.
+    for name in ["Fix login", "Claude Code"] {
+        assert_eq!(feed(json!({"kinds":["comment"],"actor":{"name":name}}))["items"].as_array().unwrap().len(), 1, "{name}");
+    }
+    // Another agent of the same program is another one; the same one under a new title is not.
+    let react = |on: bool| call("reactComment", json!({"taskId":"t","commentId":"c1","emoji":"👍","on":on})).unwrap()["reactions"].clone();
+    react(true);
+    agent("Fix login", "two");
+    assert_eq!(react(true)[0]["count"], 2);
+    agent("Login is fixed", "one");
+    let left = react(false);
+    assert_eq!((left[0]["count"].as_i64(), left[0]["actors"][0]["agent"]["connectionId"].as_str()), (Some(1), Some("two")));
+    call("updateTask", json!({"taskId":"t","input":{"assignee":{"kind":"agent","id":"me","name":"me"}}})).unwrap();
+    let task = call("bootstrap", json!({"resourceId":"R1"})).unwrap()["tasks"][0].clone();
+    assert_eq!(task["assignee"], json!({"kind":"agent","id":"one","name":"Login is fixed"}));
+    rp_applet_guest::testing::set_caller(None);
+    assert!(call("updateTask", json!({"taskId":"t","input":{"assignee":{"kind":"agent","id":"me","name":"me"}}})).is_err());
+}

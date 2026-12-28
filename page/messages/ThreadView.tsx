@@ -13,7 +13,7 @@ import { placeOf, withLinks, withoutLinks, type Mention } from "../mentions/ment
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { confirmMessageCancel } from "../table/confirmDelete";
 import { Tip } from "../lib/Tip";
-import { usePeople, useWho } from "../lib/people";
+import { agentName, usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
 import { Attachments } from "./Attachments";
@@ -25,7 +25,7 @@ import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { isWebAddress } from "./messageHtml";
 import { isOpen, partyKey, quoted, refusal, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
-import { deliveryText, fullTime, nameOf, pasteText, toWhom } from "./messageText";
+import { deliveryText, fullTime, pasteText, toWhom } from "./messageText";
 
 /** This many of the newest are always there; the read ones before them are one line (owner, 2026-12-24). */
 const SHOWN = 5;
@@ -61,6 +61,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited, item.reacted]) : null;
   const { page, error, loadEarlier, send, change, cancel, react } = useThread(ctx, resourceId, id, version);
   const confirm = useConfirm();
+  const all = usePeople();
   /** Why a message could not be cancelled. */
   const [problem, setProblem] = useState<string | null>(null);
   /** The message that is answered in particular. */
@@ -68,10 +69,10 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   const scroller = useRef<HTMLDivElement>(null);
   const stopAnswering = useCallback(() => setAnswering(null), []);
   const cancelOne = useCallback(async (message: Message) => {
-    if (!(await confirmMessageCancel(confirm, message.deliveries.map((delivery) => delivery.to.name || "The agent").join(", ")))) return;
+    if (!(await confirmMessageCancel(confirm, message.deliveries.map((delivery) => agentName(all, delivery.to) || "The agent").join(", ")))) return;
     setProblem(null);
     await cancel(message.id).then((gone) => { if (gone) onGone(); }, (cause) => setProblem(refusal(cause, "The message could not be cancelled.")));
-  }, [confirm, cancel, onGone]);
+  }, [confirm, cancel, onGone, all]);
   const reactTo = useCallback((message: Message, given: Given, on: boolean) => {
     setProblem(null);
     react(message.id, given, on).catch((cause) => setProblem(refusal(cause, "The reaction could not be saved.")));
@@ -218,16 +219,20 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
     const count = folded(messages);
     return count > 0 ? new Set(messages.slice(0, count).map((m) => m.id)) : null;
   });
-  const { people } = usePeople();
+  const all = usePeople();
+  const { people } = all;
   const names = useMemo(() => {
     const known = new Map<string, string>();
     for (const message of messages) {
-      for (const party of [message.sender as Party, ...message.to]) if (party.name) known.set(partyKey(party), party.name);
+      for (const party of [message.sender as Party, ...message.to]) {
+        const name = party.kind === "agent" ? agentName(all, party) : party.name;
+        if (name) known.set(partyKey(party), name);
+      }
     }
     // The name somebody has now comes before the one in the record.
     for (const { accountId, name } of people) known.set(partyKey({ kind: "user", accountId }), name);
     return known;
-  }, [messages, people]);
+  }, [messages, people, all]);
   const shown = useMemo(() => [...messages].reverse(), [messages]);
   // Who reads further down keeps their place when a message arrives above it, and is told; else it slides in.
   const newest = messages.at(-1)?.id;
@@ -318,6 +323,7 @@ interface MessageItemProps {
 
 function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
   const who = useWho();
+  const all = usePeople();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
   const [editing, setEditing] = useState<{ body: string; mentions: Mention[]; to: Party[]; error?: string } | null>(null);
   // Files stand for the text, and so does the title of a thread's first message.
@@ -351,7 +357,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
           {message.editedAt && <span>edited</span>}
           <span className="comp-task-messages__sent">
             {/* Beside the time, as in the list (owner, 2026-12-24). */}
-            {message.sending ? <span className="comp-task-messages__state">Sending…</span> : waiting.length > 0 && <Waiting since={message.editedAt ?? message.sentAt} now={now} title={waiting.map((delivery) => deliveryText(delivery, message.deliveries.length > 1, now)).join(", ")} />}
+            {message.sending ? <span className="comp-task-messages__state">Sending…</span> : waiting.length > 0 && <Waiting since={message.editedAt ?? message.sentAt} now={now} title={waiting.map((delivery) => deliveryText(delivery, message.deliveries.length > 1 ? agentName(all, delivery.to) : null, now)).join(", ")} />}
             <Ago at={message.sentAt} now={now} />
           </span>
         </div>
@@ -360,7 +366,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, chosen, scrolle
           : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
         <Attachments ctx={ctx} files={message.attachments ?? []} />
         {!message.sending && message.deliveries.map((delivery) => (
-          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} named={message.deliveries.length > 1} paste={() => pasteText(message, title, resourceId ?? "")} />
+          <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} name={message.deliveries.length > 1 ? agentName(all, delivery.to) : null} paste={() => pasteText(message, title, resourceId ?? "")} />
         ))}
         {!editing && <MessageActions ctx={ctx} message={message} newest={newest} now={now} deeds={deeds} onEdit={onChange && startEdit} onCancel={onCancel && (() => void onCancel(message))} />}
       </div>
@@ -400,19 +406,19 @@ function Editor({ ctx, resourceId, body, mentions, to, error, mayBeEmpty, toNobo
   );
 }
 
-interface DeliveryLineProps { ctx: unknown; delivery: Delivery; now: number; named: boolean; paste(): string; }
+interface DeliveryLineProps { ctx: unknown; delivery: Delivery; now: number; /** Where several agents have it. */ name: string | null; paste(): string; }
 
 /** That an agent has it, or how the person takes it to one that RightPlace cannot reach. That it waits stands beside the time. */
-function DeliveryLine({ ctx, delivery, now, named, paste }: DeliveryLineProps) {
+function DeliveryLine({ ctx, delivery, now, name, paste }: DeliveryLineProps) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   if (delivery.pickedUpAt === null && delivery.reach !== "none") return null;
   const copy = () => { void copyText(ctx, paste()).then(() => setCopied("yes"), () => setCopied("no")); };
   return (
     <div className="comp-task-messages__delivery">
       {delivery.pickedUpAt !== null
-        ? <Tip label={fullTime(delivery.pickedUpAt)} description={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>{deliveryText(delivery, named, now)}</Tip>
+        ? <Tip label={fullTime(delivery.pickedUpAt)} description={delivery.receipt ? `Receipt ${delivery.receipt}` : undefined}>{deliveryText(delivery, name, now)}</Tip>
         : (
-        <button type="button" className="comp-task-messages__copy" onClick={copy}>{named && `${delivery.to.name}: `}<Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy for the agent"}</button>
+        <button type="button" className="comp-task-messages__copy" onClick={copy}>{name && `${name}: `}<Copy size={12} aria-hidden />{copied === "yes" ? "Copied. Paste it to the agent" : copied === "no" ? "Could not copy" : "Copy for the agent"}</button>
       )}
     </div>
   );

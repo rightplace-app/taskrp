@@ -17,7 +17,7 @@ import { confirmMessagesDelete } from "../table/confirmDelete";
 import { hasSelectionModifier, useTaskSelection } from "../table/taskSelection";
 import { useNow } from "../feed/FeedRow";
 import { useSmoothMoves } from "../lib/smoothMoves";
-import { usePeople, useWho } from "../lib/people";
+import { agentName, usePeople, useWho } from "../lib/people";
 import { isReadOnly } from "../lib/readOnly";
 import { ActorIcon } from "./ActorIcon";
 import { Waiting } from "./Waiting";
@@ -398,8 +398,11 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
   const unread = thread.unread > 0 && !own;
   const title = thread.title ?? "No subject";
   const who = useWho();
-  const { people } = usePeople();
-  const names = useMemo(() => new Map(people.map(({ accountId, name }) => [partyKey({ kind: "user", accountId }), name])), [people]);
+  const all = usePeople();
+  const names = useMemo(() => new Map([
+    ...(last.to ?? []).filter((party) => party.kind === "agent").map((party) => [partyKey(party), agentName(all, party)] as const),
+    ...all.people.map(({ accountId, name }) => [partyKey({ kind: "user", accountId }), name] as const),
+  ]), [all, last.to]);
   return (
     <button
       type="button"

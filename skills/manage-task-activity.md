@@ -17,13 +17,13 @@ id from `@rightplace/task.getStage`).
   `updateTask` themselves, whoever calls them; use `appendLog` to add your own
   entries describing work you did.
 
-Say who you are: pass `"author": "<your name, e.g. Claude Code>"` (and
-`"authorKind": "agent"`, the default) to `addTask`, `updateTask`, `addComment`
-and `appendLog`. Without it the entry says "Agent". Never pass
-`"authorKind": "user"`: that is the person using the app.
+RightPlace knows who you are: an entry shows the name of your conversation, or the
+nickname the person gave you. Pass no `author`, and never `"authorKind": "user"`:
+that is the person using the app.
 
 Assign a task with `updateTask`:
-`"input": { "assignee": { "kind": "agent", "id": "claude-code", "name": "Claude Code" } }`
+`"input": { "assignee": { "kind": "agent", "id": "me", "name": "me" } }` takes it yourself, under the name of your
+conversation. For any agent of a program: `"id": "claude-code", "name": "Claude Code"`.
 (`kind` `user` for a person; `null` clears it).
 
 ## Report results and blockers (comments) and state (status)
@@ -51,14 +51,14 @@ Write it for the person, short, in this shape:
 
     **Blocked** — <what stops you> · Needs: <what, from whom>
 
-Always pass `"author":"<your product name, e.g. Claude Code>"` and `"authorKind":"agent"`.
+Pass no `author`: the entry shows the name of your conversation, or the nickname the person gave you.
 
 **`appendLog` is for facts the status does not show**: a commit pushed, a release made, a build
 installed (`"action":"custom"`, one line, e.g. "pushed 3f2a1c9 to main"). Never log what a comment
 or a status change already says.
 
 **Reactions instead of "OK" comments.** To acknowledge a comment, react with
-`@rightplace/task.reactComment` `{"taskId":"…","commentId":"…","emoji":"✅","author":"<your name>"}`
+`@rightplace/task.reactComment` `{"taskId":"…","commentId":"…","emoji":"✅"}`
 (one of 👍 🎉 👀 ✅ ❤️; `"on":false` removes it). A reaction is not a Feed entry.
 
 ## Ask the person to decide
@@ -95,7 +95,7 @@ rprp call '@rightplace/task.appendLog' --args '{
 | `taskId`    | string | The task this entry is about (required).                       |
 | `message`   | string | Human-readable activity line (required).                       |
 | `action`    | string | Tag: `created` / `status` / `title` / `label` / `comment` / `custom`. |
-| `author`    | string | Defaults to `Agent`. Set to identify yourself.                 |
+| `author`    | string | Leave it out. Used only where RightPlace does not know who calls.                 |
 | `authorKind`| string | `agent` (default) or `user`.                                   |
 
 Read the existing log with `@rightplace/task.listLog` (`{ "taskId": "<id>" }`).

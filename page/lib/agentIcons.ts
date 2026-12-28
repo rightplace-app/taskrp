@@ -16,7 +16,7 @@ const SVG: Record<string, string> = {
  * The agent app of an actor: Core's `actor.agent.product` when it passes the caller, else the name
  * ("Claude Code", "Claude (calendar-gantt)", "Codex", "Grok", "OpenCode", "Hermes").
  */
-export function agentApp(actor: { kind?: string; name?: string; agent?: { product?: string } } | null | undefined): string | null {
+export function agentApp(actor: { kind?: string; name?: string; agent?: { product?: string } | null } | null | undefined): string | null {
   if (!actor || actor.kind !== "agent") return null;
   // The name can be a session's title ("Codex notes" in Claude Code), so the product decides when known.
   const key = (actor.agent?.product || actor.name || "").toLowerCase();
