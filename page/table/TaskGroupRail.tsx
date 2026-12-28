@@ -50,7 +50,8 @@ interface Props {
   };
 }
 
-function RenameInput({ initial, onCommit, onCancel }: { initial: string; onCommit(title: string): void; onCancel(): void }) {
+/** The field a group is renamed in. */
+export function RenameInput({ initial, onCommit, onCancel }: { initial: string; onCommit(title: string): void; onCancel(): void }) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);

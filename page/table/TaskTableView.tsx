@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
-import { itemActions } from "../messages/messageAbout";
-import { Archive, ArchiveRestore, ChevronRight, Plus } from "lucide-react";
-import { CopyContextIcon } from "../compat/CopyContextIcon";
+import { ChevronRight } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { SmartTable, type ColumnDef, type FilterState, type SortState, type TableView } from "@rightplace/smart-table";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
@@ -10,14 +8,12 @@ import { ticketLabel } from "../lib/ticketNumber";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
-import { buildRows, buildStatusSections, countTasks, DEFAULT_GROUP, DRAFT_ROW_ID, draftRow, isSectionRow, type TaskRow } from "./buildRows";
+import { buildRows, buildStatusSections, countTasks, DRAFT_ROW_ID, draftRow, isSectionRow, type TaskRow } from "./buildRows";
 import { DraftTaskInput } from "./DraftTaskInput";
 import { LabelCellEditor } from "./LabelCellEditor";
 import { TitleCellEditor } from "./TitleCellEditor";
 import { confirmTaskDelete } from "./confirmDelete";
-import { isArchived } from "./archive";
-import { listGroups } from "./groups";
-import { groupStrings } from "./groupStrings";
+import { ticketMenu } from "./ticketMenu";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
 import { OpenTaskButton } from "./OpenTaskButton";
 import { RestoreTaskButton } from "./RestoreTaskButton";
@@ -29,9 +25,9 @@ import { PRIORITY_CLASS, PRIORITY_ICON, PRIORITY_OPTIONS, priorityRank } from ".
 import { AssigneeIcon, AssigneeName, AssigneePicker, assigneesOf } from "../pages/stages/AssigneePicker";
 import { TaskDateField } from "../pages/stages/TaskDateField";
 import { datePatch, isOverdue } from "../lib/taskDates";
-import { startPipelineItem, usePipelineActions } from "../pipelines/pipelineActions";
+import { usePipelineActions } from "../pipelines/pipelineActions";
 import { useReadOnly } from "../lib/readOnly";
-import { STATUS_COLOR, STATUS_ICON, StatusIcon } from "../pages/stages/statusMeta";
+import { StatusIcon } from "../pages/stages/statusMeta";
 
 interface Props {
   /** Where this group's Table was scrolled to (read before the Table mounts). */
@@ -151,68 +147,16 @@ export function TaskTableView(props: Props) {
   const openMenu = useCallback((taskId: string, x: number, y: number) => {
     const task = taskById.get(taskId);
     if (!task) return;
-    const taskLabels = task.labels ?? [];
-    const isDone = task.status === "done";
-    const change = async (patch: { status?: Task["status"]; labels?: string[]; archived?: boolean }) => { await store.updateTask(taskId, patch); await onReload(); };
     onContextMenu({
       x, y,
-      items: [
-        ...itemActions(ctx, "task", task.id),
-        { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyTask(task) },
-        ...startPipelineItem(pipelineActions, { taskIds: [task.id], title: task.title || "Pipeline" }),
-        separator,
-        {
-          label: isDone ? "Mark as Todo" : "Mark as Done",
-          icon: STATUS_ICON[isDone ? "todo" : "done"] as ContextMenuItem["icon"],
-          iconClassName: STATUS_COLOR[isDone ? "todo" : "done"],
-          onAction: () => change({ status: isDone ? "todo" : "done" }),
-        },
-        {
-          label: "Status",
-          onAction: () => {},
-          children: statuses.filter((status) => status.value !== "done").map((status) => ({
-            label: status.label,
-            icon: STATUS_ICON[status.value] as ContextMenuItem["icon"],
-            iconClassName: STATUS_COLOR[status.value],
-            checked: task.status === status.value,
-            onAction: () => change({ status: status.value }),
-          })),
-        },
-        {
-          label: "Label",
-          onAction: () => {},
-          children: [
-            ...labels.map((label) => ({
-              label: label.name,
-              color: label.color,
-              checked: taskLabels.includes(label.id),
-              onAction: () => change({ labels: taskLabels.includes(label.id) ? taskLabels.filter((id) => id !== label.id) : [...taskLabels, label.id] }),
-            })),
-            ...(labels.length > 0 ? [separator] : []),
-            { label: "Add label…", icon: Plus, onAction: () => { onFocus(taskId); onNewLabel?.(); } },
-          ],
-        },
-        separator,
-        { label: "Add ticket below", icon: Plus, onAction: () => addTask(parentOf.get(taskId) ?? null, taskId) },
-        { label: "Add sub-ticket", icon: Plus, onAction: () => addTask(taskId) },
-        // Only a root task has a group of its own; a subtask follows its root.
-        ...(groupStore && allTasks.some((root) => root.id === taskId) ? [{
-          label: groupStrings.moveToGroup,
-          onAction: () => {},
-          children: listGroups(groupsState).map((entry) => ({
-            label: entry.title,
-            checked: (groupsState.assignment[taskId] && groupsState.groups.some((g) => g.id === groupsState.assignment[taskId]) ? groupsState.assignment[taskId] : DEFAULT_GROUP.id) === entry.id,
-            onAction: () => moveTask(taskId, entry.id),
-          })),
-        } as ContextMenuItem] : []),
-        separator,
-        isArchived(task)
-          ? { label: "Restore", icon: ArchiveRestore, onAction: () => change({ archived: false }) }
-          : { label: "Archive", icon: Archive, onAction: () => change({ archived: true }) },
-        { label: "Delete", danger: true, onAction: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); } },
-      ],
+      items: ticketMenu(task, {
+        ctx, copy: copyTask, pipelineActions, statuses, labels, groupsState, parentId: parentOf.get(taskId) ?? null,
+        change: async (patch) => { await store.updateTask(taskId, patch); await onReload(); },
+        addTask, onNewLabel: () => { onFocus(taskId); onNewLabel?.(); }, moveTask: groupStore && moveTask,
+        remove: async () => { if (!(await confirmTaskDelete(confirm, task))) return; await store.deleteTask(taskId); await onReload(); },
+      }),
     });
-  }, [ctx, taskById, parentOf, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, allTasks, moveTask, pipelineActions]);
+  }, [ctx, taskById, parentOf, statuses, labels, store, onReload, onFocus, onNewLabel, onContextMenu, addTask, confirm, copyTask, groupStore, groupsState, moveTask, pipelineActions]);
 
   // Cell edits save straight away (no changes bar); the table's own record of the edit is
   // cleared once the board is read again.

@@ -31,6 +31,7 @@ const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getTaskText: () => ({ content: "Some **words**" }),
   commentSummaries: () => [{ taskId: "b", total: 1, unread: 0 }],
   updateTask: () => ({}),
+  addTask: () => task("a1", 9),
   listLog: () => [],
   listComments: () => [{ id: "k1", taskId: "a", body: "Looks good", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1, updatedAt: 1 }],
   listMessageContacts: () => ({ agents: [], people: [] }),
@@ -44,7 +45,7 @@ const start = async () => {
     return answers[verb]?.(params) ?? (verb.startsWith("list") ? [] : {});
   } });
   const ctx = { methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
-    openExternal, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
+    openExternal, workspaces: { openResource: async () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
     appletState: { get: async ({ scopeKey }: { scopeKey: string }) => stored.get(scopeKey) ?? null, set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { stored.set(scopeKey, valueJson); } },
   } };
   root = createRoot(host);
@@ -158,6 +159,45 @@ it("opens a ticket as the board does: it can be changed, and has its activity an
   await wait();
   expect(shown().textContent).toContain("Looks good");
   expect(shown().textContent).toContain("Comment");
+});
+
+const menuOf = async (row: Element | null | undefined) => {
+  expect(row).toBeTruthy();
+  await act(async () => { row!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); });
+  return [...document.querySelectorAll<HTMLElement>(".comp-context-menu__item")].map((item) => item.textContent!.trim()).filter(Boolean);
+};
+const pick = async (label: string) => press([...document.querySelectorAll<HTMLElement>(".comp-context-menu__item")].find((item) => item.textContent!.trim() === label));
+
+it("gives a ticket in a group the board's own menu, and does what it says", async () => {
+  boards = boards.slice(0, 1);
+  await start();
+  await press(button("Groups", host));
+  await press(button("Tasks"));
+  expect(await menuOf(button("Ticket b"))).toEqual([
+    "Open in new tab", "Send message about this", "Copy context", "Start pipeline", "Mark as Done", "Status", "Label", "Add ticket below", "Add sub-ticket", "Move to group", "Archive", "Delete",
+  ]);
+  await pick("Mark as Done");
+  expect(calls.find(({ name }) => name === "updateTask")?.params).toMatchObject({ resourceId: "b1", taskId: "b", input: { status: "done" } });
+  await menuOf(button("Ticket b"));
+  await pick("Send message about this");
+  expect(openAppletModal).toHaveBeenLastCalledWith(expect.objectContaining({ resourceId: "b1", tabPath: "new-message?kind=task&id=b&title=" }));
+  await menuOf(button("Ticket b"));
+  await pick("Add ticket below");
+  expect(calls.find(({ name }) => name === "addTask")?.params).toMatchObject({ resourceId: "b1", input: { title: "", afterId: "b" } });
+  expect(shown().querySelector(".comp-task-widget__detail")).toBeTruthy();
+});
+
+it("gives a group the menu it has in the left sidebar, and renames it in place", async () => {
+  boards = boards.slice(0, 1);
+  await start();
+  await press(button("Groups", host));
+  expect(await menuOf(button("Checkout"))).toEqual(["Open in new tab", "Send message about this", "Copy context", "Start pipeline", "Rename", "Delete group"]);
+  await pick("Rename");
+  const field = shown().querySelector<HTMLInputElement>("[aria-label='Rename group Checkout']")!;
+  field.value = "Payments";
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await wait();
+  expect(calls.find(({ name }) => name === "updateGroup")?.params).toMatchObject({ resourceId: "b1", groupId: "g1", input: { title: "Payments" } });
 });
 
 it("searches messages on the board, and groups and tickets in what it holds", async () => {

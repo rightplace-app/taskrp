@@ -2,7 +2,7 @@
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { itemActions } from "../messages/messageAbout";
-import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, Mail, MessageCircleQuestion, Play, Rows3, Send, SquarePen } from "lucide-react";
+import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, Mail, MessageCircleQuestion, Rows3, Send, SquarePen } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { setAppletUiState, useAppletUiState, useSidebarHost, type SidebarHostMenuPresenter } from "@rightplace/applet-sdk/v2";
@@ -16,6 +16,8 @@ import {
   moveTaskToGroup as moveTaskIn, renameGroup as renameGroupIn, tasksInGroup, type GroupsState,
 } from "./groups";
 import { moveRows, oneAtATime, PendingChanges } from "../lib/pendingChanges";
+import { confirmGroupDelete } from "./confirmDelete";
+import { groupMenu } from "./groupMenu";
 import { groupStrings } from "./groupStrings";
 import { TaskGroupRail, type RailItem } from "./TaskGroupRail";
 import { PaneDivider, panelSize } from "./PaneDivider";
@@ -26,7 +28,7 @@ import { DECISIONS, decisionListKey, useDecisionCounts } from "../decisions/deci
 import { INSIGHTS } from "../insights/insightsApi";
 import { FolderFilterModal } from "../messages/FolderFilterModal";
 import { FolderNameModal } from "../messages/FolderNameModal";
-import { deleteFolder, isFolder, isMessagesRow, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
+import { deleteFolder, isMessagesRow, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
 import type { GroupStore } from "./GroupStore";
 import { boardSearchEntries, SEARCH_BLOCK, searchBoard, searchTarget } from "./boardSearch";
 import { menuFor, useReadOnly } from "../lib/readOnly";
@@ -264,29 +266,19 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     const target = groupItems.find((item) => item.id === groupId);
     const moveTo = deletionTarget(groupsState, groupId);
     if (!groupStore || !target || !moveTo) return;
-    const ok = await confirm({
-      title: groupStrings.deleteConfirm.title(target.label),
-      description: groupStrings.deleteConfirm.body(moveTo.title),
-      confirmLabel: groupStrings.deleteConfirm.confirm,
-      cancelLabel: groupStrings.deleteConfirm.cancel,
-      variant: "warning",
-    });
+    const ok = await confirmGroupDelete(confirm, target.label, moveTo.title);
     if (!ok) return;
     showThenStore((state) => deleteGroupIn(state, groupId).state, () => groupStore.deleteGroup(groupId));
     if (savedGroup === groupId) setSavedGroup(ALL_TASKS);
   }, [groupStore, groupItems, groupsState, confirm, savedGroup, setSavedGroup, showThenStore]);
 
-  const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => [
-    ...itemActions(ctx, "group", groupId),
-    { label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => copyGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "") },
-    ...(pipelines ? [{ label: "Start pipeline", icon: Play, onAction: () => pipelines.startFromGroup(groupId, groupItems.find((item) => item.id === groupId)?.label ?? "Pipeline") }] : []),
-    ...(groupId !== DEFAULT_GROUP.id || deletionTarget(groupsState, groupId) ? [separator] : []),
-    ...(groupId !== DEFAULT_GROUP.id ? [{ label: groupStrings.rename, onAction: () => setRenamingId(groupId) }] : []),
-    // The only group stays.
-    ...(deletionTarget(groupsState, groupId)
-      ? [{ label: groupStrings.deleteGroup, danger: true, onAction: () => removeGroup(groupId).catch((error) => setGroupError(String(error))) }]
-      : []),
-  ], [ctx, removeGroup, copyGroup, groupItems, groupsState, pipelines]);
+  const groupMenuItems = useCallback((groupId: string): ContextMenuItem[] => {
+    const label = groupItems.find((item) => item.id === groupId)?.label;
+    return groupMenu(groupId, {
+      ctx, groupsState, copy: () => copyGroup(groupId, label ?? ""), startPipeline: pipelines && (() => pipelines.startFromGroup(groupId, label ?? "Pipeline")),
+      rename: () => setRenamingId(groupId), remove: () => removeGroup(groupId).catch((error) => setGroupError(String(error))),
+    });
+  }, [ctx, removeGroup, copyGroup, groupItems, groupsState, pipelines]);
 
   /** Copy context of a folder of groups. */
   const folderContextItem = useCallback((folderId: string): ContextMenuItem => ({

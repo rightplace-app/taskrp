@@ -28,6 +28,7 @@ import { BoardTree, MenuRow, type BoardChoice } from "./BoardTree";
 import { flat, GroupPage, GroupsPage, Lines, Note, TicketPage } from "./BoardPages";
 import { openNewMessage } from "./NewMessage";
 import { useBoard } from "./useBoard";
+import { useBoardMenus } from "./useBoardMenus";
 import "./task-widget.css";
 
 /** Its id in applet.json. */
@@ -163,6 +164,7 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
     : kind === "ticket" ? numberOf(page) : (board && listGroups(board.groups).find((group) => group.id === page)?.title) ?? "Group";
   const address = top.kind === "ticket" ? ticketAddress(id, top.id) : top.kind === "messages" && top.id ? messageAddress(id, top.id) : top.kind === "group" ? itemAddress(id, "group", top.id)
     : top.kind === "messages" ? `${resourceAddress(id)}?item=view:${MESSAGES}` : resourceAddress(id);
+  const menus = useBoardMenus({ ctx, board, labels, reload, reloadLabels, show: setMenu, openTicket, openPipeline: (pipeline) => openAt(itemAddress(id, "pipeline", pipeline)), onError: setProblem });
   const unread = counts.inbox?.unread ?? 0;
 
   const pageOf = ({ kind, id: page }: Page): ReactNode => {
@@ -171,8 +173,8 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
         onNewMessage={ctx.sdk.ui?.openAppletModal && (() => openNewMessage(ctx))} />;
     }
     if (!board) return error != null ? <ErrorNote className="comp-task-widget__note" text="This board could not be read." error={error} /> : <Lines />;
-    if (kind === "groups") return <GroupsPage board={board} query={typed.trim()} onOpen={openGroup} onTicket={openTicket} />;
-    if (kind === "group") return <GroupPage board={board} id={page} onOpen={openTicket} />;
+    if (kind === "groups") return <GroupsPage board={board} query={typed.trim()} onOpen={openGroup} onTicket={openTicket} menus={menus} />;
+    if (kind === "group") return <GroupPage board={board} id={page} onOpen={openTicket} menus={menus} />;
     return <TicketPage ctx={ctx} board={board} id={page} labels={labels} version={reads} reload={reload} reloadLabels={reloadLabels} onOpen={openTicket} onMenu={setMenu} onError={setProblem}
       onPipeline={(pipeline) => openAt(itemAddress(id, "pipeline", pipeline))}
       // The archive is a view of the board, not a group.
@@ -229,7 +231,8 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
               );
             }))}
           </div>
-          <ContextMenu state={menu} onClose={() => setMenu(null)} />
+          <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
+          {menus.windows}
           <OutcomePicker />
           <SubtaskPicker />
         </section>

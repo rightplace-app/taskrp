@@ -1,6 +1,7 @@
 import type { useConfirm } from "@rightplace/ui";
 import type { Task } from "../compat/stageAtoms";
 import { countTasks } from "./buildRows";
+import { groupStrings } from "./groupStrings";
 
 type Confirm = ReturnType<typeof useConfirm>;
 
@@ -52,3 +53,12 @@ export function confirmTasksDelete(confirm: Confirm, count: number): Promise<boo
     variant: "danger",
   });
 }
+
+/** Asks before a group is deleted, whose tickets go to `moveTo`. */
+export const confirmGroupDelete = (confirm: Confirm, title: string, moveTo: string): Promise<boolean> => confirm({
+  title: groupStrings.deleteConfirm.title(title),
+  description: groupStrings.deleteConfirm.body(moveTo),
+  confirmLabel: groupStrings.deleteConfirm.confirm,
+  cancelLabel: groupStrings.deleteConfirm.cancel,
+  variant: "warning",
+});

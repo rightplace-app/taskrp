@@ -1,5 +1,5 @@
 // The board's pages in the widget: its groups, the tickets of one group, and one ticket.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, Flag } from "lucide-react";
 import type { ContextMenuState } from "@rightplace/ui";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
@@ -15,6 +15,8 @@ import { useTicketDetail } from "../pages/stages/useTicketDetail";
 import { usePipelines } from "../pipelines/usePipelines";
 import { countStatuses, countTasks } from "../table/buildRows";
 import { boardSearchEntries, searchBoard, searchTarget } from "../table/boardSearch";
+import { RenameInput } from "../table/TaskGroupRail";
+import type { BoardMenus } from "./useBoardMenus";
 import { listGroups, tasksInGroup, type GroupsState, type TaskGroup } from "../table/groups";
 
 /** What is being worked on first, what is finished last. */
@@ -59,10 +61,18 @@ function Ring({ counts: { done, review, inProgress }, total }: { counts: ReturnT
 }
 
 /** A group as in the app's left sidebar: its ring, its name, and how many of its tickets are done. */
-function GroupRow({ board, group, onOpen }: { board: Board; group: TaskGroup; onOpen(id: string): void }) {
+function GroupRow({ board, group, onOpen, menus }: { board: Board; group: TaskGroup; onOpen(id: string): void; menus: BoardMenus }) {
   const tasks = tasksInGroup(board.tasks, group.id, board.groups), total = countTasks(tasks), counts = countStatuses(tasks);
+  if (menus.renaming === group.id) {
+    return (
+      <div className="comp-task-widget__row comp-task-widget__group comp-task-widget__group--renaming">
+        <Ring counts={counts} total={total} />
+        <RenameInput initial={group.title} onCommit={(title) => menus.onRename(group.id, title)} onCancel={() => menus.onRename(group.id, null)} />
+      </div>
+    );
+  }
   return (
-    <button type="button" className="comp-task-widget__row comp-task-widget__group" onClick={() => onOpen(group.id)} data-rp-id={`group:${group.id}`} data-rp-type="task.group-row" data-rp-label={group.title}>
+    <button type="button" className="comp-task-widget__row comp-task-widget__group" onClick={() => onOpen(group.id)} onContextMenu={(event) => menus.onGroupMenu(group, event)} data-rp-id={`group:${group.id}`} data-rp-type="task.group-row" data-rp-label={group.title}>
       <Ring counts={counts} total={total} />
       <span className="comp-task-widget__cut">{group.title}</span>
       <span className="comp-task-widget__count">{counts.done}/{total}</span>
@@ -70,9 +80,9 @@ function GroupRow({ board, group, onOpen }: { board: Board; group: TaskGroup; on
   );
 }
 
-interface GroupsPageProps { board: Board; /** Finds groups and tickets, as the left sidebar's search. */ query: string; onOpen(id: string): void; onTicket(id: string): void }
+interface GroupsPageProps { board: Board; /** Finds groups and tickets, as the left sidebar's search. */ query: string; onOpen(id: string): void; onTicket(id: string): void; menus: BoardMenus }
 
-export function GroupsPage({ board, query, onOpen, onTicket }: GroupsPageProps) {
+export function GroupsPage({ board, query, onOpen, onTicket, menus }: GroupsPageProps) {
   const prefix = board.stage.ticketPrefix;
   const entries = useMemo(() => boardSearchEntries({ tasks: board.stage.tasks, groupsState: board.groups, views: [], pipelines: [] }, prefix), [board, prefix]);
   const found = useMemo(() => {
@@ -88,9 +98,9 @@ export function GroupsPage({ board, query, onOpen, onTicket }: GroupsPageProps) 
     if (found.groups.length + found.tickets.length === 0) return <Note>Nothing found</Note>;
     return (
       <div className="comp-task-widget__list">
-        {found.groups.map((group) => <GroupRow key={group.id} board={board} group={group} onOpen={onOpen} />)}
+        {found.groups.map((group) => <GroupRow key={group.id} board={board} group={group} onOpen={onOpen} menus={menus} />)}
         {found.tickets.length > 0 && <h2 className="comp-task-widget__folder">Tickets</h2>}
-        {found.tickets.map((task) => <TicketRow key={task.id} task={task} prefix={prefix} onOpen={onTicket} />)}
+        {found.tickets.map((task) => <TicketRow key={task.id} task={task} prefix={prefix} onOpen={onTicket} onMenu={menus.onTicketMenu} />)}
       </div>
     );
   }
@@ -99,19 +109,19 @@ export function GroupsPage({ board, query, onOpen, onTicket }: GroupsPageProps) 
       {groupSections(board.groups).map(({ folder, groups }) => (
         <section key={folder?.id ?? ""}>
           {folder && <h2 className="comp-task-widget__folder">{folder.title}</h2>}
-          {groups.map((group) => <GroupRow key={group.id} board={board} group={group} onOpen={onOpen} />)}
+          {groups.map((group) => <GroupRow key={group.id} board={board} group={group} onOpen={onOpen} menus={menus} />)}
         </section>
       ))}
     </div>
   );
 }
 
-function TicketRow({ task, prefix, onOpen }: { task: Task; prefix?: string; onOpen(id: string): void }) {
+function TicketRow({ task, prefix, onOpen, onMenu }: { task: Task; prefix?: string; onOpen(id: string): void; onMenu(task: Task, event: MouseEvent): void }) {
   const finished = isFinishedStatus(task.status);
   const Priority = task.priority === "urgent" || task.priority === "high" ? PRIORITY_ICON[task.priority] : null;
   const title = task.title.trim() || "Untitled";
   return (
-    <button type="button" className="comp-task-widget__row comp-task-widget__ticket" onClick={() => onOpen(task.id)} data-rp-id={task.id} data-rp-type="task.item" data-rp-label={title}>
+    <button type="button" className="comp-task-widget__row comp-task-widget__ticket" onClick={() => onOpen(task.id)} onContextMenu={(event) => onMenu(task, event)} data-rp-id={task.id} data-rp-type="task.item" data-rp-label={title}>
       <StatusIcon status={task.status} size={14} />
       <span className={finished ? "comp-task-widget__muted" : undefined}>{title}</span>
       <span className="comp-task-widget__facts">
@@ -128,7 +138,7 @@ const Due = ({ task }: { task: Task }) => (
   <span className={isOverdue(task) ? "comp-task-widget__late" : undefined}><Flag size={13} aria-hidden />{shortDate(task.dueDate!)}</span>
 );
 
-export function GroupPage({ board, id, onOpen }: { board: Board; id: string; onOpen(id: string): void }) {
+export function GroupPage({ board, id, onOpen, menus }: { board: Board; id: string; onOpen(id: string): void; menus: BoardMenus }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set(["done", "canceled"]));
   const group = listGroups(board.groups).find((one) => one.id === id);
   const tasks = useMemo(() => flat(tasksInGroup(board.tasks, id, board.groups)), [board, id]);
@@ -145,7 +155,7 @@ export function GroupPage({ board, id, onOpen }: { board: Board; id: string; onO
             <button type="button" className="comp-task-widget__section" aria-expanded={open} onClick={() => fold(status)}>
               <ChevronRight size={14} aria-hidden /><span>{STATUS_LABEL[status]}</span><span className="comp-task-widget__count">{rows.length}</span>
             </button>
-            {open && rows.map((task) => <TicketRow key={task.id} task={task} prefix={board.stage.ticketPrefix} onOpen={onOpen} />)}
+            {open && rows.map((task) => <TicketRow key={task.id} task={task} prefix={board.stage.ticketPrefix} onOpen={onOpen} onMenu={menus.onTicketMenu} />)}
           </section>
         );
       })}
