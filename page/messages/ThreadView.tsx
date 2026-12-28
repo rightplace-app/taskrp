@@ -10,6 +10,7 @@ import { openWebLink } from "../lib/openWebLink";
 import { MentionField } from "../mentions/MentionField";
 import { useMentionBoard, useTicketLook } from "../mentions/mentionBoard";
 import { placeOf, withLinks, withoutLinks, type Mention } from "../mentions/mentionText";
+import { RenameInput } from "../table/TaskGroupRail";
 import { useSmoothMoves } from "../lib/smoothMoves";
 import { confirmMessageCancel } from "../table/confirmDelete";
 import { Tip } from "../lib/Tip";
@@ -24,7 +25,7 @@ import { MessageActions, wordsOf, type MessageDeeds } from "./MessageActions";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { isWebAddress } from "./messageHtml";
-import { isOpen, partyKey, quoted, refusal, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
+import { isOpen, partyKey, quoted, refusal, renameThread, TITLE_MAX, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
 import { deliveryText, fullTime, partyText, pasteText, toWhom } from "./messageText";
 
 /** This many of the newest are always there; the read ones before them are one line (owner, 2026-12-24). */
@@ -45,7 +46,7 @@ export interface ThreadViewProps {
   hint: boolean;
   /** Messages the person has not read are on the page. */
   onShown(thread: ThreadItem, messageIds: string[]): void;
-  onMenu(thread: ThreadItem, event: MouseEvent): void;
+  onMenu(thread: ThreadItem, event: MouseEvent, onRename?: () => void): void;
   onSent(threadId: string): void;
   /** The thread is gone with the message the person cancelled. */
   onGone(): void;
@@ -77,7 +78,22 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
     setProblem(null);
     react(message.id, given, on).catch((cause) => setProblem(refusal(cause, "The reaction could not be saved.")));
   }, [react]);
-  const thread = item ?? page?.thread ?? null;
+  const read = item ?? page?.thread ?? null;
+  /** The title the person typed, until the board says the same. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const readTitle = read?.title ?? null;
+  useEffect(() => { setTyped(null); }, [readTitle]);
+  const thread = useMemo(() => (read && typed !== null ? { ...read, title: typed } : read), [read, typed]);
+  const rename = useCallback((title: string) => {
+    setRenaming(false);
+    const next = title.replace(/\s+/g, " ").trim();
+    if (!id || !next || next === readTitle) return;
+    setProblem(null);
+    setTyped(next);
+    renameThread(ctx, id, next).catch((cause) => { setTyped(null); setProblem(refusal(cause, "The title could not be changed.")); });
+  }, [ctx, id, readTitle]);
+  const startRename = useCallback(() => setRenaming(true), []);
   const deeds = useMemo<MessageDeeds | undefined>(() => (readOnly || !thread ? undefined : {
     onReact: reactTo,
     onReply: (message) => { setAnswering(message); scroller.current?.scrollTo?.({ top: 0 }); },
@@ -110,8 +126,14 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
             <article className="comp-task-messages__thread" data-rp-id={id} data-rp-type="task.message" data-rp-label={thread?.title ?? undefined} data-rp-source={resourceId ?? undefined}>
               {thread && (
                 <div className="comp-task-messages__head">
-                  <h1 className="comp-task-messages__heading">{thread.title ?? "No subject"}</h1>
-                  <button type="button" className="comp-task-messages__more" title="More" aria-label="More" onClick={(event) => onMenu(thread, event)}><MoreHorizontal size={16} aria-hidden /></button>
+                  {renaming
+                    ? <RenameInput className="comp-task-messages__heading-input" initial={thread.title ?? ""} maxLength={TITLE_MAX} onCommit={rename} onCancel={() => setRenaming(false)} />
+                    : (
+                      <h1 className={`comp-task-messages__heading${readOnly ? "" : " comp-task-messages__heading--editable"}`} title={readOnly ? undefined : "Click to edit the title"} onClick={readOnly ? undefined : () => { if (!window.getSelection()?.toString()) startRename(); }}>
+                        {thread.title ?? "No subject"}
+                      </h1>
+                    )}
+                  <button type="button" className="comp-task-messages__more" title="More" aria-label="More" onClick={(event) => onMenu(thread, event, readOnly ? undefined : startRename)}><MoreHorizontal size={16} aria-hidden /></button>
                   <Tags thread={thread} labels={labels} folder={folder} />
                 </div>
               )}

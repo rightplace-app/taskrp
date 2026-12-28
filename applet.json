@@ -4348,7 +4348,7 @@
       },
       "returnsSchema": {
         "type": "object",
-        "description": "The message without its body: id, threadId, replyTo, title, to, sentAt (ms); duplicate: true when it had been sent already; next: what to do until it is answered."
+        "description": "The message without its body: id, threadId, replyTo, title, to, sentAt (ms); duplicate: true when it had been sent already; next: what to do until it is answered. An agent's answer in a thread also has threadTitle and titleCheck: rename the thread (renameMessageThread) when that title no longer fits."
       },
       "tags": [
         "kind:action",
@@ -4427,6 +4427,61 @@
       "returnsSchema": {
         "type": "object",
         "description": "The message without its body, with editedAt (ms)."
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.renameMessageThread",
+      "category": "messages",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Give a message thread another title, for everyone on the board. Agents: when you answer in a thread whose title no longer says what it is about or where it stands (sendMessage shows it as threadTitle), or when the person asks. A thread that came from a ticket has the ticket's title.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "The thread, or any message in it."
+          },
+          "title": {
+            "type": "string",
+            "description": "What it is about now and where it stands, on one line; at most 200 characters."
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "was": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "was"
+        ]
       },
       "tags": [
         "kind:action",
@@ -6582,6 +6637,7 @@
     "@rightplace/task.insights",
     "@rightplace/task.insightsHistory",
     "@rightplace/task.sendMessage",
+    "@rightplace/task.renameMessageThread",
     "@rightplace/task.reactMessage",
     "@rightplace/task.pickUpMessages",
     "@rightplace/task.getMessageFile",
@@ -6808,6 +6864,9 @@
         },
         {
           "method": "@rightplace/task.getMessageThread"
+        },
+        {
+          "method": "@rightplace/task.renameMessageThread"
         }
       ]
     },

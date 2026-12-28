@@ -54,7 +54,7 @@ interface Props {
 }
 
 /** The field a group is renamed in. */
-export function RenameInput({ initial, onCommit, onCancel }: { initial: string; onCommit(title: string): void; onCancel(): void }) {
+export function RenameInput({ initial, maxLength = 80, className = "comp-task-table__group-input", onCommit, onCancel }: { initial: string; maxLength?: number; className?: string; onCommit(title: string): void; onCancel(): void }) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
@@ -66,10 +66,10 @@ export function RenameInput({ initial, onCommit, onCancel }: { initial: string; 
   return (
     <Input
       ref={ref}
-      className="comp-task-table__group-input"
+      className={className}
       defaultValue={initial}
       aria-label={groupStrings.renameLabel(initial)}
-      maxLength={80}
+      maxLength={maxLength}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === "Enter") { event.preventDefault(); finish(true); }

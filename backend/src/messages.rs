@@ -140,7 +140,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         return Err(refuse("message_format_unknown", message, json!({ "format": format, "formats": FORMATS })));
     }
     if reply_to.is_some() && title.is_some() {
-        return Err(refuse("message_reply_has_title", "A reply has the title of its thread. Leave title out, or leave replyTo out to start a new thread.".into(), json!({ "field": "title" })));
+        return Err(refuse("message_reply_has_title", "A reply has the title of its thread. Leave title out, or leave replyTo out to start a new thread. renameMessageThread changes the title of a thread.".into(), json!({ "field": "title" })));
     }
     let files = message_files::given(&o)?;
     let who = decisions::who(&o)?;
@@ -153,11 +153,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         let field = if empty { "body" } else { "title" };
         return Err(refuse("message_empty", "A new message needs a title, a reply a body, and an agent's message both.".into(), json!({ "field": field })));
     }
-    let length = title.as_ref().map_or(0, |t| t.chars().count());
-    if length > TITLE_MAX {
-        let message = format!("The title has {length} characters; at most {TITLE_MAX}. Move the rest into the body.");
-        return Err(refuse("message_title_too_long", message, json!({ "length": length, "max": TITLE_MAX })));
-    }
+    title_fits(title.as_deref().unwrap_or_default())?;
     fits(&body)?;
     // The sender chose this very message to answer: the page shows which one.
     let quote = opt_bool(&o, "quote")?.unwrap_or(false) && reply_to.is_some();
@@ -177,7 +173,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     let (mut sent, told) = db::locked(ctx, &rid, |entry| {
         if let Some(sent) = already_sent(ctx, key.as_deref(), &author)? {
-            let same = sent["format"] == format.as_str() && sent["body"] == body.as_str() && sent["title"].as_str() == title.as_deref() && sent["replyTo"].as_str() == reply_to.as_deref();
+            let same = sent["format"] == format.as_str() && sent["body"] == body.as_str() && sent_title(&sent).as_str() == title.as_deref() && sent["replyTo"].as_str() == reply_to.as_deref();
             if same {
                 return Ok((answer(sent, true), Vec::new()));
             }
@@ -228,8 +224,26 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     notices::sync(ctx, &rid);
     if !person {
         sent["next"] = json!(pickup::next_step(ctx, &rid, &sender));
+        if reply_to.is_some() {
+            // The one who writes knows best whether the thread is still about what it is called (owner, 2026-12-28).
+            let thread = to_js_string(&sent["threadId"]);
+            let subject = query(ctx, &format!("SELECT {SUBJECT} AS title FROM messages m WHERE m.thread_id=? LIMIT 1"), json!([thread])).ok().and_then(|rows| rows.first().map(|row| row["title"].clone())).unwrap_or_default();
+            sent["threadTitle"] = subject;
+            sent["titleCheck"] = json!(format!(
+                "Does threadTitle still say what this thread is about now, and where it stands? If not, give it one that does: @rightplace/task.renameMessageThread {{\"id\": \"{thread}\", \"title\": \"…\"}}. No message about it."
+            ));
+        }
     }
     Ok(sent)
+}
+
+fn title_fits(title: &str) -> Result<(), MethodError> {
+    let length = title.chars().count();
+    if length <= TITLE_MAX {
+        return Ok(());
+    }
+    let message = format!("The title has {length} characters; at most {TITLE_MAX}. Move the rest into the body.");
+    Err(refuse("message_title_too_long", message, json!({ "length": length, "max": TITLE_MAX })))
 }
 
 fn fits(body: &str) -> Result<(), MethodError> {
@@ -249,6 +263,46 @@ fn still_open(ctx: &Ctx, id: &str, author: &str) -> Res<(Value, Vec<Value>)> {
         return Err(E::Method(refuse("message_picked_up", "It was picked up already, so it stays as it is. Send another message.".into(), json!({ "id": id }))));
     }
     Ok((row, deliveries))
+}
+
+/// The title a message was sent with: `title` is the thread's, which can have been changed since.
+fn sent_title(rec: &Value) -> &Value {
+    if rec["sentTitle"].is_null() { &rec["title"] } else { &rec["sentTitle"] }
+}
+
+/// `renameMessageThread {id, title}` → `{id, title, was}`: the title of the thread of a message, for everyone (owner,
+/// 2026-12-28). It stays where `SUBJECT` reads it, in the first message that has one.
+pub fn rename_message_thread(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let id = req_str(&o, "id")?;
+    let title = one_line(&req_str(&o, "title")?);
+    if title.is_empty() {
+        return Err(refuse("message_empty", "A thread needs a title.".into(), json!({ "field": "title" })));
+    }
+    title_fits(&title)?;
+    let rid = bound_resource(ctx, &o)?;
+    let done = db::locked(ctx, &rid, |entry| {
+        let thread = thread_of(ctx, &id)?;
+        if let Some(task) = mentions::ticket_of(&thread) {
+            return Err(E::Method(refuse("message_answer_in_ticket", "This came from a ticket and has its title: change that one, with @rightplace/task.updateTask.".into(), json!({ "taskId": task }))));
+        }
+        let rows = query(ctx, "SELECT id, record FROM messages WHERE thread_id=? ORDER BY json_extract(record,'$.title') IS NULL, sent_at, id LIMIT 1", json!([thread]))?;
+        let Some(row) = rows.first() else { return fail_with("message_not_found", json!({ "id": id })) };
+        let mut rec = parsed(row, "record");
+        let was = rec["title"].clone();
+        if was != title.as_str() {
+            if rec["sentTitle"].is_null() {
+                rec["sentTitle"] = was.clone();
+            }
+            rec["title"] = json!(title);
+            let write = stmt("UPDATE messages SET record=json_set(record,'$.title',?,'$.sentTitle',?) WHERE id=?", json!([rec["title"], rec["sentTitle"], row["id"]]));
+            db::commit_with(ctx, entry, vec![write], None)?;
+        }
+        Ok(json!({ "id": thread, "title": title, "was": was }))
+    })?;
+    notices::sync(ctx, &rid);
+    Ok(done)
 }
 
 /// `cancelMessage {id}` → `{threadGone}`: a person takes back what they wrote, while no agent has picked it up (owner,
@@ -358,6 +412,7 @@ fn answer(mut rec: Value, duplicate: bool) -> Value {
         fields.remove("body");
         fields.remove("dedupeKey");
         fields.remove("filters");
+        fields.remove("sentTitle");
     }
     rec["duplicate"] = json!(duplicate);
     rec
@@ -866,6 +921,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
                 if let Some(fields) = m.as_object_mut() {
                     fields.remove("dedupeKey");
                     fields.remove("filters");
+                    fields.remove("sentTitle");
                 }
                 m
             })

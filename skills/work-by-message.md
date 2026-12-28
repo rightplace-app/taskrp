@@ -103,6 +103,15 @@ screen; longer only when the person asked for detail.
 
 `title`: what it is about and where it stands, "Sync: ready, two machines checked", not "Report" or a date.
 
+**The title stays true.** Each time you answer in a thread, compare its title with what the thread is about now. The result of
+`sendMessage` shows it (`threadTitle`, `titleCheck`). When the talk went on to something else, or the title says a state that is over,
+give it a new one, in the person's language:
+
+`@rightplace/task.renameMessageThread {"resourceId": "<the board>", "id": "<thread>", "title": "Titles of messages: can be changed, agents check them"}`
+
+When it still fits, leave it: a title that changes with every answer is hard to find again. Do not write a message about the new title. A
+title the person gave themselves you change only when the subject is another one. A second, separate piece of work gets its own thread.
+
 ## Markdown (the default)
 
 Headings, lists (nested, with checkboxes), tables, quotes, code, bold, italic and `http(s)` links. No pictures and no HTML.
@@ -151,7 +160,7 @@ You are the sender. When another agent or a person wrote the text, name them: `"
 
 - `messages_waiting`, `decisions_waiting`: pick up what waits first (section 1; skill `ask-decision` section 3), then repeat the call if
   it still fits.
-- `message_reply_has_title`: leave the title out, or start a new thread without `replyTo`.
+- `message_reply_has_title`: leave the title out (`renameMessageThread` changes it), or start a new thread without `replyTo`.
 - `message_too_large`: over 256 KiB. Shorten it, or make embedded pictures smaller.
 - `message_title_too_long` (200 characters), `message_empty`, `message_writer_invalid`.
 - `message_format_unknown`: only `markdown` and `html` exist.

@@ -14,7 +14,7 @@ mod mentions;
 mod message_reactions;
 use message_reactions::react_message;
 use message_files::{add_message_file, discard_message_file, get_message_file};
-use messages::{cancel_message, edit_message, get_message_thread, list_message_contacts, list_message_threads, send_message};
+use messages::{cancel_message, edit_message, get_message_thread, list_message_contacts, list_message_threads, rename_message_thread, send_message};
 mod filters;
 use filters::{apply_message_filter, save_message_filter};
 mod mailbox;
@@ -94,6 +94,7 @@ checked! {
     checked_mark_read = mark_read,
     checked_send_message = send_message,
     checked_edit_message = edit_message,
+    checked_rename_message_thread = rename_message_thread,
     checked_cancel_message = cancel_message,
     checked_react_message = react_message,
     checked_add_message_file = add_message_file,
@@ -184,6 +185,7 @@ rp_applet_guest::methods! {
     markRead => checked_mark_read,
     sendMessage => checked_send_message,
     editMessage => checked_edit_message,
+    renameMessageThread => checked_rename_message_thread,
     cancelMessage => checked_cancel_message,
     reactMessage => checked_react_message,
     addMessageFile => checked_add_message_file,

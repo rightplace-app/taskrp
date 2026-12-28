@@ -1020,6 +1020,43 @@ fn a_retried_call_sends_once_and_a_used_key_drops_nothing_in_silence() {
 }
 
 #[test]
+fn a_thread_gets_another_title_and_who_answers_is_asked_whether_it_still_fits() {
+    board();
+    agent(1);
+    let first = send("A", json!({"dedupeKey": "a"})).unwrap();
+    assert!(first.get("titleCheck").is_none());
+    let rename = |id: &str, title: &str| call("renameMessageThread", json!({"id": id, "title": title}));
+    let titles = || {
+        let list = call("listMessageThreads", json!({"view": "all"})).unwrap();
+        (list["items"][0]["title"].clone(), thread("A")["thread"]["title"].clone(), thread("A")["messages"][0]["title"].clone())
+    };
+    let all = |title: &str| (json!(title), json!(title), json!(title));
+    // An agent's answer says what the thread is called and how to change it.
+    let answer = reply("B", "A");
+    assert_eq!(answer["threadTitle"], "Thread A");
+    assert!(answer["titleCheck"].as_str().unwrap().contains(r#"renameMessageThread {"id": "A""#), "{answer}");
+    // By any message of the thread, on one line, and found by its new name only.
+    assert_eq!(rename("B", " Sidebar \n icons ").unwrap(), json!({"id": "A", "title": "Sidebar icons", "was": "Thread A"}));
+    assert_eq!(titles(), all("Sidebar icons"));
+    let found = |words: &str| ids(&call("listMessageThreads", json!({"query": words})).unwrap()).len();
+    assert_eq!((found("sidebar"), found("Thread")), (1, 0));
+    // The person does the same, and is not asked about the title.
+    ryan();
+    assert!(reply("C", "A").get("titleCheck").is_none());
+    rename("A", "Titles of messages").unwrap();
+    assert_eq!(titles(), all("Titles of messages"));
+    assert!(thread("A")["messages"][0].get("sentTitle").is_none());
+    // A retry of the first call is still the same message.
+    agent(1);
+    call("pickUpMessages", json!({})).unwrap();
+    assert_eq!(send("X", json!({"title": "Thread A", "body": "Body of A.", "dedupeKey": "a"})).unwrap()["duplicate"], true);
+    for (id, title, code) in [("A", "  ".to_owned(), "message_empty"), ("A", "x".repeat(201), "message_title_too_long"), ("none", "T".to_owned(), "message_not_found")] {
+        assert!(format!("{:?}", rename(id, &title).unwrap_err()).contains(code), "{code}");
+    }
+    assert_eq!(titles(), all("Titles of messages"));
+}
+
+#[test]
 fn what_cannot_be_stored_is_refused_in_words() {
     board();
     agent(1);

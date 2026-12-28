@@ -44,7 +44,7 @@ thread. The person never opens its chat.
 | Word | Meaning |
 |---|---|
 | Message | One text by one writer. Written once, never changed |
-| Thread | A message and its answers. Its title is the first message's; its id is the first message's id |
+| Thread | A message and its answers. Its title is the first message's until somebody changes it; its id is the first message's id |
 | To | Whom a message concerns: people, agents, or everyone on the board |
 | Agent | One conversation of an agent program, under the title it has there, as in Decisions |
 | Report | A message with a formal text. The word stays in the skill, not in the screen |
@@ -192,6 +192,7 @@ Who somebody is comes from Core (`caller()`), never from a parameter. A call by 
 | `getMessageThread` | `stage:read` | `{id, before?}` → `{thread, messages, next}`; `id` of the thread or any of its messages |
 | `moveMessages` | `stage:write` | `{threadIds, to: "inbox" \| "archive" \| "unarchive" \| <folderId>}`, or `{threadIds, add?, remove?}` with folder ids (section 13) |
 | `labelMessages` | `stage:write` | `{threadIds, add?, remove?}` |
+| `renameMessageThread` | `stage:write` | `{id, title}` → `{id, title, was}`; `id` of the thread or any of its messages |
 | `listMessageContacts` | `stage:read` | → `{people, agents}`; an agent has `reach` |
 | `saveMessageFolder` | `stage:write` | `{id?, name, shared?}` → `{id, name, shared?}` |
 | `markMessages`, `deleteMessages`, `deleteMessageFolder`, `saveMessageFilter`, `applyMessageFilter` | `stage:write`, delete ones `stage:delete` | page only, not tools |
@@ -202,6 +203,10 @@ Who somebody is comes from Core (`caller()`), never from a parameter. A call by 
   view is always that of the calling account.
 - `to`: `"everyone"` or a list of `{kind: "user", accountId}` / `{kind: "agent", connectionId}`.
 - `replyTo` with a `title` is refused (`message_reply_has_title`): a new subject is a new thread.
+- **A thread can get another title** (owner, 2026-12-28): the person clicks on it in the opened thread, or picks **Edit title** in its `⋯`;
+  an agent calls `renameMessageThread`. An agent that answers is asked each time whether the title still fits (`threadTitle` and
+  `titleCheck` in the result of `sendMessage`, and the skill). The title stays in the record of the first message that has one;
+  `sentTitle` keeps the one it was sent with, so that a retry with the same `dedupeKey` is still recognised.
 - `next` tells the agent what decisions tell it today: end the turn if a wait listens, else `rprp agent wait` in the background.
 - `dedupeKey`, the limits and the refusals of Reports stay, as `message_*`.
 

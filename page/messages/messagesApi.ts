@@ -339,6 +339,12 @@ export function quoted(messages: readonly Message[], message: Message): Message 
   return message.quote || messages.slice(of + 1, at).some((m) => partyKey(m.sender as Party) !== partyKey(message.sender as Party)) ? messages[of] : null;
 }
 
+/** At most this many characters, as the backend takes them. */
+export const TITLE_MAX = 200;
+
+/** Another title for a thread, for everyone on the board. */
+export const renameThread = (ctx: unknown, id: string, title: string) => call<{ title: string }>(ctx, "renameMessageThread", { id, title });
+
 /** A new ticket with the words of a message. */
 export async function ticketFrom(ctx: unknown, title: string, content: string): Promise<string> {
   const { id } = await call<{ id: string }>(ctx, "addTask", { input: { title }, author: "You", authorKind: "user" });

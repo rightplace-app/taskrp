@@ -3,7 +3,7 @@
 // board's sidebar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { newTabItem } from "../lib/openInNewTab";
-import { Archive, ArrowLeft, Bookmark, Check, FolderInput, Folders, Inbox as InboxIcon, ListFilter, Mail, MailOpen, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, Bookmark, Check, FolderInput, Folders, Inbox as InboxIcon, ListFilter, Mail, MailOpen, Pencil, SquarePen, SquarePlus, Tag, Trash2 } from "lucide-react";
 import { Button, ContextMenu, ResizeHandle, SearchInput, useConfirm, useResize, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
 import type { Label } from "../compat/stageAtoms";
@@ -185,9 +185,9 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
       ...(isOwn(thread) ? [] : [{ label: "Mark as unread", icon: Mail, onAction: () => actions.mark([thread], false) }]),
     ] });
   }, [ctx, resourceId, board, confirm, copyMessage, actions]);
-  const showMenu = (about: readonly ThreadItem[], event: MouseEvent, only?: "move") => {
+  const showMenu = (about: readonly ThreadItem[], event: MouseEvent, only?: "move", onRename?: () => void) => {
     event.preventDefault();
-    const all = menuItems(about, { newTab: (id) => newTabItem(ctx, "message", id), actions, folders, labels, readOnly });
+    const all = menuItems(about, { newTab: (id) => newTabItem(ctx, "message", id), actions, folders, labels, readOnly, onRename });
     setMenu({ x: event.clientX, y: event.clientY, items: only ? all.find((item) => item.label === "Move to")?.children ?? [] : all });
   };
   /** On a selected row the menu is about the whole selection, on any other about that row. */
@@ -249,7 +249,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         </section>
       ) : (!narrow || openId) && (
         <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={openItem && openItem.place !== "archive" ? folders.filter((folder) => openItem.folders.includes(folder.id)).map((folder) => folder.name).join(", ") || undefined : undefined} readOnly={readOnly} hint={items.length > 0}
-          onShown={markShown} onMenu={(thread, event) => showMenu([thread], event)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow && !opened ? () => setOpenId(null) : undefined} />
+          onShown={markShown} onMenu={(thread, event, onRename) => showMenu([thread], event, undefined, onRename)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow && !opened ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
       <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name, shared) => {
@@ -268,9 +268,11 @@ interface MenuContext {
   labels: readonly Label[];
   readOnly: boolean;
   newTab(id: string): ContextMenuItem[];
+  /** The menu of the opened thread: its title becomes a field. */
+  onRename?: () => void;
 }
 
-function menuItems(threads: readonly ThreadItem[], { newTab, actions, folders: all, labels, readOnly }: MenuContext): ContextMenuItem[] {
+function menuItems(threads: readonly ThreadItem[], { newTab, actions, folders: all, labels, readOnly, onRename }: MenuContext): ContextMenuItem[] {
   // A conversation of others that a link opened is not the person's to show to everybody.
   const folders = threads.some((thread) => thread.place === null) ? all.filter((folder) => !folder.shared) : all;
   const item = (text: string, icon: ContextMenuItem["icon"], onAction: () => void, more?: Partial<ContextMenuItem>): ContextMenuItem => ({ label: text, icon, onAction, ...more });
@@ -282,6 +284,7 @@ function menuItems(threads: readonly ThreadItem[], { newTab, actions, folders: a
   const markable = threads.filter((thread) => !isOwn(thread) || thread.important);
   return [
     ...(threads.length === 1 ? newTab(threads[0].id) : []),
+    ...(onRename ? [item("Edit title", Pencil, onRename)] : []),
     ...(threads.some((thread) => thread.unread > 0) ? [item("Mark as read", MailOpen, () => actions.mark(threads, true))] : []),
     ...(others.some((thread) => thread.unread === 0) ? [item("Mark as unread", Mail, () => actions.mark(threads, false))] : []),
     ...(readOnly || markable.length === 0 ? [] : [markable.every((thread) => thread.important)

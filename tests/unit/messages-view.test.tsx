@@ -84,6 +84,7 @@ const sendMessage = vi.fn(async ({ title, replyTo, quote, body, to, attachments 
   return { id, threadId: thread?.id ?? id };
 });
 const editMessage = vi.fn(async ({ id, body }: { id: string; body: string }) => { board = board.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, body, editedAt: 1 } : m)) })); return {}; });
+const renameMessageThread = vi.fn(async ({ id, title }: { id: string; title: string }) => { edit([id], (t) => ({ ...t, title })); return { id, title, was: null }; });
 const SMALL = "data:image/jpeg;base64,c21hbGw=";
 const addMessageFile = vi.fn(async ({ name, file }: { name?: string; data?: string; file?: string }) => ({ file: `files/messages/${name ?? file}`, name: name ?? file, size: 2048 }));
 const discardMessageFile = vi.fn(async () => ({ ok: true }));
@@ -103,7 +104,7 @@ const makeCtx = () => ({
   resourceId: "r1",
   resource: undefined as { access: string } | undefined,
   methods: Object.fromEntries(Object.entries({
-    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, editMessage, cancelMessage, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
+    listMessageThreads, getMessageThread, markMessages, moveMessages, labelMessages, flagMessages, deleteMessages, saveMessageFolder, sendMessage, renameMessageThread, editMessage, cancelMessage, reactMessage, addTask, updateTask, addMessageFile, discardMessageFile, getMessageFile,
     listMessageContacts: async () => ({ agents: [{ ...OTHER, reach: "none" }, { ...AGENT, reach: "listening" }], people: [{ kind: "user", accountId: "jay", name: "Jay" }] }),
   }).map(([name, run]) => [`@rightplace/task.${name}`, run])),
   sdk: { openExternal, resources: { list: (project: string) => resourceList(project) }, workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "rpfile://board", folder: "/board" }) }, localFiles: { openPath, claimDrop, copyInto }, drops: { on: (cb: typeof dropped) => { dropped = cb; return () => {}; } }, contextIds: { create: createContext }, clipboard: { write: async (text: string) => { copied.push(text); } }, dataChanges: { subscribe: async (listener: () => void) => { changed = listener; return () => {}; } } },
@@ -1133,4 +1134,39 @@ it("names the computer of an agent that runs on another one, after a cloud, and 
   expect(marked("T1")).toEqual(["Studio Mac", "On another computer (Studio Mac)", true]);
   expect(marked("T3")).toEqual(["Another computer", "On another computer", true]);
   expect([marked("T2"), marked("T4"), marked("T5")]).toEqual([null, null, null]);
+});
+
+it("the title of an opened thread is changed in its place, and from the thread's menu", async () => {
+  await render();
+  await click(rows()[0]);
+  const id = shown()[0]!, before = opened()!;
+  const field = () => host.querySelector<HTMLInputElement>(".comp-task-messages__heading-input");
+  const type = async (text: string, key: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field()!, text);
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+      field()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    await settle();
+  };
+  await click(host.querySelector(".comp-task-messages__heading")!);
+  expect(field()!.value).toBe(before);
+  await type("Never mind", "Escape");
+  expect([opened(), renameMessageThread.mock.calls.length]).toEqual([before, 0]);
+  // Shown at once, stored for everyone, and the list follows.
+  await click(host.querySelector(".comp-task-messages__heading")!);
+  await type("  Titles   of messages ", "Enter");
+  expect(renameMessageThread).toHaveBeenLastCalledWith({ id, title: "Titles of messages" });
+  expect([opened(), field()]).toEqual(["Titles of messages", null]);
+  await again();
+  expect(host.querySelector(`[data-rp-id="${id}"] .comp-task-messages__title`)?.textContent).toContain("Titles of messages");
+  // An empty title changes nothing; a refused one goes back and says so.
+  await click(host.querySelector(".comp-task-messages__head .comp-task-messages__more")!);
+  await pick("Edit title");
+  await type("  ", "Enter");
+  expect(renameMessageThread).toHaveBeenCalledTimes(1);
+  renameMessageThread.mockRejectedValueOnce(new Error("offline"));
+  await click(host.querySelector(".comp-task-messages__heading")!);
+  await type("Another", "Enter");
+  expect([opened(), host.querySelector(".comp-task-messages__error")?.textContent]).toEqual(["Titles of messages", "The title could not be changed."]);
 });
