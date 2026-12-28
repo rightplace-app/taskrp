@@ -2361,7 +2361,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   }, [stage, searchQuery, tableSearch]);
   const viewTasks = stageViewMode === "table" ? tableTasks : filteredTasks;
 
-  const hasStageLoaded = !!stage && !!activeRef;
+  // With the pipeline that was shown last: without it Messages or another row stood there for a second (#1054).
+  const hasStageLoaded = !!stage && !!activeRef && !pipelines.opening;
 
   // Global footer: how many tasks the current view shows. The table reports its
   // own count because it also narrows by the selected group.

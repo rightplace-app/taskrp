@@ -29,6 +29,8 @@ export interface PipelinesState {
   error: string | null;
   /** The first read has answered (the sidebar shows skeleton rows until then). */
   loaded: boolean;
+  /** A pipeline was shown last and its steps are not read yet: nothing else is to be shown in its place. */
+  opening: boolean;
   select(id: string | null): void;
   refresh(): Promise<void>;
   /** Rows dragged before `beforeId` (null: to the end): shown at once, then stored. */
@@ -43,6 +45,7 @@ export function usePipelines(): PipelinesState {
   const [details, setDetails] = useState<Map<string, Pipeline>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [stepsRead, setStepsRead] = useState(false);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   /** The list as last read, and the moves not in it yet. */
@@ -75,10 +78,12 @@ export function usePipelines(): PipelinesState {
         else finished.current.delete(row.id);
       }
       setDetails(full);
+      setStepsRead(true);
       setError(null);
     } catch (cause) {
       setError(String(cause));
       setLoaded(true);
+      setStepsRead(true);
     }
   }), [api, moves]);
 
@@ -99,5 +104,5 @@ export function usePipelines(): PipelinesState {
     setSelectedId(id);
   }, [setSelectedId]);
 
-  return { list, details, selectedId: selected ? selectedId : null, selected, error, loaded, select, refresh, reorder };
+  return { list, details, selectedId: selected ? selectedId : null, selected, error, loaded, opening: !!selectedId && !stepsRead, select, refresh, reorder };
 }

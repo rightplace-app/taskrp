@@ -32,3 +32,21 @@ it("asks for every shown pipeline at once, and for a finished one again only whe
   expect(getPipelines).toHaveBeenCalledTimes(3);
   await act(async () => root.unmount());
 });
+
+it("the pipeline shown last is opening until its steps are read, also when it is gone or the read fails", async () => {
+  const run = async (id: string, getPipelines: () => Promise<unknown>) => {
+    const seen: string[] = [];
+    const appletState = { get: async ({ scopeKey }: { scopeKey: string }) => (scopeKey.endsWith("rp:taskPipelineSelected:" + id) ? '"a"' : null), set: async () => {} };
+    const methods = { "@rightplace/task.listPipelines": async () => [{ id: "a", state: "paused" }], "@rightplace/task.getPipelines": getPipelines };
+    const ctx = { resourceId: id, methods, sdk: { appletState } } as never;
+    const Probe = () => { const { opening, selected } = usePipelines(); seen.push(opening ? "opening" : selected ? "shown" : "none"); return null; };
+    const root = createRoot(document.createElement("div"));
+    await act(async () => { root.render(<AppletCtxProvider value={ctx}><Probe /></AppletCtxProvider>); });
+    await act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+    await act(async () => root.unmount());
+    return [seen.includes("opening"), seen.at(-1)];
+  };
+  expect(await run("r2", async () => [{ id: "a", state: "paused", steps: [], events: [] }])).toEqual([true, "shown"]);
+  expect(await run("r3", async () => [])).toEqual([true, "none"]);
+  expect(await run("r4", async () => { throw new Error("busy"); })).toEqual([true, "none"]);
+});
