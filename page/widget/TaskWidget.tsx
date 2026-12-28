@@ -1,11 +1,11 @@
 // The Task widget (docs/mockups/task-widget-mockup.html): a global widget of the app's right panel, 180 to 450 px wide. It
 // works like a phone: a list, and a press opens the detail over it. Messages and groups of one board, which the person picks.
 // The owner changed four things after the mockup (2026-12-27): the app's own tabs, group rows as in the left sidebar, a search
-// over both lists, and a new message.
+// over both lists, and a new message. TASK-1056 added the to-dos of the Applet in view (ToDoPage.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ExternalLink } from "lucide-react";
 import { ContextMenu, type ContextMenuState, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, SearchInput, SegmentedToggle } from "@rightplace/ui";
-import { getAppletUiState, setAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
+import { getAppletUiState, setAppletUiState, useAppletUiState, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { AppletCtxProvider } from "../compat/appletCtx.js";
 import type { Label } from "../compat/stageAtoms";
 import { setFrameCtx } from "../host-stubs/frame-ctx.js";
@@ -27,7 +27,9 @@ import { boardCtx } from "./boardCtx";
 import { BoardTree, MenuRow, type BoardChoice } from "./BoardTree";
 import { flat, GroupPage, GroupsPage, Lines, Note, TicketPage } from "./BoardPages";
 import { openNewMessage } from "./NewMessage";
+import { LinkToView, ToDoPage } from "./ToDoPage";
 import { useBoard } from "./useBoard";
+import { useInView } from "./useInView";
 import "./task-widget.css";
 
 /** Its id in applet.json. */
@@ -36,12 +38,12 @@ const BOARD_TYPE = "rightplace.task.item";
 /** The board the person picked, on this device. */
 const BOARD_KEY = "rp:taskWidgetBoard";
 
-type Tab = "messages" | "groups";
+type Tab = "messages" | "groups" | "todo";
 /** The messages are one page, whose `id` is the opened thread: the list and the thread are the board's own view. */
 interface Page { kind: Tab | "group" | "ticket"; id: string }
 type Stacks = Record<Tab, Page[]>;
-const START: Stacks = { messages: [{ kind: "messages", id: "" }], groups: [{ kind: "groups", id: "" }] };
-const TABS: readonly Tab[] = ["messages", "groups"];
+const START: Stacks = { messages: [{ kind: "messages", id: "" }], groups: [{ kind: "groups", id: "" }], todo: [{ kind: "todo", id: "" }] };
+const TABS: readonly Tab[] = ["messages", "groups", "todo"];
 
 /** The boards on this computer. */
 async function readBoards({ sdk }: AppletCtx): Promise<BoardChoice[]> {
@@ -106,7 +108,10 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   /** What is searched in the groups. */
   const [typed, setTyped] = useState("");
   const [labels, reloadLabels] = useBoardValue<Label[]>(ctx, id, NO_LABELS, () => call<Label[]>(ctx, "listLabels", {}));
-  const [tab, setTab] = useState<Tab>("messages");
+  // Where the person writes to-dos all day, the widget opens there.
+  const [tab, setTab] = useAppletUiState<Tab>(ctx, "rp:taskWidgetTab", "messages");
+  const seen = useInView(ctx);
+  const toDoField = useRef<HTMLInputElement>(null);
   // A tab keeps its place, and Back returns to where the person came from.
   const [stacks, setStacks] = useState<Stacks>(START);
   /** How the shown page came: over the one before it, or from under it. */
@@ -159,7 +164,7 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
   }), [ctx, id, board, openTicket, openGroup, openAt]);
 
   const numberOf = (ticket: string) => ticketLabel(board?.stage.ticketPrefix, board && flat(board.stage.tasks).find((task) => task.id === ticket)?.number) ?? "Ticket";
-  const nameOf = ({ kind, id: page }: Page) => kind === "messages" ? (page ? "Message" : "Messages") : kind === "groups" ? "Groups"
+  const nameOf = ({ kind, id: page }: Page) => kind === "messages" ? (page ? "Message" : "Messages") : kind === "groups" ? "Groups" : kind === "todo" ? "To-do"
     : kind === "ticket" ? numberOf(page) : (board && listGroups(board.groups).find((group) => group.id === page)?.title) ?? "Group";
   const address = top.kind === "ticket" ? ticketAddress(id, top.id) : top.kind === "messages" && top.id ? messageAddress(id, top.id) : top.kind === "group" ? itemAddress(id, "group", top.id)
     : top.kind === "messages" ? `${resourceAddress(id)}?item=view:${MESSAGES}` : resourceAddress(id);
@@ -171,9 +176,11 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
         onNewMessage={ctx.sdk.ui?.openAppletModal && (() => openNewMessage(ctx))} />;
     }
     if (!board) return error != null ? <ErrorNote className="comp-task-widget__note" text="This board could not be read." error={error} /> : <Lines />;
+    if (kind === "todo") return <ToDoPage ctx={ctx} board={board} seen={seen} reload={reload} onOpen={openTicket} onError={setProblem} field={toDoField} />;
     if (kind === "groups") return <GroupsPage board={board} query={typed.trim()} onOpen={openGroup} onTicket={openTicket} />;
     if (kind === "group") return <GroupPage board={board} id={page} onOpen={openTicket} />;
     return <TicketPage ctx={ctx} board={board} id={page} labels={labels} version={reads} reload={reload} reloadLabels={reloadLabels} onOpen={openTicket} onMenu={setMenu} onError={setProblem}
+      beside={(task) => typeof seen === "object" && seen && <LinkToView task={task} board={board} here={seen} reload={reload} onError={setProblem} />}
       onPipeline={(pipeline) => openAt(itemAddress(id, "pipeline", pipeline))}
       // The archive is a view of the board, not a group.
       onGroup={(group) => (listGroups(board.groups).some((one) => one.id === group) ? openGroup(group) : openAt(`${resourceAddress(id)}?item=view:${group}`))} />;
@@ -202,9 +209,10 @@ function BoardWidget({ ctx, board: chosen, boards, onBoard, onBoards }: BoardWid
             <>
               {/* The app's own tabs, as at the top of its left sidebar. */}
               <div className="comp-task-widget__tabs" style={{ height: "var(--toolbar-height)" }}>
-                <SegmentedToggle<Tab> full aria-label="Task" value={tab} onChange={(next) => { setMotion(null); setTab(next); }} options={[
+                <SegmentedToggle<Tab> full aria-label="Task" value={tab} onChange={(next) => { setMotion(null); setTab(next); if (next === "todo") requestAnimationFrame(() => toDoField.current?.focus()); }} options={[
                   { value: "messages", label: <span className="comp-task-widget__tab"><span className="comp-task-widget__cut">Messages</span>{unread > 0 && <span className="comp-task-widget__unread" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>}</span> },
                   { value: "groups", label: "Groups" },
+                  { value: "todo", label: "To-do" },
                 ]} />
               </div>
               {/* The messages bring their own. */}

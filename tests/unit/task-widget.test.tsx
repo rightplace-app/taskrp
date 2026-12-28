@@ -18,12 +18,14 @@ const task = (id: string, number: number, more: object = {}) => ({ id, number, t
 const agent = { kind: "agent", name: "Release work", agent: { product: "claude-code", connectionId: "c1" } };
 const thread = { id: "m1", title: "Ready to look at", count: 1, others: 1, unread: 1, place: "inbox", folders: [], important: false, labels: [], delivery: null, last: { id: "m1", preview: "It is done", format: "markdown", sender: agent, writer: null, to: [], sentAt: Date.now() } };
 
+interface Focus { resourceId: string | null; resourceType: string | null }
+let focused: Focus, look: (next: Focus) => void, added: object[];
 let host: HTMLDivElement, root: Root, stored: Map<string, string>, calls: { name: string; params: Record<string, unknown> }[], refusals: number, boards: { id: string; name: string; type: string; projectId: string }[], tell: (payload: unknown) => void;
 const openAppletModal = vi.fn(async (_view: unknown) => ({}));
 const openExternal = vi.fn(async (_url: string) => {});
 const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getStage: ({ resourceId }) => ({ id: resourceId, title: "x", ticketPrefix: "TASK", tasks: resourceId === "b2" ? [] : [
-    task("a", 1, { status: "in-progress", priority: "high", children: [task("a1", 2, { status: "done" })] }), task("b", 3), task("gone", 4, { archivedAt: 5 }),
+    task("a", 1, { status: "in-progress", priority: "high", children: [task("a1", 2, { status: "done" })] }), task("b", 3), task("gone", 4, { archivedAt: 5 }), task("shop", 5, { resources: [{ resourceType: "shopify", resourceId: "shop", items: [] }] }), ...added,
   ] }),
   listGroups: () => ({ groups: [{ id: "g1", title: "Checkout" }], assignment: { a: "g1" }, folders: [{ id: "f1", title: "Website", parentId: null }], placement: { g1: "f1" } }),
   listMessageThreads: ({ resourceId }) => ({ items: resourceId === "b2" ? [] : [thread], next: null, folders: [], counts: { inbox: { unread: resourceId === "b2" ? 0 : 1 } }, account: "me" }),
@@ -31,6 +33,7 @@ const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getTaskText: () => ({ content: "Some **words**" }),
   commentSummaries: () => [{ taskId: "b", total: 1, unread: 0 }],
   updateTask: () => ({}),
+  addTask: ({ input }) => { added.push(task(String((input as { id: string }).id), 9, input as object)); return added.at(-1); },
   listLog: () => [],
   listComments: () => [{ id: "k1", taskId: "a", body: "Looks good", author: "Release work", authorKind: "agent", actor: agent, createdAt: 1, updatedAt: 1 }],
   listMessageContacts: () => ({ agents: [], people: [] }),
@@ -44,7 +47,8 @@ const start = async () => {
     return answers[verb]?.(params) ?? (verb.startsWith("list") ? [] : {});
   } });
   const ctx = { methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
-    openExternal, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
+    openExternal, focus: { current: async () => focused, onChange: (cb: typeof look) => { look = cb; return () => {}; } },
+    ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { get: async (id: string) => ({ name: id === "doc" ? "Launch plan" : "Shop" }), listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
     appletState: { get: async ({ scopeKey }: { scopeKey: string }) => stored.get(scopeKey) ?? null, set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { stored.set(scopeKey, valueJson); } },
   } };
   root = createRoot(host);
@@ -59,7 +63,7 @@ const bar = () => host.querySelector(".comp-task-widget__bar")!;
 
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
-  stored = new Map(); calls = []; refusals = 0; openExternal.mockClear();
+  stored = new Map(); calls = []; added = []; focused = { resourceId: "doc", resourceType: "docs" }; refusals = 0; openExternal.mockClear();
   boards = [{ id: "b1", name: "Launch", type: "rightplace.task.item", projectId: "p" }, { id: "b2", name: "Other", type: "rightplace.task.item", projectId: "p" }];
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); });
@@ -115,7 +119,7 @@ it("shows the groups under their folders and a group's tickets by status, withou
   boards = boards.slice(0, 1);
   await start();
   await press(button("Groups", host));
-  expect(shown().textContent).toMatch(/Tasks0\/1.*Website.*Checkout1\/2/s);
+  expect(shown().textContent).toMatch(/Tasks0\/2.*Website.*Checkout1\/2/s);
   await press(button("Checkout"));
   expect(shown().textContent).toContain("In Progress1");
   expect(shown().textContent).not.toContain("Ticket a1");
@@ -158,6 +162,43 @@ it("opens a ticket as the board does: it can be changed, and has its activity an
   await wait();
   expect(shown().textContent).toContain("Looks good");
   expect(shown().textContent).toContain("Comment");
+});
+
+it("writes a to-do for the Applet in view in one line, and follows the screen", async () => {
+  boards = boards.slice(0, 1);
+  await start();
+  await press(button("To-do", host));
+  expect(shown().textContent).toContain("Launch plan");
+  expect(shown().textContent).toContain("Nothing to do for Launch plan");
+  const field = shown().querySelector<HTMLInputElement>("[aria-label='Add a to-do for Launch plan']")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Check the prices");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await wait();
+  expect(field.value).toBe("");
+  expect(calls.find(({ name }) => name === "addTask")?.params).toMatchObject({ resourceId: "b1", input: { title: "Check the prices", resources: [{ resourceType: "docs", resourceId: "doc", items: [] }] } });
+  expect(shown().textContent!.match(/Check the prices/g)).toHaveLength(1);
+  await act(async () => { look({ resourceId: "shop", resourceType: "shopify" }); });
+  await wait();
+  expect(shown().textContent).toContain("Ticket shop");
+  expect(shown().textContent).not.toContain("Check the prices");
+  await press(shown().querySelector("[aria-label='Mark “Ticket shop” as done']"));
+  expect(calls.find(({ name }) => name === "updateTask")?.params).toMatchObject({ taskId: "shop", input: { status: "done" } });
+  await act(async () => { look({ resourceId: null, resourceType: null }); });
+  await wait();
+  expect(shown().textContent).toContain("No Applet open");
+});
+
+it("links an opened ticket to the Applet in view", async () => {
+  boards = boards.slice(0, 1);
+  await start();
+  await press(button("Groups", host));
+  await press(button("Tasks"));
+  await press(button("Ticket b"));
+  await press(shown().querySelector("[aria-label='Make it a to-do of Launch plan']"));
+  expect(calls.find(({ name }) => name === "updateTask")?.params).toMatchObject({ taskId: "b", input: { resources: [{ resourceType: "docs", resourceId: "doc", items: [] }] } });
 });
 
 it("searches messages on the board, and groups and tickets in what it holds", async () => {

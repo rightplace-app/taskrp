@@ -62,6 +62,7 @@
     "stage:write",
     "stage:delete",
     "events:emit",
+    "focus:read",
     "resources:read",
     "resources:write",
     "resource:config:write",
@@ -618,6 +619,11 @@
               },
               "parentId": {
                 "type": "string"
+              },
+              "resources": {
+                "type": "array",
+                "description": "The Applets it is about, as updateTask takes them: [{resourceType, resourceId, items: []}].",
+                "items": {}
               },
               "afterId": {
                 "type": "string"

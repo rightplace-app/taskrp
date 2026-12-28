@@ -106,13 +106,13 @@ export function GroupsPage({ board, query, onOpen, onTicket }: GroupsPageProps) 
   );
 }
 
-function TicketRow({ task, prefix, onOpen }: { task: Task; prefix?: string; onOpen(id: string): void }) {
+/** `onTurn`: the status is a press of its own, done or to do. */
+export function TicketRow({ task, prefix, onOpen, onTurn }: { task: Task; prefix?: string; onOpen(id: string): void; onTurn?(task: Task): void }) {
   const finished = isFinishedStatus(task.status);
   const Priority = task.priority === "urgent" || task.priority === "high" ? PRIORITY_ICON[task.priority] : null;
   const title = task.title.trim() || "Untitled";
-  return (
-    <button type="button" className="comp-task-widget__row comp-task-widget__ticket" onClick={() => onOpen(task.id)} data-rp-id={task.id} data-rp-type="task.item" data-rp-label={title}>
-      <StatusIcon status={task.status} size={14} />
+  const words = (
+    <>
       <span className={finished ? "comp-task-widget__muted" : undefined}>{title}</span>
       <span className="comp-task-widget__facts">
         <span>{ticketLabel(prefix, task.number)}</span>
@@ -120,7 +120,15 @@ function TicketRow({ task, prefix, onOpen }: { task: Task; prefix?: string; onOp
         {task.dueDate && <Due task={task} />}
         {task.assignee && <span title={task.assignee.name}><AssigneeIcon assignee={task.assignee} size={16} /></span>}
       </span>
-    </button>
+    </>
+  );
+  const anchor = { "data-rp-id": task.id, "data-rp-type": "task.item", "data-rp-label": title };
+  if (!onTurn) return <button type="button" className="comp-task-widget__row comp-task-widget__ticket" onClick={() => onOpen(task.id)} {...anchor}><StatusIcon status={task.status} size={14} />{words}</button>;
+  return (
+    <div className="comp-task-widget__row comp-task-widget__ticket" {...anchor}>
+      <button type="button" className="comp-task-widget__check" title={finished ? "Not done" : "Done"} aria-label={finished ? `Mark “${title}” as not done` : `Mark “${title}” as done`} onClick={() => onTurn(task)}><StatusIcon status={task.status} size={14} /></button>
+      <button type="button" className="comp-task-widget__words" onClick={() => onOpen(task.id)}>{words}</button>
+    </div>
   );
 }
 
@@ -160,10 +168,12 @@ interface TicketPageProps {
   reload(): unknown; reloadLabels(): unknown;
   onOpen(id: string): void; onGroup(id: string): void; onPipeline(id: string): void;
   onMenu(menu: ContextMenuState): void; onError(text: string): void;
+  /** Beside the title. */
+  beside?(task: Task): ReactNode;
 }
 
 /** The ticket as the board opens it, with everything one can do on it (`useTicketDetail`). */
-export function TicketPage({ ctx, board, id, labels, version, reload, reloadLabels, onOpen, onGroup, onPipeline, onMenu, onError }: TicketPageProps) {
+export function TicketPage({ ctx, board, id, labels, version, reload, reloadLabels, onOpen, onGroup, onPipeline, onMenu, onError, beside }: TicketPageProps) {
   const activeRef = useMemo(() => ({ projectId: ctx.projectId ?? "", stageId: board.stage.id }), [ctx.projectId, board.stage.id]);
   const labelsMap = useMemo(() => Object.fromEntries(labels.map((label) => [label.id, label])), [labels]);
   const [tab, setTab] = useState("details");
@@ -178,10 +188,11 @@ export function TicketPage({ ctx, board, id, labels, version, reload, reloadLabe
     if (contentSaveTimerRef.current) clearTimeout(contentSaveTimerRef.current);
     pendingContentSaveRef.current?.();
   }, []);
+  const now = useMemo(() => flat(board.stage.tasks).find((one) => one.id === id), [board, id]);
   const { task, detail } = useTicketDetail({
     focusedTaskId: id, stage: board.stage, groupsState: board.groups, activeRef, pipelines: pipelines.details, labels, labelsMap, reload,
     liveTitle: title, onLiveTitle: (_id, text) => setTitle(text), tab, onTabChange: setTab, logVersion: version, commentCount: comments, focusEntryId: null,
-    contentSaveTimerRef, pendingContentSaveRef, openTask: onOpen, showTaskInGroup: onGroup, onOpenPipeline: onPipeline,
+    contentSaveTimerRef, pendingContentSaveRef, menuSlot: now && beside?.(now), openTask: onOpen, showTaskInGroup: onGroup, onOpenPipeline: onPipeline,
     onTaskCtxMenu: onMenu, onNewLabel: labelModal.openNew, onEditLabel: labelModal.openEdit, onError,
     onCommentChange: () => void reloadComments(), onAttachmentsChange: () => {},
   });
