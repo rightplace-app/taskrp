@@ -3,12 +3,15 @@
 // item in a new tab.
 // What an item needs beside that stands on it or around it: `data-context-task` (the ticket a comment, a log line or a
 // file belongs to; on the ticket's detail also the ticket itself, with `data-context-title`) and `data-context-pipeline`.
+// `data-shows-file`: a file of the board whose press opens it, so that the menu says where it is.
 import { useMemo, useRef, type MouseEvent, type PointerEvent } from "react";
 import type { ContextMenuState } from "@rightplace/ui";
+import { FolderOpen } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useCopyContext, type ContextRequest, type ItemFacts } from "../compat/copyContext";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { itemActions } from "../messages/messageAbout";
+import { SHOW_FILE, showFile } from "../messages/messageFiles";
 import { linkOf } from "./openInNewTab";
 
 /** Where the app's own menu is wanted: writing, and a link with its address. */
@@ -49,7 +52,9 @@ export function useItemMenu(show: (menu: ContextMenuState) => void) {
       if (!request) return;
       event.preventDefault();
       window.getSelection()?.removeAllRanges();
-      show({ x: event.clientX, y: event.clientY, items: [...(link.to ? itemActions(ctx, link.to.kind, link.to.id, link.title) : []), { label: "Copy context", icon: CopyContextIcon, onAction: () => void copy(request) }] });
+      const file = event.target.closest<HTMLElement>("[data-shows-file]")?.dataset.showsFile;
+      const place = file ? [{ label: SHOW_FILE, icon: FolderOpen, onAction: () => void showFile(ctx, file).catch((cause) => console.warn("[task] the file was not shown:", cause)) }] : [];
+      show({ x: event.clientX, y: event.clientY, items: [...place, ...(link.to ? itemActions(ctx, link.to.kind, link.to.id, link.title) : []), { label: "Copy context", icon: CopyContextIcon, onAction: () => void copy(request) }] });
     },
   }), [itemRequest, copy, show, ctx]);
 }

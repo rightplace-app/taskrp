@@ -23,6 +23,7 @@ let host: HTMLDivElement, root: Root, stored: Map<string, string>, calls: { name
 const openAppletModal = vi.fn(async (_view: unknown) => ({}));
 const openExternal = vi.fn(async (_url: string) => {});
 let files: object = {};
+const openAppletTool = vi.fn(async (_tool: object) => {});
 const openResource = vi.fn(async (_asked: { resourceId: string; tabPath?: string }) => {}), openSomebody = vi.fn(async (_who: object) => {});
 const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
   getStage: ({ resourceId }) => ({ id: resourceId, title: "x", ticketPrefix: "TASK", tasks: resourceId === "b2" ? [] : [
@@ -50,7 +51,7 @@ const start = async () => {
     return answers[verb]?.(params) ?? (verb.startsWith("list") ? [] : {});
   } });
   const ctx = { tabPath: "panel/task-widget", methods, signal: new AbortController().signal, events: { emit: async () => {}, on: (_name: string, cb: typeof tell) => { tell = cb; return () => {}; } }, sdk: {
-    ...files, openExternal, workspaces: { openResource }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
+    ...files, openExternal, workspaces: { openResource, openAppletTool }, participants: { open: openSomebody }, agentProfiles: { list: async (ids: string[]) => ids.map((connectionId) => ({ connectionId, name: "Release work", ownName: "Release work", picture: null, product: "claude-code" })), onChanged: async () => () => {} }, ui: { openAppletModal }, avatars: { own: async () => ({ name: "Ryan Lee", url: "data:image/png;base64,AAAA" }) }, resources: { listByType: async () => { if (refusals > 0) { refusals -= 1; throw new Error("Scope 'resources:read' not granted"); } return boards; } }, projects: { list: async () => [{ id: "p", name: "Home" }] },
     appletState: { get: async ({ scopeKey }: { scopeKey: string }) => stored.get(scopeKey) ?? null, set: async ({ scopeKey, valueJson }: { scopeKey: string; valueJson: string }) => { stored.set(scopeKey, valueJson); } },
   } };
   root = createRoot(host);
@@ -65,7 +66,7 @@ const bar = () => host.querySelector(".comp-task-widget__bar")!;
 
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
-  stored = new Map(); calls = []; refusals = 0; files = {}; openExternal.mockClear(); openResource.mockClear(); openSomebody.mockClear(); openAppletModal.mockClear();
+  stored = new Map(); calls = []; refusals = 0; files = {}; openExternal.mockClear(); openResource.mockClear(); openAppletTool.mockReset(); openSomebody.mockClear(); openAppletModal.mockClear();
   boards = [{ id: "b1", name: "Launch", type: "rightplace.task.item", projectId: "p" }, { id: "b2", name: "Other", type: "rightplace.task.item", projectId: "p" }];
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); });
@@ -370,6 +371,50 @@ it("a file for an answer is copied into the folder of the chosen board, which th
   expect(calls.filter(({ name }) => name === "addMessageFile").map(({ params }) => params)).toEqual([{ resourceId: "b1" }, { resourceId: "b1", file: "files/messages/Plan.pdf", name: "Plan.pdf" }]);
   expect(shown().textContent).toContain("Plan.pdf");
   expect(shown().textContent).not.toContain("could not be added");
+});
+
+it("an HTML file says that it opens in RightPlace's browser and opens there, where RightPlace can", async () => {
+  boards = boards.slice(0, 1);
+  const read = answers.getMessageThread, reveal = vi.fn(async (_path: string) => {});
+  const attached = [{ id: "H1", file: "files/messages/x1.html", name: "mockup.html", mime: "text/html", size: 2048 }, { id: "F2", file: "files/messages/Plan.pdf", name: "Plan.pdf", mime: "application/pdf", size: 2048 }];
+  answers.getMessageThread = (params) => { const page = read(params) as { messages: object[] }; return { ...page, messages: page.messages.map((message) => ({ ...message, attachments: attached })) }; };
+  answers.getMessageFile = () => ({ state: "here" });
+  let refusal: string | null = "Unknown method: files.pageAddress";
+  const pageAddress = vi.fn(async (_path: string, _opts?: object) => { if (refusal) throw new Error(refusal); return { url: "http://127.0.0.1:9120/file/t/x1.html" }; });
+  const open = async () => {
+    files = { localFiles: { reveal, copyInto: async () => [], pageAddress }, fileUrls: { base: async () => ({ baseUrl: "rpfile://b1", folder: "/boards/launch" }) } };
+    await start();
+    await press(button("Ready to look at"));
+  };
+  const file = () => shown().querySelector<HTMLElement>("[data-rp-id=H1]")!;
+  try {
+    // An older desktop app: as every other file.
+    await open();
+    expect(file().textContent).toBe("mockup.html2 KB");
+    await press(file());
+    expect([reveal.mock.calls, openAppletTool.mock.calls]).toEqual([[["/boards/launch/files/messages/x1.html"]], []]);
+    await act(async () => { root.unmount(); });
+
+    // It can, also while the file is on another computer.
+    refusal = "file_not_here: the file is not on this computer";
+    await open();
+    expect(file().textContent).toBe("mockup.html2 KB · Opens in the browser");
+    expect(shown().querySelector("[data-rp-id=F2]")!.textContent).toBe("Plan.pdf2 KB");
+    refusal = null;
+    await press(file());
+    expect(pageAddress).toHaveBeenLastCalledWith("/boards/launch/files/messages/x1.html", { resourceId: "b1" });
+    expect(openAppletTool.mock.calls).toEqual([[{ appletId: "@rightplace/browser", seed: { url: "http://127.0.0.1:9120/file/t/x1.html" } }]]);
+    expect(reveal).toHaveBeenCalledTimes(1);
+
+    // Its menu says where it is; without a browser the press does.
+    await act(async () => { file().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const item = [...document.querySelectorAll(".comp-context-menu__item")].find((one) => /^Show in/.test(one.textContent!));
+    await press(item);
+    expect(reveal).toHaveBeenCalledTimes(2);
+    openAppletTool.mockRejectedValueOnce(new Error("no browser"));
+    await press(file());
+    expect(reveal).toHaveBeenCalledTimes(3);
+  } finally { answers.getMessageThread = read; delete answers.getMessageFile; }
 });
 
 it("a picture of a message opens large in a window over the app, and a file is shown where it is", async () => {

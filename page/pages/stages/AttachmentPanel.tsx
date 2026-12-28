@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@rightplace/ui";
-import { Download, Upload, File as FileIcon, Image as ImageIcon, Trash2, ExternalLink, Loader2, Plus } from "lucide-react";
+import { Download, Upload, File as FileIcon, Image as ImageIcon, Trash2, ExternalLink, Globe, Loader2, Plus } from "lucide-react";
 import { useAppletCtx } from "../../compat/appletCtx.js";
 import { useBoardChanges } from "../../lib/boardChanges";
 import { useBoundStageApi } from "../../compat/useBoundStageApi";
@@ -14,6 +14,7 @@ import {
   type TaskAttachment,
 } from "../../lib/taskAttachments";
 import { useReadOnly } from "../../lib/readOnly";
+import { isHtmlFile, openHtmlFile, OPENS_IN_BROWSER, useOpensInBrowser } from "../../lib/htmlFile";
 import { FilesSkeleton } from "./PanelSkeletons";
 
 function humanSize(n: number): string {
@@ -31,6 +32,15 @@ function stateText(file: TaskAttachment, got: FetchedFile | undefined): string |
   if (got?.state === "failed") return got.reason ?? "The file could not be fetched.";
   if (got?.state === "waiting" || file.state === "waiting") return "Waiting for a computer that has this file";
   return null;
+}
+
+/** An HTML file says that it opens in RightPlace's browser, and a press on its name opens it there. */
+function HtmlFileName({ file, onOpen }: { file: TaskAttachment; onOpen(): void }) {
+  return (
+    <button type="button" className="comp-task-attachments__name block max-w-full truncate text-left hover:underline" title="Open in the browser" aria-label={`Open ${file.name} in the browser`} onClick={onOpen}>
+      {file.name}
+    </button>
+  );
 }
 
 interface AttachmentPanelProps {
@@ -110,6 +120,12 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
     } catch { /* ignore */ }
   }, [projectId, stageId]);
 
+  // One answer goes for every HTML file.
+  const inBrowser = useOpensInBrowser(ctx, items.find((a) => isHtmlFile(a.relPath))?.relPath ?? "");
+  const openInBrowser = useCallback((a: TaskAttachment) => {
+    void openHtmlFile(ctx, a.relPath).catch((cause) => { console.warn("[task] the file did not open in the browser:", cause); return open(a); });
+  }, [ctx, open]);
+
   const remove = useCallback(async (a: TaskAttachment) => {
     try { await removeAttachment(ctx, taskId, a.hash); await reload(); onChange?.(); } catch { /* ignore */ }
   }, [ctx, taskId, reload, onChange]);
@@ -133,6 +149,7 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
         ) : items.map((a) => {
           const here = !a.state || a.state === "here";
           const said = here ? null : stateText(a, got[a.hash]);
+          const page = inBrowser && isHtmlFile(a.relPath);
           return (
           <div
             key={a.hash}
@@ -141,15 +158,16 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
             data-rp-type="task.attachment"
             data-rp-label={a.name}
             data-rp-source={stageId}
+            data-shows-file={page && here ? a.relPath : undefined}
           >
             <span className="comp-task-attachments__thumb shrink-0 flex items-center justify-center w-9 h-9 rounded bg-foreground/[0.06] overflow-hidden">
               {isImage(a.mime) && thumbs.get(a.hash)
                 ? <img src={thumbs.get(a.hash)} alt={a.name} className="w-full h-full object-cover" />
-                : isImage(a.mime) ? <ImageIcon size={16} className="opacity-70" /> : <FileIcon size={16} className="opacity-70" />}
+                : isImage(a.mime) ? <ImageIcon size={16} className="opacity-70" /> : page ? <Globe size={16} className="opacity-70" /> : <FileIcon size={16} className="opacity-70" />}
             </span>
             <div className="comp-task-attachments__meta flex-1 min-w-0">
-              <div className="comp-task-attachments__name truncate">{a.name}</div>
-              <div className="comp-task-attachments__sub opacity-70" role={said ? "status" : undefined}>{said ? `${humanSize(a.size)} · ${said}` : humanSize(a.size)}</div>
+              {page && here ? <HtmlFileName file={a} onOpen={() => openInBrowser(a)} /> : <div className="comp-task-attachments__name truncate">{a.name}</div>}
+              <div className="comp-task-attachments__sub opacity-70" role={said ? "status" : undefined}>{[humanSize(a.size), said ?? (page ? OPENS_IN_BROWSER : null)].filter(Boolean).join(" · ")}</div>
             </div>
             {a.state === "remote" && got[a.hash]?.state !== "coming" && (
               <Button size="sm" variant="outline" className="comp-task-attachments__download" onClick={() => void fetchFile(a.hash)}><Download size={12} aria-hidden /> Download</Button>

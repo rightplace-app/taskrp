@@ -75,6 +75,19 @@ describe("a ticket's files", () => {
     expect(turn).toBe(2);
   });
 
+  it("an HTML file opens in RightPlace's browser, and says so", async () => {
+    const openAppletTool = vi.fn(async () => {});
+    Object.assign(ctx, { sdk: { workspaces: { openAppletTool }, fileUrls: { base: async () => ({ baseUrl: "x", folder: "/board" }) }, localFiles: { pageAddress: async (path: string) => ({ url: `http://127.0.0.1/file/t${path}` }) } } });
+    const page = { ...file("a", "here"), name: "mockup.html", relPath: "files/att-a.html" };
+    try {
+      await show([page, file("b", "here")]);
+      expect([...host.querySelectorAll(".comp-task-attachments__sub")].map((one) => one.textContent)).toEqual(["2.0 KB · Opens in the browser", "2.0 KB"]);
+      await act(async () => { host.querySelector<HTMLElement>("[aria-label='Open mockup.html in the browser']")!.click(); });
+      await settle();
+      expect(openAppletTool).toHaveBeenCalledWith({ appletId: "@rightplace/browser", seed: { url: "http://127.0.0.1/file/t/board/files/att-a.html" } });
+    } finally { Reflect.deleteProperty(ctx, "sdk"); }
+  });
+
   it("a failure says why, and can be tried again", async () => {
     await show([file("a", "remote")]);
     answers.getAttachmentFile = () => ({ state: "failed", path: null, reason: "Sync is off for this board on this computer." });

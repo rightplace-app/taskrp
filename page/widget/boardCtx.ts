@@ -7,7 +7,10 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 const LOOK_MS = 60_000;
 
 interface Files {
-  localFiles?: { copyInto(paths: string[], folder: string, opts?: { resourceId?: string }): Promise<string[]> };
+  localFiles?: {
+    copyInto(paths: string[], folder: string, opts?: { resourceId?: string }): Promise<string[]>;
+    pageAddress?(path: string, opts?: { resourceId?: string }): Promise<{ url: string }>;
+  };
   fileUrls?: { base(opts?: { resourceId?: string }): Promise<{ baseUrl: string; folder: string }> };
 }
 type Off = () => void;
@@ -45,7 +48,11 @@ export function boardCtx(ctx: AppletCtx, resourceId: string, projectId?: string)
   const { localFiles, fileUrls } = ctx.sdk as Files;
   const sdk = Object.create(ctx.sdk, {
     resourceSync: own({ onChanged: lookAgain }),
-    ...(localFiles && { localFiles: own({ ...localFiles, copyInto: (paths: string[], folder: string) => localFiles.copyInto(paths, folder, { resourceId }) }) }),
+    ...(localFiles && { localFiles: own({
+      ...localFiles,
+      copyInto: (paths: string[], folder: string) => localFiles.copyInto(paths, folder, { resourceId }),
+      ...(localFiles.pageAddress && { pageAddress: (path: string) => localFiles.pageAddress!(path, { resourceId }) }),
+    }) }),
     ...(fileUrls && { fileUrls: own({ base: () => fileUrls.base({ resourceId }) }) }),
   });
   return Object.create(ctx, { resourceId: own(resourceId), projectId: own(projectId), methods: own(methods), sdk: own(sdk) }) as AppletCtx;

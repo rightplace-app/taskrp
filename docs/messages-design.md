@@ -383,6 +383,10 @@ original asks for it. Released together with 0.54.0 (his decision of the same da
 | Agent on another one | Gets the small picture as a file, and asks with `getMessageFile {id}` |
 | Person on another one | Sees the small picture; opening it asks for the original |
 
+An HTML file, of a message or in a ticket's Attachments, says "Opens in the browser" and opens in RightPlace's own browser
+(`page/lib/htmlFile.ts`; the owner, 2026-12-28). RightPlace gives it the address with `localFiles.pageAddress` and keeps its page apart. Where
+RightPlace refuses that, as before the desktop build that brings it, the file is shown in Finder as every other.
+
 **The original on request.** `getMessageFile` writes `asked` on the row. The computer that has the file sees it in its regular run (every
 10 s, no page needed), puts the original on the board in pieces (parts 1 and up, 3 MB of base64 each) and says how many. The other one
 saves the file once all pieces are there and removes them. Pieces nobody took go after a day. It works only while RightPlace runs on

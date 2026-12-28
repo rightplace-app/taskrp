@@ -29,7 +29,7 @@ export const sdkOf = (ctx: unknown): Sdk => (ctx as { sdk?: Sdk }).sdk ?? {};
 
 const TYPES: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", avif: "image/avif", heic: "image/heic", bmp: "image/bmp",
-  mp4: "video/mp4", mov: "video/quicktime", pdf: "application/pdf", zip: "application/zip", txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json",
+  mp4: "video/mp4", mov: "video/quicktime", pdf: "application/pdf", html: "text/html", htm: "text/html", zip: "application/zip", txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json",
 };
 const typeOf = (name: string, given = "") => given || TYPES[name.split(".").pop()?.toLowerCase() ?? ""] || "application/octet-stream";
 export const isImage = (mime: string) => mime.startsWith("image/");

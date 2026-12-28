@@ -1,8 +1,9 @@
 // The files of a message: pictures as pictures, the others by name. What this computer has is shown and opened from its folder;
 // of a picture on another computer the small one shows, and the original comes when the person opens it.
 import { useEffect, useState } from "react";
-import { ExternalLink, File, FileText, Film, FolderOpen, Image as ImageIcon, Loader2, X } from "lucide-react";
+import { ExternalLink, File, FileText, Film, FolderOpen, Globe, Image as ImageIcon, Loader2, X } from "lucide-react";
 import { Button, Modal } from "@rightplace/ui";
+import { openHtmlFile, OPENS_IN_BROWSER, useOpensInBrowser } from "../lib/htmlFile";
 import type { Attachment } from "./messagesApi";
 import { isImage, openFile, SHOW_FILE, showFile, sizeLabel, urlOf, useOriginal, type Original } from "./messageFiles";
 import { pictureWindow } from "./pictureWindow";
@@ -109,14 +110,20 @@ function FileButton({ ctx, file, onOpen }: { ctx: unknown; file: Attachment; onO
   const { original, get } = useOriginal(ctx, file.id);
   const waiting = original?.state === "asked";
   const [refused, setRefused] = useState(false);
+  const inBrowser = useOpensInBrowser(ctx, file.file);
   const open = async () => {
     setRefused(false);
-    if ((await get())?.state === "here") await showFile(ctx, file.file).catch(() => setRefused(true));
+    if ((await get())?.state !== "here") return;
+    // Where the browser does not open after all, the file is shown where it is.
+    if (inBrowser && await openHtmlFile(ctx, file.file).then(() => true, (cause) => { console.warn("[task] the file did not open in the browser:", cause); return false; })) return;
+    await showFile(ctx, file.file).catch(() => setRefused(true));
   };
-  const said = refused ? "It cannot be shown from here. Open the message in Task." : waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : sizeLabel(file.size ?? 0);
+  const size = inBrowser ? `${sizeLabel(file.size ?? 0)} · ${OPENS_IN_BROWSER}` : sizeLabel(file.size ?? 0);
+  const said = refused ? "It cannot be shown from here. Open the message in Task." : waiting ? waitText(file, original) : original?.state === "failed" ? original.reason : size;
   return (
-    <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} title={onOpen ? undefined : SHOW_FILE} aria-label={`${onOpen ? "Open" : "Show"} ${file.name}`} onClick={() => (onOpen ? onOpen() : void open())}>
-      {waiting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <FileIcon mime={file.mime} />}
+    <button type="button" className="comp-task-messages__file" data-rp-id={file.id} data-rp-type="task.message.file" data-rp-label={file.name} data-shows-file={inBrowser ? file.file : undefined}
+      title={onOpen ? undefined : inBrowser ? "Open in the browser" : SHOW_FILE} aria-label={inBrowser ? `Open ${file.name} in the browser` : `${onOpen ? "Open" : "Show"} ${file.name}`} onClick={() => (onOpen ? onOpen() : void open())}>
+      {waiting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : inBrowser ? <Globe size={16} aria-hidden /> : <FileIcon mime={file.mime} />}
       <span className="comp-task-messages__file-text"><span className="comp-task-messages__file-name">{file.name}</span><span className="comp-task-messages__file-size">{said}</span></span>
     </button>
   );
