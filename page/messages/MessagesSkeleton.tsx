@@ -27,11 +27,11 @@ export function MessagesSkeleton({ more }: { more?: boolean }) {
   );
 }
 
-/** The opened thread, not read yet. */
-export function ThreadSkeleton() {
+/** The opened thread, not read yet; `more`: its older messages, under what is shown. */
+export function ThreadSkeleton({ more }: { more?: boolean }) {
   return (
-    <div className="comp-task-messages__body comp-task-messages-skeleton__body" role="status" aria-label="Loading the messages">
-      {LINES.map((width) => <Bar key={width} width={width} />)}
+    <div className="comp-task-messages__body comp-task-messages-skeleton__body" role="status" aria-label={more ? "Loading older messages" : "Loading the messages"}>
+      {(more ? LINES.slice(0, 2) : LINES).map((width) => <Bar key={width} width={width} />)}
     </div>
   );
 }

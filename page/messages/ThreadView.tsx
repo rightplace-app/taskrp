@@ -30,8 +30,10 @@ import { isWebAddress } from "./messageHtml";
 import { isOpen, partyKey, quoted, refusal, renameThread, TITLE_MAX, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
 import { deliveryText, fullTime, partyText, pasteText, toWhom } from "./messageText";
 
-/** This many of the newest are always there; the read ones before them are one line (owner, 2026-12-24). */
-const SHOWN = 5;
+/** So many messages are drawn when a thread opens, and each time the person comes near the end of them. */
+const DRAWN = 10;
+/** Near the end: the older ones are there before the person is. */
+const LOAD_AHEAD_PX = 800;
 
 export interface ThreadViewProps {
   ctx: unknown;
@@ -73,7 +75,6 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   const scroller = useRef<HTMLDivElement>(null);
   /** Something is looked for in the thread. */
   const [finding, setFinding] = useState(false);
-  const unfold = useRef(() => {});
   const stopAnswering = useCallback(() => setAnswering(null), []);
   const cancelOne = useCallback(async (message: Message) => {
     const hold = holdMessages(ctx, { ids: [message.id] });
@@ -126,7 +127,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
           <Button variant="ghost" size="sm" className="comp-task-messages__back" onClick={onBack}><ArrowLeft aria-hidden />Messages</Button>
         </header>
       )}
-      {canFind && id && messages && <ThreadFind key={id} scroller={scroller} narrow={narrow} onFinding={setFinding} unfold={unfold} />}
+      {canFind && id && messages && <ThreadFind key={id} scroller={scroller} narrow={narrow} onFinding={setFinding} />}
       {!id ? hint && <div className="comp-task-messages__hint">Pick a message to read it.</div>
         : gone ? <div className="comp-task-messages__hint">This message is no longer here.</div>
         : (
@@ -152,7 +153,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
                 </div>
               )}
               {problem && <div className="comp-task-messages__error" role="alert">{problem}</div>}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} finding={finding} unfold={unfold} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} deeds={deeds} onEarlier={page.next ? loadEarlier : undefined} />
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} finding={finding} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} deeds={deeds} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
             </article>
@@ -224,10 +225,8 @@ interface MessagesProps {
   now: number;
   account: string | undefined;
   scroller: RefObject<HTMLDivElement | null>;
-  /** Folded messages are there, though not to be seen, and earlier ones are read. */
+  /** Something is looked for: all messages are drawn, and the older pages are read. */
   finding: boolean;
-  /** Set here: shows the folded messages. */
-  unfold: RefObject<() => void>;
   onOpenLink(url: string): void;
   /** Changes one of the person's messages. */
   onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
@@ -239,20 +238,19 @@ interface MessagesProps {
 /** A message that was looked for is marked so long. */
 const FOUND_MS = 1500;
 
-/** How many of the first messages stand behind "n earlier messages": the read ones before the newest five. */
-export function folded(messages: readonly Pick<Message, "own" | "readAt">[]): number {
+/** The first message that is drawn when a thread opens: the newest ones, and further down to the oldest that was not read. */
+export function firstDrawn(messages: readonly Pick<Message, "own" | "readAt">[]): number {
   const unread = messages.findIndex((m) => !m.own && m.readAt === null);
-  const end = Math.min(messages.length - SHOWN, unread < 0 ? Infinity : unread);
-  // One message is no longer than the line in its place.
-  return end >= 2 ? end : 0;
+  return Math.max(0, Math.min(messages.length - DRAWN, unread < 0 ? Infinity : unread));
 }
 
-function Messages({ ctx, resourceId, title, messages, now, account, scroller, finding, unfold, onOpenLink, onChange, onCancel, deeds, onEarlier }: MessagesProps) {
-  // Decided when the thread opens: what is read while it is open does not fold under the person's eyes.
-  const [fold, setFold] = useState(() => {
-    const count = folded(messages);
-    return count > 0 ? new Set(messages.slice(0, count).map((m) => m.id)) : null;
-  });
+function Messages({ ctx, resourceId, title, messages, now, account, scroller, finding, onOpenLink, onChange, onCancel, deeds, onEarlier }: MessagesProps) {
+  // The older ones come as the person scrolls down (owner, 2026-12-28: not by a click): first those that are read already, a few
+  // at a time, then page by page from the board. By its id: what arrives or is read later does not move the end.
+  const [end, setEnd] = useState(() => messages[firstDrawn(messages)]?.id);
+  const at = messages.findIndex((m) => m.id === end);
+  // The oldest one can be cancelled.
+  const start = finding ? 0 : at < 0 ? firstDrawn(messages) : at;
   const all = usePeople();
   const { people } = all;
   const names = useMemo(() => {
@@ -267,7 +265,7 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, fi
     for (const { accountId, name } of people) known.set(partyKey({ kind: "user", accountId }), name);
     return known;
   }, [messages, people, all]);
-  const shown = useMemo(() => [...messages].reverse(), [messages]);
+  const shown = useMemo(() => messages.slice(start).reverse(), [messages, start]);
   // Who reads further down keeps their place when a message arrives above it, and is told; else it slides in.
   const newest = messages.at(-1)?.id;
   const before = useRef(newest);
@@ -283,9 +281,9 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, fi
       setAbove(true);
     }
     slide(!over);
-  }, [shown, fold, newest, scroller, slide]);
+  }, [shown, newest, scroller, slide]);
   // What came while the thread was open finds its height smoothly too.
-  const [first] = useState(() => new Set(messages.map((m) => m.id)));
+  const [openedAt] = useState(() => messages.at(-1)?.sentAt ?? 0);
   useEffect(() => {
     const el = scroller.current;
     if (!above || !el || !newest) return;
@@ -294,7 +292,11 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, fi
     return () => el.removeEventListener("scroll", look);
   }, [above, newest, scroller]);
   const goal = useRef<string | null>(null);
-  const jump = (id: string) => { goal.current = id; if (fold?.has(id)) setFold(null); else go(); };
+  const jump = (id: string) => {
+    goal.current = id;
+    const place = messages.findIndex((m) => m.id === id);
+    if (place >= 0 && place < start) setEnd(id); else go();
+  };
   const go = () => {
     const el = goal.current ? messageIn(scroller.current, goal.current) : undefined;
     goal.current = null;
@@ -303,19 +305,31 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, fi
     el.classList.add("comp-task-messages__message--found");
     setTimeout(() => el.classList.remove("comp-task-messages__message--found"), FOUND_MS);
   };
-  useLayoutEffect(() => { if (goal.current) go(); }, [fold]);
-  const [loading, setLoading] = useState(false);
-  const earlier = () => {
-    if (!onEarlier || loading) return;
-    setLoading(true);
-    void onEarlier().catch(() => {}).finally(() => setLoading(false));
-  };
-  unfold.current = () => setFold(null);
-  // What is looked for may stand in messages that are not read yet. Page by page; one that is refused ends it.
+  useLayoutEffect(() => { if (goal.current) go(); }, [end]);
+  const [reading, setReading] = useState(false);
+  /** The board refused an older page: read again only when the person asks, not by itself without end. */
+  const [refused, setRefused] = useState(false);
+  const readMore = useCallback(() => {
+    if (!onEarlier) return;
+    setReading(true);
+    setRefused(false);
+    void onEarlier().catch(() => setRefused(true)).finally(() => setReading(false));
+  }, [onEarlier]);
+  const loadAhead = useCallback(() => {
+    const el = scroller.current;
+    if (!el || reading || refused || el.scrollHeight - el.scrollTop - el.clientHeight >= LOAD_AHEAD_PX) return;
+    if (start > 0) setEnd(messages[Math.max(0, start - DRAWN)].id);
+    else readMore();
+  }, [scroller, reading, refused, start, messages, readMore]);
   useEffect(() => {
-    if (!finding || !onEarlier) return;
-    onEarlier().catch(() => {});
-  }, [finding, onEarlier]);
+    const el = scroller.current;
+    el?.addEventListener("scroll", loadAhead, { passive: true });
+    return () => el?.removeEventListener("scroll", loadAhead);
+  }, [scroller, loadAhead]);
+  // A few short messages may not fill the pane.
+  useLayoutEffect(loadAhead, [loadAhead]);
+  // What is looked for may stand in messages that are not read yet.
+  useEffect(() => { if (finding && !reading && !refused) readMore(); }, [finding, reading, refused, readMore]);
   return (
     <>
       {above && (
@@ -324,12 +338,10 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, fi
         </div>
       )}
       {shown.map((message, i) => (
-        <Fragment key={message.id}>
-          {fold?.has(message.id) && !fold.has(shown[i - 1]?.id) && <button type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>}
-          {(finding || !fold?.has(message.id)) && <MessageItem hidden={fold?.has(message.id)} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} nameOf={(party) => partyText(party, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} deeds={message.sending ? undefined : deeds} newest={i === 0} answered={quoted(messages, message)} onJump={jump} smooth={!first.has(message.id)} />}
-        </Fragment>
+        <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} nameOf={(party) => partyText(party, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} deeds={message.sending ? undefined : deeds} newest={i === 0} answered={quoted(messages, message)} onJump={jump} smooth={message.sentAt > openedAt} />
       ))}
-      {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
+      {refused ? <div className="comp-task-messages__error" role="alert">The older messages could not be read. <button type="button" className="comp-task-messages__edit" onClick={readMore}>Try again</button></div>
+        : onEarlier && <ThreadSkeleton more />}
     </>
   );
 }
@@ -341,8 +353,6 @@ function chosenIn(messages: readonly Message[], message: Message): Party[] {
 }
 
 interface MessageItemProps {
-  /** Folded away. */
-  hidden?: boolean;
   ctx: unknown;
   resourceId: string | null | undefined;
   title: string;
@@ -367,7 +377,7 @@ interface MessageItemProps {
 
 const PICKED_UP = "It was picked up already, so it stays as it is. Send another message.";
 
-function MessageItem({ hidden, ctx, resourceId, title, message, now, to, nameOf, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
+function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
   const who = useWho();
   const all = usePeople();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
@@ -400,7 +410,7 @@ function MessageItem({ hidden, ctx, resourceId, title, message, now, to, nameOf,
     setSaving(false);
   };
   return (
-    <div hidden={hidden} className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
+    <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
       <ActorIcon actor={message.sender} size={28} />
       <div className="comp-task-messages__content">
         <div className="comp-task-messages__meta">

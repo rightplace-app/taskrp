@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Cmd/Ctrl+F in an opened thread: the shared find bar over the title, the messages, those that are folded away or not read
-// yet, and HTML messages in their frames.
+// Cmd/Ctrl+F in an opened thread: the shared find bar over the title, the messages, those that are not drawn or read
+// yet, and HTML messages in their frames. And the older messages, which come as the person scrolls down.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -21,7 +21,8 @@ const message = (id: string, body: string, more: Partial<Message> = {}): Message
 });
 let pages: Message[][], root: Root, host: HTMLElement, refused: boolean;
 const getMessageThread = vi.fn(async ({ before }: { before?: { at: number } }) => {
-  if (refused) throw new Error("busy");
+  // An older page.
+  if (refused && before) throw new Error("busy");
   const at = before?.at ?? 0;
   return { thread: { id: "t", title: "새 메시지 알림", count: 9, place: "inbox", folders: [], labels: [], unread: 0, last: { id: "m9", sender: message("m9", "").sender, to: [] } }, messages: pages[at], next: at + 1 < pages.length ? { at: at + 1, id: "x" } : null, account: "ryan" };
 });
@@ -33,7 +34,7 @@ const render = async (narrow = false) => {
   await settle();
 };
 beforeEach(() => { refused = false; host = document.body.appendChild(document.createElement("div")); root = createRoot(host); pages = [[message("m1", "One **메시지** here"), message("m2", "Another")]]; getMessageThread.mockClear(); });
-afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); });
+afterEach(async () => { vi.restoreAllMocks(); await act(async () => { root.unmount(); }); host.remove(); });
 const press = (key: string, more: KeyboardEventInit = {}) => act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })); });
 const type = async (words: string) => {
   const field = host.querySelector<HTMLInputElement>(".comp-find-bar__input")!;
@@ -63,39 +64,78 @@ it("opens with the app's own Find too, in a row of its own in a narrow pane", as
   expect(host.querySelector(".comp-find-bar--docked")).not.toBeNull();
 });
 
-it("finds in folded messages and unfolds them to go there", async () => {
-  pages = [Array.from({ length: 9 }, (_, i) => message(`m${i + 1}`, i === 0 ? "the oldest needle" : i === 8 ? "the newest needle" : "hay"))];
+/** The pane is 600 high and each message 200: jsdom lays nothing out. */
+const measured = () => {
+  const area = () => host.querySelector<HTMLElement>(".comp-task-messages__scroll");
+  const of = (name: "scrollHeight" | "clientHeight", get: (el: HTMLElement) => number) => vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) { return this === area() ? get(this) : 0; });
+  of("scrollHeight", (el) => el.querySelectorAll("[data-message]").length * 200);
+  of("clientHeight", () => 600);
+  return async (top: number) => { await act(async () => { area()!.scrollTop = top; area()!.dispatchEvent(new Event("scroll")); }); await settle(); };
+};
+const drawn = () => [...host.querySelectorAll<HTMLElement>("[data-message]")].map((one) => one.dataset.message);
+const many = (from: number, to: number, body = "hay") => Array.from({ length: to - from + 1 }, (_, i) => message(`m${from + i}`, body));
+
+it("draws the older messages as the person scrolls down, then reads the older pages, with nothing to press", async () => {
+  pages = [many(26, 50), many(1, 25)];
+  const scroll = measured();
   await render();
-  const fold = () => host.querySelector(".comp-task-messages__earlier");
-  expect(fold()?.textContent).toBe("4 earlier messages");
-  await press("f", { metaKey: true });
-  expect(host.querySelector('[data-message="m1"]')).toBeNull();
-  await type("needle");
-  expect(count()).toBe("1 of 2");
-  expect(host.querySelector<HTMLElement>('[data-message="m1"]')!.hidden).toBe(true);
-  expect(fold()).not.toBeNull();
-  await press("g", { metaKey: true });
-  expect(count()).toBe("2 of 2");
-  expect(host.querySelector<HTMLElement>('[data-message="m1"]')!.hidden).toBe(false);
-  expect(fold()).toBeNull();
-  await settle(150);
-  expect(count()).toBe("2 of 2");
+  expect([drawn().length, drawn()[0], drawn().at(-1)]).toEqual([10, "m50", "m41"]);
+  expect(host.querySelector(".comp-task-messages__earlier")).toBeNull();
+  expect([...host.querySelectorAll("button")].some((one) => /earlier/i.test(one.textContent ?? ""))).toBe(false);
+  // Far from the end nothing is added.
+  await scroll(200);
+  expect(drawn()).toHaveLength(10);
+  await scroll(700);
+  expect(drawn()).toHaveLength(20);
+  await scroll(2700);
+  expect(drawn().at(-1)).toBe("m26");
+  expect(getMessageThread).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('[aria-label="Loading older messages"]')).not.toBeNull();
+  await scroll(4300);
+  expect(getMessageThread).toHaveBeenCalledTimes(2);
+  expect(drawn().at(-1)).toBe("m16");
+  await scroll(6300);
+  await scroll(8300);
+  expect([drawn().length, drawn().at(-1)]).toEqual([50, "m1"]);
+  expect(host.querySelector('[aria-label="Loading older messages"]')).toBeNull();
 });
 
-it("puts the folded messages away again when nothing in them was gone to", async () => {
-  pages = [Array.from({ length: 9 }, (_, i) => message(`m${i + 1}`, "hay"))];
+it("fills a pane that a few short messages leave empty", async () => {
+  pages = [many(5, 6), many(1, 4)];
   await render();
-  await press("f", { metaKey: true });
-  await type("hay");
-  expect(count()).toBe("1 of 9");
-  await press("Escape");
   await settle();
-  expect(host.querySelector('[data-message="m1"]')).toBeNull();
-  expect(host.querySelector(".comp-task-messages__earlier")?.textContent).toBe("4 earlier messages");
+  expect(drawn()).toEqual(["m6", "m5", "m4", "m3", "m2", "m1"]);
 });
 
-it("reads the earlier pages of a long thread, only when something is looked for", async () => {
-  pages = [[message("m5", "new needle")], [message("m3", "hay")], [message("m1", "old needle")]];
+it("says that the older messages could not be read, and tries again only when asked", async () => {
+  pages = [many(5, 6), many(1, 4)];
+  refused = true;
+  await render();
+  await settle(100);
+  expect(drawn()).toHaveLength(2);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("could not be read");
+  const calls = getMessageThread.mock.calls.length;
+  await settle(100);
+  expect(getMessageThread.mock.calls.length).toBe(calls);
+  refused = false;
+  await act(async () => { [...host.querySelectorAll("button")].find((one) => one.textContent === "Try again")!.click(); });
+  await settle();
+  expect(drawn()).toHaveLength(6);
+});
+
+it("goes to an answered message that is not drawn yet", async () => {
+  pages = [[...many(1, 29), message("m30", "about the first", { replyTo: "m2", quote: true })]];
+  const scroll = measured();
+  await render();
+  expect(drawn().at(-1)).toBe("m21");
+  await scroll(0);
+  await act(async () => { host.querySelector<HTMLElement>(".comp-task-messages__quote")!.click(); });
+  expect(drawn().at(-1)).toBe("m2");
+});
+
+it("finds in messages that are not drawn yet, and reads the older pages only when something is looked for", async () => {
+  pages = [[...many(20, 39), message("m40", "new needle")], many(3, 19), [message("m1", "old needle"), message("m2", "hay")]];
+  measured();
   await render();
   await press("f", { metaKey: true });
   expect(getMessageThread).toHaveBeenCalledTimes(1);
@@ -103,19 +143,12 @@ it("reads the earlier pages of a long thread, only when something is looked for"
   await settle(200);
   expect(count()).toBe("1 of 2");
   expect(getMessageThread).toHaveBeenCalledTimes(3);
-});
-
-it("stops when an earlier page cannot be read", async () => {
-  pages = [[message("m5", "new needle")], []];
-  await render();
-  refused = true;
-  await press("f", { metaKey: true });
-  await type("needle");
-  await settle(200);
-  const calls = getMessageThread.mock.calls.length;
-  await settle(200);
-  expect(getMessageThread.mock.calls.length).toBe(calls);
-  expect(count()).toBe("1 of 1");
+  await press("g", { metaKey: true });
+  expect(count()).toBe("2 of 2");
+  await press("Escape");
+  await settle();
+  // As before the search.
+  expect(drawn()).toHaveLength(10);
 });
 
 it("finds in an HTML message and tells its frame the places in the document's text", async () => {

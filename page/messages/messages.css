@@ -76,7 +76,6 @@
 .comp-task-messages__label { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 /* One thread: a line runs from the place to answer down from avatar to avatar, the newest first. */
 .comp-task-messages__message { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 0 0 18px; }
-.comp-task-messages__message[hidden] { display: none; }
 .comp-task-messages__message > .comp-task-messages__avatar:not(.comp-task-messages__avatar--person) { width: 28px; height: 28px; }
 .comp-task-messages__message > .comp-task-messages__avatar--app svg { width: 24px; height: 24px; }
 .comp-task-messages__message:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: 6px; left: 13px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 13%, transparent); }
@@ -93,10 +92,6 @@
 .comp-task-messages__body { padding-top: 2px; line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
 .comp-task-messages__plain { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .comp-task-messages__frame { display: block; width: 100%; border: 0; border-radius: 6px; }
-/* What is folded: the line goes on as dots. */
-.comp-task-messages__earlier { position: relative; display: block; width: 100%; padding: 0 0 20px 40px; text-align: left; color: var(--muted-foreground); }
-.comp-task-messages__earlier::before { content: ""; position: absolute; top: 0; bottom: 6px; left: 12px; border-left: 3px dotted color-mix(in srgb, var(--foreground) 22%, transparent); }
-.comp-task-messages__earlier:hover { color: var(--foreground); }
 .comp-task-messages__delivery { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted-foreground); }
 .comp-task-messages__state--waiting { display: inline-flex; animation: comp-task-messages-blink 1.4s ease-in-out infinite; }
 /* In a row of the list it stands on the line of the words. */

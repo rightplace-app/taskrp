@@ -86,9 +86,11 @@ a page's drag ends at its own edge.
 - Title, labels and folder, and a `⋯` with the row's menu beside the title. **No bar above it** (owner, 2026-12-23): the head
   scrolls with the text.
 - **The newest message is on top, the older ones under it** (owner, 2026-12-23: as an inbox; a new message is not something to
-  scroll to). First comes the place to answer, then the newest message. Older pages are read at the end.
+  scroll to). First comes the place to answer, then the newest message.
 - It reads as one conversation: a line runs from the person's own avatar beside the place to answer down from avatar to avatar.
-- The newest five are always there, whole; the read ones before them are one line, "5 earlier messages" (owner, 2026-12-24).
+- **The older messages come as the person scrolls down, with no click** (owner, 2026-12-28; before, the read ones stood behind a
+  line "5 earlier messages"). The newest ten are drawn first, and down to the oldest unread one; ten more each time the person
+  comes near the end, then the older pages of the board. A page that is refused says so, with **Try again**.
 - A message that arrives shows at once and slides in: it fades in, and what stood there slides down (0.28 s; not with reduced
   motion). The rows of the list move the same way. Who reads further down keeps their place, nothing moves, and they get a
   **New message** button.

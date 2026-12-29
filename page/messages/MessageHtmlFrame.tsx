@@ -58,7 +58,7 @@ export function MessageHtmlFrame({ html, title, scroller, onOpenLink, smooth }: 
         openLink.current(message.href);
       } else if (message?.source === FRAME && message.type === "height" && typeof message.height === "number" && message.height > 0) {
         setHeight(Math.min(MOST_PX, Math.ceil(message.height)));
-        // The document is there now: what was found in it before, in a message that was folded away.
+        // The document is there now: what was found in it before that.
         if (!shown && marks.length > 0) post({ source: FRAME, type: "find", marks });
         shown = true;
       } else if (message?.source === FRAME && message.type === "place") {
@@ -80,7 +80,7 @@ export function MessageHtmlFrame({ html, title, scroller, onOpenLink, smooth }: 
         asked?.(null);
         asked = done;
         post({ source: FRAME, type: "place" });
-        // A frame that has just been unfolded does not answer yet: the message itself is gone to.
+        // A frame that has just been drawn does not answer yet: the message itself is gone to.
         setTimeout(() => { if (asked === done) { asked = null; done(frame.current?.getBoundingClientRect() ?? null); } }, 300);
       }),
     });

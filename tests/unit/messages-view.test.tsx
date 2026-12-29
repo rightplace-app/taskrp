@@ -13,7 +13,7 @@ import { MentionBoardProvider } from "../../page/mentions/mentionBoard";
 import { MessagesView } from "../../page/messages/MessagesView";
 import { MessageAboutModal } from "../../page/messages/MessageAboutModal";
 import { itemActions, SEND_ABOUT } from "../../page/messages/messageAbout";
-import { folded } from "../../page/messages/ThreadView";
+import { firstDrawn } from "../../page/messages/ThreadView";
 import { reacted, type Given, type Message, type Party } from "../../page/messages/messagesApi";
 import { deliveryText, pasteText, toWhom } from "../../page/messages/messageText";
 import { buildGroupSidebarModel, VIEWS_BLOCK } from "../../page/table/task-host-sidebar";
@@ -1134,12 +1134,11 @@ it("an answer goes to whoever wrote, a person too, and a new message can go to e
   expect([offered.some((t) => t!.includes("Kim")), offered.some((t) => t!.includes("Ryan"))]).toEqual([true, false]);
 });
 
-it("the newest five messages are always there, the read ones before them are one line", () => {
+it("a thread opens with its newest ten messages, and down to the oldest one that was not read", () => {
   const read = { own: false, readAt: 1 }, fresh = { own: false, readAt: null }, mine = { own: true, readAt: null };
   const of = (n: number, first: object[] = []) => [...first, ...Array.from({ length: n - first.length }, (_, i) => (i % 2 ? mine : read))] as never;
-  expect([folded(of(5)), folded(of(6)), folded(of(7)), folded(of(20))]).toEqual([0, 0, 2, 15]);
-  // What was not read stays.
-  expect([folded(of(9, [fresh])), folded(of(9, [read, mine, fresh]))]).toEqual([0, 2]);
+  expect([0, 5, 10, 11, 30].map((n) => firstDrawn(of(n)))).toEqual([0, 0, 0, 1, 20]);
+  expect([firstDrawn(of(30, [fresh])), firstDrawn(of(30, [read, mine, fresh]))]).toEqual([0, 2]);
 });
 
 it("what nobody picked up for five minutes says so in a word", async () => {

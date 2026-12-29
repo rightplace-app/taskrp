@@ -1,7 +1,6 @@
 // Find in an opened thread (Cmd/Ctrl+F): RightPlace's own find bar over the title, the messages and the names of their
 // files (owner, 2026-12-28: one find everywhere). A RightPlace whose Core UI does not have it yet shows none, as before.
 import { useEffect, type RefObject } from "react";
-import { flushSync } from "react-dom";
 import * as RightPlaceUI from "@rightplace/ui";
 
 // Taken from the whole module: a page that imports a name an older Core UI does not have would not load at all there.
@@ -21,18 +20,13 @@ export interface ThreadFindProps {
   scroller: RefObject<HTMLElement | null>;
   /** The bar stands in a row of its own. */
   narrow: boolean;
-  /** Something is looked for: folded and earlier messages have to be there. */
+  /** Something is looked for: the older messages have to be there. */
   onFinding(on: boolean): void;
-  /** Unfolds the earlier messages. */
-  unfold: RefObject<() => void>;
 }
 
 /** Render it only when `canFind`. */
-export function ThreadFind({ scroller, narrow, onFinding, unfold }: ThreadFindProps) {
-  const find = useTextFind!({
-    root: scroller, within: WORDS, where, floating: !narrow,
-    onReveal: (element) => { if (element.closest("[hidden]")) flushSync(() => unfold.current()); },
-  });
+export function ThreadFind({ scroller, narrow, onFinding }: ThreadFindProps) {
+  const find = useTextFind!({ root: scroller, within: WORDS, where, floating: !narrow });
   const finding = find.open && find.query.trim() !== "";
   useEffect(() => { onFinding(finding); }, [finding, onFinding]);
   if (!find.open) return null;
