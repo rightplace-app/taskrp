@@ -2482,3 +2482,23 @@ fn a_picture_in_the_text_goes_with_the_message() {
     ryan();
     assert!(send("C", json!({"replyTo": "A", "body": "![x](files/none.png)"})).is_ok(), "a person's text is sent as it is");
 }
+
+/// Under the title of a thread stands who is part of it: also who is on an earlier page, and who was only written to.
+#[test]
+fn a_thread_says_who_is_part_of_it() {
+    board();
+    agent(1);
+    send("A", json!({"title": "Plan", "body": "One"})).unwrap();
+    ryan();
+    at(1);
+    reply("B", "A");
+    let first = call("getMessageThread", json!({"id": "A", "limit": 1})).unwrap();
+    assert_eq!(first["messages"].as_array().unwrap().len(), 1);
+    let who = first["participants"].as_array().unwrap();
+    assert_eq!(names(&first["participants"]), ["agent:conn-1", "user:ryan"]);
+    assert_eq!(who.iter().map(|p| p["wrote"].as_i64().unwrap()).collect::<Vec<_>>(), [1, 1]);
+    at(2);
+    send("C", json!({"title": "Alone", "body": "Not answered", "to": [{"kind": "agent", "connectionId": "conn-1"}]})).unwrap();
+    let asked = thread("C");
+    assert_eq!(asked["participants"].as_array().unwrap().iter().map(|p| p["wrote"].as_i64().unwrap()).collect::<Vec<_>>(), [1, 0]);
+}

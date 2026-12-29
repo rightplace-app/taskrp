@@ -902,6 +902,30 @@ fn search(ctx: &Ctx, box_: &Mailbox, here: &Value, words: &[String], mut before:
 
 /// `getMessageThread {id, before?, limit?}` → `{thread, messages, next, account}`: `id` of a thread or of any message in it; the
 /// newest messages, oldest first, with their bodies. Reading marks nothing: agents read too.
+/// Who is part of a thread, in the order they came into it, with how many messages each wrote (0: only written to). Read over
+/// the whole thread, not the page that is shown.
+fn participants(ctx: &Ctx, thread: &str) -> Res<Vec<Value>> {
+    let rows = query(ctx, "SELECT json_extract(record,'$.sender') AS sender, json_extract(record,'$.to') AS \"to\" FROM messages WHERE thread_id=? ORDER BY sent_at, id", json!([thread]))?;
+    let mut out: Vec<(String, Value, usize)> = Vec::new();
+    for row in &rows {
+        let (sender, to) = (parsed(row, "sender"), parsed(row, "to"));
+        for (party, wrote) in [(&sender, 1)].into_iter().chain(to.as_array().into_iter().flatten().map(|p| (p, 0))) {
+            let key = party_key(party);
+            match out.iter_mut().find(|(known, ..)| *known == key) {
+                // The name it had last.
+                Some((_, known, n)) => {
+                    *n += wrote;
+                    if party["name"].as_str().is_some_and(|name| !name.is_empty()) {
+                        known["name"] = party["name"].clone();
+                    }
+                }
+                None => out.push((key, json!({"kind": party["kind"], "name": party["name"], "accountId": party["accountId"], "agent": party["agent"]}), wrote)),
+            }
+        }
+    }
+    Ok(out.into_iter().map(|(_, mut party, wrote)| { party["wrote"] = json!(wrote); party }).collect())
+}
+
 pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -968,7 +992,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
         let row = query(ctx, &format!("{THREADS}SELECT thread_id, n, fresh, place FROM mine WHERE thread_id=?4"), json!([box_.account, box_.author, here, thread]))?;
         // One that somebody else on the board has with their agent: readable, in no place of this person.
         let row = if row.is_empty() { query(ctx, "SELECT thread_id, count(*) AS n, 0 AS fresh, NULL AS place FROM messages WHERE thread_id=? GROUP BY thread_id", json!([thread]))? } else { row };
-        Ok(json!({"thread": shaped(ctx, &box_, row, false)?.pop(), "messages": with_reach(ctx, messages), "next": next, "account": box_.account}))
+        Ok(json!({"thread": shaped(ctx, &box_, row, false)?.pop(), "messages": with_reach(ctx, messages), "next": next, "account": box_.account, "participants": participants(ctx, &thread)?}))
     })?)
 }
 

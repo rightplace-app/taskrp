@@ -329,7 +329,7 @@ export function useThreads(ctx: unknown, resourceId: string | null | undefined, 
   return { items, folders, counts, account, loading: page === null && error === null, error, refused, hasMore: next !== null, loadMore, mark, move, label, flag, remove, refresh };
 }
 
-interface ThreadPage { thread: ThreadItem | null; messages: Message[]; next: Cursor | null; account?: string }
+interface ThreadPage { thread: ThreadItem | null; messages: Message[]; next: Cursor | null; account?: string; /** Who is part of the whole thread. */ participants?: (Party & { wrote: number })[] }
 export interface ThreadState {
   page: ThreadPage | null;
   error: unknown;

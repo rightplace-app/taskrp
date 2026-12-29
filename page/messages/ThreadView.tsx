@@ -18,6 +18,7 @@ import { Tip } from "../lib/Tip";
 import { OtherComputer, othersAccount } from "../lib/OtherComputer";
 import { ActorName, agentName, usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
+import { Participants } from "./Participants";
 import { Ago } from "./Ago";
 import { Attachments, usePictureWindow } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
@@ -144,6 +145,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
                       </h1>
                     )}
                   <button type="button" className="comp-task-messages__more" title="More" aria-label="More" onClick={(event) => onMenu(thread, event, readOnly ? undefined : startRename)}><MoreHorizontal size={16} aria-hidden /></button>
+                  {page?.participants && <Participants participants={page.participants} />}
                   <Tags thread={thread} labels={labels} folder={folder} />
                 </div>
               )}

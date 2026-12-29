@@ -5236,6 +5236,11 @@
             ],
             "description": "id, title, count (messages), unread (messages of others the person has not read), place (inbox, archive, sent, or the id of a folder that takes it out of the inbox), folders (ids of all folders it is in), important, labels (label ids), delivery (waiting | picked-up: how far the person's own last message got with its agent; null otherwise), last {id, preview, format, sender, writer, sentAt}."
           },
+          "participants": {
+            "type": "array",
+            "description": "Who is part of the whole thread, in the order they came in: {kind, name, accountId, agent, wrote}. wrote: how many messages; 0: only written to.",
+            "items": { "type": "object" }
+          },
           "messages": {
             "type": "array",
             "description": "id, replyTo, format, body, sender, writer, to, sentAt (ms), own (by this person), readAt (ms or null), deliveries [{to, pickedUpAt, receipt, reach}]: one per agent it went to."
