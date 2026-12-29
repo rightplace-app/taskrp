@@ -3,12 +3,13 @@ mod dates;
 mod db;
 mod feed;
 mod decisions;
-use decisions::{answer_decision, answer_decisions, ask_decision, cancel_decision, edit_decision, get_decision, list_decisions, pick_up_decisions};
+use decisions::{answer_decision, answer_decisions, ask_decision, cancel_decision, edit_decision, get_decision, get_decision_image, list_decisions, pick_up_decisions};
 mod reactions;
 use reactions::react_comment;
 mod messages;
 mod message_files;
 mod stored;
+mod preview;
 mod message_text;
 mod mentions;
 mod message_reactions;
@@ -213,6 +214,7 @@ rp_applet_guest::methods! {
     commentSummaries => comment_summaries,
     listAttachments => list_attachments,
     getAttachmentFile => get_attachment_file,
+    getDecisionImage => get_decision_image,
     addAttachment => checked_add_attachment,
     removeAttachment => checked_remove_attachment,
     attachmentCounts => attachment_counts,
@@ -1370,8 +1372,12 @@ fn get_attachment_file(ctx: &Ctx, params: Value) -> R {
     let Some(path) = list.iter().find(|a| a["hash"] == hash.as_str()).and_then(|a| a["relPath"].as_str()) else {
         return Err(refuse_file(&hash));
     };
-    let entry = resolve_bound_stage(ctx, &rid)?;
-    let mut found = stored::get(ctx, &entry, path)?.unwrap_or_else(|| json!({ "state": "waiting", "reason": "The computer that has this file has not stored it yet." }));
+    fetched(ctx, &resolve_bound_stage(ctx, &rid)?, path)
+}
+
+/// The file at `path` of the board's folder, fetched when only another computer has it: `{state, path, reason?, bytesDone?, bytesTotal?}`.
+fn fetched(ctx: &Ctx, entry: &bound::Bound, path: &str) -> R {
+    let mut found = stored::get(ctx, entry, path)?.unwrap_or_else(|| json!({ "state": "waiting", "reason": "The computer that has this file has not stored it yet." }));
     let here = found["state"] == "here";
     found["path"] = if here { json!(resolve_path(ctx, &format!("{}/{path}", entry.folder()?))?) } else { Value::Null };
     if let Some(answer) = found.as_object_mut() {

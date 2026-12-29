@@ -1,0 +1,121 @@
+//! The small picture of an image (owner, 2026-12-29): it is kept in the row that names the file, so every computer shows it at
+//! once; the original is fetched (`stored.rs`) only when somebody enlarges it. The page makes its own with a canvas
+//! (page/messages/messageFiles.ts `look`); this one is for files an agent hands over, where no page is open.
+use super::*;
+use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageDecoder, ImageReader, RgbImage};
+use std::io::Cursor;
+
+pub const START: &str = "data:image/jpeg;base64,";
+/// Characters of one, `START` included.
+pub const MAX: usize = 46 * 1024;
+/// Longest edge and JPEG quality, tried in this order until it is small enough. As in the page.
+const STEPS: [(u32, u8); 4] = [(640, 75), (640, 55), (420, 55), (280, 50)];
+/// Bytes of a file, and of its pixels, that are still opened: a call has 128 MiB for everything.
+const FILE_MAX: i64 = 8 * 1024 * 1024;
+const PIXELS_MAX: u64 = 48 * 1024 * 1024;
+
+pub struct Small {
+    pub picture: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Of the file at `path` (inside the project). `None` for one that is no picture this can read, or too large: a missing small
+/// picture never keeps a question or a message from going out.
+pub fn of_file(ctx: &Ctx, path: &str) -> Option<Small> {
+    let size = ctx.op("project.stat", json!({ "path": path })).ok()?["size"].as_f64()?;
+    if size > FILE_MAX as f64 {
+        return None;
+    }
+    let content = to_js_string(&ctx.op("project.readFileBase64", json!({ "path": path })).ok()?);
+    small(unbase64(&content)?)
+}
+
+fn small(bytes: Vec<u8>) -> Option<Small> {
+    let decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    if decoder.total_bytes() > PIXELS_MAX {
+        return None;
+    }
+    let image = DynamicImage::from_decoder(decoder).ok()?;
+    let (width, height) = (image.width(), image.height());
+    STEPS.iter().find_map(|(edge, quality)| {
+        let shown = if width.max(height) > *edge { image.thumbnail(*edge, *edge) } else { image.clone() };
+        let mut jpeg = Vec::new();
+        JpegEncoder::new_with_quality(&mut jpeg, *quality).encode_image(&on_white(&shown)).ok()?;
+        let picture = format!("{START}{}", base64(&jpeg));
+        (picture.len() <= MAX).then_some(Small { picture, width, height })
+    })
+}
+
+/// A JPEG has no see-through places.
+fn on_white(image: &DynamicImage) -> RgbImage {
+    let rgba = image.to_rgba8();
+    RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let [r, g, b, a] = rgba.get_pixel(x, y).0;
+        let over = |c: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
+        image::Rgb([over(r), over(g), over(b)])
+    })
+}
+
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut held, mut bits) = (0u32, 0);
+    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        let six = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        held = (held << 6) | u32::from(six);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(image: DynamicImage) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+    fn back(small: &Small) -> DynamicImage {
+        image::load_from_memory(&unbase64(small.picture.strip_prefix(START).unwrap()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_large_picture_becomes_a_small_one_and_keeps_its_own_size_beside() {
+        let made = small(png(DynamicImage::ImageRgb8(RgbImage::from_fn(1600, 900, |x, y| image::Rgb([(x % 251) as u8, (y % 241) as u8, 90]))))).unwrap();
+        assert_eq!((made.width, made.height), (1600, 900));
+        assert!(made.picture.len() <= MAX);
+        assert!(back(&made).width() <= 640);
+    }
+
+    #[test]
+    fn noise_still_fits_and_a_small_picture_is_not_made_larger() {
+        let mut n = 7u32;
+        let noise = RgbImage::from_fn(1200, 1200, |_, _| {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgb([(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8])
+        });
+        assert!(small(png(DynamicImage::ImageRgb8(noise))).unwrap().picture.len() <= MAX);
+        assert_eq!(back(&small(png(DynamicImage::new_rgb8(40, 20))).unwrap()).width(), 40);
+    }
+
+    #[test]
+    fn see_through_places_are_white_and_what_is_no_picture_gives_none() {
+        let clear = small(png(DynamicImage::new_rgba8(8, 8))).unwrap();
+        assert!(back(&clear).to_rgb8().pixels().all(|p| p.0.iter().all(|c| *c > 250)));
+        assert!(small(b"<svg/>".to_vec()).is_none());
+        assert_eq!(unbase64(&base64(b"any carnal pleas")).unwrap(), b"any carnal pleas");
+    }
+}

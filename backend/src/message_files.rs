@@ -193,6 +193,13 @@ pub fn attach(ctx: &Ctx, entry: &Bound, id: &str, files: &[Given]) -> Res<Vec<Va
             record["file"] = json!(own);
         }
         stored::added_here(ctx, record["file"].as_str().unwrap_or_default())?;
+        // One an agent sent comes without a small picture.
+        let made = if picture.is_none() && record["mime"].as_str().is_some_and(|m| m.starts_with("image/")) { preview::of_file(ctx, &path_of(ctx, entry, record["file"].as_str().unwrap_or_default())?) } else { None };
+        if let Some(small) = &made {
+            record["width"] = json!(small.width);
+            record["height"] = json!(small.height);
+        }
+        let picture = picture.as_ref().or(made.as_ref().map(|small| &small.picture));
         record["size"] = json!(size);
         record["deviceId"] = json!(decisions::this_device());
         record["deviceName"] = ctx.op("agentConnections.device", json!({})).map_or(Value::Null, |d| d["name"].clone());

@@ -47,8 +47,9 @@ RightPlace knows who you are: your entries show the name of your conversation. P
   inside the project folder; copy your png, jpg, webp or gif (at most 4 MB)
   there and pass `"image":"files/login-a.png"`. Use a new file name each time.
   The person clicks a picture to choose it and can enlarge it. (Small pictures
-  may also go in directly: `{"name":"a.png","data":[…bytes]}`.) Pictures stay on
-  this machine: a person answering on another one sees the labels only, so
+  may also go in directly: `{"name":"a.png","data":[…bytes]}`.) A small
+  picture shows on every computer of the person; the original comes when
+  they enlarge it. Small text in a picture is not readable before that, so
   make each label say what the picture shows.
 - On a **decision ticket** (it has outcome options) pass `"fromOutcome": true`
   and no `options`; `"recommended":"<optionId>"` puts that option first.

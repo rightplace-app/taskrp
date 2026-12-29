@@ -6,6 +6,7 @@ import { useBoardChanges, useBoardValue } from "../lib/boardChanges";
 import { oneAtATime } from "../lib/pendingChanges";
 import { useChangeEffect } from "../lib/useChangeEffect";
 import type { TaskActor } from "../lib/taskActivity";
+import type { FetchedFile } from "../lib/taskAttachments";
 import { useTabLink } from "../lib/tabLink";
 
 /** The sidebar's Decisions row: shown above the Feed, with the open count. */
@@ -18,7 +19,12 @@ export type DecisionKind = "choice" | "multi" | "form" | "text";
 export type DecisionState = "open" | "answered" | "canceled" | "expired";
 export type FieldType = "text" | "longtext" | "number" | "slider" | "date" | "toggle" | "select";
 
-export interface DecisionOption { id: string; label: string; detail?: string | null; image?: string | null; recommended?: boolean }
+export interface DecisionOption {
+  id: string; label: string; detail?: string | null; recommended?: boolean;
+  image?: string | null;
+  /** The small picture as a data: address, while the decision is open, and the original's size. */
+  picture?: string | null; width?: number | null; height?: number | null;
+}
 
 export interface DecisionField {
   id: string;
@@ -102,6 +108,11 @@ export function listDecisions(ctx: unknown, state: DecisionList | "settled", ext
 /** Always saved; it then waits until the asking agent picks it up. */
 export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer): Promise<Decision> {
   return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...ME }) as Promise<Decision>;
+}
+
+/** The original of an option's picture; asked again until it is here. */
+export function getDecisionImage(ctx: unknown, id: string, optionId: string): Promise<FetchedFile> {
+  return call(ctx, "getDecisionImage", { id, optionId }) as Promise<FetchedFile>;
 }
 
 export interface GivenAnswer { decision: Decision; answer: DecisionAnswer }

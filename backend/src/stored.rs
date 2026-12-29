@@ -3,7 +3,7 @@
 //! folder of the computer it was added on. That computer stores a sealed copy (`attachments.*` of Core), and another one gets it
 //! when somebody there asks, whether or not the first one runs.
 //!
-//! A file is named by its place, `files/…`, which its ticket's or message's row says. One row of `stored_files` is one stored
+//! A file is named by its place, `files/…`, which its ticket's or message's row says, or an option of an open decision. One row of `stored_files` is one stored
 //! copy, made by one computer: two computers never write the same row, so a copy cannot be forgotten on the server. When two
 //! stored the same file, the first by id stays. A row whose file no ticket and no message names any more goes, with its copy.
 //!
@@ -36,7 +36,8 @@ const UNNAMED_MS: i64 = 60 * 60 * 1000;
 /// Files one run takes on. The next one comes in ten seconds.
 const AT_ONCE: usize = 20;
 
-const NAMED: &str = "SELECT json_extract(record,'$.relPath') AS path FROM attachments UNION SELECT json_extract(record,'$.file') FROM message_attachments WHERE part=0";
+const NAMED: &str = "SELECT json_extract(record,'$.relPath') AS path FROM attachments UNION SELECT json_extract(record,'$.file') FROM message_attachments WHERE part=0 \
+UNION SELECT json_extract(o.value,'$.image') FROM decisions d, json_each(d.record,'$.options') o WHERE json_extract(d.record,'$.state')='open'";
 
 /// The code Core refused with, `None` for anything else.
 fn code_of(error: &E) -> Option<String> {

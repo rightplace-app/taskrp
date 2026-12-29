@@ -375,7 +375,8 @@ fn question(o: &Obj, kind: &str, outcome: Option<&[(String, String)]>) -> Result
 }
 
 /// Option images: a stage file (`files/…`) that exists, or `{name, data:[bytes]}` saved under
-/// `files/decisions/<id>/`. The record keeps only the relative path.
+/// `files/decisions/<id>/`. The record keeps the relative path, and while it is open a small picture (`picture`, with the
+/// original's `width` and `height`): another computer shows that and gets the original when somebody enlarges it.
 fn store_images(ctx: &Ctx, entry: &Bound, id: &str, options: &mut Value) -> Res<()> {
     let Some(list) = options.as_array_mut() else { return Ok(()) };
     for op in list.iter_mut() {
@@ -417,9 +418,28 @@ fn store_images(ctx: &Ctx, entry: &Bound, id: &str, options: &mut Value) -> Res<
             }
             _ => return fail_with("decision_invalid", json!({"field": "options.image"})),
         };
+        if let Some(small) = preview::of_file(ctx, &resolve_path(ctx, &format!("{folder}/{rel}"))?) {
+            op["picture"] = json!(small.picture);
+            op["width"] = json!(small.width);
+            op["height"] = json!(small.height);
+        }
+        stored::added_here(ctx, &rel)?;
         op["image"] = json!(rel);
     }
     Ok(())
+}
+
+/// `getDecisionImage {id, optionId}`: the original picture of an option, as `getAttachmentFile` gives a ticket's file.
+pub fn get_decision_image(ctx: &Ctx, params: Value) -> R {
+    let o = object(&params)?;
+    opt_str(&o, "resourceId")?;
+    let (id, option) = (req_str(&o, "id")?, req_str(&o, "optionId")?);
+    let rid = bound_resource(ctx, &o)?;
+    let entry = resolve_bound_stage(ctx, &rid)?;
+    let rec = load(ctx, &id)?;
+    let path = rec["options"].as_array().into_iter().flatten().find(|op| op["id"] == option.as_str()).and_then(|op| op["image"].as_str());
+    let Some(path) = path else { return Err(E::Fail("decision_image_missing".into(), Some(json!({ "optionId": option }))).into()) };
+    fetched(ctx, &entry, path)
 }
 
 // ---------------------------------------------------------------------------
@@ -431,11 +451,24 @@ pub fn load(ctx: &Ctx, id: &str) -> Res<Value> {
     Ok(serde_json::from_str(row["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null))
 }
 
+/// A closed one shows no pictures: the small ones go, and with them named no more, the stored originals (`stored.rs`).
 pub fn put(rec: &Value) -> Value {
+    let mut kept = rec.clone();
+    if rec["state"] != "open" {
+        without_pictures(&mut kept);
+    }
     db::stmt(
         "INSERT INTO decisions(task_id,id,record) VALUES(?,?,?) ON CONFLICT(task_id,id) DO UPDATE SET record=excluded.record",
-        json!([rec["taskId"], rec["id"], rec.to_string()]),
+        json!([rec["taskId"], rec["id"], kept.to_string()]),
     )
+}
+
+fn without_pictures(rec: &mut Value) {
+    for op in rec["options"].as_array_mut().into_iter().flatten() {
+        if let Some(op) = op.as_object_mut() {
+            op.shift_remove("picture");
+        }
+    }
 }
 
 pub fn log(task_id: &str, action: &str, message: String, who: &Value, decision_id: &str) -> Value {
@@ -458,6 +491,10 @@ SELECT t.number AS number, t.title AS title, t.status AS status,
 
 fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
     let mut out = rec.clone();
+    // For the page only: an agent would read 46 KB of letters.
+    if core_caller().is_some_and(|c| c["kind"] == "agent") {
+        without_pictures(&mut out);
+    }
     out["state"] = json!(state_now(rec));
     // Whether the asker runs, and the one who closed it was, on the device that reads this; null when
     // either is not known.

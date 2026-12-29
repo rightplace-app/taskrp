@@ -141,11 +141,17 @@ Applet's ticket model, or stay detached from tickets.
 - Option images are stage files under `files/decisions/<decisionId>/` (the same folder family as
   attachments). `askDecision` accepts per option either `"image": "files/…"` (a file the agent
   saved with `saveFile`) or `"image": {"name":"a.png","data":[…bytes]}` (saved by the backend,
-  ≤ 4 MB, `png`/`jpg`/`webp`/`gif`). The record stores only the relative path.
-- The page shows them with the existing `resolveFilePath` → asset URL path the attachment panel uses.
+  ≤ 4 MB, `png`/`jpg`/`webp`/`gif`). The record stores the relative path.
+- **The small picture first, the original only when enlarged** (owner, 2026-12-29). `askDecision` and `editDecision` make a small
+  JPEG of each image (`backend/src/preview.rs`: longest edge 640, at most 46 KB) and keep it in the option as `picture`, with the
+  original's `width` and `height`. The tile shows it on every computer without reading a file. Enlarging reads the original
+  (`page/lib/originalFile.ts`), and where only the asking computer has it, fetches the stored copy with `getDecisionImage {id, optionId}`.
+  The original of an open decision is stored like a ticket's file (`stored.rs`).
+- When the decision is closed, `decisions::put` drops the small pictures, and the stored copies go within about an hour. An agent never
+  gets `picture`. An expired one keeps both until it is canceled or its ticket is deleted.
 - Deleting a ticket deletes its decisions; their files go with the existing `gcFiles` sweep.
-- Another device sees images only if stage `files/` reaches it; that is the same as attachments
-  today (to be checked during implementation, not a new problem).
+- No small picture (a file over 8 MB, more than 48 MB of pixels, or asked with a Task before this): the tile shows the original where it
+  is, and elsewhere says "Enlarge to get the picture".
 
 ## 6. Pipelines and decisions (owner, 2026-12-19)
 

@@ -34,6 +34,9 @@ fn board() {
     STATUS.with(|s| *s.borrow_mut() = None);
     set_op_handler(move |op, p| { OPS.with(|o| o.borrow_mut().push(op.into())); match op {
         "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "project.stat" => Ok(json!({"size": 68})),
+        // One see-through pixel.
+        "project.readFileBase64" => Ok(json!("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZGJmAQAAGQAL51pGpAAAAABJRU5ErkJggg==")),
         "resource.getConfig" => Ok(json!({"folderPath": "/stage"})),
         "lock.acquire" => Ok(json!({"lockRef":"held"})),
         "notifications.list" => Ok(json!(NOTICES.with(|n| n.borrow().clone()))),
@@ -319,6 +322,14 @@ fn option_images_must_be_stage_files_or_bytes() {
     assert!(code(ask(json!({"options": [{"label": "A", "image": "files/missing.png"}, {"label": "B"}]}))).contains("decision_image_missing"));
     assert!(code(ask(json!({"options": [{"label": "A", "image": "../x.png"}, {"label": "B"}]}))).contains("decision_invalid"));
     assert!(code(ask(json!({"options": [{"label": "A", "image": {"name": "x.exe", "data": [1]}}, {"label": "B"}]}))).contains("decision_invalid"));
+    // The small picture is for the page, not for an agent, and goes when the question is closed.
+    assert!(d["options"][0]["picture"].is_null());
+    person("page");
+    let seen = || call("getDecision", json!({"id": "D1"})).unwrap()["options"][0].clone();
+    assert!(seen()["picture"].as_str().unwrap().starts_with(preview::START));
+    assert_eq!((&seen()["width"], &seen()["height"]), (&json!(1), &json!(1)));
+    call("cancelDecision", json!({"id": "D1"})).unwrap();
+    assert!(seen()["picture"].is_null());
 }
 
 #[test]

@@ -411,8 +411,9 @@ place of its own. A message can be files only. Its text can still be changed unt
 
 **Deleting** a thread removes the rows and the files on the computer where it is deleted. A copy that another computer fetched stays there.
 
-**Not done:** a small picture of an image an agent sends (the page makes them, so on another computer only its name shows until it is
-opened), a search in names, films and PDF shown in place, and an original while its computer is off. The last one needs files on the
+An image an agent sends gets its small picture from the backend (`preview.rs`, 2026-12-29); the page makes those of a person.
+
+**Not done:** a search in names, films and PDF shown in place, and an original while its computer is off. The last one needs files on the
 server (rightplace-project `docs/proposals/2026-12-17-applet-data-and-files-sdk-design.md`, Part C).
 
 ## 13. Filters of folders

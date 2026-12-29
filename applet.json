@@ -2284,6 +2284,36 @@
       ]
     },
     {
+      "name": "@rightplace/task.getDecisionImage",
+      "category": "decisions",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The original picture of an option of a decision, with its path on this computer, inside the project folder. One that was asked on another computer is downloaded: state coming, path null; call it again after a few seconds until path is there. state waiting: the other computer has not stored it yet. state failed says why.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": { "type": "string" },
+          "id": { "type": "string", "description": "The decision." },
+          "optionId": { "type": "string" }
+        },
+        "required": ["id", "optionId"],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": ["string", "null"] },
+          "state": { "type": "string", "enum": ["here", "coming", "waiting", "failed"] },
+          "reason": { "type": "string" },
+          "bytesDone": { "type": ["integer", "null"] },
+          "bytesTotal": { "type": ["integer", "null"] }
+        },
+        "required": ["state", "path"]
+      },
+      "tags": ["kind:action", "safety:read-only"]
+    },
+    {
       "name": "@rightplace/task.resourceCount",
       "category": "decisions",
       "permission": "stage:read",

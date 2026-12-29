@@ -2,11 +2,12 @@
 // docs/mockups/decisions-mockup.html): choice and multi as option rows (image options as tiles)
 // with a free-text Other always last, form as labelled fields, text as a text area. An option is
 // chosen by clicking its row (owner, 2026-12-21: no radio circles); a second click takes it back.
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Maximize2 } from "lucide-react";
 import { Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@rightplace/ui";
-import { stageFileUrl } from "../host";
-import type { Decision, DecisionAnswer, DecisionField, DecisionOption } from "./decisionsApi";
+import { useAppletCtx } from "../compat/appletCtx";
+import { useOriginalFile } from "../lib/originalFile";
+import { getDecisionImage, type Decision, type DecisionAnswer, type DecisionField, type DecisionOption } from "./decisionsApi";
 
 /** Takes the choice of a select field back: an empty value cannot be an item, and no option id has a colon. */
 const NONE = ":none";
@@ -75,31 +76,20 @@ export function draftAnswer(d: Decision, draft: Draft): DecisionAnswer | null {
   return text ? withNote({ text }) : null;
 }
 
-/** An option's picture, with a button that shows it large. Choosing stays the tile's own click. */
-function useOptionImage(path: string | null | undefined): { url: string | null; missing: boolean } {
-  const [state, setState] = useState<{ url: string | null; missing: boolean }>({ url: null, missing: false });
-  useEffect(() => {
-    if (!path) return;
-    let live = true;
-    let made: string | null = null;
-    stageFileUrl(path)
-      .then((u) => { made = u; if (live) setState({ url: u, missing: false }); else URL.revokeObjectURL(u); })
-      .catch(() => { if (live) setState({ url: null, missing: true }); });
-    return () => { live = false; if (made) URL.revokeObjectURL(made); };
-  }, [path]);
-  return state;
-}
-
-function ImageTile({ option: o, index, on, disabled, elsewhere, onPick }: {
-  option: DecisionOption; index: number; on: boolean; disabled?: boolean; elsewhere: boolean; onPick: () => void;
+/** An option's picture: the small one, which every computer has. The button on it shows the original large, which is read, or
+ *  fetched from the computer that asked, only then (owner, 2026-12-29). Choosing stays the tile's own click. */
+function ImageTile({ decisionId, option: o, index, on, disabled, elsewhere, onPick }: {
+  decisionId: string; option: DecisionOption; index: number; on: boolean; disabled?: boolean; elsewhere: boolean; onPick: () => void;
 }) {
-  const { url, missing } = useOptionImage(o.image);
   const [large, setLarge] = useState(false);
+  // One asked with an older Task has no small picture: its original is shown where it is.
+  const own = useOriginalFile(o.image, async () => ({ state: "failed", path: null }), !!o.image && !o.picture);
+  const shown = o.picture ?? own.url;
   return (
     <div className="comp-task-decision__tile-wrap">
       <button type="button" disabled={disabled} aria-pressed={on} className={`comp-task-decision__tile${on ? " comp-task-decision__tile--on" : ""}`} onClick={onPick}>
-        {url ? <img className="comp-task-decision__img" src={url} alt={o.label} />
-          : <span className="comp-task-decision__img comp-task-decision__img--empty">{missing ? (elsewhere ? "The picture is on the other machine" : "Picture not found") : ""}</span>}
+        {shown ? <img className="comp-task-decision__img" src={shown} alt={o.label} />
+          : <span className="comp-task-decision__img comp-task-decision__img--empty">{own.note && (elsewhere ? "Enlarge to get the picture" : "Picture not found")}</span>}
         <span className="comp-task-decision__tile-label">
           <span className="comp-task-decision__key">{index + 1}</span>{o.label}
           {o.recommended && <span className="comp-task-decision__muted"> · Recommended</span>}
@@ -107,14 +97,27 @@ function ImageTile({ option: o, index, on, disabled, elsewhere, onPick }: {
         {o.detail && <span className="comp-task-decision__option-detail">{o.detail}</span>}
         {on && <Check size={14} strokeWidth={2.5} className="comp-task-decision__check" aria-hidden />}
       </button>
-      {url && <button type="button" className="comp-task-decision__enlarge" aria-label={`Enlarge ${o.label}`} title="Enlarge" onClick={() => setLarge(true)}><Maximize2 size={14} aria-hidden /></button>}
-      {large && url && (
+      {o.image && (shown || elsewhere) && <button type="button" className="comp-task-decision__enlarge" aria-label={`Enlarge ${o.label}`} title="Enlarge" onClick={() => setLarge(true)}><Maximize2 size={14} aria-hidden /></button>}
+      {large && (
         <Modal open onClose={() => setLarge(false)} size="xl" aria-label={o.label} className="comp-task-decision-image">
           <Modal.Header>{o.label}</Modal.Header>
-          <Modal.Body><img className="comp-task-decision__full" src={url} alt={o.label} /></Modal.Body>
+          <Modal.Body><LargeImage decisionId={decisionId} option={o} small={shown} /></Modal.Body>
         </Modal>
       )}
     </div>
+  );
+}
+
+/** The small picture at the size of the original, until that is here. */
+function LargeImage({ decisionId, option: o, small }: { decisionId: string; option: DecisionOption; small: string | null }) {
+  const ctx = useAppletCtx();
+  const { url, note } = useOriginalFile(o.image, () => getDecisionImage(ctx, decisionId, o.id), true);
+  const src = url ?? small;
+  return (
+    <>
+      {src && <img className="comp-task-decision__full" src={src} alt={o.label} style={o.width ? { width: o.width } : undefined} />}
+      {note && <div className="comp-task-decision__original" role="status">{note}</div>}
+    </>
   );
 }
 
@@ -168,7 +171,7 @@ export function DecisionForm({ decision: d, draft, onDraft, invalid, disabled }:
         {images ? (
           <div className="comp-task-decision__tiles">
             {options.map((o, i) => (
-              <ImageTile key={o.id} option={o} index={i} on={draft.optionIds.includes(o.id)} disabled={disabled}
+              <ImageTile key={o.id} decisionId={d.id} option={o} index={i} on={draft.optionIds.includes(o.id)} disabled={disabled}
                 elsewhere={d.askedHere === false} onPick={() => pick(o.id)} />
             ))}
           </div>
