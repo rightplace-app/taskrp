@@ -4,7 +4,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ConfirmProvider, readBlocks } from "@rightplace/ui";
+import { ConfirmProvider, openFind, readBlocks } from "@rightplace/ui";
 import { AppletCtxProvider } from "../../page/compat/appletCtx";
 import { frameText } from "../../page/messages/messageFind";
 import { reportDocument } from "../../page/messages/messageHtml";
@@ -19,13 +19,13 @@ const message = (id: string, body: string, more: Partial<Message> = {}): Message
   id, threadId: "t", replyTo: id === "m1" ? null : "m1", format: "markdown", body, sender: { kind: "agent", name: "Release work", agent: { product: "claude-code", conversation: "c", connectionId: "k" } } as never, writer: null,
   to: [{ kind: "user", accountId: "ryan", name: "Ryan" }], sentAt: START + Number(id.slice(1)) * 1000, own: false, readAt: 1, deliveries: [], ...more,
 });
-let pages: Message[][], root: Root, host: HTMLElement, command: () => void, refused: boolean;
+let pages: Message[][], root: Root, host: HTMLElement, refused: boolean;
 const getMessageThread = vi.fn(async ({ before }: { before?: { at: number } }) => {
   if (refused) throw new Error("busy");
   const at = before?.at ?? 0;
   return { thread: { id: "t", title: "새 메시지 알림", count: 9, place: "inbox", folders: [], labels: [], unread: 0, last: { id: "m9", sender: message("m9", "").sender, to: [] } }, messages: pages[at], next: at + 1 < pages.length ? { at: at + 1, id: "x" } : null, account: "ryan" };
 });
-const ctx = { resourceId: "r1", methods: { "@rightplace/task.getMessageThread": getMessageThread, "@rightplace/task.listMessageContacts": async () => ({ agents: [], people: [] }) }, sdk: { commands: { on: (_: string, run: () => void) => { command = run; return () => {}; } } } };
+const ctx = { resourceId: "r1", methods: { "@rightplace/task.getMessageThread": getMessageThread, "@rightplace/task.listMessageContacts": async () => ({ agents: [], people: [] }) }, sdk: {} };
 const settle = (ms = 20) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 const nothing = () => {};
 const render = async (narrow = false) => {
@@ -59,7 +59,7 @@ it("finds in the title and the messages, says who wrote them, and leaves the res
 
 it("opens with the app's own Find too, in a row of its own in a narrow pane", async () => {
   await render(true);
-  await act(async () => { command(); });
+  await act(async () => { openFind(); });
   expect(host.querySelector(".comp-find-bar--docked")).not.toBeNull();
 });
 

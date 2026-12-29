@@ -18,7 +18,6 @@ function where(element: Element): string {
 }
 
 export interface ThreadFindProps {
-  ctx: unknown;
   scroller: RefObject<HTMLElement | null>;
   /** The bar stands in a row of its own. */
   narrow: boolean;
@@ -29,11 +28,9 @@ export interface ThreadFindProps {
 }
 
 /** Render it only when `canFind`. */
-export function ThreadFind({ ctx, scroller, narrow, onFinding, unfold }: ThreadFindProps) {
-  const commands = (ctx as { sdk?: { commands?: { on?(name: string, run: () => void): (() => void) | void } } } | undefined)?.sdk?.commands;
+export function ThreadFind({ scroller, narrow, onFinding, unfold }: ThreadFindProps) {
   const find = useTextFind!({
     root: scroller, within: WORDS, where, floating: !narrow,
-    onCommand: (run) => commands?.on?.("find", run),
     onReveal: (element) => { if (element.closest("[hidden]")) flushSync(() => unfold.current()); },
   });
   const finding = find.open && find.query.trim() !== "";

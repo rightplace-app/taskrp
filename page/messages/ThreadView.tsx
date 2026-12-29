@@ -126,7 +126,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
           <Button variant="ghost" size="sm" className="comp-task-messages__back" onClick={onBack}><ArrowLeft aria-hidden />Messages</Button>
         </header>
       )}
-      {canFind && id && messages && <ThreadFind key={id} ctx={ctx} scroller={scroller} narrow={narrow} onFinding={setFinding} unfold={unfold} />}
+      {canFind && id && messages && <ThreadFind key={id} scroller={scroller} narrow={narrow} onFinding={setFinding} unfold={unfold} />}
       {!id ? hint && <div className="comp-task-messages__hint">Pick a message to read it.</div>
         : gone ? <div className="comp-task-messages__hint">This message is no longer here.</div>
         : (
