@@ -33,6 +33,8 @@
 .comp-task-decision__machine svg { flex: none; }
 .comp-task-decision__machine span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dark .comp-task-decision__machine { color: var(--task-waiting); }
+/* Where a closed one was answered: it needs nobody any more. */
+.comp-task-decision__closed-on .comp-task-decision__machine { color: inherit; font-weight: inherit; vertical-align: bottom; }
 /* Where the question comes from: the whole title, wrapped when long. */
 .comp-task-decision__place { justify-self: start; overflow-wrap: anywhere; line-height: 1.35; }
 .comp-task-decision__ticket { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
