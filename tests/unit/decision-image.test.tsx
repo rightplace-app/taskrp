@@ -25,8 +25,8 @@ const show = async (picture: string | undefined, askedHere: boolean) => {
 };
 const tile = () => host.querySelector<HTMLElement>(".comp-task-decision__tile")!;
 const enlarge = async () => { await act(async () => host.querySelector<HTMLElement>(".comp-task-decision__enlarge")!.click()); await settle(); };
-const large = () => document.querySelector<HTMLImageElement>(".comp-task-decision__full");
-const note = () => document.querySelector(".comp-task-decision__original")?.textContent;
+const large = () => document.querySelector<HTMLImageElement>(".comp-task-large-image__img");
+const note = () => document.querySelector(".comp-task-large-image__note")?.textContent;
 
 beforeEach(() => {
   vi.useFakeTimers();

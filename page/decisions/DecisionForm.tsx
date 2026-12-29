@@ -4,8 +4,9 @@
 // chosen by clicking its row (owner, 2026-12-21: no radio circles); a second click takes it back.
 import { useRef, useState } from "react";
 import { Check, Maximize2 } from "lucide-react";
-import { Input, Modal, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@rightplace/ui";
+import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@rightplace/ui";
 import { useAppletCtx } from "../compat/appletCtx";
+import { LargeImage } from "../lib/LargeImage";
 import { useOriginalFile } from "../lib/originalFile";
 import { getDecisionImage, type Decision, type DecisionAnswer, type DecisionField, type DecisionOption } from "./decisionsApi";
 
@@ -81,6 +82,7 @@ export function draftAnswer(d: Decision, draft: Draft): DecisionAnswer | null {
 function ImageTile({ decisionId, option: o, index, on, disabled, elsewhere, onPick }: {
   decisionId: string; option: DecisionOption; index: number; on: boolean; disabled?: boolean; elsewhere: boolean; onPick: () => void;
 }) {
+  const ctx = useAppletCtx();
   const [large, setLarge] = useState(false);
   // One asked with an older Task has no small picture: its original is shown where it is.
   const own = useOriginalFile(o.image, async () => ({ state: "failed", path: null }), !!o.image && !o.picture);
@@ -98,26 +100,8 @@ function ImageTile({ decisionId, option: o, index, on, disabled, elsewhere, onPi
         {on && <Check size={14} strokeWidth={2.5} className="comp-task-decision__check" aria-hidden />}
       </button>
       {o.image && (shown || elsewhere) && <button type="button" className="comp-task-decision__enlarge" aria-label={`Enlarge ${o.label}`} title="Enlarge" onClick={() => setLarge(true)}><Maximize2 size={14} aria-hidden /></button>}
-      {large && (
-        <Modal open onClose={() => setLarge(false)} size="xl" aria-label={o.label} className="comp-task-decision-image">
-          <Modal.Header>{o.label}</Modal.Header>
-          <Modal.Body><LargeImage decisionId={decisionId} option={o} small={shown} /></Modal.Body>
-        </Modal>
-      )}
+      {large && o.image && <LargeImage name={o.label} path={o.image} small={shown} width={o.width} fetch={() => getDecisionImage(ctx, decisionId, o.id)} onClose={() => setLarge(false)} />}
     </div>
-  );
-}
-
-/** The small picture at the size of the original, until that is here. */
-function LargeImage({ decisionId, option: o, small }: { decisionId: string; option: DecisionOption; small: string | null }) {
-  const ctx = useAppletCtx();
-  const { url, note } = useOriginalFile(o.image, () => getDecisionImage(ctx, decisionId, o.id), true);
-  const src = url ?? small;
-  return (
-    <>
-      {src && <img className="comp-task-decision__full" src={src} alt={o.label} style={o.width ? { width: o.width } : undefined} />}
-      {note && <div className="comp-task-decision__original" role="status">{note}</div>}
-    </>
   );
 }
 

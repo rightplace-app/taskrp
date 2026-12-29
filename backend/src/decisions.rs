@@ -463,6 +463,11 @@ pub fn put(rec: &Value) -> Value {
     )
 }
 
+/// Whether an agent reads the answer itself: a page it works in (`via` "ui") is a page.
+pub fn asked_by_an_agent() -> bool {
+    core_caller().is_some_and(|c| c["kind"] == "agent" && c["via"] != "ui")
+}
+
 fn without_pictures(rec: &mut Value) {
     for op in rec["options"].as_array_mut().into_iter().flatten() {
         if let Some(op) = op.as_object_mut() {
@@ -491,8 +496,8 @@ SELECT t.number AS number, t.title AS title, t.status AS status,
 
 fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
     let mut out = rec.clone();
-    // For the page only: an agent would read 46 KB of letters. A page an agent works in (`via` "ui") is a page.
-    if core_caller().is_some_and(|c| c["kind"] == "agent" && c["via"] != "ui") {
+    // For the page only: an agent would read 46 KB of letters.
+    if asked_by_an_agent() {
         without_pictures(&mut out);
     }
     out["state"] = json!(state_now(rec));

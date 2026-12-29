@@ -13,6 +13,7 @@ import {
   type FetchedFile,
   type TaskAttachment,
 } from "../../lib/taskAttachments";
+import { LargeImage } from "../../lib/LargeImage";
 import { useReadOnly } from "../../lib/readOnly";
 import { isHtmlFile, openHtmlFile, OPENS_IN_BROWSER, useOpensInBrowser } from "../../lib/htmlFile";
 import { FilesSkeleton } from "./PanelSkeletons";
@@ -73,7 +74,7 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
       setItems(list);
       const next = new Map<string, string>();
       for (const a of list) {
-        if (!isImage(a.mime) || (a.state && a.state !== "here")) continue;
+        if (a.picture || !isImage(a.mime) || (a.state && a.state !== "here")) continue;
         try {
           next.set(a.hash, await stageFileUrl(a.relPath));
         } catch { /* skip */ }
@@ -85,8 +86,9 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
   useEffect(() => { setLoading(true); void reload(); }, [reload]);
   useBoardChanges(ctx, () => void reload());
 
+  const [large, setLarge] = useState<TaskAttachment | null>(null);
   const [got, setGot] = useState<Record<string, FetchedFile>>({});
-  useEffect(() => setGot({}), [taskId]);
+  useEffect(() => { setGot({}); setLarge(null); }, [taskId]);
   const fetchFile = useCallback(async (hash: string) => {
     const now = await getAttachmentFile(ctx, taskId, hash).catch((): FetchedFile => ({ state: "failed", path: null }));
     if (now.state === "here") await reload();
@@ -150,6 +152,7 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
           const here = !a.state || a.state === "here";
           const said = here ? null : stateText(a, got[a.hash]);
           const page = inBrowser && isHtmlFile(a.relPath);
+          const small = a.picture ?? thumbs.get(a.hash);
           return (
           <div
             key={a.hash}
@@ -161,8 +164,8 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
             data-shows-file={page && here ? a.relPath : undefined}
           >
             <span className="comp-task-attachments__thumb shrink-0 flex items-center justify-center w-9 h-9 rounded bg-foreground/[0.06] overflow-hidden">
-              {isImage(a.mime) && thumbs.get(a.hash)
-                ? <img src={thumbs.get(a.hash)} alt={a.name} className="w-full h-full object-cover" />
+              {isImage(a.mime) && small
+                ? <button type="button" className="comp-task-attachments__enlarge w-full h-full" title="Enlarge" aria-label={`Enlarge ${a.name}`} onClick={() => setLarge(a)}><img src={small} alt="" className="w-full h-full object-cover" /></button>
                 : isImage(a.mime) ? <ImageIcon size={16} className="opacity-70" /> : page ? <Globe size={16} className="opacity-70" /> : <FileIcon size={16} className="opacity-70" />}
             </span>
             <div className="comp-task-attachments__meta flex-1 min-w-0">
@@ -189,6 +192,8 @@ export default function AttachmentPanel({ taskId, projectId, stageId, onInsert, 
           );
         })}
       </div>
+      {large && <LargeImage name={large.name} path={large.relPath} small={large.picture ?? thumbs.get(large.hash)} width={large.width} onClose={() => { setLarge(null); void reload(); }}
+        fetch={() => getAttachmentFile(ctx, taskId, large.hash)} />}
     </div>
   );
 }

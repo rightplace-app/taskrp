@@ -1,7 +1,7 @@
 // An opened thread: its title, the place to answer, and the messages with the newest on top, as an inbox has them (owner,
 // 2026-12-23: a new message must not be somewhere to scroll to). No bar over it.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { ArrowLeft, ArrowUp, Cloud, Copy, MoreHorizontal, Reply } from "lucide-react";
+import { ArrowLeft, ArrowUp, Copy, MoreHorizontal, Reply } from "lucide-react";
 import { Button, useConfirm } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
@@ -15,6 +15,7 @@ import { useSmoothMoves } from "../lib/smoothMoves";
 import { confirmMessageCancel } from "../table/confirmDelete";
 import { holdMessages } from "./holdMessages";
 import { Tip } from "../lib/Tip";
+import { OtherComputer, othersAccount } from "../lib/OtherComputer";
 import { ActorName, agentName, usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
@@ -415,12 +416,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen,
       <div className="comp-task-messages__content">
         <div className="comp-task-messages__meta">
           <ActorName className="comp-task-messages__sender" actor={message.sender}>{message.own ? "You" : who({ author: message.sender.name, actor: message.sender })}</ActorName>
-          {/* An agent on another computer: a cloud and that computer's name (owner, 2026-12-24), judged as a decision judges its asker. */}
-          {message.senderHere === false && (
-            <span className="comp-task-messages__elsewhere" title={`On another computer${message.sender.deviceName ? ` (${message.sender.deviceName})` : ""}`}>
-              <Cloud size={13} aria-hidden />{message.sender.deviceName || "Another computer"}
-            </span>
-          )}
+          <OtherComputer actor={message.sender} here={message.senderHere} className="comp-task-messages__elsewhere" />
           {message.writer && <span>written by {message.writer.name}</span>}
           <span className="comp-task-messages__whom" title={to}>
             {message.to.length > 0 && "to "}
@@ -436,7 +432,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen,
         {answered && <button type="button" className="comp-task-messages__quote" onClick={() => onJump(answered.id)}><Reply size={13} aria-hidden /><span>{answered.own ? "You" : who({ author: answered.sender.name, actor: answered.sender })}: {wordsOf(answered).slice(0, 160)}</span></button>}
         {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={mayBeEmpty} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, mentions: editing.mentions, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
           : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
-        <Attachments ctx={ctx} files={message.attachments ?? []} />
+        <Attachments ctx={ctx} files={othersAccount(all.me, message.sender.accountId) ? (message.attachments ?? []).map((file) => ({ ...file, deviceName: null })) : message.attachments ?? []} />
         {!message.sending && message.deliveries.map((delivery) => (
           <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} name={message.deliveries.length > 1 ? agentName(all, delivery.to) : null} paste={() => pasteText(message, title, resourceId ?? "")} />
         ))}

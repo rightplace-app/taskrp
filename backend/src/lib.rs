@@ -482,6 +482,12 @@ fn shape_attach(v: &Value) -> R {
     out_num(o, "size", &mut out)?;
     out_str(o, "relPath", &mut out)?;
     out_num(o, "addedAt", &mut out)?;
+    // An image: its small picture and its size (`preview.rs`). For a page, not for an agent.
+    if o.contains_key("picture") && !decisions::asked_by_an_agent() {
+        for key in ["picture", "width", "height"] {
+            out.insert(key.into(), o[key].clone());
+        }
+    }
     Ok(Value::Object(out))
 }
 
@@ -1413,13 +1419,23 @@ fn add_attachment(ctx: &Ctx, params: Value) -> R {
     };
     let rid = bound_resource(ctx, &o)?;
     let path = to_js_string(&rec["relPath"]);
+    if rec["mime"].as_str().is_some_and(|m| m.starts_with("image/")) && stored::storable(&path) {
+        let entry = resolve_bound_stage(ctx, &rid)?;
+        if let Some(small) = preview::of_file(ctx, &resolve_path(ctx, &format!("{}/{path}", entry.folder()?))?) {
+            rec.insert("picture".into(), json!(small.picture));
+            rec.insert("width".into(), json!(small.width));
+            rec.insert("height".into(), json!(small.height));
+        }
+    }
     let result = mutate_task_aux(ctx, &rid, &task_id, |task| {
         rec.insert("addedAt".into(), added_at.clone().unwrap_or_else(|| json!(now())));
         let attachments = task["attachments"].as_array_mut().expect("attachments");
         match attachments.iter().position(|x| x["hash"] == rec["hash"]) {
             Some(i) => {
-                for key in ["name", "mime", "size", "relPath"] {
-                    attachments[i][key] = rec[key].clone();
+                for key in ["name", "mime", "size", "relPath", "picture", "width", "height"] {
+                    if let Some(value) = rec.get(key) {
+                        attachments[i][key] = value.clone();
+                    }
                 }
                 Ok(attachments[i].clone())
             }

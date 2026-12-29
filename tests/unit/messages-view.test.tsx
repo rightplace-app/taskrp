@@ -1243,8 +1243,8 @@ it("names the computer of an agent that runs on another one, after a cloud, and 
     const at = host.querySelector(`[data-message="${id}"] .comp-task-messages__elsewhere`);
     return at ? [at.textContent, at.getAttribute("title"), at.querySelector("svg") !== null] : null;
   };
-  expect(marked("T1")).toEqual(["Studio Mac", "On another computer (Studio Mac)", true]);
-  expect(marked("T3")).toEqual(["Another computer", "On another computer", true]);
+  expect(marked("T1")).toEqual(["Studio Mac", "Studio Mac", true]);
+  expect(marked("T3")).toEqual(["Another computer", "Another computer", true]);
   expect([marked("T2"), marked("T4"), marked("T5")]).toEqual([null, null, null]);
 });
 

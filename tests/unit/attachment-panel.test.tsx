@@ -18,6 +18,7 @@ vi.mock("../../page/lib/readOnly", () => ({ useReadOnly: () => false }));
 import AttachmentPanel from "../../page/pages/stages/AttachmentPanel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+URL.revokeObjectURL ??= () => {};
 const file = (hash: string, state?: string) => ({ hash, name: `${hash}.pdf`, ext: "pdf", mime: "application/pdf", size: 2048, relPath: `files/att-${hash}.pdf`, addedAt: 1, state });
 let root: Root, host: HTMLElement;
 const settle = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
@@ -73,6 +74,21 @@ describe("a ticket's files", () => {
     expect(host.querySelector("[title='Open']")).toBeTruthy();
     await settle(20_000);
     expect(turn).toBe(2);
+  });
+
+  it("an image of another computer shows small at once, and its original only when it is enlarged", async () => {
+    const { stageFileUrl } = await import("../../page/host.js") as unknown as { stageFileUrl: ReturnType<typeof vi.fn> };
+    const picture = { ...file("a", "remote"), name: "a.png", mime: "image/png", relPath: "files/a.png", picture: "data:image/jpeg;base64,xx", width: 1600, height: 900 };
+    stageFileUrl.mockClear();
+    stageFileUrl.mockRejectedValueOnce(new Error("not here"));
+    await show([picture]);
+    expect(host.querySelector<HTMLImageElement>(".comp-task-attachments__thumb img")!.src).toBe(picture.picture);
+    expect([stageFileUrl.mock.calls.length, calls.includes("getAttachmentFile")]).toEqual([0, false]);
+    answers.getAttachmentFile = () => ({ state: "here", path: "x" });
+    await act(async () => { host.querySelector<HTMLElement>("[aria-label='Enlarge a.png']")!.click(); });
+    await settle();
+    expect(document.querySelector<HTMLImageElement>(".comp-task-large-image__img")!.src).toBe("blob:x");
+    await act(async () => { root.unmount(); });
   });
 
   it("an HTML file opens in RightPlace's browser, and says so", async () => {

@@ -46,6 +46,15 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   const { hasMore, loadingMore, loadMore } = decisions;
   const counts = useDecisionCounts(ctx, resourceId);
   const [highlight, setHighlight] = useState<string | null>(null);
+  // Opened while something waits for an answer: Open comes first, whichever list was left on (owner, 2026-12-29). Once, when the
+  // counts are there, and not over a list the person chose meanwhile.
+  const entered = useRef(false);
+  const choose = (next: DecisionList) => { entered.current = true; setList(next); };
+  useEffect(() => {
+    if (entered.current || !counts.loaded) return;
+    entered.current = true;
+    if (counts.open > 0) setList("open");
+  }, [counts.loaded, counts.open, setList]);
   // Scroll to the focused decision once per focus, when its card is there: looked for among the open
   // ones first, whichever list was left on, then (answered meanwhile) among the others.
   const search = useRef<{ id: string; list: DecisionList; done: boolean } | null>(null);
@@ -160,7 +169,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
           size="md"
           aria-label="Show"
           value={shown}
-          onChange={(value) => setList(value as DecisionList)}
+          onChange={(value) => choose(value as DecisionList)}
           options={LISTS.map((l) => ({ value: l.value, label: `${l.label} (${counts[l.value as keyof typeof counts]})`, title: l.label }))}
         />
         {!readOnly && shown === "open" && openItems.length > 0 && (

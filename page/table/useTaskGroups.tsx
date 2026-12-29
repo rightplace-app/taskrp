@@ -108,11 +108,12 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const groupStore = readOnly ? undefined : storedGroups;
   const [savedGroup, setSavedGroup] = useAppletUiState<string>(ctx, `rp:stageTableGroup:${ctx.resourceId}`, ALL_TASKS);
   // Choosing a group or view ends a shown pipeline (one selection in the sidebar).
-  const openDecisions = useRef(0);
+  /** Null until they were counted. */
+  const openDecisions = useRef<number | null>(null);
   const selectGroup = useCallback((id: string) => {
     pipelines?.onClear();
     // What waits for an answer comes first, whichever list was left there (owner, 2026-12-24).
-    if (id === DECISIONS && openDecisions.current > 0) void setAppletUiState(ctx, decisionListKey(ctx.resourceId), "open").catch(() => {});
+    if (id === DECISIONS && openDecisions.current !== 0) void setAppletUiState(ctx, decisionListKey(ctx.resourceId), "open").catch(() => {});
     setSavedGroup(id);
   }, [ctx, pipelines, setSavedGroup]);
   // The parent pipelines open in the sidebar's tree, on this device.
@@ -181,7 +182,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const activeTasks = useMemo(() => withoutArchived(allTasks), [allTasks]);
   // Open decisions: the Decisions row's count (hidden at 0).
   const decisionCounts = useDecisionCounts(ctx, ctx.resourceId);
-  openDecisions.current = decisionCounts.open;
+  openDecisions.current = decisionCounts.loaded ? decisionCounts.open : null;
   const answeredDecisions = decisionCounts.waiting + decisionCounts.closed;
   // Decisions sits at the top only while one waits for an answer; otherwise below All tasks, with
   // "All answered" beside it once there were any (owner, 2026-12-21).

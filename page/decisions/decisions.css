@@ -28,10 +28,8 @@
 .comp-task-decision__time { margin-left: auto; white-space: nowrap; flex: none; }
 .comp-task-decision__menu { display: inline-flex; align-items: center; height: 20px; padding: 0 4px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-decision__menu:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); }
-/* Another computer: a cloud and its name. The answer goes there, so it must be seen. */
-.comp-task-decision__machine { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--task-waiting-text); font-weight: 500; }
-.comp-task-decision__machine svg { flex: none; }
-.comp-task-decision__machine span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Another computer: the answer goes there, so it must be seen. */
+.comp-task-decision__machine { color: var(--task-waiting-text); font-weight: 500; }
 .dark .comp-task-decision__machine { color: var(--task-waiting); }
 /* Where a closed one was answered: it needs nobody any more. */
 .comp-task-decision__closed-on .comp-task-decision__machine { color: inherit; font-weight: inherit; vertical-align: bottom; }
@@ -81,8 +79,6 @@
 .comp-task-decision__img--empty { display: flex; align-items: center; justify-content: center; padding: 0 12px; box-sizing: border-box; text-align: center; color: var(--muted-foreground); }
 .comp-task-decision__enlarge { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); }
 .comp-task-decision__enlarge:hover { background: var(--accent); }
-.comp-task-decision__full { display: block; max-width: 100%; max-height: 75vh; margin: 0 auto; object-fit: contain; }
-.comp-task-decision__original { margin-top: 8px; text-align: center; color: var(--muted-foreground); }
 
 /* Form fields: label above, help and error under. */
 .comp-task-decision__field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-width: 420px; }

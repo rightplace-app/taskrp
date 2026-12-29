@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { answeredElsewhere, askedOn, closedOn, linkedItem, type Decision } from "../../page/decisions/decisionsApi";
+import { answeredElsewhere, closedBy, linkedItem, type Decision } from "../../page/decisions/decisionsApi";
+import { computerName } from "../../page/lib/OtherComputer";
 
 describe("a link to one decision", () => {
   it("is read from the tab's own path", () => {
@@ -21,22 +22,21 @@ describe("a link to one decision", () => {
 
 describe("which machine asks", () => {
   const asked = { kind: "agent" as const, name: "Claude Code", deviceId: "mac-1", deviceName: "Studio Mac", agent: { connectionId: "c" } };
-  it("names another machine, and says nothing of this one", () => {
-    expect(askedOn({ askedHere: true, askedBy: asked })).toBeNull();
-    expect(askedOn({ askedHere: false, askedBy: asked })).toBe("Studio Mac");
-    expect(askedOn({ askedHere: false, askedBy: { ...asked, deviceName: undefined } })).toBe("Another computer");
-    expect(askedOn({ askedHere: null, askedBy: asked })).toBeNull();
+  it("names the person's own computer, and of somebody else only whose it is", () => {
+    const all = { me: "me", shared: true, people: [{ accountId: "me", name: "Ryan", role: "owner", me: true }, { accountId: "h", name: "Helen", role: "editor", me: false }] } as never;
+    expect(computerName(all, { ...asked, accountId: "me" })).toBe("Studio Mac");
+    expect(computerName(all, asked)).toBe("Studio Mac");
+    expect(computerName(all, { ...asked, accountId: "me", deviceName: undefined })).toBe("Another computer");
+    expect(computerName(all, { ...asked, accountId: "h" })).toBe("Helen's computer");
+    expect(computerName(all, { ...asked, accountId: "left" })).toBe("Somebody's computer");
   });
-  it("says where the person answered, skipped or canceled it", () => {
+  it("says what the person who closed it did, and nothing of an agent", () => {
     const by = { kind: "user" as const, name: "R", deviceId: "pc-2", deviceName: "Office PC" };
-    expect(closedOn({ state: "answered", closedHere: false, answeredBy: by })).toEqual({ done: "Answered", machine: "Office PC" });
-    // An answer of before the name was kept.
-    expect(closedOn({ state: "answered", closedHere: false, answeredBy: { ...by, deviceName: undefined } })).toEqual({ done: "Answered", machine: "Another computer" });
-    expect(closedOn({ state: "answered", closedHere: true, answeredBy: by })).toBeNull();
-    expect(closedOn({ state: "canceled", closedHere: false, canceledBy: by, cancelReason: "Skipped: you decide" })).toEqual({ done: "Skipped", machine: "Office PC" });
-    expect(closedOn({ state: "canceled", closedHere: true, canceledBy: by })).toBeNull();
-    expect(closedOn({ state: "canceled", closedHere: true, canceledBy: asked })).toBeNull();
-    expect(closedOn({ state: "open", closedHere: null })).toBeNull();
+    expect(closedBy({ state: "answered", answeredBy: by })).toEqual({ done: "Answered", by });
+    expect(closedBy({ state: "canceled", canceledBy: by, cancelReason: "Skipped: you decide" })?.done).toBe("Skipped");
+    expect(closedBy({ state: "canceled", canceledBy: by })?.done).toBe("Canceled");
+    expect(closedBy({ state: "canceled", canceledBy: asked })).toBeNull();
+    expect(closedBy({ state: "open" })).toBeNull();
   });
   it("passes on only an answer given on another device", () => {
     const d = (deviceId: string, askedHere: boolean) => ({ id: "d", state: "answered", askedBy: asked, askedHere, answeredBy: { kind: "user", name: "R", deviceId } }) as unknown as Decision;

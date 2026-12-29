@@ -47,7 +47,7 @@ fn code_of(error: &E) -> Option<String> {
 }
 
 /// A place Core takes: below `files/` of the board's folder, no way out of it.
-fn storable(path: &str) -> bool {
+pub fn storable(path: &str) -> bool {
     path.starts_with("files/") && path.len() <= 512 && !path.contains(['\\', '\0']) && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 

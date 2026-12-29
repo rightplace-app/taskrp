@@ -315,14 +315,14 @@ This replaces the refusal "Failed to submit" and the "Lost connection" mark of 2
 
 ### Which machine asks (owner, 2026-12-21)
 
-The board syncs, so a question can be read on another device than its agent's. For an agent of another
-machine the card shows a cloud and that machine's name, coloured, as a message does; for one of this machine it
-says nothing (owner, 2026-12-29; before: "on this machine (…)", "on another machine (…)"). `askedHere` is
+The board syncs, so a question can be read on another device than its agent's. The card says on which computer
+the agent runs, coloured, as a message does (owner, 2026-12-29, `page/lib/OtherComputer.tsx`): nothing for this one; a cloud and its
+name for another one of the person's own; of somebody else that person's picture and "Helen's computer", without its name. `askedHere` is
 computed on every read from `askedBy.deviceId` and the calling device; the name is stored when asked
 (`askedBy.deviceName`, Core op `agentConnections.device`) and is seen by everyone the board is shared
 with. What was done on another device is taken up as the next section says.
 
-A closed card says the same of the person (owner, 2026-12-23): "Answered", the cloud and "Office PC", also for a
+A closed card says the same of the person (owner, 2026-12-23): "Answered" and the computer in the same way, also for a
 skip and a cancel; nothing for this machine. `answeredBy.deviceName` / `canceledBy.deviceName` are stored like the asker's, on the computer
 where it was closed, so that one needs Task 0.53.0; `closedHere` is computed on read. An older answer has the
 computer's id only and shows no name.

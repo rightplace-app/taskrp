@@ -14,6 +14,8 @@ export interface TaskAttachment {
   addedAt: number;
   /** On this computer, stored and fetched on request, or only on the computer it was added on. Not said by an answer of adding. */
   state?: "here" | "remote" | "waiting" | null;
+  /** Of an image: a small one as a data: address, which every computer has, and the original's size. */
+  picture?: string; width?: number; height?: number;
 }
 
 export interface FetchedFile { state: "here" | "coming" | "waiting" | "failed"; path: string | null; reason?: string; bytesDone?: number | null; bytesTotal?: number | null }
