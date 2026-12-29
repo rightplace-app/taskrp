@@ -491,8 +491,8 @@ SELECT t.number AS number, t.title AS title, t.status AS status,
 
 fn shaped(ctx: &Ctx, rec: &Value) -> Res<Value> {
     let mut out = rec.clone();
-    // For the page only: an agent would read 46 KB of letters.
-    if core_caller().is_some_and(|c| c["kind"] == "agent") {
+    // For the page only: an agent would read 46 KB of letters. A page an agent works in (`via` "ui") is a page.
+    if core_caller().is_some_and(|c| c["kind"] == "agent" && c["via"] != "ui") {
         without_pictures(&mut out);
     }
     out["state"] = json!(state_now(rec));

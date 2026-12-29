@@ -327,6 +327,9 @@ fn option_images_must_be_stage_files_or_bytes() {
     person("page");
     let seen = || call("getDecision", json!({"id": "D1"})).unwrap()["options"][0].clone();
     assert!(seen()["picture"].as_str().unwrap().starts_with(preview::START));
+    set_caller(Some(Caller { kind: "agent".into(), name: "Claude Code".into(), via: "ui".into(), ..Default::default() }));
+    assert!(seen()["picture"].is_string(), "a page an agent works in");
+    person("page");
     assert_eq!((&seen()["width"], &seen()["height"]), (&json!(1), &json!(1)));
     call("cancelDecision", json!({"id": "D1"})).unwrap();
     assert!(seen()["picture"].is_null());
