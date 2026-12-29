@@ -120,11 +120,17 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     saveWidth(Math.min(max, Math.max(LIST_MIN_PX, next)));
   };
   const { items: found, folders, mark, move, label, flag, remove } = threads;
-  // The thread that is read stays in the list, also when a filter lets it go (Unread: it is read by being opened).
+  // Under Unread the thread that is read stays in the list: it is read by being opened. Without the filter one that leaves was
+  // put somewhere else.
   const [reading, setReading] = useState<Reading | null>(null);
   const openFound = found.find((thread) => thread.id === openId);
-  useEffect(() => { if (openFound) setReading({ thread: openFound, place }); }, [openFound, place]);
-  const items = useMemo(() => (query ? found : withReading(found, reading, place, openId)), [found, reading, place, openId, query]);
+  // On the way to another place the list is still that of the one before.
+  const before = useRef<{ place: string; found: readonly ThreadItem[] | null }>({ place, found: null });
+  useEffect(() => {
+    if (before.current.place !== place) before.current = { place, found };
+    if (openFound && found !== before.current.found) setReading((now) => (now?.thread === openFound && now.place === place ? now : { thread: openFound, place }));
+  }, [openFound, found, place]);
+  const items = useMemo(() => (query || !unreadOnly ? found : withReading(found, reading, place, openId)), [found, reading, place, openId, query, unreadOnly]);
   const { ids: selectedIds, rootRef: listRef, click: clickSelect, replace: replaceSelection, clear: clearSelection, keepOnly } = useTaskSelection(openId, ITEM_TYPE);
   // Only what the list still shows stays selected (a search, a delete here or on another device).
   useEffect(() => { keepOnly(new Set(items.map((thread) => thread.id))); }, [items, keepOnly]);

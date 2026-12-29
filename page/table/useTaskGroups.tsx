@@ -318,17 +318,17 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         .catch(() => setGroupError("The messages could not be marked as read.")).finally(mailbox.reload),
     }] : [];
     if (!folder) {
-      return row !== MESSAGES ? [...markRead, ...own] : [
-        ...markRead,
+      return row !== MESSAGES ? [...own, ...markRead] : [
         ...own,
+        ...markRead,
         separator,
         { label: "New message", icon: SquarePen, onAction: () => { selectGroup(MESSAGES); setComposeMessage((n) => n + 1); } },
         { label: "New folder", icon: FolderPlus, onAction: () => setNamedFolder({}) },
       ];
     }
     return [
-      ...markRead,
       ...own,
+      ...markRead,
       separator,
       { label: groupStrings.rename, onAction: () => setNamedFolder(folder) },
       { label: "Filter…", icon: ListFilter, onAction: () => setFilteredFolder(folder) },

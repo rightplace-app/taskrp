@@ -17,14 +17,15 @@ const store = { load: async () => board } as unknown as GroupStore;
 const tasks: Task[] = [];
 let shown: ContextMenuState | null = null, made: ContextRequest[] = [];
 const show = (menu: ContextMenuState) => { shown = menu; };
-let host: HTMLDivElement, root: Root;
+let host: HTMLDivElement, root: Root, calls: [string, unknown][] = [];
 function Page() { return <>{useTaskGroups(tasks, store, show).rail}</>; }
 
 beforeEach(async () => {
-  shown = null; made = [];
+  shown = null; made = []; calls = [];
   const answers: Record<string, unknown> = {
     listDecisions: { items: [], next: null, total: 0, counts: { open: 0, waiting: 0, settled: 0 } },
-    listMessageThreads: { account: "a", items: [], next: null, counts: {}, folders: [{ id: "F1", name: "Bills" }], notify: "all" },
+    listMessageThreads: { account: "a", items: [{ id: "T1" }, { id: "T2" }], next: null, counts: { F1: { threads: 5, unread: 2 }, inbox: { threads: 3, unread: 0 } }, folders: [{ id: "F1", name: "Bills" }], notify: "all" },
+    markMessages: { changed: 2 },
   };
   const ctx = {
     resourceId: "r1",
@@ -32,7 +33,7 @@ beforeEach(async () => {
       appletState: { get: async () => null, set: async () => {} },
       contextIds: { create: async (input: ContextRequest) => { made.push(input); return { rpid: "rpid:k3f9x2a7" }; } }, clipboard: { write: async () => {} },
     },
-    methods: new Proxy({}, { get: (_, name) => async () => answers[String(name).split(".").at(-1)!] ?? new Promise(() => {}) }),
+    methods: new Proxy({}, { get: (_, name) => async (params: unknown) => { const verb = String(name).split(".").at(-1)!; calls.push([verb, params]); return answers[verb] ?? new Promise(() => {}); } }),
   };
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -57,4 +58,20 @@ it("offers it first on every row, and names what the row shows", async () => {
     ["task.view", "Insights", "insights"], ["task.view", "All tickets", "all"], ["task.view", "Decisions", "decisions"], ["task.view", "Archive", "archive"],
     ["task.group-folder", "Work", "d1"], ["task.group", "HQ", "g1"], ["task.group", "Tasks", "tasks"],
   ]);
+});
+
+it("marks all that is unread in Messages or a folder of it as read", async () => {
+  const menuOf = async (label: string) => {
+    await act(async () => { host.querySelector(`[data-rp-label="${label}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    return shown!.items.find((item) => item.label === "Mark as read");
+  };
+  // Nothing is unread there.
+  expect((await menuOf("Messages"))!.disabled).toBe(true);
+  expect(await menuOf("Sent")).toBeUndefined();
+  expect(await menuOf("Feed")).toBeUndefined();
+  const item = (await menuOf("Bills"))!;
+  expect(item.disabled).toBe(false);
+  calls = [];
+  await act(async () => { item.onAction(); await new Promise((done) => setTimeout(done, 20)); });
+  expect(calls.slice(0, 2)).toEqual([["listMessageThreads", { limit: 200, folderId: "F1", unread: true }], ["markMessages", { threadIds: ["T1", "T2"], read: true }]]);
 });
