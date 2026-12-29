@@ -1437,6 +1437,16 @@ fn regular_run(device: &str) {
 }
 
 /// A thread of an agent on `device`, answered by Ryan on "mac" with a picture whose base64 is `data`. The attachment's id.
+#[test]
+fn a_cleared_board_names_no_file_any_more() {
+    board();
+    with_a_picture("mac", "QUJD");
+    call("reactMessage", json!({"id": "B", "emoji": "👍", "on": true})).unwrap();
+    assert_eq!((rows("message_attachments"), rows("message_reactions")), (1, 1));
+    call("delete", json!({"resourceId": "R1"})).unwrap();
+    assert_eq!((rows("messages"), rows("message_attachments"), rows("message_reactions")), (0, 0, 0));
+}
+
 fn with_a_picture(device: &str, data: &str) -> String {
     agent_of("ryan", device, "c1", "conn-1");
     send("A", json!({})).unwrap();

@@ -471,4 +471,7 @@ fn every_table_of_a_board_is_declared_for_sync() {
     assert!(missing.is_empty(), "not declared in applet.json sync.databases: {missing:?}");
     let loose: Vec<&Value> = declared["include"].as_array().unwrap().iter().filter(|t| declared["policies"][t.as_str().unwrap()]["merge"].is_null()).collect();
     assert!(loose.is_empty(), "no merge policy in applet.json sync.databases: {loose:?}");
+    // Every table of the board is cleared with it, but for the copies that are still to be dropped on the server.
+    let kept: Vec<&String> = tables.iter().filter(|t| !CLEARED.contains(&t.as_str())).collect();
+    assert_eq!(kept, ["stored_files"], "not in CLEARED");
 }

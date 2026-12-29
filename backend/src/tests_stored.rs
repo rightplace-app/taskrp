@@ -168,6 +168,22 @@ fn a_file_is_stored_by_its_computer_and_fetched_when_somebody_asks() {
 }
 
 #[test]
+fn the_stored_copy_of_a_cleared_board_is_dropped() {
+    let ctx = boards();
+    name(&ctx, PNG);
+    put(PNG);
+    run(&ctx, "A");
+    arrive();
+    run(&ctx, "A");
+    assert_eq!((rows(&ctx).len(), copies()), (1, 1));
+    on("A");
+    delete_stage(&ctx, json!({ "resourceId": "R1" })).unwrap();
+    later(2 * 60 * 60 * 1000);
+    run(&ctx, "A");
+    assert_eq!((rows(&ctx).len(), copies()), (0, 0));
+}
+
+#[test]
 fn a_row_alone_never_makes_a_computer_send_a_file() {
     let ctx = boards();
     run(&ctx, "B");

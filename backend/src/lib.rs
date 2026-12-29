@@ -934,32 +934,47 @@ fn update(ctx: &Ctx, params: Value) -> R {
     Ok(Value::Null)
 }
 
+/// All that a board holds. A new table of the board goes in here (a test in `tests` looks); left out, what it
+/// holds outlives the board and goes on naming files.
+/// Not `stored_files`: the regular run needs the row to drop the copy on the server, once nothing names the file (`stored`).
+const CLEARED: [&str; 25] = [
+    "task_links",
+    "task_number_aliases",
+    "task_relations",
+    "task_outcome_options",
+    "pipeline_events",
+    "pipeline_steps",
+    "pipelines",
+    "decisions",
+    "comments",
+    "activity",
+    "attachments",
+    "read_marks",
+    "labels",
+    "tasks",
+    "group_placement",
+    "group_folders",
+    "groups",
+    "reports",
+    "message_attachments",
+    "message_reactions",
+    "message_deliveries",
+    "message_links",
+    "message_mine",
+    "messages",
+    "board",
+];
+
 fn delete_stage(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let rid = req_str(&o, "resourceId")?;
     db::locked(ctx, &rid, |entry| {
-        let writes = [
-            "task_links",
-            "comments",
-            "activity",
-            "attachments",
-            "read_marks",
-            "labels",
-            "tasks",
-            "groups",
-            "reports",
-            "messages",
-            "message_deliveries",
-            "message_links",
-            "message_mine",
-            "board",
-        ]
-        .iter()
-        .map(|table| stmt(&format!("DELETE FROM {table}"), json!([])))
-        .collect();
+        let writes = CLEARED.iter().map(|table| stmt(&format!("DELETE FROM {table}"), json!([]))).collect();
         db::commit(ctx, entry, writes, "Task board cleared")?;
         // This device's read marks go with the board.
-        db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM read_marks", json!([])), stmt("DELETE FROM report_reads", json!([]))])
+        db::batch_in(ctx, db::DEVICE_DB, vec![stmt("DELETE FROM read_marks", json!([])), stmt("DELETE FROM report_reads", json!([]))])?;
+        let _ = stored::revoke_unnamed(ctx);
+        Ok(())
     })?;
     Ok(Value::Null)
 }
