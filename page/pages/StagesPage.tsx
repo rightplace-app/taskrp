@@ -99,7 +99,7 @@ import { InsightsView } from "../insights/InsightsView";
 import { MessagesView } from "../messages/MessagesView";
 import { MessageNotifySetting } from "../messages/MessageNotifySetting";
 import { placeOfMessage, placeRow } from "../messages/messagesApi";
-import { PeopleProvider, useManages } from "../lib/people";
+import { PeopleProvider, useStanding } from "../lib/people";
 import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
 import { markMentionsRead } from "../messages/messagesApi";
 import { DECISIONS, useAnswerRelay, useLinkedItem } from "../decisions/decisionsApi";
@@ -2090,9 +2090,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const ticketSearch = useMemo(() => ({ ticketPrefix: stage?.ticketPrefix, onOpenTask: (id: string) => openTaskRef.current(id) }), [stage?.ticketPrefix]);
   // What the filters shown need beside the tickets is known only below.
   const [factsAsked, setFactsAsked] = useState(false);
-  const manages = useManages(ctx);
+  const standing = useStanding(ctx);
   const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar, ticketSearch, stage !== null || loadError !== null,
-    { board: stage, facts: factsAsked, manages });
+    { board: stage, facts: factsAsked, ...standing });
   const views = taskGroups.views;
   /** The view whose tickets are shown (docs/views-design.md), and whether the page of all views is. */
   const openView = pipelines.selected ? null : views.open;

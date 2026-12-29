@@ -61,12 +61,13 @@ export function PeopleProvider({ ctx, account, children }: { ctx: object; accoun
 
 export const usePeople = () => useContext(PeopleContext);
 
-/** Whether the person at this computer is owner or admin of the board; on one nobody shares, they are. For what stands above the provider. */
-export function useManages(ctx: object): boolean {
+/** For what stands above the provider: whether the person at this computer is owner or admin of the board (on one nobody
+ *  shares, they are), and the owner's account on a shared one. */
+export function useStanding(ctx: object): { manages: boolean; owner: string | undefined } {
   const { people } = usePeopleOf(ctx);
-  if (people.length <= 1 && (ctx as { resource?: { shared?: boolean } }).resource?.shared !== true) return true;
+  const shared = people.length > 1 || (ctx as { resource?: { shared?: boolean } }).resource?.shared === true;
   const role = people.find((person) => person.me)?.role;
-  return role === "owner" || role === "admin";
+  return { manages: !shared || role === "owner" || role === "admin", owner: shared ? people.find((person) => person.role === "owner")?.accountId : undefined };
 }
 
 /** Whose account an entry is. One without an account is from before entries kept it, when only the board's owner used it. */

@@ -81,6 +81,8 @@ fn filter_of(v: &Value) -> Option<Filter> {
 #[derive(Default)]
 struct Facts {
     me: String,
+    /// Whose the entries are that name no account, from before they kept it.
+    older: Option<String>,
     placement: HashMap<String, String>,
     parents: HashMap<String, Option<String>>,
     blocks: HashSet<String>,
@@ -172,7 +174,10 @@ impl Facts {
             "status" => task["status"] == value,
             "priority" => task["priority"].as_str().unwrap_or("none") == value,
             "assignee" => self.who(who_key(&task["assignee"], "id").as_deref(), value),
-            "creator" => self.who(self.creators.get(id).map(String::as_str), value),
+            "creator" => match (self.creators.get(id).map(String::as_str), &self.older) {
+                (Some("user:"), Some(older)) => self.who(Some(&format!("user:{older}")), value),
+                (key, _) => self.who(key, value),
+            },
             "label" => task["labels"].as_array().is_some_and(|l| l.iter().any(|x| x == value)),
             "group" => group == value,
             "folder" => self.in_folder(group, value),
@@ -281,12 +286,15 @@ struct Known {
 fn known(ctx: &Ctx) -> Res<Known> {
     let made = query(
         ctx,
-        "SELECT task_id, json_extract(record,'$.actor.kind') AS kind, json_extract(record,'$.actor.accountId') AS account, \
+        "SELECT task_id, coalesce(json_extract(record,'$.actor.kind'),json_extract(record,'$.authorKind')) AS kind, json_extract(record,'$.actor.accountId') AS account, \
          coalesce(json_extract(record,'$.actor.agent.connectionId'),json_extract(record,'$.actor.agent.product')) AS agent \
          FROM activity WHERE json_extract(record,'$.action')='created'",
         json!([]),
     )?;
-    let creators = made.iter().filter_map(|r| Some((r["task_id"].as_str()?.to_owned(), who_key(r, if r["kind"] == "agent" { "agent" } else { "account" })?))).collect();
+    let creators = made.iter().filter_map(|r| {
+        let kind = r["kind"].as_str()?;
+        Some((r["task_id"].as_str()?.to_owned(), format!("{kind}:{}", r[if kind == "agent" { "agent" } else { "account" }].as_str().unwrap_or_default())))
+    }).collect();
     let done_at = times(ctx, "SELECT task_id, MAX(json_extract(record,'$.createdAt')) AS at FROM activity WHERE json_extract(record,'$.action')='status' AND json_extract(record,'$.message')='changed status to Done' GROUP BY task_id", "task_id")?;
     let waiting = query(ctx, "SELECT task_id, json_object('state',json_extract(record,'$.state'),'expiresAt',json_extract(record,'$.expiresAt')) AS record FROM decisions WHERE json_extract(record,'$.state')='open'", json!([]))?
         .iter()
@@ -316,8 +324,11 @@ fn facts(ctx: &Ctx, board: &Value, me: &str, offset: i64) -> Res<Facts> {
     let rels = relations::load_relations(ctx)?;
     let (folders, placement) = folders::listed(ctx)?;
     let blocked = relations::readiness(&board["tasks"], &rels).into_iter().filter(|(_, r)| r["state"] == "blocked").map(|(id, _)| id).collect();
+    // Who owns the board Core does not say here: where one person is known, an entry without an account is theirs.
+    let others = messages::people(ctx)?.iter().any(|p| p["accountId"].as_str().is_some_and(|id| !id.is_empty() && id != me));
     Ok(Facts {
         me: me.into(),
+        older: (!others).then(|| me.to_owned()),
         placement: placement.as_object().into_iter().flatten().map(|(g, f)| (g.clone(), to_js_string(f))).collect(),
         parents: folders.as_array().into_iter().flatten().map(|f| (to_js_string(&f["id"]), f["parentId"].as_str().map(str::to_owned))).collect(),
         blocks: rels.iter().filter(|r| r.kind == "blocks" && r.scope == "task").map(|r| r.from.clone()).collect(),
@@ -415,8 +426,7 @@ pub fn get_view(ctx: &Ctx, params: Value) -> R {
         let wanted = name.as_deref().map(mailbox::fold);
         let found = views.iter().find(|v| id.as_deref().map_or_else(|| v["name"].as_str().map(mailbox::fold) == wanted, |id| v["id"] == id));
         let Some(view) = found else {
-            let names: Vec<Value> = views.iter().take(50).map(|v| json!({"id": v["id"], "name": v["name"]})).collect();
-            return fail_with("view_not_found", json!({ "id": id, "name": name, "views": names }));
+            return Err(E::Method(not_found(&views)));
         };
         let board = db::load_with(ctx, entry, true)?;
         let facts = facts(ctx, &board, &account, offset_of(offset, view))?;
@@ -441,6 +451,13 @@ pub fn get_view(ctx: &Ctx, params: Value) -> R {
         let next = if from + page.len() < total && !page.is_empty() { json!(from + page.len()) } else { Value::Null };
         Ok(json!({"view": view, "total": total, "next": next, "tickets": page}))
     })?)
+}
+
+/// The refusal names the views there are: an agent asks by the name a person said.
+fn not_found(views: &[Value]) -> MethodError {
+    let names: Vec<String> = views.iter().take(50).filter_map(|v| Some(format!("\"{}\"", v["name"].as_str()?))).collect();
+    let known = if names.is_empty() { "This board has none yet.".to_owned() } else { format!("There is {}.", names.join(", ")) };
+    refuse("view_not_found", format!("No such view. {known}"), json!({ "views": names }))
 }
 
 fn invalid(field: &str, message: String) -> MethodError {
@@ -512,7 +529,7 @@ pub fn save_view(ctx: &Ctx, params: Value) -> R {
         };
         // Taken away from everyone, it would be gone for whoever changed it too.
         if view["owner"]["accountId"] != account.as_str() && words[1].1.as_deref() == Some("me") {
-            return fail_with("view_not_yours", json!({ "id": id }));
+            return Err(E::Method(not_yours(id.as_deref().unwrap_or_default(), "Only the person who made a view can keep it for themselves.")));
         }
         for (key, value) in words {
             if let Some(value) = value {
@@ -545,11 +562,12 @@ pub fn save_view(ctx: &Ctx, params: Value) -> R {
 
 /// The record of a view that `account` may change.
 fn own(ctx: &Ctx, account: &str, id: &str, managing: bool) -> Res<Value> {
-    let Some(mut view) = views_of(ctx, account)?.into_iter().find(|v| v["id"] == id) else {
-        return fail_with("view_not_found", json!({ "id": id }));
+    let views = views_of(ctx, account)?;
+    let Some(mut view) = views.iter().find(|v| v["id"] == id).cloned() else {
+        return Err(E::Method(not_found(&views)));
     };
     if view["mine"] != true && !managing {
-        return fail_with("view_not_yours", json!({ "id": id, "owner": view["owner"]["name"] }));
+        return Err(E::Method(not_yours(id, "Somebody else made this view. Save a new one instead.")));
     }
     if let Some(record) = view.as_object_mut() {
         for key in ["id", "mine", "starred"] {
@@ -557,6 +575,10 @@ fn own(ctx: &Ctx, account: &str, id: &str, managing: bool) -> Res<Value> {
         }
     }
     Ok(view)
+}
+
+fn not_yours(id: &str, message: &str) -> MethodError {
+    refuse("view_not_yours", message.into(), json!({ "id": id }))
 }
 
 fn star(account: &str, id: &str, on: bool) -> Value {
@@ -571,8 +593,9 @@ pub fn star_view(ctx: &Ctx, params: Value) -> R {
     let account = Mailbox::of(&decisions::who(&o)?).account;
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
-        if on && !views_of(ctx, &account)?.iter().any(|v| v["id"] == id.as_str()) {
-            return fail_with("view_not_found", json!({ "id": id }));
+        let views = views_of(ctx, &account)?;
+        if on && !views.iter().any(|v| v["id"] == id.as_str()) {
+            return Err(E::Method(not_found(&views)));
         }
         db::commit_with(ctx, entry, vec![star(&account, &id, on)], None)?;
         Ok(Value::Null)
@@ -615,6 +638,7 @@ pub mod testing {
         }
         let facts = Facts {
             me: to_js_string(&shared["me"]),
+            older: shared["older"].as_str().map(str::to_owned),
             placement: map("placement"),
             parents: shared["folders"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned))).collect(),
             blocks: shared["relations"].as_array().unwrap().iter().map(|r| to_js_string(&r["from"])).collect(),

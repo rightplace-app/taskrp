@@ -35,7 +35,9 @@ export interface Facts {
   parents?: Record<string, string | null>;
   relations?: readonly TaskRelation[];
   readiness?: Record<string, Readiness>;
-  /** ticket → who made it, as `whoKey`. */
+  /** Whose the entries are that name no account: from before they kept it, when only the board's owner used it. */
+  older?: string | null;
+  /** ticket → who made it: `user:<accountId>` or `agent:<connectionId>`, without the id where it is not known. */
   creators?: Record<string, string>;
   /** ticket → when it was done (ms). */
   doneAt?: Record<string, number>;
@@ -124,7 +126,10 @@ export function matcher(filters: readonly ViewFilter[], facts: Facts, now = new 
         case "status": return task.status === value;
         case "priority": return (task.priority ?? "none") === value;
         case "assignee": return who(task.assignee && `${task.assignee.kind}:${task.assignee.id}`, value);
-        case "creator": return who(facts.creators?.[task.id], value);
+        case "creator": {
+          const key = facts.creators?.[task.id];
+          return who(key === "user:" && facts.older ? `user:${facts.older}` : key, value);
+        }
         case "label": return (task.labels ?? []).includes(value);
         case "group": return facts.groupOf(root.id) === value;
         case "folder": return inFolder(facts.groupOf(root.id), value);

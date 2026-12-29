@@ -12,7 +12,7 @@ const ticket = ({ createdOn, updatedOn, children, ...rest }: Raw): Task => ({
 const tasks = (shared.tasks as unknown as Raw[]).map(ticket);
 const groups = shared.groups as Record<string, string>;
 const facts: Facts = {
-  me: shared.me, groupOf: (id) => groups[id] ?? "tasks", placement: shared.placement, parents: shared.folders,
+  me: shared.me, older: shared.older, groupOf: (id) => groups[id] ?? "tasks", placement: shared.placement, parents: shared.folders,
   relations: shared.relations.map((r, i) => ({ id: String(i), scope: "task", kind: "blocks", when: null, ...r })),
   readiness: { t1: { state: "blocked", reasons: [] } },
   creators: shared.creators, doneAt: Object.fromEntries(Object.entries(shared.doneOn).map(([id, on]) => [id, at(on)])), waiting: shared.waiting, pipelines: shared.pipelines,

@@ -103,7 +103,7 @@ export interface BoardViews {
 }
 
 /** What the page says of itself to the filters: the board's relations, and whether the filters or the order shown need facts. */
-export interface ViewNeeds { board?: Pick<Stage, "relations" | "readiness"> | null; facts: boolean; manages: boolean }
+export interface ViewNeeds { board?: Pick<Stage, "relations" | "readiness"> | null; facts: boolean; manages: boolean; /** The owner of a shared board. */ owner?: string }
 
 /** The Pipelines block of the sidebar: the rows and what its clicks do (the board page owns the pipelines). */
 export interface PipelineSidebar {
@@ -275,9 +275,9 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const factsNeeded = needs?.facts === true || counted.some((view) => needsFacts(view.filters, view.sortBy));
   const ticketFacts = useTicketFacts(ctx, ctx.resourceId, factsNeeded);
   const facts = useMemo<Facts>(() => ({
-    ...ticketFacts.facts, me: mailbox.account, groupOf: (rootId) => groupIdOfRoot(groupsState, rootId), placement: groupsState.placement,
+    ...ticketFacts.facts, me: mailbox.account, older: needs?.owner ?? mailbox.account, groupOf: (rootId) => groupIdOfRoot(groupsState, rootId), placement: groupsState.placement,
     parents: Object.fromEntries((groupsState.folders ?? []).map((folder) => [folder.id, folder.parentId])), relations: needs?.board?.relations, readiness: needs?.board?.readiness,
-  }), [ticketFacts.facts, mailbox.account, groupsState, needs?.board?.relations, needs?.board?.readiness]);
+  }), [ticketFacts.facts, mailbox.account, needs?.owner, groupsState, needs?.board?.relations, needs?.board?.readiness]);
   const viewCounts = useMemo(() => new Map(counted.filter((view) => ticketFacts.ready || !needsFacts(view.filters)).map((view) => [
     view.id, matching(activeTasks, view.filters, facts, { subtasks: view.subtasks })?.size ?? countTasks(activeTasks),
   ])), [counted, ticketFacts.ready, activeTasks, facts]);
