@@ -2,7 +2,8 @@
 //! once; the original is fetched (`stored.rs`) only when somebody enlarges it. The page makes its own with a canvas
 //! (page/messages/messageFiles.ts `look`); this one is for files an agent hands over, where no page is open.
 use super::*;
-use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageDecoder, ImageReader, RgbImage};
+use image::codecs::{gif::GifDecoder, jpeg::{JpegDecoder, JpegEncoder}, png::PngDecoder, webp::WebPDecoder};
+use image::{imageops, DynamicImage, ExtendedColorType, ImageDecoder, RgbaImage};
 use std::io::Cursor;
 
 pub const START: &str = "data:image/jpeg;base64,";
@@ -31,30 +32,46 @@ pub fn of_file(ctx: &Ctx, path: &str) -> Option<Small> {
     small(unbase64(&content)?)
 }
 
+/// By its first bytes, and only the four kinds a board takes: `ImageReader` would link every kind the library knows, which
+/// doubled the time this backend takes to build.
 fn small(bytes: Vec<u8>) -> Option<Small> {
-    let decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
-    if decoder.total_bytes() > PIXELS_MAX {
-        return None;
-    }
-    let image = DynamicImage::from_decoder(decoder).ok()?;
-    let (width, height) = (image.width(), image.height());
+    let kind = |start: &[u8]| bytes.starts_with(start);
+    let input = Cursor::new(&bytes);
+    let image = if kind(b"\x89PNG") {
+        pixels(PngDecoder::new(input).ok()?)
+    } else if kind(&[0xFF, 0xD8, 0xFF]) {
+        pixels(JpegDecoder::new(input).ok()?)
+    } else if kind(b"RIFF") {
+        pixels(WebPDecoder::new(input).ok()?)
+    } else if kind(b"GIF8") {
+        pixels(GifDecoder::new(input).ok()?)
+    } else {
+        None
+    }?;
+    let (width, height) = image.dimensions();
     STEPS.iter().find_map(|(edge, quality)| {
-        let shown = if width.max(height) > *edge { image.thumbnail(*edge, *edge) } else { image.clone() };
+        let scale = (f64::from(*edge) / f64::from(width.max(height))).min(1.0);
+        let to = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
+        let shown = on_white(&imageops::thumbnail(&image, to(width), to(height)));
         let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, *quality).encode_image(&on_white(&shown)).ok()?;
+        JpegEncoder::new_with_quality(&mut jpeg, *quality).encode(&shown, to(width), to(height), ExtendedColorType::Rgb8).ok()?;
         let picture = format!("{START}{}", base64(&jpeg));
         (picture.len() <= MAX).then_some(Small { picture, width, height })
     })
 }
 
-/// A JPEG has no see-through places.
-fn on_white(image: &DynamicImage) -> RgbImage {
-    let rgba = image.to_rgba8();
-    RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
-        let [r, g, b, a] = rgba.get_pixel(x, y).0;
-        let over = |c: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
-        image::Rgb([over(r), over(g), over(b)])
-    })
+fn pixels(decoder: impl ImageDecoder) -> Option<RgbaImage> {
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 || decoder.total_bytes().max(u64::from(width) * u64::from(height) * 4) > PIXELS_MAX {
+        return None;
+    }
+    Some(DynamicImage::from_decoder(decoder).ok()?.into_rgba8())
+}
+
+/// Red, green and blue of every pixel: a JPEG has no see-through places.
+fn on_white(image: &RgbaImage) -> Vec<u8> {
+    let over = |c: u8, a: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
+    image.pixels().flat_map(|p| [over(p.0[0], p.0[3]), over(p.0[1], p.0[3]), over(p.0[2], p.0[3])]).collect()
 }
 
 fn unbase64(text: &str) -> Option<Vec<u8>> {
@@ -82,6 +99,7 @@ fn unbase64(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::RgbImage;
 
     fn png(image: DynamicImage) -> Vec<u8> {
         let mut out = Cursor::new(Vec::new());
