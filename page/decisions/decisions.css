@@ -28,10 +28,11 @@
 .comp-task-decision__time { margin-left: auto; white-space: nowrap; flex: none; }
 .comp-task-decision__menu { display: inline-flex; align-items: center; height: 20px; padding: 0 4px; border-radius: 6px; color: var(--muted-foreground); }
 .comp-task-decision__menu:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); }
-.comp-task-decision__machine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
-/* Another machine: the answer goes there, so it must be seen. */
-.comp-task-decision__machine--other { color: var(--task-waiting-text); font-weight: 500; }
-.dark .comp-task-decision__machine--other { color: var(--task-waiting); }
+/* Another computer: a cloud and its name. The answer goes there, so it must be seen. */
+.comp-task-decision__machine { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--task-waiting-text); font-weight: 500; }
+.comp-task-decision__machine svg { flex: none; }
+.comp-task-decision__machine span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dark .comp-task-decision__machine { color: var(--task-waiting); }
 /* Where the question comes from: the whole title, wrapped when long. */
 .comp-task-decision__place { justify-self: start; overflow-wrap: anywhere; line-height: 1.35; }
 .comp-task-decision__ticket { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

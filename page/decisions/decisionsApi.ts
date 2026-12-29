@@ -248,23 +248,22 @@ export function actorName(actor: DecisionActor | null | undefined): string {
   return actor?.name || (actor?.kind === "user" ? "You" : "Agent");
 }
 
-/** "on this machine (Studio Mac)", seen from this device; null when not known. */
+/** The other computer's name, shown behind a cloud as in a message; null for this one and when not known (owner, 2026-12-29). */
 function onMachine(here: boolean | null | undefined, name: string | undefined): string | null {
-  const where = here === true ? "on this machine" : here === false ? "on another machine" : null;
-  return where && name ? `${where} (${name})` : where;
+  return here === false ? name || "Another computer" : null;
 }
 
-/** Where the asking agent runs. */
+/** The other computer the asking agent runs on. */
 export const askedOn = (d: Pick<Decision, "askedHere" | "askedBy">) => onMachine(d.askedHere, d.askedBy?.deviceName);
 
 /** The cancel reason of a skipped question begins with it (the backend and the skill read it). */
 export const SKIPPED = "Skipped";
 
-/** Where the person answered, skipped or canceled it: "Answered on another machine (Office PC)"; null for an agent. */
-export function closedOn(d: Pick<Decision, "state" | "closedHere" | "answeredBy" | "canceledBy" | "cancelReason">): string | null {
+/** What the person did on another computer, and its name: "Answered", "Office PC"; null for this one and for an agent. */
+export function closedOn(d: Pick<Decision, "state" | "closedHere" | "answeredBy" | "canceledBy" | "cancelReason">): { done: string; machine: string } | null {
   const by = d.state === "answered" ? d.answeredBy : d.state === "canceled" ? d.canceledBy : null;
-  const where = by?.kind === "user" ? onMachine(d.closedHere, by.deviceName) : null;
-  return where && `${d.state === "answered" ? "Answered" : d.cancelReason?.startsWith(SKIPPED) ? "Skipped" : "Canceled"} ${where}`;
+  const machine = by?.kind === "user" ? onMachine(d.closedHere, by.deviceName) : null;
+  return machine ? { done: d.state === "answered" ? "Answered" : d.cancelReason?.startsWith(SKIPPED) ? "Skipped" : "Canceled", machine } : null;
 }
 
 /** Asked by an agent of this device and closed by a person on another one. */

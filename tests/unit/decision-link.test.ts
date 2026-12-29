@@ -21,19 +21,20 @@ describe("a link to one decision", () => {
 
 describe("which machine asks", () => {
   const asked = { kind: "agent" as const, name: "Claude Code", deviceId: "mac-1", deviceName: "Studio Mac", agent: { connectionId: "c" } };
-  it("says this or another machine, with its name when known", () => {
-    expect(askedOn({ askedHere: true, askedBy: asked })).toBe("on this machine (Studio Mac)");
-    expect(askedOn({ askedHere: false, askedBy: asked })).toBe("on another machine (Studio Mac)");
-    expect(askedOn({ askedHere: false, askedBy: { ...asked, deviceName: undefined } })).toBe("on another machine");
+  it("names another machine, and says nothing of this one", () => {
+    expect(askedOn({ askedHere: true, askedBy: asked })).toBeNull();
+    expect(askedOn({ askedHere: false, askedBy: asked })).toBe("Studio Mac");
+    expect(askedOn({ askedHere: false, askedBy: { ...asked, deviceName: undefined } })).toBe("Another computer");
     expect(askedOn({ askedHere: null, askedBy: asked })).toBeNull();
   });
   it("says where the person answered, skipped or canceled it", () => {
     const by = { kind: "user" as const, name: "R", deviceId: "pc-2", deviceName: "Office PC" };
-    expect(closedOn({ state: "answered", closedHere: false, answeredBy: by })).toBe("Answered on another machine (Office PC)");
+    expect(closedOn({ state: "answered", closedHere: false, answeredBy: by })).toEqual({ done: "Answered", machine: "Office PC" });
     // An answer of before the name was kept.
-    expect(closedOn({ state: "answered", closedHere: true, answeredBy: { ...by, deviceName: undefined } })).toBe("Answered on this machine");
-    expect(closedOn({ state: "canceled", closedHere: false, canceledBy: by, cancelReason: "Skipped: you decide" })).toBe("Skipped on another machine (Office PC)");
-    expect(closedOn({ state: "canceled", closedHere: true, canceledBy: by })).toBe("Canceled on this machine (Office PC)");
+    expect(closedOn({ state: "answered", closedHere: false, answeredBy: { ...by, deviceName: undefined } })).toEqual({ done: "Answered", machine: "Another computer" });
+    expect(closedOn({ state: "answered", closedHere: true, answeredBy: by })).toBeNull();
+    expect(closedOn({ state: "canceled", closedHere: false, canceledBy: by, cancelReason: "Skipped: you decide" })).toEqual({ done: "Skipped", machine: "Office PC" });
+    expect(closedOn({ state: "canceled", closedHere: true, canceledBy: by })).toBeNull();
     expect(closedOn({ state: "canceled", closedHere: true, canceledBy: asked })).toBeNull();
     expect(closedOn({ state: "open", closedHere: null })).toBeNull();
   });

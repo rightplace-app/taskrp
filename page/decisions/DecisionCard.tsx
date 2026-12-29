@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { newTabOpener, OPEN_IN_NEW_TAB } from "../lib/openInNewTab";
 import { messageAboutItem } from "../messages/messageAbout";
 import TextareaAutosize from "react-textarea-autosize";
-import { ExternalLink, SquarePen, Check, Copy, Loader2, MoreHorizontal } from "lucide-react";
+import { Cloud, ExternalLink, SquarePen, Check, Copy, Loader2, MoreHorizontal } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@rightplace/ui";
 import { renderCommentMarkdown } from "../lib/commentMarkdown";
 import { useTicketLook } from "../mentions/mentionBoard";
@@ -84,6 +84,11 @@ const REACH = { listening: "Listening now", contact: "Gets it at its next step",
 
 function fullTime(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
+}
+
+/** Another computer: a cloud and its name. This one is not named. */
+function Machine({ name }: { name: string }) {
+  return <span className="comp-task-decision__machine" title={name}><Cloud size={13} aria-label="On another computer" /><span>{name}</span></span>;
 }
 
 export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, highlighted, keyboard, onOpenTicket, onOpenPipeline, onDone, hideTicket, batch }: DecisionCardProps) {
@@ -218,7 +223,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       <ActorAvatar actor={d.askedBy ?? { kind: "agent", name }} size={28} className="comp-task-decision__avatar" />
       <div className="comp-task-decision__head">
         <ActorName className="comp-task-decision__actor" actor={d.askedBy ?? { kind: "agent", name }}>{name}</ActorName>
-        {machine && <span className={`comp-task-decision__machine${d.askedHere === false ? " comp-task-decision__machine--other" : ""}`} title={machine}>{machine}</span>}
+        {machine && <Machine name={machine} />}
         {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
         {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
         <time className="comp-task-decision__time" title={[closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt), d.pickedUpAt ? `Picked up ${fullTime(d.pickedUpAt)}` : ""].filter(Boolean).join("\n")}>
@@ -269,7 +274,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
           <div className="comp-task-decision__answer">{closedLine}</div>
           {(closedWhere || d.pickedUpAt) && (
             <div className="comp-task-decision__receipt">
-              {closedWhere && <span className="comp-task-decision__closed-on">{closedWhere}</span>}
+              {closedWhere && <span className="comp-task-decision__closed-on">{closedWhere.done} <Machine name={closedWhere.machine} /></span>}
               {closedWhere && d.pickedUpAt && " · "}
               {d.pickedUpAt && <span title={`Picked up by ${actorName(d.pickedUpBy)}, ${fullTime(d.pickedUpAt)}`}>{d.receipt ? `Receipt ${d.receipt} · ` : ""}Picked up {ago(d.pickedUpAt)}</span>}
             </div>
