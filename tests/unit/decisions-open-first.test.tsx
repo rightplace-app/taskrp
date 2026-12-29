@@ -17,7 +17,7 @@ let root: Root, host: HTMLDivElement, open: number;
 const show = async () => {
   const listDecisions = async () => ({ items: [], next: null, total: 0, counts: { open, waiting: 1, settled: 3 } });
   const ctx = { resourceId: "r1", methods: { "@rightplace/task.listDecisions": listDecisions } } as never;
-  await act(async () => root.render(<ConfirmProvider><AppletCtxProvider value={ctx}><DecisionsView ctx={ctx} resourceId="r1" /></AppletCtxProvider></ConfirmProvider>));
+  await act(async () => root.render(<ConfirmProvider><AppletCtxProvider value={ctx}><DecisionsView ctx={ctx} resourceId="r1" onOpenTicket={() => {}} /></AppletCtxProvider></ConfirmProvider>));
   await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
 };
 const empty = () => host.querySelector(".comp-task-decisions__empty-title")?.textContent;
