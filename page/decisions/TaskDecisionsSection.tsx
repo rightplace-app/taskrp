@@ -1,9 +1,11 @@
 // A ticket's decisions in its Overview (docs/decisions-design.md section 10): the open one as the
 // same card as in the Decisions view, answerable there; earlier ones folded under a line.
 import { useMemo, useState } from "react";
+import { usePeople } from "../lib/people";
 import { DecisionCard } from "./DecisionCard";
 import { DecisionCards } from "./DecisionCards";
 import { isPending, useDecisions } from "./decisionsApi";
+import { manages } from "./recipients";
 import "./decisions.css";
 
 export interface TaskDecisionsSectionProps {
@@ -15,7 +17,9 @@ export interface TaskDecisionsSectionProps {
 }
 
 export function TaskDecisionsSection({ ctx, resourceId, taskId, ticketPrefix, onOpenPipeline }: TaskDecisionsSectionProps) {
-  const decisions = useDecisions(ctx, resourceId, "all", taskId);
+  const all = usePeople();
+  // On a ticket owner and admin see every question, with whom it asks.
+  const decisions = useDecisions(ctx, resourceId, "all", taskId, manages(all) ? "all" : undefined);
   const [showEarlier, setShowEarlier] = useState(false);
   const open = useMemo(() => decisions.items.filter(isPending), [decisions.items]);
   const earlier = decisions.items.filter((d) => !isPending(d));

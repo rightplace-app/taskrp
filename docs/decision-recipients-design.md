@@ -1,6 +1,6 @@
 # Whom a decision asks
 
-Status: design, not built (2026-12-29). Owner's request: board message 5e995be3, addition a38a2a9f; ticket 899ce2a0. Mockup:
+Status: built 2026-12-29 (backend `recipients.rs`, page `page/decisions/recipients.tsx`). The owner chose: hide now, and owner and admin may answer for a named person. Owner's request: board message 5e995be3, addition a38a2a9f; ticket 899ce2a0. Mockup:
 [decision-recipients-mockup.html](mockups/decision-recipients-mockup.html). Builds on [decisions-design.md](decisions-design.md).
 
 ## What it is
@@ -27,7 +27,7 @@ page has (`usePeople`). An unknown id is refused (`decision_recipient_unknown`) 
 | | Own and anyone's | Somebody else's |
 |---|---|---|
 | Owner, admin | Yes, counted | Behind the filter, not counted, no notification |
-| Editor, viewer | Yes, counted | Not listed, not counted, no notification, a link says "This question is for somebody else" |
+| Editor, viewer | Yes, counted | Not listed, not counted, no notification, a link says that it is not in their list |
 | The asking agent | Its own questions always | As the person it works for |
 
 **This hides, it does not protect.** A board is one database with one key: every member's computer has all of its rows. The page and the backend leave
@@ -57,7 +57,10 @@ The same rule for the list of messages (board thread a38a2a9f): a filter by send
 1. `to` in ask, edit, list, counts, notifications, pickup; tests. 2. The chip, "Answered by", the filter. 3. Agents as recipients. 4. Skill `ask-decision`.
 Check with two accounts and with two agents.
 
-## Open
+## As built
 
-1. Hide now and separate later, or wait for the split. Recommended: hide now.
-2. May owner and admin answer for a named person. Recommended: yes, their name is on the answer.
+- The log and the Feed say "asked Helen a question" without its words; a step and Insights say "A question for Helen" to everybody else.
+- `answerDecision`, `answerDecisions` and `cancelDecision` take `managing: true` from the page of an owner or admin.
+- An agent is told on its own computer by the regular run, again when the question changes (`recipients::tell`).
+- The filter stands there on a shared board, or as soon as a question names somebody. A board of one person says nothing of recipients.
+- Not built: the filter by recipient in Messages, a list of the board's people for agents, changing a recipient in the page.

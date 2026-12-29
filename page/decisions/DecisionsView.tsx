@@ -6,6 +6,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { ArrowUp, Loader2 } from "lucide-react";
 import { Button, SegmentedToggle } from "@rightplace/ui";
 import { useAppletUiState } from "@rightplace/applet-sdk/v2";
+import { usePeople } from "../lib/people";
+import { asksMe, manages, MINE, RecipientMenu, type RecipientFilter } from "./recipients";
 import { DecisionCard, forgetDraft, hasDraft, type DecisionFailure } from "./DecisionCard";
 import { DecisionCards } from "./DecisionCards";
 import { DecisionsSkeleton } from "./DecisionsSkeleton";
@@ -42,9 +44,15 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   const [list, setList] = useAppletUiState<DecisionList>(ctx as never, decisionListKey(resourceId), "open");
   // A list kept from before (the removed "All") reads as Open.
   const shown = list === "closed" || list === "waiting" ? list : "open";
-  const decisions = useDecisions(ctx, resourceId, shown);
+  // Owner and admin choose whose questions are listed; everybody else sees their own and anyone's.
+  const all = usePeople();
+  const managing = manages(all);
+  const [kept, setRecipient] = useAppletUiState<RecipientFilter>(ctx as never, `rp:decisionsRecipient:${resourceId ?? ""}`, MINE);
+  const recipient = managing ? kept : MINE;
+  const decisions = useDecisions(ctx, resourceId, shown, undefined, recipient);
   const { hasMore, loadingMore, loadMore } = decisions;
-  const counts = useDecisionCounts(ctx, resourceId);
+  const counts = useDecisionCounts(ctx, resourceId, recipient);
+  const filterable = managing && (all.shared || recipient !== MINE || (counts.recipients ?? []).some((one) => one.to));
   const [highlight, setHighlight] = useState<string | null>(null);
   // Opened while something waits for an answer: Open comes first, whichever list was left on (owner, 2026-12-29). Once, when the
   // counts are there, and not over a list the person chose meanwhile.
@@ -57,11 +65,13 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
   }, [counts.loaded, counts.open, setList]);
   // Scroll to the focused decision once per focus, when its card is there: looked for among the open
   // ones first, whichever list was left on, then (answered meanwhile) among the others.
-  const search = useRef<{ id: string; list: DecisionList; done: boolean } | null>(null);
+  const search = useRef<{ id: string; list: DecisionList; wide: boolean; done: boolean } | null>(null);
+  const [missing, setMissing] = useState(false);
   useEffect(() => {
     if (!focusId) { search.current = null; return; }
     if (search.current?.id !== focusId) {
-      search.current = { id: focusId, list: "open", done: false };
+      search.current = { id: focusId, list: "open", wide: false, done: false };
+      setMissing(false);
       setList("open");
     }
     const looking = search.current;
@@ -70,11 +80,13 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
     if (!el && hasMore) { loadMore(); return; }
     const following = LISTS[LISTS.findIndex((l) => l.value === looking.list) + 1]?.value;
     if (!el && following) { looking.list = following; setList(following); return; }
+    // For somebody else, then: owner and admin find it there.
+    if (!el && managing && !looking.wide && recipient !== "all") { looking.wide = true; looking.list = "open"; setRecipient("all"); setList("open"); return; }
     looking.done = true;
-    if (!el) return;
+    if (!el) { setMissing(true); return; }
     el.scrollIntoView({ block: "center" });
     setHighlight(focusId);
-  }, [focusId, decisions.loading, decisions.items, hasMore, loadMore, shown, setList]);
+  }, [focusId, decisions.loading, decisions.items, hasMore, loadMore, shown, setList, managing, recipient, setRecipient]);
   useEffect(() => {
     if (!highlight) return;
     const timer = setTimeout(() => setHighlight(null), 2000);
@@ -102,7 +114,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
     setFailures(new Map());
     // In the order shown; one refused answer does not stop the others.
     const order = new Map(decisions.items.map((d, i) => [d.id, i]));
-    const batch = [...answers.values()].sort((a, b) => (order.get(a.decision.id) ?? 0) - (order.get(b.decision.id) ?? 0));
+    const batch = [...answers.values()].map((one) => ({ ...one, managing: !asksMe(all, one.decision) })).sort((a, b) => (order.get(a.decision.id) ?? 0) - (order.get(b.decision.id) ?? 0));
     // One call for all: an agent that asked several questions gets its answers together.
     try {
       const refused = await answerDecisions(ctx, batch);
@@ -172,6 +184,7 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
           onChange={(value) => choose(value as DecisionList)}
           options={LISTS.map((l) => ({ value: l.value, label: `${l.label} (${counts[l.value as keyof typeof counts]})`, title: l.label }))}
         />
+        {filterable && <RecipientMenu value={recipient} counts={counts.recipients ?? []} onChange={setRecipient} />}
         {!readOnly && shown === "open" && openItems.length > 0 && (
           <div className="comp-task-decisions__submit">
             {failed > 0 && <span className="comp-task-decisions__progress" role="status">{failed} not sent</span>}
@@ -190,8 +203,9 @@ export function DecisionsView({ ctx, resourceId, ticketPrefix, pipelineTitles, f
       <div ref={scroller} className="comp-task-decisions__scroll" onScroll={loadNear}>
         <div className="comp-task-decisions__list">
           {decisions.error != null && <ErrorNote className="comp-task-decisions__error" text="The decisions could not be read." error={decisions.error} />}
+          {missing && <div className="comp-task-decisions__missing" role="status">This question is not in your list. It asks somebody else, or it is gone.</div>}
           {decisions.loading && decisions.items.length === 0 && <DecisionsSkeleton closed={shown !== "open"} />}
-          <DecisionCards list={`${resourceId ?? ""}:${shown}`} items={decisions.items} ready={!decisions.loading} hasMore={hasMore} started={hasDraft} onUnseen={setUnseen} empty={decisions.error == null && (
+          <DecisionCards list={`${resourceId ?? ""}:${shown}:${recipient}`} items={decisions.items} ready={!decisions.loading} hasMore={hasMore} started={hasDraft} onUnseen={setUnseen} empty={decisions.error == null && (
             <div className="comp-task-decisions__empty">
               <div className="comp-task-decisions__empty-title">{{ open: "No open decisions", waiting: "Nothing waits for pickup", closed: "No decisions yet" }[shown]}</div>
             </div>

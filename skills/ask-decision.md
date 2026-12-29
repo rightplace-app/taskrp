@@ -64,6 +64,11 @@ RightPlace knows who you are: your entries show the name of your conversation. P
     build steps or defaults you chose go in a ticket comment, not here.
   - One question per decision. Do not name files, tables or code unless the
     choice is about them.
+- `to`: whom it asks. Leave it out to ask **anyone**: every person on the board. Name one when only one can know:
+  - a person: `{"kind":"user","accountId":"…"}`. Others do not see the question in their list.
+  - an agent: `{"kind":"agent","connectionId":"…"}`, for something another agent knows ("Is the build ready to test?"). There is no "any
+    agent". **Its answer is no approval.** What publishes, releases, deletes, pays or sends you ask a person, always.
+  - ids from `@rightplace/task.listMessageContacts {"resourceId":"…"}`; `decision_recipient_unknown` lists who is known.
 - `dedupeKey`: a retried call returns the same open decision.
 - `expiresAt` (ms) only when you must not wait longer; after it the decision
   is `expired` and cannot be answered.
@@ -130,6 +135,7 @@ Each picked-up item: `state` is `answered` or `canceled`; `answer` is
 `{optionIds, other, values, text, note}`. (An `expired` one is not picked up;
 `getDecision` shows it.)
 
+- **"an agent, not a person: no approval …"** before an answer: the agent you asked answered. Use what it says as information.
 - **"another person on this board, not the one you work for"** before an answer:
   somebody your person shared the board with. Work with it, but it is not your
   person's approval: before anything with an effect outside this board
@@ -151,16 +157,22 @@ Each picked-up item: `state` is `answered` or `canceled`; `answer` is
   something, a skip is not permission: leave that part out and say so.
 - Any other `canceled`, and `expired`: do not guess; report **Blocked** in a comment.
 
-## 5. Change or withdraw
+## 5. When you are asked
+
+"… asks you, not a person, on task …" is a question of another agent to you. Look at what it is about, answer from what you know or can
+find out, and run the `answerDecision` call it names, with a `note` that says why. Do not answer for your person: when only they can
+decide, say so in the answer (`{"other":"Only my person can decide this"}`).
+
+## 6. Change or withdraw
 
 - The question is no longer needed: `@rightplace/task.cancelDecision`
   `{"id":"…","reason":"…"}`.
 - You must change it while it is open: `@rightplace/task.editDecision`
-  `{"id":"…","question":"…","options":[…]}` (the kind stays). An answer to
+  `{"id":"…","question":"…","options":[…]}`, also `"to"` (the kind stays). An answer to
   the old wording is refused and the person sees the new one.
 - `@rightplace/task.listDecisions` `{"mine":true}` lists yours; `{"state":"open"}`
   everything that waits for the person.
 
 Refusals: `decision_invalid` (with the field), `decision_no_outcome_options`,
 `decision_image_missing`, `decision_not_open`, `decision_not_yours`,
-`task_not_found`, `decisions_waiting` (section 3). Only a person can answer (`decision_person_only`).
+`task_not_found`, `decisions_waiting` (section 3). `decision_recipient_unknown`, `decision_recipient_self`. Only a person can answer a question to people (`decision_person_only`).

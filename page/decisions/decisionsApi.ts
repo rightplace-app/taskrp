@@ -66,6 +66,8 @@ export interface Decision {
   state: DecisionState;
   revision: number;
   askedBy: DecisionActor;
+  /** Whom it asks; null or absent: anyone, that is every person. */
+  to?: DecisionActor | null;
   /** The asker runs on the device that reads this; null when not known. */
   askedHere?: boolean | null;
   /** It was answered or canceled on the device that reads this; null when not known, or still open. */
@@ -91,6 +93,9 @@ export interface Decision {
   task?: { number: number | null; title: string | null; status: string | null; group?: string | null } | null;
 }
 
+/** The open questions of one recipient; `to` null: anyone. */
+export interface RecipientCount { key: string; to: DecisionActor | null; open: number }
+
 export type DecisionList = "open" | "waiting" | "closed" | "all";
 
 type MethodCtx = { methods: Record<string, (p: unknown) => Promise<unknown>> };
@@ -101,13 +106,13 @@ const call = (ctx: unknown, name: string, params: Record<string, unknown>): Prom
 };
 const ME = { author: "You", authorKind: "user" } as const;
 
-export function listDecisions(ctx: unknown, state: DecisionList | "settled", extra: { taskId?: string; limit?: number; offset?: number; query?: string } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
-  return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.query ? { query: extra.query } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
+export function listDecisions(ctx: unknown, state: DecisionList | "settled", extra: { taskId?: string; limit?: number; offset?: number; query?: string; recipient?: string; recipients?: boolean } = {}): Promise<{ items: Decision[]; next: number | null; total: number }> {
+  return call(ctx, "listDecisions", { state, limit: extra.limit ?? 200, ...(extra.offset ? { offset: extra.offset } : {}), ...(extra.query ? { query: extra.query } : {}), ...(extra.taskId ? { taskId: extra.taskId } : {}), ...(extra.recipient && extra.recipient !== "mine" ? { recipient: extra.recipient } : {}), ...(extra.recipients ? { recipients: true } : {}) }) as Promise<{ items: Decision[]; next: number | null; total: number }>;
 }
 
 /** Always saved; it then waits until the asking agent picks it up. */
-export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer): Promise<Decision> {
-  return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...ME }) as Promise<Decision>;
+export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "revision">, answer: DecisionAnswer, managing = false): Promise<Decision> {
+  return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...(managing ? { managing } : {}), ...ME }) as Promise<Decision>;
 }
 
 /** The original of an option's picture; asked again until it is here. */
@@ -115,18 +120,18 @@ export function getDecisionImage(ctx: unknown, id: string, optionId: string): Pr
   return call(ctx, "getDecisionImage", { id, optionId }) as Promise<FetchedFile>;
 }
 
-export interface GivenAnswer { decision: Decision; answer: DecisionAnswer }
+export interface GivenAnswer { decision: Decision; answer: DecisionAnswer; /** It asks somebody else: an owner or admin answers in their place. */ managing?: boolean }
 
 /** Several answers in one call, so an agent gets all of its answers at once. Returns the refused ones. */
 export async function answerDecisions(ctx: unknown, given: GivenAnswer[]): Promise<Map<string, { code: string; field: string | null }>> {
   const { results } = await call(ctx, "answerDecisions", {
-    answers: given.map(({ decision: d, answer }) => ({ id: d.id, revision: d.revision, answer })), ...ME,
+    answers: given.map(({ decision: d, answer, managing }) => ({ id: d.id, revision: d.revision, answer, ...(managing ? { managing } : {}) })), ...ME,
   }) as { results: { id: string; ok: boolean; code?: string | null; details?: { field?: string } | null }[] };
   return new Map(results.filter((r) => !r.ok).map((r) => [r.id, { code: r.code ?? "", field: r.details?.field ?? null }]));
 }
 
-export function cancelDecision(ctx: unknown, id: string, reason?: string): Promise<Decision> {
-  return call(ctx, "cancelDecision", { id, ...(reason ? { reason } : {}), ...ME }) as Promise<Decision>;
+export function cancelDecision(ctx: unknown, id: string, reason?: string, managing = false): Promise<Decision> {
+  return call(ctx, "cancelDecision", { id, ...(reason ? { reason } : {}), ...(managing ? { managing } : {}), ...ME }) as Promise<Decision>;
 }
 
 /** The error code of a failed method call (`decision_changed`, `decision_answer_invalid`, …). */
@@ -165,7 +170,7 @@ export interface DecisionsState {
 }
 
 /** The board's decisions of one list, a page at a time, kept current. */
-export function useDecisions(ctx: unknown, resourceId: string | null | undefined, state: DecisionList, taskId?: string): DecisionsState {
+export function useDecisions(ctx: unknown, resourceId: string | null | undefined, state: DecisionList, taskId?: string, recipient?: string): DecisionsState {
   const [items, setItems] = useState<Decision[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -183,7 +188,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
       const all: Decision[] = [];
       let offset: number | null = 0;
       while (offset !== null && all.length < wanted.current) {
-        const page: Awaited<ReturnType<typeof listDecisions>> = await listDecisions(ctx, SHOWN[state], { limit: PAGE, offset, ...(taskId ? { taskId } : {}) });
+        const page: Awaited<ReturnType<typeof listDecisions>> = await listDecisions(ctx, SHOWN[state], { limit: PAGE, offset, recipient, ...(taskId ? { taskId } : {}) });
         if (mine !== list.current) return;
         const have = new Set(all.map((d) => d.id));
         all.push(...page.items.filter((d) => !have.has(d.id)));
@@ -197,7 +202,7 @@ export function useDecisions(ctx: unknown, resourceId: string | null | undefined
     } finally {
       if (mine === list.current) { setReadList(state); setLoading(false); setLoadingMore(false); }
     }
-  }), [ctx, state, taskId]);
+  }), [ctx, state, taskId, recipient]);
   useChangeEffect(() => {
     list.current++;
     wanted.current = PAGE;
@@ -235,16 +240,23 @@ export function useOpenDecisionCount(ctx: unknown, resourceId: string | null | u
   return useDecisionCounts(ctx, resourceId).open;
 }
 
-export interface DecisionCounts { open: number; waiting: number; closed: number; /** The first read has ended. */ loaded?: boolean }
+export interface DecisionCounts { open: number; waiting: number; closed: number; /** The first read has ended. */ loaded?: boolean; recipients?: RecipientCount[] }
 const NO_COUNTS: DecisionCounts = { open: 0, waiting: 0, closed: 0 };
 
 /** The board's decisions by list, read again on every board change. */
-export function useDecisionCounts(ctx: unknown, resourceId: string | null | undefined): DecisionCounts {
+export function useDecisionCounts(ctx: unknown, resourceId: string | null | undefined, recipient?: string): DecisionCounts {
   const [counts, reload, loaded] = useBoardValue<DecisionCounts>(ctx, resourceId, NO_COUNTS, async () => {
     // One call: every read of the board waits its turn there.
-    const { total, counts: all } = await listDecisions(ctx, "open", { limit: 1 }) as { total?: number; counts?: { open: number; waiting: number; settled: number } };
-    return { open: all?.open ?? total ?? 0, waiting: all?.waiting ?? 0, closed: all?.settled ?? 0 };
+    const { total, counts: all, recipients } = await listDecisions(ctx, "open", { limit: 1, recipient, recipients: recipient !== undefined }) as { total?: number; counts?: { open: number; waiting: number; settled: number }; recipients?: RecipientCount[] };
+    return { open: all?.open ?? total ?? 0, waiting: all?.waiting ?? 0, closed: all?.settled ?? 0, ...(recipients ? { recipients } : {}) };
   });
+  // Another recipient: read at once, not with the next change of the board.
+  const readFor = useRef(recipient);
+  useEffect(() => {
+    if (readFor.current === recipient) return;
+    readFor.current = recipient;
+    void reload();
+  }, [recipient, reload]);
   const watching = counts.open > 0;
   useEffect(() => {
     if (!watching) return;
@@ -262,10 +274,10 @@ export function actorName(actor: DecisionActor | null | undefined): string {
 /** The cancel reason of a skipped question begins with it (the backend and the skill read it). */
 export const SKIPPED = "Skipped";
 
-/** The person who closed it, and what they did: "Answered", "Skipped", "Canceled"; null for an agent and while it is open. */
+/** Who closed it, and what they did: "Answered", "Skipped", "Canceled"; null while it is open, and for the agent that took its own back. */
 export function closedBy(d: Pick<Decision, "state" | "answeredBy" | "canceledBy" | "cancelReason">): { done: string; by: DecisionActor } | null {
   const by = d.state === "answered" ? d.answeredBy : d.state === "canceled" ? d.canceledBy : null;
-  return by?.kind === "user" ? { done: d.state === "answered" ? "Answered" : d.cancelReason?.startsWith(SKIPPED) ? "Skipped" : "Canceled", by } : null;
+  return by && (by.kind === "user" || d.state === "answered") ? { done: d.state === "answered" ? "Answered" : d.cancelReason?.startsWith(SKIPPED) ? "Skipped" : "Canceled", by } : null;
 }
 
 /** Asked by an agent of this device and closed by a person on another one. */

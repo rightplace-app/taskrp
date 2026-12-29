@@ -14,9 +14,10 @@ import { useTicketLook } from "../mentions/mentionBoard";
 import { ActorAvatar, ActorName, agentName, usePeople } from "../lib/people";
 import { OtherComputer } from "../lib/OtherComputer";
 import { ticketKey } from "../feed/feedText";
-import { actorName as recordedName, ago, answerDecision, answerPrompt, answerSummary, cancelDecision, closedBy as closedByPerson, errorCode, errorField, SKIPPED, type Decision, type DecisionAnswer } from "./decisionsApi";
+import { actorName as recordedName, ago, answerDecision, answerPrompt, answerSummary, cancelDecision, closedBy as closedBySomebody, errorCode, errorField, SKIPPED, type Decision, type DecisionAnswer } from "./decisionsApi";
 import { copyText, useCopyContext } from "../compat/copyContext";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
+import { asksMe, ClosedBy, RecipientChip, recipientName } from "./recipients";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 import { useReadOnly } from "../lib/readOnly";
 
@@ -66,6 +67,7 @@ const MESSAGES: Record<string, string> = {
   decision_not_open: "This question is closed.",
   decision_person_only: "Only a person can answer.",
   decision_answer_invalid: "Check this answer.",
+  decision_not_for_you: "This question asks somebody else.",
 };
 
 /** What the person pressed and how far it is, shown on that button until the card leaves the list. */
@@ -126,6 +128,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
   const newTab = newTabOpener(all.ctx);
   const actorName = (actor: Parameters<typeof recordedName>[0]) => (actor?.kind === "agent" && agentName(all, actor)) || recordedName(actor);
   const name = actorName(d.askedBy);
+  const mine = asksMe(all, d);
   const key = ticketKey(ticketPrefix, d.task?.number);
   const ticketTitle = [key, d.task?.title].filter(Boolean).join(" ");
 
@@ -141,7 +144,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     setError(null);
     batch?.onEdit(d.id);
     try {
-      await answerDecision(ctx, d, answer);
+      await answerDecision(ctx, d, answer, !mine);
       forgetDraft(d.id);
       setChanged(false);
       await saved("answer");
@@ -163,7 +166,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
     const button = reason ? "skip" : "cancel";
     setSending({ button, saved: false });
     setError(null);
-    try { await cancelDecision(ctx, d.id, reason); forgetDraft(d.id); await saved(button); } catch (cause) { setError({ code: errorCode(cause), field: null }); setSending(null); }
+    try { await cancelDecision(ctx, d.id, reason, !mine); forgetDraft(d.id); await saved(button); } catch (cause) { setError({ code: errorCode(cause), field: null }); setSending(null); }
   };
   const skipping = sending?.button === "skip" ? sending : null;
   // The view's Submit sends this card's answer too.
@@ -203,7 +206,10 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         : <><span className="comp-task-decision__muted">Canceled{d.cancelReason ? ":" : ""}</span> {d.cancelReason ?? ""}</>
       : <span className="comp-task-decision__muted">Expired</span>;
   const closedBy = d.state === "answered" ? actorName(d.answeredBy) : d.state === "canceled" ? actorName(d.canceledBy) : null;
-  const closed = d.closedHere === false ? closedByPerson(d) : null;
+  const closer = closedBySomebody(d);
+  const byName = closer !== null && (all.shared || closer.by.kind === "agent");
+  const elsewhere = closer?.by.kind === "user" && d.closedHere === false;
+  const closed = byName || elsewhere ? closer : null;
   const closedAt = d.answeredAt ?? d.canceledAt ?? d.expiresAt ?? d.askedAt;
 
   return (
@@ -219,6 +225,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       <div className="comp-task-decision__head">
         <ActorName className="comp-task-decision__actor" actor={d.askedBy ?? { kind: "agent", name }}>{name}</ActorName>
         {agent && <OtherComputer actor={d.askedBy} here={d.askedHere} className="comp-task-decision__machine" />}
+        <RecipientChip to={d.to} />
         {open && d.pipelineId && <button type="button" className="comp-task-decision__link comp-task-decision__ticket" title="A pipeline step waits for this" onClick={() => onOpenPipeline?.(d.pipelineId!)}>{pipelineTitle ?? "Pipeline"}</button>}
         {batch && ready && <span className="comp-task-decision__ready" role="img" aria-label="Ready to submit" title="Ready to submit"><Check size={14} strokeWidth={2.5} aria-hidden /></span>}
         <time className="comp-task-decision__time" title={[closedBy ? `${closedBy}, ${fullTime(closedAt)}` : fullTime(open ? d.askedAt : closedAt), d.pickedUpAt ? `Picked up ${fullTime(d.pickedUpAt)}` : ""].filter(Boolean).join("\n")}>
@@ -244,6 +251,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       <div className="comp-task-decision__question">{d.question}</div>
       {open ? (
         <>
+          {!mine && !readOnly && <div className="comp-task-decision__instead">{recipientName(all, d.to)} is asked. You can answer in their place.</div>}
           {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail, tickets) }} />}
           {changed && <div className="comp-task-decision__notice">The question changed.</div>}
           <DecisionForm
@@ -269,7 +277,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
           <div className="comp-task-decision__answer">{closedLine}</div>
           {(closed || d.pickedUpAt) && (
             <div className="comp-task-decision__receipt">
-              {closed && <span className="comp-task-decision__closed-on">{closed.done} <OtherComputer actor={closed.by} here={false} className="comp-task-decision__machine" /></span>}
+              {closed && <span className="comp-task-decision__closed-on">{byName ? <ClosedBy done={closed.done} by={closed.by} /> : closed.done}{elsewhere && <> <OtherComputer actor={closed.by} here={false} className="comp-task-decision__machine" /></>}</span>}
               {closed && d.pickedUpAt && " · "}
               {d.pickedUpAt && <span title={`Picked up by ${actorName(d.pickedUpBy)}, ${fullTime(d.pickedUpAt)}`}>{d.receipt ? `Receipt ${d.receipt} · ` : ""}Picked up {ago(d.pickedUpAt)}</span>}
             </div>

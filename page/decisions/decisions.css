@@ -31,6 +31,24 @@
 /* Another computer: the answer goes there, so it must be seen. */
 .comp-task-decision__machine { color: var(--task-waiting-text); font-weight: 500; }
 .dark .comp-task-decision__machine { color: var(--task-waiting); }
+/* Whom it asks, and who closed it. */
+.comp-task-decision__to, .comp-task-decision__closed-by { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted-foreground); white-space: nowrap; }
+.comp-task-decision__recipient { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--foreground); }
+.comp-task-decision__to .comp-task-decision__recipient { height: 20px; padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.comp-task-decision__recipient-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; }
+.comp-task-decision__recipient-avatar--app, .comp-task-decision__recipient-avatar--app svg { width: 16px; height: 16px; }
+.comp-task-decision__instead, .comp-task-decisions__missing { color: var(--muted-foreground); }
+.comp-task-decisions__missing { padding: 4px 2px; }
+.comp-task-decisions__recipients { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 24px; margin-left: auto; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; white-space: nowrap; }
+.comp-task-decisions__recipients:hover { background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+.comp-task-decisions__recipients + .comp-task-decisions__submit { margin-left: 8px; }
+.comp-task-decisions__recipients-for { color: var(--muted-foreground); }
+.comp-task-decisions__recipients-who { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.comp-task-decisions__recipient-menu { min-width: 220px; }
+.comp-task-decisions__recipient-head { padding: 6px 8px 2px; color: var(--muted-foreground); }
+.comp-task-decisions__recipient-mark { display: inline-flex; flex: none; justify-content: center; width: 16px; }
+.comp-task-decisions__recipient-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-decisions__recipient-count { margin-left: auto; padding-left: 12px; color: var(--muted-foreground); }
 /* Where a closed one was answered: it needs nobody any more. */
 .comp-task-decision__closed-on .comp-task-decision__machine { color: inherit; font-weight: inherit; vertical-align: bottom; }
 /* Where the question comes from: the whole title, wrapped when long. */

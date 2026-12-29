@@ -36,6 +36,7 @@ describe("which machine asks", () => {
     expect(closedBy({ state: "canceled", canceledBy: by, cancelReason: "Skipped: you decide" })?.done).toBe("Skipped");
     expect(closedBy({ state: "canceled", canceledBy: by })?.done).toBe("Canceled");
     expect(closedBy({ state: "canceled", canceledBy: asked })).toBeNull();
+    expect(closedBy({ state: "answered", answeredBy: asked })?.by).toBe(asked);
     expect(closedBy({ state: "open" })).toBeNull();
   });
   it("passes on only an answer given on another device", () => {
