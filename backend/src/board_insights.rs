@@ -88,7 +88,7 @@ pub struct Ticket {
 }
 
 /// `{key: value}` of two columns, the value in milliseconds.
-fn times(ctx: &Ctx, sql: &str, key: &str) -> Res<HashMap<String, i64>> {
+pub fn times(ctx: &Ctx, sql: &str, key: &str) -> Res<HashMap<String, i64>> {
     Ok(query(ctx, sql, json!([]))?.iter().filter_map(|r| Some((r[key].as_str()?.to_owned(), r["at"].as_i64()?))).collect())
 }
 

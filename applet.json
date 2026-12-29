@@ -5405,6 +5405,492 @@
       ]
     },
     {
+      "name": "@rightplace/task.listViews",
+      "category": "views",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "The saved views of the board that the person has: their own and those for everyone. A view is a saved filter over tickets with its own look. With count each has its number of tickets.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "count": {
+            "type": "boolean"
+          },
+          "utcOffsetMinutes": {
+            "type": "integer",
+            "minimum": -840,
+            "maximum": 840,
+            "description": "For words such as today. Left out: the time zone of whoever saved the view."
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "who": {
+                  "type": "string"
+                },
+                "owner": {
+                  "type": "object"
+                },
+                "mine": {
+                  "type": "boolean"
+                },
+                "starred": {
+                  "type": "boolean"
+                },
+                "filters": {
+                  "type": "array"
+                },
+                "layout": {
+                  "type": "string"
+                },
+                "groupBy": {
+                  "type": "string"
+                },
+                "sortBy": {
+                  "type": "string"
+                },
+                "subtasks": {
+                  "type": "boolean"
+                },
+                "tickets": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "tags": [
+        "kind:query",
+        "safety:read"
+      ]
+    },
+    {
+      "name": "@rightplace/task.getView",
+      "category": "views",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "A saved view by id or name, and the tickets in it in its order. Use it when the person names a view or asks for what one shows.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "utcOffsetMinutes": {
+            "type": "integer",
+            "minimum": -840,
+            "maximum": 840,
+            "description": "For words such as today. Left out: the time zone of whoever saved the view."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "who": {
+                "type": "string"
+              },
+              "owner": {
+                "type": "object"
+              },
+              "mine": {
+                "type": "boolean"
+              },
+              "starred": {
+                "type": "boolean"
+              },
+              "filters": {
+                "type": "array"
+              },
+              "layout": {
+                "type": "string"
+              },
+              "groupBy": {
+                "type": "string"
+              },
+              "sortBy": {
+                "type": "string"
+              },
+              "subtasks": {
+                "type": "boolean"
+              },
+              "tickets": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "view",
+          "total",
+          "tickets"
+        ]
+      },
+      "tags": [
+        "kind:query",
+        "safety:read"
+      ]
+    },
+    {
+      "name": "@rightplace/task.saveView",
+      "category": "views",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Make a view (name needed) or change one (id; what is left out stays). who: me (default) or board, for everyone. Only when the person asks.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "gray",
+              "red",
+              "orange",
+              "yellow",
+              "green",
+              "blue",
+              "purple"
+            ]
+          },
+          "who": {
+            "type": "string",
+            "enum": [
+              "me",
+              "board"
+            ]
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "All must hold. Each {field, op, values}. status, priority (any, not); assignee, creator (any, not; assignee also empty; values me, agent, user:<accountId>, agent:<connectionId>); label (any, all, not, empty); group, folder, pipeline (any, not; ids, \"tasks\" is the built-in group); due, start (before, after, in, empty) and created, updated, done (in, before, after) with one value: YYYY-MM-DD, today, yesterday, tomorrow, this-week, last-week, next-week, this-friday, this-month, last-7-days, last-30-days, next-7-days, next-30-days; relation (any, not; blocked, blocks, has-subtasks, is-subtask); decision (any, not; waits); text (has, not).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "field",
+                "op"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "list",
+              "table",
+              "kanban",
+              "calendar",
+              "gantt",
+              "graph"
+            ]
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "none",
+              "status",
+              "priority",
+              "assignee",
+              "label",
+              "group"
+            ]
+          },
+          "sortBy": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "due",
+              "start",
+              "priority",
+              "created",
+              "updated",
+              "done",
+              "title"
+            ]
+          },
+          "subtasks": {
+            "type": "boolean",
+            "description": "false: top-level tickets only."
+          },
+          "starred": {
+            "type": "boolean",
+            "description": "Under Views in the person's sidebar."
+          },
+          "managing": {
+            "type": "boolean",
+            "description": "For the board's page: an owner or admin changes somebody else's."
+          },
+          "utcOffsetMinutes": {
+            "type": "integer",
+            "minimum": -840,
+            "maximum": 840,
+            "description": "For words such as today. Left out: the time zone of whoever saved the view."
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "who": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "object"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "starred": {
+            "type": "boolean"
+          },
+          "filters": {
+            "type": "array"
+          },
+          "layout": {
+            "type": "string"
+          },
+          "groupBy": {
+            "type": "string"
+          },
+          "sortBy": {
+            "type": "string"
+          },
+          "subtasks": {
+            "type": "boolean"
+          },
+          "tickets": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.starView",
+      "category": "views",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Put a view under Views in the person's own sidebar, or take it away. Only when the person asks.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "starred": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "starred"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.deleteView",
+      "category": "views",
+      "permission": "stage:write",
+      "defaultEnabled": true,
+      "description": "Delete a view; no ticket changes. One for everyone goes for everyone. Only when the person asks.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "managing": {
+            "type": "boolean",
+            "description": "For the board's page: an owner or admin deletes somebody else's."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/task.ticketFacts",
+      "category": "views",
+      "permission": "stage:read",
+      "defaultEnabled": true,
+      "description": "Who made each ticket, when it was done, which wait for a decision and which pipelines have which. For the board's page: its filters.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:query",
+        "safety:read"
+      ]
+    },
+    {
       "name": "@rightplace/task.saveMessageFolder",
       "category": "messages",
       "permission": "stage:write",
@@ -6878,6 +7364,10 @@
     "@rightplace/task.moveMessages",
     "@rightplace/task.labelMessages",
     "@rightplace/task.saveMessageFolder",
+    "@rightplace/task.listViews",
+    "@rightplace/task.getView",
+    "@rightplace/task.saveView",
+    "@rightplace/task.deleteView",
     "@rightplace/task.setOutcomeOptions",
     "@rightplace/task.createPipeline",
     "@rightplace/task.createSubPipeline",
@@ -6951,6 +7441,23 @@
     "mount": "mount"
   },
   "skills": [
+    {
+      "id": "use-views",
+      "title": "Find or save a view of tickets",
+      "description": "Reads the tickets of a saved view on the Task board, or saves a filter as one. Use for \"show me what waits for review\", \"open my bugs view\", \"what is in the view …\", \"make a view of overdue tickets\".",
+      "path": "skills/use-views.md",
+      "requires": [
+        {
+          "method": "@rightplace/task.listViews"
+        },
+        {
+          "method": "@rightplace/task.getView"
+        },
+        {
+          "method": "@rightplace/task.saveView"
+        }
+      ]
+    },
     {
       "id": "update-task",
       "title": "Rename a task or change its status",
@@ -7260,6 +7767,7 @@
             "message_deliveries",
             "message_links",
             "message_mine",
+            "views",
             "message_attachments",
             "message_reactions",
             "stored_files"
@@ -7305,6 +7813,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "message_links": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "views": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             },

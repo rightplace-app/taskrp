@@ -5,10 +5,13 @@ use crate::tests::{call, sql};
 use rp_applet_guest::testing::set_op_handler;
 use rusqlite::Connection;
 
-fn board() -> std::path::PathBuf {
+pub fn board() -> std::path::PathBuf {
+    // Two tests that start in the same microsecond are told apart by the count.
+    static BOARDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let path = std::env::temp_dir().join(format!(
-        "task-feed-{}-{}.db",
+        "task-feed-{}-{}-{}.db",
         std::process::id(),
+        BOARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ));
     let file = path.clone();
@@ -34,11 +37,11 @@ fn board() -> std::path::PathBuf {
     file
 }
 
-fn uuid(id: &str) {
+pub fn uuid(id: &str) {
     TEST_UUID.with(|x| *x.borrow_mut() = id.into());
 }
 
-fn add(id: &str) {
+pub fn add(id: &str) {
     uuid(id);
     call("addTask", json!({"input": {"title": id}})).unwrap();
 }
@@ -108,7 +111,7 @@ fn pipeline_steps_write_the_ticket_log() {
     assert_eq!(entry["actor"], json!({"kind":"agent","name":"Claude Code"}));
 }
 
-fn at(ms: i64) {
+pub fn at(ms: i64) {
     TEST_NOW.with(|n| n.set(ms));
 }
 
@@ -288,7 +291,7 @@ fn without_actors(mut reactions: Value) -> Value {
     reactions
 }
 
-fn as_person(account: &str, name: &str) {
+pub fn as_person(account: &str, name: &str) {
     rp_applet_guest::testing::set_caller(Some(rp_applet_guest::Caller { kind: "user".into(), name: name.into(), via: "page".into(), account_id: Some(account.into()), ..Default::default() }));
 }
 

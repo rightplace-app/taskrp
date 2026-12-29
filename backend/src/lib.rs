@@ -25,6 +25,8 @@ mod pickup;
 use pickup::{hold_messages, pick_up_messages, relay_to_agents};
 use feed::list_feed;
 mod folders;
+mod views;
+use views::{delete_view, get_view, list_views, save_view, star_view, ticket_facts};
 mod groups;
 mod status;
 mod waiting;
@@ -110,6 +112,9 @@ checked! {
     checked_label_messages = label_messages,
     checked_delete_messages = delete_messages,
     checked_save_message_folder = save_message_folder,
+    checked_save_view = save_view,
+    checked_star_view = star_view,
+    checked_delete_view = delete_view,
     checked_delete_message_folder = delete_message_folder,
     checked_save_message_filter = save_message_filter,
     checked_flag_messages = flag_messages,
@@ -207,6 +212,12 @@ rp_applet_guest::methods! {
     labelMessages => checked_label_messages,
     deleteMessages => checked_delete_messages,
     saveMessageFolder => checked_save_message_folder,
+    listViews => list_views,
+    getView => get_view,
+    saveView => checked_save_view,
+    starView => checked_star_view,
+    deleteView => checked_delete_view,
+    ticketFacts => ticket_facts,
     deleteMessageFolder => checked_delete_message_folder,
     saveMessageFilter => checked_save_message_filter,
     flagMessages => checked_flag_messages,
@@ -946,7 +957,7 @@ fn update(ctx: &Ctx, params: Value) -> R {
 /// All that a board holds. A new table of the board goes in here (a test in `tests` looks); left out, what it
 /// holds outlives the board and goes on naming files.
 /// Not `stored_files`: the regular run needs the row to drop the copy on the server, once nothing names the file (`stored`).
-const CLEARED: [&str; 25] = [
+const CLEARED: [&str; 26] = [
     "task_links",
     "task_number_aliases",
     "task_relations",
@@ -970,6 +981,7 @@ const CLEARED: [&str; 25] = [
     "message_deliveries",
     "message_links",
     "message_mine",
+    "views",
     "messages",
     "board",
 ];
@@ -1589,3 +1601,5 @@ mod tests_stored;
 mod tests_messages;
 #[cfg(test)]
 mod tests_notices;
+#[cfg(test)]
+mod tests_views;
