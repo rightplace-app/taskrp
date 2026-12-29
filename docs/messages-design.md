@@ -79,7 +79,13 @@ counted. Toolbar: search, a filter (Unread, one label), New message.
 Search goes through all threads of the person, archived and filed ones too. Every word must be in one message of the thread.
 
 Row menu and selection bar, as today and for several threads at once: Reply, Mark as read or unread, Move to (Inbox, the folders, New
-folder: into that one only), Folders (check marks: a thread can be in several), Labels, Archive, Copy context, Delete. Threads cannot be dragged onto a sidebar folder: the sidebar is the app's, and
+folder: into that one only), Folders (check marks: a thread can be in several), Labels, Archive, Copy context, Delete.
+Several are picked with Cmd/Ctrl or Shift and a click, with the box on the sender's picture, with Shift and an arrow key from the
+row that has the focus, or all with Cmd/Ctrl+A (owner, 2026-12-28).
+**Mark as read** also stands in the menu of the sidebar's Messages row, of each folder and of the archive: all that is unread in it is
+read. Messages with its rows closed speaks for the folders too, as its number does.
+The thread that is being read stays in the list when a filter lets it go: under Unread it is read by being opened. It goes when
+another one is opened (owner, 2026-12-28). Threads cannot be dragged onto a sidebar folder: the sidebar is the app's, and
 a page's drag ends at its own edge.
 
 ### Thread

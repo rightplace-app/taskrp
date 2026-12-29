@@ -151,6 +151,8 @@ export const call = <T>(ctx: unknown, name: string, params: unknown): Promise<T>
 const PAGE = 30;
 /** The most one call may read. */
 const MOST = 200;
+/** The most threads one call may mark. */
+const MARKED_AT_ONCE = 1000;
 
 /** What the list shows of all threads. */
 export interface ThreadFilter { place: string; query: string; unread: boolean; important: boolean; label: string | null }
@@ -187,6 +189,18 @@ export function filed(thread: ThreadItem, filing: Filing, shared: ReadonlySet<st
 
 /** Whether the list of `place` has the thread. */
 export const isIn = (thread: ThreadItem, place: string) => (place === "sent" ? true : isFolder(place) ? thread.folders.includes(place) : thread.place === place);
+
+/** A thread that is being read, as the list of `place` showed it last. */
+export interface Reading { thread: ThreadItem; place: string }
+
+/** `items` with the thread that is being read, in its place by time, when the list has let it go: one that is opened under the
+ *  Unread filter is read by that, and must not vanish under the person's eyes (owner, 2026-12-28). */
+export function withReading(items: ThreadItem[], reading: Reading | null, place: string, openId: string | null): ThreadItem[] {
+  const thread = reading?.thread;
+  if (!thread || thread.id !== openId || reading.place !== place || items.some((one) => one.id === thread.id)) return items;
+  const at = items.findIndex((one) => one.last.sentAt < thread.last.sentAt);
+  return at < 0 ? [...items, thread] : [...items.slice(0, at), thread, ...items.slice(at)];
+}
 
 const EMPTY: Page = { items: [], next: null, folders: [], counts: {} };
 
@@ -582,6 +596,22 @@ export function useContacts(ctx: unknown, resourceId: string | null | undefined)
 export function useMailbox(ctx: unknown, resourceId: string | null | undefined): { folders: Folder[]; counts: Counts; account?: string; /** The first read has ended. */ loaded: boolean; reload(): void } {
   const [{ folders, counts, account }, reload, loaded] = useBoardValue<Omit<Page, "items" | "next">>(ctx, resourceId, EMPTY, () => call<Page>(ctx, "listMessageThreads", { limit: 1 }));
   return { folders, counts, account, loaded, reload: () => void reload() };
+}
+
+/** All that is unread in these places (the inbox, folders, the archive) is read. */
+export async function markPlacesRead(ctx: unknown, places: readonly string[]): Promise<void> {
+  const ids = new Set<string>();
+  // First all of them, then the mark: marked meanwhile, they would leave the list the pages are read from.
+  for (const place of places) {
+    let before: Cursor | null = null;
+    do {
+      const page: Page = await call<Page>(ctx, "listMessageThreads", { limit: MOST, ...params({ place, query: "", unread: true, important: false, label: null }), ...(before ? { before } : {}) });
+      for (const thread of page.items) ids.add(thread.id);
+      before = page.next;
+    } while (before);
+  }
+  const all = [...ids];
+  for (let i = 0; i < all.length; i += MARKED_AT_ONCE) await call(ctx, "markMessages", { threadIds: all.slice(i, i + MARKED_AT_ONCE), read: true });
 }
 
 /** The person looks at a ticket: what named them on it calls for them no more. */

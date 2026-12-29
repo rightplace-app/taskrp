@@ -29,7 +29,7 @@ import { MessageComposer } from "./MessageComposer";
 import { MessageSelectionBar, type ThreadActions } from "./MessageSelectionBar";
 import { MessagesSkeleton } from "./MessagesSkeleton";
 import { ThreadView } from "./ThreadView";
-import { isFolder, isOwn, partyKey, refusal, saveFolder, ticketFrom, useThreads, type Folder, type Message, type ThreadItem, type ThreadsState } from "./messagesApi";
+import { isFolder, isOwn, partyKey, refusal, saveFolder, ticketFrom, useThreads, withReading, type Folder, type Message, type Reading, type ThreadItem, type ThreadsState } from "./messagesApi";
 import { toWhom } from "./messageText";
 import "./messages.css";
 import "./message-importance.css";
@@ -119,7 +119,12 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     event.preventDefault();
     saveWidth(Math.min(max, Math.max(LIST_MIN_PX, next)));
   };
-  const { items, folders, mark, move, label, flag, remove } = threads;
+  const { items: found, folders, mark, move, label, flag, remove } = threads;
+  // The thread that is read stays in the list, also when a filter lets it go (Unread: it is read by being opened).
+  const [reading, setReading] = useState<Reading | null>(null);
+  const openFound = found.find((thread) => thread.id === openId);
+  useEffect(() => { if (openFound) setReading({ thread: openFound, place }); }, [openFound, place]);
+  const items = useMemo(() => (query ? found : withReading(found, reading, place, openId)), [found, reading, place, openId, query]);
   const { ids: selectedIds, rootRef: listRef, click: clickSelect, replace: replaceSelection, clear: clearSelection, keepOnly } = useTaskSelection(openId, ITEM_TYPE);
   // Only what the list still shows stays selected (a search, a delete here or on another device).
   useEffect(() => { keepOnly(new Set(items.map((thread) => thread.id))); }, [items, keepOnly]);
@@ -145,6 +150,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
           setToldShared(true);
         }
         if ("to" in filing && filing.to === "archive") close(some);
+        setReading(null);
         move(ids(some), filing);
       },
       label: (some, id, on) => label(ids(some), id, on),
@@ -193,6 +199,12 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     const all = menuItems(about, { newTab: (id) => newTabItem(ctx, "message", id), actions, folders, labels, readOnly, onRename });
     setMenu({ x: event.clientX, y: event.clientY, items: only ? all.find((item) => item.label === "Move to")?.children ?? [] : all });
   };
+  /** Cmd/Ctrl+A, and Shift with an arrow key from the row that has the focus. */
+  const selectByKey = useCallback((from: string, to?: string) => {
+    if (!to) return replaceSelection(new Set(items.map((thread) => thread.id)));
+    if (!selectedIds.has(from)) replaceSelection(new Set([from]));
+    clickSelect(to, { shiftKey: true });
+  }, [items, selectedIds, replaceSelection, clickSelect]);
   /** On a selected row the menu is about the whole selection, on any other about that row. */
   const openMenu = (thread: ThreadItem, event: MouseEvent) => {
     const about = selectedIds.has(thread.id) ? selected : [thread];
@@ -218,7 +230,8 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     ] });
   };
   const showList = !(narrow && (openId || writing));
-  const openItem = items.find((thread) => thread.id === openId);
+  // As the board says it, or not at all: the thread reads itself again then.
+  const openItem = openFound;
   // One clock for the list and the thread: they never say different things about one message.
   const now = useNow();
 
@@ -233,7 +246,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
             <button type="button" className={`comp-task-messages__tool${filtered ? " comp-task-messages__tool--on" : ""}`} title="Filter" aria-label="Filter" aria-pressed={filtered} onClick={filterMenu}><ListFilter size={15} aria-hidden /></button>
             {!readOnly && <button type="button" className="comp-task-messages__tool" title="New message" aria-label="New message" onClick={onNewMessage ?? (() => setWriting(true))}><SquarePen size={15} aria-hidden /></button>}
           </header>
-          <Inbox key={`${place}:${query}`} threads={threads} place={place} query={query} filtered={filtered} labels={labels} openId={writing ? null : openId} source={resourceId} now={now} listRef={listRef} selectedIds={selectedIds} onOpen={open} onSelect={select} onMenu={openMenu} />
+          <Inbox key={`${place}:${query}`} threads={threads} items={items} place={place} query={query} filtered={filtered} labels={labels} openId={writing ? null : openId} source={resourceId} now={now} listRef={listRef} selectedIds={selectedIds} onOpen={open} onSelect={select} onSelectByKey={selectByKey} onMenu={openMenu} />
           {selected.length > 0 && <MessageSelectionBar selected={selected} actions={actions} readOnly={readOnly} onMove={(event) => showMenu(selected, event, "move")} onClear={clearSelection} />}
           {!narrow && (
             <ResizeHandle edge="right" {...handleProps} className="comp-task-messages__divider" title="Drag to resize, double-click to reset" onDoubleClick={() => saveWidth(LIST_PX)}
@@ -323,6 +336,10 @@ interface RowActions {
 
 interface InboxProps extends RowActions {
   threads: ThreadsState;
+  /** What the list shows: what was read of it, and the thread that is being read. */
+  items: readonly ThreadItem[];
+  /** All of them, or those between the last one that was picked and `to`. */
+  onSelectByKey(from: string, to?: string): void;
   place: string;
   query: string;
   filtered: boolean;
@@ -343,9 +360,9 @@ function emptyText(place: string, narrowed: boolean): [string, string?] {
   return ["No messages", "What your agents send you shows here. Answer it, and they go on."];
 }
 
-function Inbox({ threads, place, query, filtered, labels, openId, source, now, listRef: scroller, selectedIds, ...actions }: InboxProps) {
+function Inbox({ threads, items, onSelectByKey, place, query, filtered, labels, openId, source, now, listRef: scroller, selectedIds, ...actions }: InboxProps) {
   const recipes = useContextRecipes();
-  const { items, loading, error, refused, hasMore, loadMore } = threads;
+  const { loading, error, refused, hasMore, loadMore } = threads;
   const words = useMemo(() => query.split(/\s+/).filter(Boolean), [query]);
   const loadAhead = useCallback(() => {
     const el = scroller.current;
@@ -356,11 +373,18 @@ function Inbox({ threads, place, query, filtered, labels, openId, source, now, l
   // A short page may not fill the column.
   useLayoutEffect(loadAhead, [loadAhead, items.length]);
   const step = (event: KeyboardEvent) => {
-    const row = (event.target as Element).closest(".comp-task-messages__row");
+    const row = (event.target as Element).closest<HTMLElement>(".comp-task-messages__row");
+    if (row && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelectByKey(row.dataset.rpId!);
+      return;
+    }
     const next = event.key === "ArrowDown" ? row?.nextElementSibling : event.key === "ArrowUp" ? row?.previousElementSibling : null;
     if (!(next instanceof HTMLButtonElement)) return;
     event.preventDefault();
     next.focus();
+    if (event.shiftKey) onSelectByKey(row!.dataset.rpId!, next.dataset.rpId!);
   };
   const [title, text] = emptyText(place, filtered || query !== "");
   return (
@@ -425,6 +449,8 @@ function Row({ thread, account, words, labels, open, selected, now, source, cont
       className={`comp-task-messages__row${open ? " comp-task-messages__row--open" : ""}${unread ? " comp-task-messages__row--unread" : ""}${selected ? " comp-task-messages__row--selected" : ""}`}
       aria-current={open ? "true" : undefined}
       onClick={(event) => {
+        // WebKit on the Mac gives a pressed button no focus, and the arrow keys go on from the row that has it.
+        event.currentTarget.focus({ preventScroll: true });
         const box = (event.target as Element).closest(".comp-task-messages__pick") !== null;
         if (box || hasSelectionModifier(event)) onSelect(thread, event, box);
         else onOpen(thread);

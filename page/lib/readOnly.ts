@@ -9,8 +9,8 @@ export function useReadOnly(): boolean {
   return isReadOnly(useMaybeAppletCtx());
 }
 
-/** The items of a menu that change nothing on the board. */
-const LOOKING = new Set(["Copy context", "Open", "Open sub-pipeline", OPEN_IN_NEW_TAB]);
+/** The items of a menu that change nothing on the board. What a Viewer has read is their own. */
+const LOOKING = new Set(["Copy context", "Mark as read", "Open", "Open sub-pipeline", OPEN_IN_NEW_TAB]);
 
 export const menuFor = <Item extends { label?: string }>(readOnly: boolean, items: Item[]): Item[] =>
   readOnly ? items.filter((item) => LOOKING.has(item.label ?? "")) : items;

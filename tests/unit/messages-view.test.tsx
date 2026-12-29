@@ -980,6 +980,65 @@ it("several are selected with the keys or the box, and handled together", async 
   expect([moveMessages.mock.lastCall, shown(), host.querySelector(".comp-task-messages__selection")]).toEqual([[{ threadIds: ["C", "B"], to: "F1" }], ["A"], null]);
 });
 
+it("the keys pick several too: Shift with an arrow from the row that was pressed, and Cmd+A all of them", async () => {
+  const key = (name: string, more: KeyboardEventInit = {}) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...more })); });
+  await click(rows()[0]);
+  // A pressed button gets no focus by itself in WebKit.
+  expect(document.activeElement).toBe(rows()[0]);
+  await key("ArrowDown", { shiftKey: true });
+  expect([chosen(), document.activeElement]).toEqual([["C", "B"], rows()[1]]);
+  await key("ArrowDown", { shiftKey: true });
+  expect(chosen()).toEqual(["C", "B", "A"]);
+  await key("ArrowUp", { shiftKey: true });
+  expect(chosen()).toEqual(["C", "B"]);
+  // Another row is opened by none of it.
+  expect(opened()).toBe("Thread C");
+  await key("Escape");
+  expect(chosen()).toEqual([]);
+  await key("a", { metaKey: true });
+  expect(chosen()).toEqual(["C", "B", "A"]);
+});
+
+it("under Unread the thread that is read stays in the list until another one is opened", async () => {
+  await click(host.querySelector('[aria-label="Filter"]')!);
+  await pick("Unread");
+  expect(shown()).toEqual(["C", "B"]);
+  await click(rows()[1]);
+  await again();
+  // Read by being opened, and still where it was.
+  expect([shown(), opened(), rows()[1].querySelector(".comp-task-messages__dot")]).toEqual([["C", "B"], "Thread B", null]);
+  await click(rows()[0]);
+  await again();
+  expect([shown(), opened()]).toEqual([["C"], "Thread C"]);
+  // Put away, it goes at once.
+  await mouse(rows()[0], "contextmenu");
+  await pick("Archive");
+  expect(shown()).toEqual([]);
+});
+
+it("the thread that is read stays when Unread is chosen while it is open", async () => {
+  await click(rows()[2]);
+  await click(host.querySelector('[aria-label="Filter"]')!);
+  await pick("Unread");
+  await again();
+  expect([shown(), opened()]).toEqual([["C", "B", "A"], "Thread A"]);
+});
+
+it("marks all that is unread in some places, page by page, the list read to its end first", async () => {
+  const { markPlacesRead } = await import("../../page/messages/messagesApi");
+  board = [...Array.from({ length: 250 }, (_, i) => make(`I${i}`)), { ...make("F", {}), place: "F1" }, make("R", { readAt: 5 })];
+  listMessageThreads.mockClear();
+  markMessages.mockClear();
+  await markPlacesRead(ctx, ["inbox", "F1"]);
+  expect(listMessageThreads.mock.calls.map(([p]) => [p.view ?? p.folderId, p.unread, p.before !== undefined])).toEqual([["inbox", true, false], ["inbox", true, true], ["F1", true, false]]);
+  expect(markMessages.mock.calls).toHaveLength(1);
+  const [{ threadIds, read }] = markMessages.mock.calls[0];
+  expect([threadIds!.length, threadIds!.includes("F"), threadIds!.includes("R"), read]).toEqual([251, true, false, true]);
+  markMessages.mockClear();
+  await markPlacesRead(ctx, ["inbox", "F1"]);
+  expect(markMessages).not.toHaveBeenCalled();
+});
+
 it("a refused delete brings the thread back and says so", async () => {
   deleteMessages.mockRejectedValueOnce(new Error("no"));
   await mouse(rows()[0], "contextmenu");

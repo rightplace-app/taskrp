@@ -2,7 +2,7 @@
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { itemActions } from "../messages/messageAbout";
-import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, Mail, MessageCircleQuestion, Rows3, Send, SquarePen } from "lucide-react";
+import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, Mail, MailOpen, MessageCircleQuestion, Rows3, Send, SquarePen } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { setAppletUiState, useAppletUiState, useSidebarHost, type SidebarHostMenuPresenter } from "@rightplace/applet-sdk/v2";
@@ -28,7 +28,7 @@ import { DECISIONS, decisionListKey, useDecisionCounts } from "../decisions/deci
 import { INSIGHTS } from "../insights/insightsApi";
 import { FolderFilterModal } from "../messages/FolderFilterModal";
 import { FolderNameModal } from "../messages/FolderNameModal";
-import { deleteFolder, isMessagesRow, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
+import { deleteFolder, isMessagesRow, markPlacesRead, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
 import type { GroupStore } from "./GroupStore";
 import { boardSearchEntries, SEARCH_BLOCK, searchBoard, searchTarget } from "./boardSearch";
 import { menuFor, useReadOnly } from "../lib/readOnly";
@@ -309,8 +309,17 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     const request = viewRequest(contexts, row, groupItems.find((item) => item.id === row)?.label ?? "");
     const own: ContextMenuItem[] = [...itemActions(ctx, "view", row), ...(request ? [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => void copy(request) }] : [])];
     const folder = mailbox.folders.find((entry) => placeRow(entry.id) === row);
+    // All that is in it (owner, 2026-12-28). Messages with its rows closed speaks for the folders too, as its number does.
+    const place = placeOfRow(row);
+    const unread = (mailbox.counts[place]?.unread ?? 0) + (row === MESSAGES && !messagesOpen ? mailbox.counts.folders?.unread ?? 0 : 0);
+    const markRead: ContextMenuItem[] = isMessagesRow(row) && place !== "sent" ? [{
+      label: "Mark as read", icon: MailOpen, disabled: unread === 0,
+      onAction: () => void markPlacesRead(ctx, row === MESSAGES && !messagesOpen ? [place, ...mailbox.folders.map((entry) => entry.id)] : [place])
+        .catch(() => setGroupError("The messages could not be marked as read.")).finally(mailbox.reload),
+    }] : [];
     if (!folder) {
-      return row !== MESSAGES ? own : [
+      return row !== MESSAGES ? [...markRead, ...own] : [
+        ...markRead,
         ...own,
         separator,
         { label: "New message", icon: SquarePen, onAction: () => { selectGroup(MESSAGES); setComposeMessage((n) => n + 1); } },
@@ -318,6 +327,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       ];
     }
     return [
+      ...markRead,
       ...own,
       separator,
       { label: groupStrings.rename, onAction: () => setNamedFolder(folder) },
@@ -327,7 +337,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         if (ok) await deleteFolder(ctx, folder.id).then(mailbox.reload, (error) => setGroupError(String(error)));
       } },
     ];
-  }, [mailbox, selectGroup, confirm, ctx, contexts, copy, groupItems]);
+  }, [mailbox, messagesOpen, selectGroup, confirm, ctx, contexts, copy, groupItems]);
 
   const openGroupMenu = useCallback((id: string, event: MouseEvent) => {
     const items = id.startsWith(RAIL_FOLDER) ? [folderContextItem(id.slice(RAIL_FOLDER.length))]
