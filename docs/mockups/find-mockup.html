@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Find — one bar everywhere (mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Mockup of one shared find bar (Cmd/Ctrl+F) for every place that shows text. Static content, no backend; the
+     search itself is real. The bar is built once (findBar below) and every place mounts that same one. Colours are
+     the app's tokens (rightplace-core/src/styles/theme-tokens.css). */
+  :root {
+    --background: oklch(0.98 0 0); --foreground: oklch(0.15 0 0); --card: oklch(0.975 0 0); --popover: oklch(1 0 0);
+    --muted-foreground: oklch(0.45 0 0); --border: oklch(0 0 0 / 16%); --header-border: oklch(0.88 0 0); --pane: oklch(0.955 0 0);
+    --blue: oklch(0.55 0.21 260); --green: oklch(0.6 0.15 163); --yellow: oklch(0.68 0.15 80);
+    --hit: oklch(0.9 0.14 95); --hit-now: oklch(0.78 0.17 60); --near-line: oklch(0.7 0.16 75);
+    --toolbar-height: 32px;
+    font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--foreground);
+  }
+  :root.dark {
+    --background: oklch(0 0 0); --foreground: oklch(0.985 0 0); --card: oklch(0.21 0.006 285.885); --popover: oklch(0.21 0.006 285.885);
+    --muted-foreground: oklch(0.705 0.015 286.067); --border: oklch(1 0 0 / 14%); --header-border: oklch(0.24 0 0); --pane: oklch(0.145 0 0);
+    --blue: oklch(0.68 0.17 258); --green: oklch(0.7 0.15 163); --yellow: oklch(0.8 0.16 86);
+    --hit: oklch(0.45 0.09 90); --hit-now: oklch(0.78 0.17 60); --near-line: oklch(0.75 0.15 80); color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--pane); }
+  button, input { font: inherit; color: inherit; }
+  button { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+  h1, h2, p { margin: 0; }
+  svg.i { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+  .muted { color: var(--muted-foreground); }
+
+  /* Where the find is: not part of the design. */
+  .mock-top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; }
+  .mock-switch { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; }
+  .mock-switch button { padding: 3px 11px; border-radius: 6px; color: var(--muted-foreground); }
+  .mock-switch button[aria-pressed=true] { background: color-mix(in srgb, var(--foreground) 10%, transparent); color: var(--foreground); }
+  .mock-note { flex: 1; min-width: 260px; color: var(--muted-foreground); }
+  .mock-stage { position: relative; flex: 1; min-height: 0; margin: 0 16px 16px; border: 1px solid var(--header-border); border-radius: 10px; overflow: hidden; background: var(--background); }
+  .mock-stage.is-narrow { width: 320px; margin-left: auto; margin-right: auto; }
+  .mock-place { position: relative; display: flex; flex-direction: column; height: 100%; }
+  .mock-bar { display: flex; flex: none; align-items: center; gap: 10px; height: var(--toolbar-height); padding: 0 12px; border-bottom: .5px solid var(--header-border); white-space: nowrap; overflow: hidden; }
+  .mock-bar b { font-weight: 600; }
+  .mock-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .mock-scroll { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+
+  .thread { max-width: 808px; padding: 20px 24px 60px; }
+  .thread h1 { margin-bottom: 18px; padding-bottom: 14px; border-bottom: .5px solid var(--header-border); font-size: 1.5em; font-weight: 600; line-height: 1.3; }
+  .msg { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; padding-bottom: 22px; }
+  .msg i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--c) 22%, var(--background)); font-style: normal; font-weight: 600; font-size: 12px; }
+  .msg .who { display: flex; gap: 8px; min-height: 28px; align-items: center; } .msg .who b { font-weight: 600; } .msg .who span { margin-left: auto; color: var(--muted-foreground); }
+  .msg p + p { margin-top: 8px; }
+  .fold { display: block; width: 100%; padding: 0 0 20px 40px; color: var(--muted-foreground); }
+  .fold:hover { color: var(--foreground); }
+  .doc { max-width: 760px; margin: 0 auto; padding: 36px 32px 80px; line-height: 1.7; }
+  .doc h1 { font-size: 1.8em; line-height: 1.3; margin-bottom: 14px; } .doc h2 { margin: 26px 0 8px; font-size: 1.25em; } .doc p { margin: 8px 0; }
+  .chat { padding: 18px 20px 40px; }
+  .term { background: #101113; color: #e5e5e5; padding: 12px 14px 40px; font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  .code { padding: 12px 0 60px; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; white-space: pre; }
+  .code div::before { content: attr(data-n); display: inline-block; width: 44px; margin-right: 16px; text-align: right; color: var(--muted-foreground); }
+  .web { background: #fff; color: #1b1b1b; } .web .doc { max-width: 680px; }
+  .address { flex: 1; height: 22px; padding: 0 10px; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--muted-foreground); }
+  .rows { padding: 6px 8px 60px; }
+  .row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 90px; gap: 12px; align-items: center; min-height: 36px; padding: 6px 10px; border-radius: 6px; }
+  .row:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); } .row[hidden] { display: none; }
+  .row > :not(.t) { color: var(--muted-foreground); }
+
+  /* ---------- The find bar: the one component ---------- */
+  .comp-find { position: absolute; z-index: 30; top: 8px; right: 16px; width: 420px; max-width: calc(100% - 16px); overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); color: var(--foreground); box-shadow: 0 8px 24px rgb(0 0 0 / .16); font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  /* Where floating would cover what is searched (a web page, a list, a narrow panel) the same bar stands in a row of its own. */
+  .comp-find--docked { position: relative; top: 0; right: 0; width: auto; max-width: none; flex: none; border: 0; border-bottom: .5px solid var(--header-border); border-radius: 0; box-shadow: none; }
+  .comp-find--docked .comp-find__list { max-height: 172px; }
+  .comp-find__row { display: flex; align-items: center; gap: 2px; height: 38px; padding: 0 6px 0 4px; }
+  .comp-find__row--replace { border-top: .5px solid var(--header-border); }
+  .comp-find__glass { display: grid; flex: none; place-items: center; width: 26px; height: 26px; color: var(--muted-foreground); }
+  .comp-find__input { flex: 1; min-width: 0; height: 28px; padding: 0 4px; border: 0; outline: none; background: none; }
+  .comp-find__input::placeholder { color: var(--muted-foreground); }
+  .comp-find__count { flex: none; padding: 0 6px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .comp-find__button { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted-foreground); }
+  .comp-find__button:hover, .comp-find__button[aria-pressed=true], .comp-find__button[aria-expanded=true] { background: color-mix(in srgb, var(--foreground) 9%, transparent); color: var(--foreground); }
+  .comp-find__button:disabled { opacity: .7; background: none; cursor: default; }
+  .comp-find__button svg { transition: none; } .comp-find__button.turn[aria-expanded=true] svg { transform: rotate(90deg); }
+  .comp-find__text { flex: none; height: 26px; padding: 0 9px; border-radius: 6px; } .comp-find__text:hover { background: color-mix(in srgb, var(--foreground) 9%, transparent); }
+  .comp-find__panel { border-top: .5px solid var(--header-border); }
+  .comp-find__options { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 12px 6px; color: var(--muted-foreground); }
+  .comp-find__options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; } .comp-find__options input { margin: 0; accent-color: var(--foreground); }
+  .comp-find__similar { text-decoration: underline 2px var(--near-line); text-underline-offset: 3px; }
+  .comp-find__list { max-height: 264px; overflow: auto; padding: 0 6px 6px; }
+  .comp-find__item { display: block; width: 100%; padding: 6px 8px; border-radius: 6px; }
+  .comp-find__item:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+  .comp-find__item[aria-current=true] { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+  .comp-find__where { display: flex; gap: 8px; color: var(--muted-foreground); }
+  .comp-find__words { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comp-find__words mark { border-radius: 2px; background: var(--hit); color: inherit; } .comp-find__words mark.near { background: none; text-decoration: underline 2px var(--near-line); text-underline-offset: 3px; }
+  .comp-find__none, .comp-find__line { padding: 6px 12px 10px; color: var(--muted-foreground); }
+  .comp-find__line { padding: 0 12px 8px; }
+
+  ::highlight(rp-hit) { background-color: var(--hit); }
+  ::highlight(rp-near) { text-decoration: underline 2px var(--near-line); background-color: color-mix(in srgb, var(--near-line) 16%, transparent); }
+  ::highlight(rp-now) { background-color: var(--hit-now); color: #111; }
+  .term::highlight(rp-hit), .term *::highlight(rp-hit) { background-color: #6b5a12; } .web *::highlight(rp-hit) { background-color: #ffe27a; }
+</style>
+</head>
+<body>
+<div class="mock-top">
+  <div class="mock-switch" id="places" role="group" aria-label="Place"></div>
+  <div class="mock-switch" id="themes" role="group" aria-label="Theme"><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+  <p class="mock-note" id="note"></p>
+</div>
+<div class="mock-stage" id="stage"></div>
+
+<script>
+const icon = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  search: icon('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'), up: icon('<path d="m18 15-6-6-6 6"/>'), down: icon('<path d="m6 9 6 6 6-6"/>'),
+  right: icon('<path d="m9 18 6-6-6-6"/>'), x: icon('<path d="M18 6 6 18M6 6l12 12"/>'), list: icon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+};
+
+/* ---------- The search: exact words first, and words that are close ---------- */
+const L = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', V = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ', T = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+/** Hangul as single letters, each with the place of its syllable; other letters as they are. */
+function letters(text) {
+  const out = [], at = [];
+  for (let i = 0; i < text.length; i++) {
+    const n = text.charCodeAt(i) - 0xac00;
+    const parts = n >= 0 && n < 11172 ? [L[(n / 588) | 0], V[((n % 588) / 28) | 0], ...(n % 28 ? [T[n % 28]] : [])] : [text[i]];
+    for (const p of parts) { out.push(p); at.push(i); }
+  }
+  return { out, at };
+}
+const hangul = (s) => /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(s);
+/** Least number of wrong letters between the typed word and the word, or its start (endings: 메시지를, messages). Null above max. */
+function wrongLetters(q, w, max, start) {
+  let row = Array.from({ length: w.length + 1 }, (_, j) => j), before = null;
+  for (let i = 1; i <= q.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= w.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (q[i - 1] === w[j - 1] ? 0 : 1));
+      if (before && j > 1 && q[i - 1] === w[j - 2] && q[i - 2] === w[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1);
+    }
+    before = row; row = next;
+    if (Math.min(...row) > max) return null;
+  }
+  let best = { d: row[w.length], end: w.length };
+  if (start) row.forEach((d, j) => { if (j && (d < best.d || (d === best.d && Math.abs(j - q.length) < Math.abs(best.end - q.length)))) best = { d, end: j }; });
+  return best.d <= max ? best : null;
+}
+const all = (text, part) => { const r = []; for (let i = text.indexOf(part); part && i >= 0; i = text.indexOf(part, i + part.length)) r.push([i, i + part.length]); return r; };
+/** Places of one typed word that are close: a typing mistake, first consonants. */
+function closeWords(text, word) {
+  const q = letters(word).out, found = [];
+  for (const m of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+    if (/^[ㄱ-ㅎ]{2,}$/.test(word)) {
+      const first = [...m[0]].map((c) => letters(c).out[0]).join(''), at = first.indexOf(word);
+      if (at >= 0 && hangul(m[0])) found.push([m.index + at, m.index + at + word.length]);
+      continue;
+    }
+    if (q.length < 4 || hangul(word) !== hangul(m[0])) continue;
+    const w = letters(m[0]);
+    if (w.out[0] !== q[0]) continue;
+    const hit = wrongLetters(q, w.out, hangul(word) ? (q.length >= 9 ? 2 : 1) : (q.length >= 7 ? 2 : 1), hangul(word) || q.length > 4);
+    if (hit) found.push([m.index, m.index + w.at[hit.end - 1] + 1]);
+  }
+  return found;
+}
+/** Every hit in one block of text: { parts: [[from, to]], near }. */
+function findIn(raw, typed, { near, matchCase }) {
+  const text = matchCase ? raw : raw.toLowerCase(), q = (matchCase ? typed : typed.toLowerCase()).trim();
+  if (!q) return [];
+  let exact = all(text, q);
+  // A syllable that is still being typed: its letters so far count.
+  if (!exact.length && hangul(q) && !/^[ㄱ-ㅎ]+$/.test(q)) {
+    const t = letters(text), k = letters(q).out;
+    for (let i = 0; i + k.length <= t.out.length; i++) if ((i === 0 || t.at[i] !== t.at[i - 1]) && k.every((c, j) => t.out[i + j] === c)) exact.push([t.at[i], t.at[i + k.length - 1] + 1]);
+  }
+  const hits = exact.map((r) => ({ parts: [r], near: false }));
+  if (!near) return hits;
+  const free = (a, b) => !hits.some((h) => h.parts.some(([x, y]) => a < y && b > x));
+  const words = q.split(/\s+/);
+  if (words.length === 1) {
+    for (const r of closeWords(text, q)) if (free(...r)) hits.push({ parts: [r], near: true });
+    // The same words with other spaces.
+    const map = [], tight = [...text].filter((c, i) => (/\s/.test(c) ? false : (map.push(i), true))).join('');
+    if (q.length > 2) for (const [a, b] of all(tight, q)) if (free(map[a], map[b - 1] + 1)) hits.push({ parts: [[map[a], map[b - 1] + 1]], near: true });
+  } else {
+    // Every typed word stands in the same block, in any order.
+    const each = words.map((w) => { const e = all(text, w); return e.length ? e : closeWords(text, w); });
+    if (each.every((e) => e.length)) {
+      const parts = each.map((e) => e.find((r) => free(...r))).filter(Boolean).sort((a, b) => a[0] - b[0]);
+      if (parts.length === words.length) hits.push({ parts, near: true });
+    }
+  }
+  return hits.sort((a, b) => a.parts[0][0] - b.parts[0][0]);
+}
+
+/* ---------- The bar. Every place mounts this one. ---------- */
+const kept = { query: '메세지', near: true, matchCase: false, list: true, replace: false };
+let open = null;
+function findBar(place, { docked = false, replace = false, rows = false, unit = '' }) {
+  const bar = document.createElement('div');
+  bar.className = 'comp-find' + (docked ? ' comp-find--docked' : '');
+  bar.setAttribute('role', 'search');
+  bar.innerHTML = `
+    <div class="comp-find__row">
+      ${replace ? `<button class="comp-find__button turn" data-do="replace" title="Replace" aria-label="Replace" aria-expanded="false">${I.right}</button>` : `<span class="comp-find__glass">${I.search}</span>`}
+      <input class="comp-find__input" data-q placeholder="Find" aria-label="Find" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <span class="comp-find__count" aria-live="polite"></span>
+      <button class="comp-find__button" data-do="prev" title="Previous (Shift+Enter)" aria-label="Previous">${I.up}</button>
+      <button class="comp-find__button" data-do="next" title="Next (Enter)" aria-label="Next">${I.down}</button>
+      <button class="comp-find__button" data-do="list" title="All matches" aria-label="All matches">${I.list}</button>
+      <button class="comp-find__button" data-do="close" title="Close (Esc)" aria-label="Close">${I.x}</button>
+    </div>
+    <div class="comp-find__replace" hidden>
+      <div class="comp-find__row comp-find__row--replace"><span class="comp-find__glass"></span>
+        <input class="comp-find__input" data-r placeholder="Replace with" aria-label="Replace with" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <button class="comp-find__text" data-do="one">Replace</button><button class="comp-find__text" data-do="all">All</button></div>
+      <p class="comp-find__line" data-line hidden></p>
+    </div>
+    <div class="comp-find__panel" hidden>
+      <div class="comp-find__options"><label><input type="checkbox" data-near> <span class="comp-find__similar">Similar words</span></label><label><input type="checkbox" data-case> Match case</label></div>
+      <div class="comp-find__list"></div>
+    </div>`;
+  const $ = (s) => bar.querySelector(s), body = place.querySelector('.mock-body'), scroll = place.querySelector('.mock-scroll');
+  docked ? body.prepend(bar) : body.append(bar);
+  const input = $('[data-q]');
+  let hits = [], now = 0;
+
+  const ranges = (block, parts) => {
+    const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), out = []; let at = 0;
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      for (const [a, b] of parts) { const s = Math.max(a, at), e = Math.min(b, at + n.length); if (s < e) { const r = new Range(); r.setStart(n, s - at); r.setEnd(n, e - at); out.push(r); } }
+      at += n.length;
+    }
+    return out;
+  };
+  const search = (keep) => {
+    hits = [];
+    for (const block of place.querySelectorAll('[data-b]')) {
+      const found = findIn(block.textContent, kept.query, kept);
+      for (const h of found) hits.push({ ...h, block, ranges: ranges(block, h.parts) });
+      if (rows) { const row = block.closest('.row'); row.hidden = Boolean(kept.query.trim()) && !found.length; }
+    }
+    now = keep ? Math.min(now, Math.max(0, hits.length - 1)) : Math.max(0, hits.findIndex((h) => !h.near));
+    show(true);
+  };
+  const paint = () => {
+    if (!window.CSS?.highlights) return;
+    const set = (name, list) => CSS.highlights.set(name, new Highlight(...list));
+    set('rp-hit', hits.filter((h, i) => i !== now && !h.near).flatMap((h) => h.ranges));
+    set('rp-near', hits.filter((h, i) => i !== now && h.near).flatMap((h) => h.ranges));
+    const top = new Highlight(...(hits[now]?.ranges ?? [])); top.priority = 1; CSS.highlights.set('rp-now', top);
+  };
+  const show = (move) => {
+    const typed = kept.query.trim(), n = hits.length;
+    $('.comp-find__count').textContent = !typed ? '' : !n ? 'No matches' : rows ? `${new Set(hits.map((h) => h.block)).size} ${unit}` : `${now + 1} of ${n}`;
+    for (const b of bar.querySelectorAll('[data-do=prev],[data-do=next]')) b.disabled = !n;
+    $('[data-do=list]').setAttribute('aria-expanded', kept.list);
+    $('.comp-find__panel').hidden = !(kept.list && typed);
+    $('[data-near]').checked = kept.near; $('[data-case]').checked = kept.matchCase;
+    if (replace) {
+      $('[data-do=replace]').setAttribute('aria-expanded', kept.replace); $('.comp-find__replace').hidden = !kept.replace;
+      const close = hits.filter((h) => h.near).length, line = $('[data-line]');
+      line.hidden = !close; line.textContent = `Similar words are not replaced (${close}).`;
+    }
+    $('.comp-find__list').innerHTML = n ? '' : `<p class="comp-find__none">Nothing here has “${typed.replace(/</g, '&lt;')}”.</p>`;
+    hits.forEach((h, i) => {
+      const item = document.createElement('button'); item.className = 'comp-find__item'; if (i === now) item.setAttribute('aria-current', 'true');
+      const text = h.block.textContent, from = Math.max(0, h.parts[0][0] - 16), words = document.createElement('span'); words.className = 'comp-find__words';
+      let at = from; if (from) words.append('…');
+      for (const [a, b] of h.parts) { words.append(text.slice(at, a)); const m = document.createElement('mark'); if (h.near) m.className = 'near'; m.textContent = text.slice(a, b); words.append(m); at = b; }
+      words.append(text.slice(at, at + 90));
+      const where = document.createElement('span'); where.className = 'comp-find__where';
+      where.innerHTML = `<span>${h.block.dataset.b}</span>`;
+      item.append(where, words); item.onclick = () => { now = i; show(true); };
+      $('.comp-find__list').append(item);
+    });
+    $('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    const h = hits[now];
+    if (move && h) {
+      const fold = h.block.closest('[data-folded]');
+      if (fold?.hidden) { fold.hidden = false; place.querySelector('.fold')?.remove(); }
+      const r = h.ranges[0].getBoundingClientRect(), box = scroll.getBoundingClientRect(), under = docked ? 0 : Math.min(box.height * .6, bar.offsetHeight + 16);
+      if (r.top < box.top + under || r.bottom > box.bottom - 24) scroll.scrollTop += r.top - box.top - Math.max(under, box.height * .4);
+    }
+    paint();
+  };
+  const step = (by) => { if (hits.length) { now = (now + by + hits.length) % hits.length; show(true); } };
+  const change = (h, to) => { const [a, b] = h.parts[0], t = h.block.textContent; h.block.textContent = t.slice(0, a) + to + t.slice(b); };
+  const act = {
+    prev: () => step(-1), next: () => step(1), close: () => shut(),
+    list: () => { kept.list = !kept.list; show(); }, replace: () => { kept.replace = !kept.replace; show(); if (kept.replace) $('[data-r]').focus(); },
+    one: () => { if (hits[now] && !hits[now].near) { change(hits[now], $('[data-r]').value); search(true); } else step(1); },
+    all: () => { for (const h of hits.filter((x) => !x.near).reverse()) change(h, $('[data-r]').value); search(); },
+  };
+  bar.onclick = (e) => { const b = e.target.closest('[data-do]'); if (b) act[b.dataset.do](); };
+  input.oninput = () => { kept.query = input.value; search(); };
+  $('[data-near]').onchange = (e) => { kept.near = e.target.checked; search(); };
+  $('[data-case]').onchange = (e) => { kept.matchCase = e.target.checked; search(); };
+  bar.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && e.target === input) { e.preventDefault(); step(e.shiftKey ? -1 : 1); } };
+  const shut = () => { bar.remove(); window.CSS?.highlights?.clear(); for (const r of place.querySelectorAll('.row')) r.hidden = false; open = null; };
+  input.value = kept.query;
+  const focus = () => { input.focus(); input.select(); };
+  focus(); search();
+  return { shut, step, focus };
+}
+
+/* ---------- The places ---------- */
+const people = { R: ['Ryan', 'oklch(0.65 0.19 45)'], H: ['HQ', 'oklch(0.55 0.21 260)'], M: ['Mina', 'oklch(0.6 0.15 163)'] };
+const msg = (p, when, ...text) => `<div class="msg" style="--c:${people[p][1]}"><i>${people[p][0][0]}</i><div><div class="who"><b>${people[p][0]}</b><span>${when}</span></div>${text.map((t) => `<p data-b="${people[p][0]} · ${when}">${t}</p>`).join('')}</div></div>`;
+const thread = `<div class="mock-scroll"><div class="thread"><h1 data-b="Title">새 메시지 알림이 늦게 옵니다</h1>
+  ${msg('M', '5m', '고쳤습니다. 이제 메시지가 도착하면 1초 안에 알림이 뜹니다. 설치된 앱에서 세 번 확인했습니다.')}
+  ${msg('R', '20m', '메세지 알림이 두 번씩 오는 것도 같이 봐줘. 스레드를 열어 둔 상태에서는 알림이 필요 없어.')}
+  ${msg('M', '42m', '원인을 찾았습니다. 알림을 보내는 쪽이 30초마다 한 번만 확인하고 있었습니다.', '확인 주기를 없애고 메시지가 저장되는 순간 바로 알리도록 바꾸겠습니다.')}
+  ${msg('H', '1h', 'I checked the message list on the second computer. It shows the new message at once, only the notification is late.')}
+  <button class="fold">4 earlier messages</button>
+  <div data-folded hidden>
+  ${msg('R', '2h', '어제부터 그래. 보낸 메시지는 바로 보이는데 받는 쪽 알림만 늦어.')}
+  ${msg('M', '3h', '알림 창을 눌렀을 때 해당 스레드로 바로 가는지도 확인했습니다. 잘 됩니다.')}
+  ${msg('H', 'Yesterday', 'Mina takes this one. The report is in the ticket.')}
+  ${msg('R', 'Yesterday', '새 메시지가 왔는데 알림이 1분쯤 뒤에 떴어. 확인해줘.')}
+  </div></div></div>`;
+const head = (title, more = '') => `<div class="mock-bar"><b>${title}</b>${more}</div>`;
+const lines = (list, tag) => list.map((t, i) => `<div data-b="Line ${i + 1}" data-n="${i + 1}">${t.replace(/&/g, '&amp;').replace(/</g, '&lt;') || ' '}</div>`).join('');
+const PLACES = {
+  Messages: { note: 'Task messages. Today: no find. Folded earlier messages are searched too, and open when a match is in them.', html: head('Messages') + `<div class="mock-body">${thread}</div>` },
+  Document: { note: 'Docs (Markdown, HTML, Word, CSV, Excel, PDF) and ticket text. Today: two different bars. The arrow on the left opens Replace, only where the text can be changed.', replace: true,
+    html: head('Release notes.md') + `<div class="mock-body"><div class="mock-scroll"><div class="doc"><h1 data-b="Title">메시지 기능 안내</h1><p data-b="Intro">팀원과 에이전트가 같은 화면에서 메시지를 주고받습니다. 이메일처럼 제목이 있고, 답장은 한 스레드에 모입니다.</p><h2 data-b="보내기">보내기</h2><p data-b="보내기">받는 사람을 고르고 메세지를 씁니다. 파일은 끌어다 놓으면 붙습니다.</p><p data-b="보내기">보낸 메시지는 상대가 읽기 전까지 취소할 수 있습니다.</p><h2 data-b="찾기">찾기</h2><p data-b="찾기">찾기 창은 어디서나 같습니다. 오타가 있어도 비슷한 말을 함께 찾습니다.</p><p data-b="찾기">The find bar also looks for similar words: a typing mistake in “message” still finds the messages.</p><h2 data-b="알림">알림</h2><p data-b="알림">새 메시지가 오면 앱이 알려 줍니다. 스레드가 열려 있으면 알리지 않습니다.</p></div></div></div>` },
+  Chat: { note: 'Chat and Agent Chat. Today: no find in the conversation, only a search for channels and people.', html: head('# product') + `<div class="mock-body"><div class="mock-scroll"><div class="chat">${msg('M', '09:12', '오늘 배포에 메시지 알림 수정이 들어갑니다.')}${msg('R', '09:15', '좋아. 찾기 창도 이번에 들어가?')}${msg('M', '09:16', '찾기창은 다음 배포입니다. 목업 먼저 보여 드릴게요.')}${msg('H', '09:20', 'The build is done. Please send a massage when it is installed.')}${msg('R', '09:31', '설치했어. 메세지 잘 온다.')}</div></div></div>` },
+  Terminal: { note: 'Terminal. Today: a dark box with a field and a close button, no count and no arrows.', html: head('zsh') + `<div class="mock-body" style="background:#101113"><div class="mock-scroll term">${lines(['~/app $ git log --oneline -6', '4be1c07 Message list: keep the place while new messages arrive', '9ac2f10 메시지 알림을 저장 직후에 보냄', '77d0e3b Fix a typo in the mesage counter', '1f0a9d2 Thread view: unread line', '~/app $ npm test', '', ' ✓ sends a message to one person', ' ✓ sends a message to a group', ' ✓ keeps a draft', ' ✗ marks a message as read', '   expected "read", got "unread"', '', ' 3 passed, 1 failed', '~/app $ '])}</div></div>` },
+  Code: { note: 'Code editor. Today: the editor’s own find box, with its own look and keys.', replace: true, html: head('messages.ts') + `<div class="mock-body"><div class="mock-scroll code">${lines(['import { store } from "./store";', '', '// 새 메시지를 저장하고 바로 알린다.', 'export function addMessage(thread, message) {', '  const messages = store.read(thread);', '  messages.push(message);', '  store.write(thread, messages);', '  notify(thread, message);', '}', '', 'export function unread(thread) {', '  return store.read(thread).filter((message) => !message.readAt).length;', '}'])}</div></div>` },
+  'Web page': { note: 'Browser. Today: no find in the Browser Applet. A web page is drawn over the app, so the bar stands in its own row above the page instead of floating.', docked: true, html: `<div class="mock-bar"><span class="address">example.com/help/messages</span></div><div class="mock-body"><div class="mock-scroll web"><div class="doc"><h1 data-b="Heading">메시지 도움말</h1><p data-b="Paragraph 1">메시지를 보내려면 오른쪽 위의 새 메시지 단추를 누르세요.</p><p data-b="Paragraph 2">받은 메세지는 왼쪽 목록에 모입니다. 읽지 않은 것은 굵게 보입니다.</p><p data-b="Paragraph 3">Messages are kept for as long as you want. You can delete a message at any time.</p></div></div></div>` },
+  Tickets: { note: 'Lists: tickets, files, mail. The same bar; rows without a match are hidden while you type. Today: a different search field in each list.', rows: true, docked: true, unit: 'tickets', html: head('Tickets') + `<div class="mock-body"><div class="mock-scroll rows">${[['1157', '메시지 스레드에서 글 찾기', 'To do'], ['1142', '첨부 파일 미리보기', 'Doing'], ['1138', '메세지 알림이 두 번 옵니다', 'Doing'], ['1131', '새 메시지 단추를 위젯에 넣기', 'Done'], ['1120', 'Message list jumps when a picture loads', 'Done'], ['1115', '설정 화면 정리', 'To do'], ['1108', '그룹 순서 바꾸기', 'Done'], ['1099', '받은 메시지를 폴더로 옮기기', 'Done']].map(([n, t, s]) => `<div class="row"><span>#${n}</span><span class="t" data-b="#${n} · ${s}">${t}</span><span>${s}</span></div>`).join('')}</div></div>` },
+  Widget: { note: 'A narrow panel (320 px). The same bar in a row of its own, so that it covers no text.', narrow: true, docked: true, html: head('RightPlace Development') + `<div class="mock-body">${thread}</div>` },
+};
+const stage = document.getElementById('stage'), places = document.getElementById('places');
+let current;
+const mount = () => { const p = PLACES[current]; if (open) { open.focus(); return; } open = findBar(stage.firstChild, p); };
+function go(name) {
+  open?.shut(); current = name;
+  const p = PLACES[name];
+  stage.className = 'mock-stage' + (p.narrow ? ' is-narrow' : '');
+  stage.innerHTML = `<div class="mock-place">${p.html}</div>`;
+  document.getElementById('note').textContent = p.note;
+  for (const b of places.children) b.setAttribute('aria-pressed', b.textContent === name);
+  mount();
+}
+stage.addEventListener('click', (e) => { const f = e.target.closest('.fold'); if (f) { stage.querySelector('[data-folded]').hidden = false; f.remove(); } });
+addEventListener('keydown', (e) => {
+  const mod = (e.metaKey || e.ctrlKey) && !e.altKey, key = e.key.toLowerCase();
+  if (mod && key === 'f') { e.preventDefault(); const s = String(getSelection()).trim(); if (s && s.length < 100 && !open) kept.query = s; mount(); }
+  else if (mod && key === 'g') { e.preventDefault(); open?.step(e.shiftKey ? -1 : 1); }
+  else if (e.key === 'Escape' && !e.isComposing) open?.shut();
+});
+for (const name of Object.keys(PLACES)) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => go(name); places.append(b); }
+const theme = (t) => { document.documentElement.classList.toggle('dark', t === 'dark'); for (const b of document.querySelectorAll('#themes button')) b.setAttribute('aria-pressed', b.dataset.t === t); };
+document.getElementById('themes').onclick = (e) => { if (e.target.dataset.t) theme(e.target.dataset.t); };
+const ask = new URLSearchParams(location.search);
+theme(ask.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+if (ask.has('q')) kept.query = ask.get('q'); if (ask.has('list')) kept.list = ask.get('list') === '1'; if (ask.has('replace')) kept.replace = true;
+go(PLACES[ask.get('place')] ? ask.get('place') : 'Messages');
+</script>
+</body>
+</html>
