@@ -1,0 +1,72 @@
+/* Views (docs/views-design.md). The page has no Tailwind build of its own: what it needs is here. */
+.comp-task-view-icon { flex: none; }
+.comp-task-view-icon--gray { color: var(--muted-foreground); }
+.comp-task-view-icon--red { color: var(--color-red-500, #ef4444); }
+.comp-task-view-icon--orange { color: var(--color-orange-500, #f97316); }
+.comp-task-view-icon--yellow { color: var(--color-yellow-500, #eab308); }
+.comp-task-view-icon--green { color: var(--color-emerald-500, #10b981); }
+.comp-task-view-icon--blue { color: var(--color-blue-500, #3b82f6); }
+.comp-task-view-icon--purple { color: var(--color-violet-500, #8b5cf6); }
+.comp-task-view-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--border); }
+
+/* The open view's name in the bar. */
+.comp-task-view-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.comp-task-view-title__name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-view-star, .comp-task-views__more, .comp-task-view-title__more { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-view-star:hover, .comp-task-views__more:hover, .comp-task-view-title__more:hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--foreground); }
+.comp-task-view-star[aria-pressed="true"] { color: var(--color-yellow-500, #eab308); }
+.comp-task-view-star[aria-pressed="true"] svg { fill: currentColor; }
+
+/* The filters under the bar. */
+.comp-task-view-filters { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
+.comp-task-view-filters__end { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.comp-task-view-filter { display: inline-flex; align-items: center; max-width: 100%; height: 26px; border: 1px solid var(--border); border-radius: 6px; }
+.comp-task-view-filter--changed { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.comp-task-view-filter__open { display: flex; gap: 5px; min-width: 0; height: 100%; align-items: center; padding: 0 2px 0 8px; border-radius: 5px 0 0 5px; }
+.comp-task-view-filter__open:hover, .comp-task-view-filter__remove:hover { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.comp-task-view-filter__what { flex: none; color: var(--muted-foreground); }
+.comp-task-view-filter__text { overflow: hidden; max-width: 260px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-view-filter__remove { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 100%; border-radius: 0 5px 5px 0; color: var(--muted-foreground); }
+.comp-task-view-filter__menu { width: 260px; max-height: min(460px, var(--radix-dropdown-menu-content-available-height, 460px)); overflow-y: auto; }
+.comp-task-view-filter__ops { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; }
+.comp-task-view-filter__op { padding: 2px 8px; border-radius: 6px; color: var(--muted-foreground); }
+.comp-task-view-filter__op:hover { color: var(--foreground); }
+.comp-task-view-filter__op[aria-pressed="true"] { background: color-mix(in srgb, var(--foreground) 11%, transparent); color: var(--foreground); }
+.comp-task-view-filter__field { padding: 4px 6px 6px; }
+.comp-task-view-filter__value { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.comp-task-view-filter__value > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-task-view-filter__none { padding: 6px 10px; color: var(--muted-foreground); }
+
+/* "Display". */
+.comp-task-display { width: 330px; }
+.comp-task-display__row { display: flex; align-items: center; gap: 12px; }
+.comp-task-display__row--layout { justify-content: space-between; padding: 6px 8px; }
+.comp-task-display__value { margin-left: auto; color: var(--muted-foreground); }
+
+/* The Views page. */
+.comp-task-views { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--background); }
+.comp-task-views__toolbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border-bottom: 0.5px solid var(--header-border, var(--border)); }
+.comp-task-views__scroll { flex: 1; min-height: 0; overflow: auto; }
+.comp-task-views__table { width: 100%; border-collapse: collapse; }
+.comp-task-views__table th { height: 30px; padding: 0 12px; color: var(--muted-foreground); font-weight: 400; text-align: left; }
+.comp-task-views__table td { height: 38px; padding: 0 12px; white-space: nowrap; }
+.comp-task-views__table tr { border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.comp-task-views__row { cursor: default; }
+.comp-task-views__row:hover { background: color-mix(in srgb, var(--foreground) 4%, transparent); }
+.comp-task-views__table .comp-task-views__name { display: flex; align-items: center; gap: 10px; overflow: hidden; }
+.comp-task-views__open { flex: none; max-width: 60%; overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
+.comp-task-views__description { overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; }
+.comp-task-views__table td.comp-task-views__who { width: 110px; color: var(--muted-foreground); }
+.comp-task-views__table .comp-task-views__count { width: 70px; text-align: right; }
+.comp-task-views__table th:nth-child(n + 5), .comp-task-views__table td:nth-child(n + 5), .comp-task-views__table td:nth-child(3) { width: 24px; padding: 0 4px; }
+.comp-task-views__empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 96px 24px; color: var(--muted-foreground); text-align: center; }
+.comp-task-views__empty p { margin: 0; }
+.comp-task-views__loading { display: grid; gap: 14px; padding: 18px 12px; }
+.comp-task-views__loading .comp-task-skeleton__bar { height: 16px; width: 60%; }
+
+.comp-task-view-dialog__name { display: flex; align-items: center; gap: 10px; }
+.comp-task-view-dialog__colors { display: flex; gap: 8px; margin: 12px 0 12px 28px; }
+.comp-task-view-dialog__color { width: 18px; height: 18px; border-radius: 50%; background: currentColor; }
+.comp-task-view-dialog__color[aria-pressed="true"] { outline: 2px solid var(--foreground); outline-offset: 2px; }
+.comp-task-view-dialog__part { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 14px; }
+.comp-task-view-dialog__label { color: var(--muted-foreground); }

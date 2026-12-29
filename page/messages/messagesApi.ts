@@ -501,7 +501,7 @@ export const placeOfMessage = (ctx: unknown, id: string): Promise<string> =>
 /** A refusal of the backend in words a person reads; else what is given. */
 export function refusal(error: unknown, otherwise: string): string {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
-  return code?.startsWith("message_") && message && !message.startsWith("AppletMethodError") ? message : otherwise;
+  return /^(message|view)_/.test(code ?? "") && message && !message.startsWith("AppletMethodError") ? message : otherwise;
 }
 
 /** One key per party, as the backend's `party_key`. */

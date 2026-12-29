@@ -48,7 +48,6 @@ const EMPTY_TASKS: Task[] = [];
 const DETAIL_TABS = ["overview", "details", "comment", "log", "attachments"];
 /** A shown pipeline is drawn without group boxes: its tickets may come from any group. */
 const NO_GRAPH_GROUPS: { id: string; title: string }[] = [];
-import { useTaskFilters } from "../table/useTaskFilters";
 import { resolveViewMode, type TaskViewMode } from "../table/viewMode";
 import { ALL_TASKS, countDone, countTasks } from "../table/buildRows";
 import { groupIdOfRoot, listGroups } from "../table/groups";
@@ -63,6 +62,17 @@ import "./stages/kanban.css";
 import "./stages/todo-list.css";
 import { viewModeKey } from "./stages/TaskSkeleton";
 import { OpeningSkeleton } from "./stages/OpeningSkeleton";
+import { comparer, sortedTree, type Look } from "../views/display";
+import { DisplayMenu } from "../views/DisplayMenu";
+import { keptTree, matching, needsFacts, walkTasks, type ViewFilter } from "../views/filter";
+import { AddFilter, FilterBar, FilterButton, type FilterChoices } from "../views/FilterBar";
+import { useSections, type Grouping } from "../views/sections";
+import { useLook } from "../views/useLook";
+import { ViewsPage } from "../views/ViewsPage";
+import { ViewTitle } from "../views/ViewTitle";
+import { refusal } from "../messages/messagesApi";
+import { viewRow } from "../views/viewRows";
+import { saveView } from "../views/viewsApi";
 import { STATUS_COLOR, STATUS_ICON, STATUS_LABEL, STATUS_OPTIONS, StatusIcon, WorkingTasksContext } from "./stages/statusMeta";
 import { applyKanbanMove, type KanbanPendingMove } from "./stages/kanbanMove";
 import { HISTORY_APPLIED_EVENT, redoHistory, undoHistory } from "../compat/taskHistory";
@@ -89,7 +99,7 @@ import { InsightsView } from "../insights/InsightsView";
 import { MessagesView } from "../messages/MessagesView";
 import { MessageNotifySetting } from "../messages/MessageNotifySetting";
 import { placeOfMessage, placeRow } from "../messages/messagesApi";
-import { PeopleProvider } from "../lib/people";
+import { PeopleProvider, useManages } from "../lib/people";
 import { MentionBoardProvider, type MentionBoard } from "../mentions/mentionBoard";
 import { markMentionsRead } from "../messages/messagesApi";
 import { DECISIONS, useAnswerRelay, useLinkedItem } from "../decisions/decisionsApi";
@@ -180,26 +190,16 @@ function getInheritedPlaces(tasks: Task[], taskId: string): (string | TaskPlaceR
 
 // ── Tree filtering ──────────────────────────────────────────────────
 
-function filterTasks(
-  tasks: Task[],
-  query: string,
-  labelIds: string[],
-  statuses: string[],
-  ticketPrefix?: string,
-): Task[] {
-  return tasks.reduce<Task[]>((acc, task) => {
-    const filteredChildren = filterTasks(task.children, query, labelIds, statuses, ticketPrefix);
-    // A ticket reference ("TASK-12", "#12") finds that ticket.
-    const matchesQuery = !query || task.title.toLowerCase().includes(query.toLowerCase()) || matchesTicket(task, query, ticketPrefix);
-    const matchesLabels = labelIds.length === 0 || labelIds.some((id) => (task.labels ?? []).includes(id));
-    const matchesStatus = statuses.length === 0 || statuses.includes(task.status);
-    const selfMatches = matchesQuery && matchesLabels && matchesStatus;
-    if (selfMatches || filteredChildren.length > 0) {
-      acc.push({ ...task, children: selfMatches ? task.children : filteredChildren });
-    }
-    return acc;
-  }, []);
-}
+const NO_FILTERS: ViewFilter[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
+/** What a view starts with that is not made from a filter. */
+const NEW_VIEW: Look = { filters: [], layout: "list", groupBy: "status", sortBy: "manual", subtasks: true };
+
+/** Kanban hides the columns a status filter empties. */
+const shownStatuses = (filters: readonly ViewFilter[]): string[] => {
+  const only = filters.filter((filter) => filter.field === "status" && filter.values.length > 0);
+  return only.length === 0 ? [] : STATUS_OPTIONS.map((option) => option.value).filter((status) => only.every((filter) => filter.values.includes(status) === (filter.op === "any")));
+};
 
 
 // ── TaskResourceDropdown ────────────────────────────────────────────
@@ -479,18 +479,14 @@ interface StageToolbarProps {
   onSearchClose: () => void;
   /** Changes each time the search field should take the focus. */
   searchFocusRequest: number;
-  filterLabels: string[];
-  onFilterLabelsChange: (ids: string[]) => void;
-  filterStatuses: string[];
-  onFilterStatusesChange: (s: string[]) => void;
-  labels: Label[];
-  hasActiveFilters: boolean;
-  onClear: () => void;
+  /** The open view's name, star and menu, at the left. */
+  title?: React.ReactNode;
+  /** Adds the first filter; absent where one is set already, or the view has its own. */
+  filterMenu?: React.ReactNode;
+  look: Look;
+  onLookChange: (next: Partial<Look>) => void;
   viewMode: TaskViewMode;
   onViewModeChange: (mode: TaskViewMode) => void;
-  /** Table and List: one section per status (true) or every status together; null hides the toggle. */
-  splitByStatus: boolean | null;
-  onSplitByStatusChange: (split: boolean) => void;
   /** Adds a ticket and opens it; absent where the board cannot be changed. */
   onNew?: () => void;
   /** Receives the place where the shown view puts its own controls (Calendar, Gantt). */
@@ -506,22 +502,16 @@ function StageToolbar({
   onSearchToggle,
   onSearchClose,
   searchFocusRequest,
-  filterLabels,
-  onFilterLabelsChange,
-  filterStatuses,
-  onFilterStatusesChange,
-  labels,
-  hasActiveFilters,
-  onClear,
+  title,
+  filterMenu,
+  look,
+  onLookChange,
   viewMode,
   onViewModeChange,
-  splitByStatus,
-  onSplitByStatusChange,
   onNew,
   viewControlsRef,
   ownFilters = false,
 }: StageToolbarProps) {
-  const filterCount = filterStatuses.length + filterLabels.length;
   // The view's own controls (Calendar, Gantt) fit beside the rest only in a wide bar. In a narrow one
   // the view keeps its own bar under this one, so nothing overlaps (seen at about 508px, 2026-12-25).
   const barRef = useRef<HTMLDivElement>(null);
@@ -542,6 +532,7 @@ function StageToolbar({
       // The standard bar height, as Feed, Messages, Insights and Decisions use: it does not grow with the text size.
       style={{ height: "var(--toolbar-height)" }}
     >
+      {title}
       {/* Search: the icon opens the search field in its place, at the left of this bar (also Cmd/Ctrl+F) */}
       {searchOpen ? (
         <TaskSearchBar query={searchQuery} onQueryChange={onSearchQueryChange} onClose={onSearchClose} focusRequest={searchFocusRequest} />
@@ -559,103 +550,12 @@ function StageToolbar({
         </Button>
       )}
 
-      {/* One Filter menu for status and labels, with how many are set; the search field takes its room while it is open */}
-      {!searchOpen && !ownFilters && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              aria-label={filterCount > 0 ? `Filter, ${filterCount} set` : "Filter"}
-              className={`comp-stage-toolbar__filter-btn${filterCount > 0 ? " comp-stage-toolbar__filter-btn--set bg-foreground/[0.08]" : ""}`}
-            >
-              <ListFilter />
-              Filter
-              {filterCount > 0 && (
-                <span className="comp-stage-toolbar__badge flex items-center justify-center min-w-[16px] h-4 px-1 text-xs font-semibold bg-foreground/10 rounded-full">
-                  {filterCount}
-                </span>
-              )}
-              <ChevronDown className="opacity-70" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="comp-stage-toolbar__filter-menu w-52">
-            <DropdownMenuLabel className="comp-stage-toolbar__filter-heading">Status</DropdownMenuLabel>
-            {STATUS_OPTIONS.map((opt) => {
-              const isActive = filterStatuses.includes(opt.value);
-              const Icon = STATUS_ICON[opt.value] ?? Circle;
-              const cls = STATUS_COLOR[opt.value] ?? "opacity-70";
-              return (
-                <DropdownMenuCheckboxItem
-                  key={opt.value}
-                  checked={isActive}
-                  onCheckedChange={() => {
-                    onFilterStatusesChange(
-                      isActive ? filterStatuses.filter((s) => s !== opt.value) : [...filterStatuses, opt.value],
-                    );
-                  }}
-                  onSelect={(e) => e.preventDefault()}
-                >
-                  <Icon size={12} className={`shrink-0 mr-1.5 ${cls}`} />
-                  {opt.label}
-                </DropdownMenuCheckboxItem>
-              );
-            })}
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="comp-stage-toolbar__filter-heading">Labels</DropdownMenuLabel>
-            {labels.length === 0 ? (
-              <div className="comp-stage-toolbar__filter-empty px-2 py-2 text-muted-foreground opacity-70">No labels yet</div>
-            ) : (
-              labels.map((lbl) => {
-                const isActive = filterLabels.includes(lbl.id);
-                return (
-                  <DropdownMenuCheckboxItem
-                    key={lbl.id}
-                    checked={isActive}
-                    onCheckedChange={() => {
-                      onFilterLabelsChange(
-                        isActive ? filterLabels.filter((id) => id !== lbl.id) : [...filterLabels, lbl.id],
-                      );
-                    }}
-                    onSelect={(e) => e.preventDefault()}
-                  >
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0 mr-1.5" style={{ backgroundColor: lbl.color }} />
-                    {lbl.name}
-                  </DropdownMenuCheckboxItem>
-                );
-              })
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-
-      {/* Clear filters */}
-      {hasActiveFilters && !ownFilters && (
-        <Button type="button" variant="ghost" className="comp-stage-toolbar__clear text-muted-foreground" onClick={onClear}>
-          <X />
-          Clear
-        </Button>
-      )}
+      {!searchOpen && !ownFilters && filterMenu}
 
       {/* Right side: the view's own controls, the view switch, New */}
       <div className="comp-stage-toolbar__right ml-auto flex items-center gap-2 min-w-0">
         {/* Calendar and Gantt put their controls here, so there is one bar, not two (in a wide bar) */}
         {wide && <div ref={viewControlsRef} className="comp-stage-toolbar__view-controls flex items-center gap-1 min-w-0 empty:hidden" />}
-
-        {/* Status sections toggle (Table and List) */}
-        {splitByStatus !== null && (
-          <SegmentedToggle
-            size="md"
-            className="comp-stage-toolbar__status-split"
-            aria-label="Statuses"
-            value={splitByStatus ? "split" : "all"}
-            onChange={(value) => onSplitByStatusChange(value === "split")}
-            options={[
-              { value: "all", label: "All", title: "Show all statuses together" },
-              { value: "split", label: "By status", title: "A section per status" },
-            ]}
-          />
-        )}
 
         {/* View mode switcher: icon buttons, the view's name in a tooltip on hover */}
         <ViewModeSwitcher
@@ -664,6 +564,7 @@ function StageToolbar({
           onChange={onViewModeChange}
           compact={!wide}
         />
+        <DisplayMenu look={look} layouts={VIEW_MODE_OPTIONS} onChange={onLookChange} />
         {/* The one visible way to add a ticket, in every view */}
         {onNew && (
           <Button type="button" title="New ticket" className="comp-stage-toolbar__new" onClick={onNew}>
@@ -680,7 +581,6 @@ function StageToolbar({
 
 // ── Todo List ──────────────────────────────────────────────────
 
-const TODO_STATUS_ORDER: Task["status"][] = ["review", "in-progress", "todo", "done", "backlog", "canceled"];
 
 // ── TodoItem ────────────────────────────────────────────────────────
 
@@ -1082,29 +982,36 @@ interface TodoListViewProps {
   onOpen: (id: string) => void;
   liveTitleMap?: Record<string, string>;
   onNewLabel?: () => void;
-  /** One section per status (the List's default), or every status together in one list. */
-  splitByStatus?: boolean;
+  /** "Group by" (by status is the List's default). */
+  grouping: Grouping;
+  /** The tickets the filters let through; null: every one. */
+  keep: ReadonlySet<string> | null;
+  /** "Sort by"; null: the board's own order. */
+  compare: ((a: Task, b: Task) => number) | null;
 }
 
-/** The List's single section when every status shows together. */
+/** The List's single section when nothing groups it. */
 const ALL_STATUSES_SECTION = "all";
 
-function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, splitByStatus = true, edits }: TodoListViewProps) {
+function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, onTitleChange, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, grouping, keep, compare, edits }: TodoListViewProps) {
   const { updateTaskUnified, addTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
   const todoCtx = useAppletCtx();
   const readOnly = useReadOnly();
-  const flat = useMemo(() => flattenWithParent(tasks), [tasks]);
-  const sections: string[] = splitByStatus ? TODO_STATUS_ORDER : [ALL_STATUSES_SECTION];
+  const flat = useMemo(() => {
+    const all = flattenWithParent(tasks).filter((entry) => !keep || keep.has(entry.task.id));
+    // Sorted, a subtask stands by itself with the names above it.
+    return compare ? all.sort((a, b) => compare(a.task, b.task)).map((entry) => ({ ...entry, depth: 0 })) : all;
+  }, [tasks, keep, compare]);
+  const { heads, keyOf } = useSections(grouping, tasks);
+  const byStatus = grouping.by === "status";
+  /** A section's name in the list of closed ones; those of the statuses are called as before. */
+  const foldKey = useCallback((key: string) => (byStatus ? key : `${grouping.by}:${key}`), [byStatus, grouping.by]);
+  const sections = useMemo(() => heads ?? [{ key: ALL_STATUSES_SECTION, label: "", icon: null }], [heads]);
   const grouped = useMemo(() => {
-    const map = new Map<string, FlatTask[]>();
-    if (!splitByStatus) { map.set(ALL_STATUSES_SECTION, flat); return map; }
-    for (const status of TODO_STATUS_ORDER) map.set(status, []);
-    for (const entry of flat) {
-      const group = map.get(entry.task.status);
-      if (group) group.push(entry);
-    }
+    const map = new Map<string, FlatTask[]>(sections.map(({ key }) => [key, []]));
+    for (const entry of flat) map.get(heads ? keyOf(entry.task, entry.ancestors[0]?.id ?? entry.task.id) : ALL_STATUSES_SECTION)?.push(entry);
     return map;
-  }, [flat, splitByStatus]);
+  }, [flat, sections, heads, keyOf]);
 
   const [highlightIds, setHighlightIds] = useState<Set<string> | null>(null);
   const handleHighlight = useCallback((ids: Set<string> | null) => setHighlightIds(ids), []);
@@ -1120,13 +1027,13 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
   // Flat visible order for keyboard navigation (respects collapsed sections)
   const visibleOrder = useMemo(() => {
     const order: string[] = [];
-    for (const status of sections) {
-      if (splitByStatus && collapsed.has(status)) continue;
-      const items = grouped.get(status);
+    for (const { key } of sections) {
+      if (heads && collapsed.has(foldKey(key))) continue;
+      const items = grouped.get(key);
       if (items) for (const entry of items) order.push(entry.task.id);
     }
     return order;
-  }, [grouped, collapsed, splitByStatus]);
+  }, [grouped, collapsed, sections, heads, foldKey]);
 
   const handleItemKeyDown = useCallback(async (e: React.KeyboardEvent, taskId: string) => {
     // The Enter that ends a composed syllable (Korean, Japanese, Chinese) is not a new row.
@@ -1227,23 +1134,25 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
     const dropAfter = overIdx > 0 && siblings[overIdx - 1].id === taskId;
     const cur = findTaskById(tasks, taskId);
     await historyGroup(async () => {
-      if (splitByStatus && cur && overStatus && cur.status !== overStatus) {
+      if (byStatus && cur && overStatus && cur.status !== overStatus) {
         await updateTaskUnified(projectId, stageId, taskId, { status: overStatus });
       }
+      // Sorted by something, a place in the list says nothing about the board's own order.
+      if (compare) return;
       await moveTaskUnified(projectId, stageId, dropAfter
         ? { taskId, newParentId: overParent?.id ?? null, afterId: overTaskId }
         : { taskId, newParentId: overParent?.id ?? null, beforeId: overTaskId });
     });
     onReload();
-  }, [tasks, projectId, stageId, onReload, historyGroup, splitByStatus, readOnly]);
+  }, [tasks, projectId, stageId, onReload, historyGroup, byStatus, compare, readOnly]);
 
   if (flat.length === 0) {
     return (
       <div
         className="stage-todo__empty absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground opacity-70"
       >
-        No tickets
-        {!readOnly && <button
+        {keep ? "No tickets match" : "No tickets"}
+        {!readOnly && !keep && <button
           type="button"
           className="stage-todo__empty-add flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground opacity-80 hover:opacity-100"
           onClick={async () => {
@@ -1266,23 +1175,21 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
       className="stage-todo absolute inset-0 overflow-y-auto"
       onClick={(e) => { if (e.target === e.currentTarget) onUnfocus(); }}
     >
-      {sections.map((status) => {
-        const items = grouped.get(status);
+      {sections.map(({ key: section, label, icon }) => {
+        const items = grouped.get(section);
         if (!items || items.length === 0) return null;
-        const Icon = STATUS_ICON[status] ?? Circle;
-        const cls = STATUS_COLOR[status] ?? "opacity-70";
-        const isOpen = !splitByStatus || !collapsed.has(status);
+        const isOpen = !heads || !collapsed.has(foldKey(section));
         return (
-          <div key={status} className="stage-todo__group">
-            {splitByStatus && <button
+          <div key={section} className="stage-todo__group" data-section={section}>
+            {heads && <button
               type="button"
               className="stage-todo__group-header"
               aria-expanded={isOpen}
-              onClick={() => toggleSection(status)}
+              onClick={() => toggleSection(foldKey(section))}
             >
               <ChevronRight size={14} className={`stage-todo__group-chevron${isOpen ? " is-open" : ""}`} />
-              <Icon size={14} className={`stage-todo__group-icon shrink-0 ${cls}`} />
-              <span className="stage-todo__group-label">{STATUS_LABEL[status]}</span>
+              <span className="stage-todo__group-icon inline-flex shrink-0">{icon}</span>
+              <span className="stage-todo__group-label">{label}</span>
               <span className="stage-todo__group-count">{items.length}</span>
             </button>}
             {isOpen && (
@@ -1292,7 +1199,7 @@ function TodoListView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, 
                   const prevRootId = idx > 0
                     ? (items[idx - 1].ancestors.length > 0 ? items[idx - 1].ancestors[0].id : items[idx - 1].task.id)
                     : rootId;
-                  const showParentDivider = idx > 0 && rootId !== prevRootId;
+                  const showParentDivider = !compare && idx > 0 && rootId !== prevRootId;
                   const prev = idx > 0 ? items[idx - 1] : null;
                   const showChildDotted = !showParentDivider && idx > 0 && depth > 0 && prev != null;
                   // Hide breadcrumb when parent row is visible earlier in this same group
@@ -1695,6 +1602,8 @@ interface KanbanViewProps {
   /** Ids from a top-level task down to the task whose subtasks the board shows; empty for the top level. */
   path: string[];
   onPathChange: (path: string[]) => void;
+  /** Filtered or sorted, a card's place says nothing about the board's own order: a drag changes the status only. */
+  placesFixed?: boolean;
 }
 
 type KanbanDropHint =
@@ -1713,7 +1622,7 @@ const kanbanCollision: CollisionDetection = insidePage((args) => {
   return rectIntersection(args);
 });
 
-function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses, path, onPathChange }: KanbanViewProps) {
+function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, onUnfocus, onContextMenu, projectId, stageId, onReload, labels, labelDisplayMode = "dots", onOpen, liveTitleMap, onNewLabel, visibleStatuses, path, onPathChange, placesFixed = false }: KanbanViewProps) {
   const readOnly = useReadOnly();
   const { updateTaskUnified, addTaskUnified, moveTaskUnified, historyGroup } = useBoundStageApi();
 
@@ -1889,7 +1798,8 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
     const nextOrder = applyKanbanMove(shown, move);
     const unchanged = moving.status === move.status && nextOrder.every((t, i) => t.id === shown[i].id);
     if (unchanged) return;
-    const placeChanged = nextOrder.some((t, i) => t.id !== shown[i].id);
+    const placeChanged = !placesFixed && nextOrder.some((t, i) => t.id !== shown[i].id);
+    if (placesFixed && moving.status === move.status) return;
 
     const translated = event.active.rect.current.translated;
     if (translated) dropFromRef.current = { id: taskId, left: translated.left, top: translated.top };
@@ -1905,7 +1815,7 @@ function KanbanView({ newTaskGroup, tasks, focusedTaskId, labelsMap, onFocus, on
       await onReload();
       setPending(null);
     }
-  }, [shown, parent, projectId, stageId, onReload, historyGroup, updateTaskUnified, moveTaskUnified]);
+  }, [shown, parent, projectId, stageId, onReload, historyGroup, updateTaskUnified, moveTaskUnified, placesFixed]);
 
   const handleDragCancel = useCallback(() => { hintRef.current = null; setHint(null); setActiveId(null); }, []);
 
@@ -2178,7 +2088,15 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // A ticket picked in the sidebar's search opens over whatever is shown (openTask is made below).
   const openTaskRef = useRef<(id: string) => void>(() => {});
   const ticketSearch = useMemo(() => ({ ticketPrefix: stage?.ticketPrefix, onOpenTask: (id: string) => openTaskRef.current(id) }), [stage?.ticketPrefix]);
-  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar, ticketSearch, stage !== null || loadError !== null);
+  // What the filters shown need beside the tickets is known only below.
+  const [factsAsked, setFactsAsked] = useState(false);
+  const manages = useManages(ctx);
+  const taskGroups = useTaskGroups(stage?.tasks ?? EMPTY_TASKS, taskStore.groups, setTaskCtxMenu, pipelineSidebar, ticketSearch, stage !== null || loadError !== null,
+    { board: stage, facts: factsAsked, manages });
+  const views = taskGroups.views;
+  /** The view whose tickets are shown (docs/views-design.md), and whether the page of all views is. */
+  const openView = pipelines.selected ? null : views.open;
+  const viewsShown = views.page && !pipelines.selected;
   /** The sidebar's Feed row is selected (a shown pipeline takes the main area instead). */
   const feedShown = taskGroups.feed && !pipelines.selected;
   /** The sidebar's Decisions row is selected (docs/decisions-design.md). */
@@ -2283,9 +2201,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [labels, setLabels] = useState<Label[]>([]);
   const [projectResources, setProjectResources] = useState<Resource[]>([]);
   const [projectPlaces, setProjectPlaces] = useState<Workspace[]>([]);
-  // Search and filters are remembered per Task.
-  const { searchQuery, setSearchQuery, filterLabels, setFilterLabels, filterStatuses, setFilterStatuses, hasActiveFilters, clear: clearFilters } = useTaskFilters(ctx);
-  const taskSearch = useTaskSearch(searchQuery, setSearchQuery, Boolean(messagesShown));
+  // The search is remembered per Task; the filters, the layout and the order by `useLook`.
+  const [searchQuery, setSearchQuery] = useAppletUiState<string>(ctx, `rp:stageSearch:${ctx.resourceId}`, "");
+  const taskSearch = useTaskSearch(searchQuery, setSearchQuery, Boolean(messagesShown) || viewsShown);
   const LABEL_DISPLAY_KEY = activeRef ? scopedKey(`rp:labelDisplay:${activeRef.stageId}`) : null;
   const [labelDisplayMode, setLabelDisplayModeRaw] = useState<"dots" | "badges">("dots");
   const setLabelDisplayMode = useCallback((mode: "dots" | "badges") => {
@@ -2307,17 +2225,9 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // The detail's tab is one choice for the board, kept across closing and reopening (owner, 2026-12-19).
   const [savedDetailTab, setDetailTab] = useAppletUiState<string>(ctx, `rp:stageDetailTab:${ctx.resourceId}`, "overview");
   const detailTab = DETAIL_TABS.includes(savedDetailTab) ? savedDetailTab : "overview";
-  const [savedViewMode, setBoardViewMode] = useAppletUiState<TaskViewMode | "todo" | "design">(ctx, viewModeKey(ctx.resourceId), "list");
-  // A group with no view of its own opens in the board's last choice (also what the loading skeleton shows).
-  const [groupViewMode, setGroupViewMode] = useAppletUiState<TaskViewMode | null>(ctx, groupScopedKey(viewModeKey(ctx.resourceId), viewGroup), null);
-  // List is the default (resolveViewMode).
-  const stageViewMode = resolveViewMode(groupViewMode ?? savedViewMode);
-  // Table and List: one section per status or all together, per group and view. The List splits by default, the Table not.
-  const [splitByStatus, setSplitByStatus] = useAppletUiState<boolean>(ctx, `${groupScopedKey(`rp:stageStatusSplit:${ctx.resourceId}`, viewGroup)}:${resolveViewMode(groupViewMode ?? savedViewMode)}`, resolveViewMode(groupViewMode ?? savedViewMode) === "list");
-  const setStageViewMode = useCallback((mode: TaskViewMode) => {
-    setGroupViewMode(mode);
-    setBoardViewMode(mode);
-  }, [setGroupViewMode, setBoardViewMode]);
+  const { look, changed: viewChanged, change: changeLook, reset: resetLook } = useLook(ctx, { view: openView, group: viewGroup, layoutKey: viewModeKey(ctx.resourceId) });
+  const stageViewMode = look.layout;
+  const setStageViewMode = useCallback((layout: TaskViewMode) => changeLook({ layout }), [changeLook]);
   const pendingContentSaveRef = useRef<(() => void) | null>(null);
   const contentSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -2346,21 +2256,31 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const allOpenTabs = useWorkspaceOpenTabs(ctx);
   const openTabPaths = useMemo(() => new Set(allOpenTabs.map((t) => t.path)), [allOpenTabs]);
 
-  // Filtered tasks based on search + label + status filters
-  const filteredTasks = useMemo(() => {
-    if (!stage || !hasActiveFilters) return stage?.tasks ?? [];
-    return filterTasks(stage.tasks, searchQuery, filterLabels, filterStatuses, stage.ticketPrefix);
-  }, [stage, searchQuery, filterLabels, filterStatuses, hasActiveFilters]);
-
-  // Table has its own filter row under the column heads (owner, 2026-12-25: that row stays, the bar's
-  // filters give way there). So the bar's label and status filters do not narrow the Table; a search
-  // opened with Cmd/Ctrl+F still does, and its field is shown.
-  const tableSearch = searchQuery.trim().length > 0;
-  const tableTasks = useMemo(() => {
-    if (!stage) return [];
-    return tableSearch ? filterTasks(stage.tasks, searchQuery, [], [], stage.ticketPrefix) : stage.tasks;
-  }, [stage, searchQuery, tableSearch]);
-  const viewTasks = stageViewMode === "table" ? tableTasks : filteredTasks;
+  // Outside a view the Table has its own filter row under the column heads (owner, 2026-12-25: that row stays, the bar's filters
+  // give way there): the bar's filters do not narrow it. In a view, and for a search opened with Cmd/Ctrl+F, they do.
+  const filtersApply = openView !== null || stageViewMode !== "table";
+  const shownFilters = filtersApply ? look.filters : NO_FILTERS;
+  const factsWanted = needsFacts(shownFilters, look.sortBy);
+  useEffect(() => setFactsAsked(factsWanted), [factsWanted]);
+  const factsReady = !factsWanted || (factsAsked && views.factsReady);
+  /** Tickets made here since these filters were set: a new one stays in sight, though it does not match yet. */
+  const [madeHere, setMadeHere] = useState<ReadonlySet<string>>(NO_IDS);
+  useEffect(() => setMadeHere(NO_IDS), [viewGroup, shownFilters, searchQuery]);
+  const keepNew = useCallback((id: string) => setMadeHere((ids) => new Set([...ids, id])), []);
+  /** The tickets of the group, the pipeline or the archive, before any filter. */
+  const placeTasks = useMemo(() => viewGroups.inGroup(stage?.tasks ?? EMPTY_TASKS), [viewGroups, stage]);
+  const keep = useMemo(() => {
+    const found = matching(placeTasks, shownFilters, views.facts, { subtasks: look.subtasks });
+    const query = searchQuery.trim();
+    if (!query) return found && madeHere.size > 0 ? new Set([...found, ...madeHere]) : found;
+    const both = new Set<string>(madeHere);
+    walkTasks(placeTasks, (task) => {
+      // A ticket reference ("TASK-12", "#12") finds that ticket.
+      if ((!found || found.has(task.id)) && (task.title.toLowerCase().includes(query.toLowerCase()) || matchesTicket(task, query, stage?.ticketPrefix))) both.add(task.id);
+    });
+    return both;
+  }, [placeTasks, shownFilters, views.facts, look.subtasks, searchQuery, madeHere, stage?.ticketPrefix]);
+  const compare = useMemo(() => comparer(look.sortBy, views.facts.doneAt), [look.sortBy, views.facts.doneAt]);
 
   // With the pipeline that was shown last: without it Messages or another row stood there for a second (#1054).
   const hasStageLoaded = !!stage && !!activeRef && !pipelines.opening;
@@ -2368,9 +2288,33 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   // Global footer: how many tasks the current view shows. The table reports its
   // own count because it also narrows by the selected group.
   const [tableCount, setTableCount] = useState<number | null>(null);
-  const groupTasks = useMemo(() => viewGroups.inGroup(viewTasks), [viewGroups, viewTasks]);
+  const groupTasks = useMemo(() => sortedTree(keptTree(placeTasks, keep), stageViewMode === "kanban" ? compare : null), [placeTasks, keep, stageViewMode, compare]);
   const graphGroups = useMemo(() => listGroups(taskGroups.groupsState).map((entry) => ({ id: entry.id, title: entry.title })), [taskGroups.groupsState]);
-  const graphGroupOf = useCallback((rootId: string) => groupIdOfRoot(taskGroups.groupsState, rootId), [taskGroups.groupsState]);
+  // A filter can leave a subtask without its parent: its group is still that of its top-level ticket.
+  const rootOf = useMemo(() => { const roots = new Map<string, string>(); walkTasks(stage?.tasks ?? EMPTY_TASKS, (task, parent, root) => { if (parent) roots.set(task.id, root.id); }); return roots; }, [stage]);
+  const graphGroupOf = useCallback((id: string) => groupIdOfRoot(taskGroups.groupsState, rootOf.get(id) ?? id), [taskGroups.groupsState, rootOf]);
+  const grouping = useMemo<Grouping>(() => ({ by: look.groupBy, groups: graphGroups, groupOf: graphGroupOf, labels }), [look.groupBy, graphGroups, graphGroupOf, labels]);
+  const filterChoices = useMemo<FilterChoices>(() => ({ tasks: stage?.tasks ?? EMPTY_TASKS, labels, groups: graphGroups, folders: taskGroups.groupsState.folders ?? [], pipelines: pipelines.list }),
+    [stage, labels, graphGroups, taskGroups.groupsState.folders, pipelines.list]);
+  const [savingView, setSavingView] = useState(false);
+  const saveOpenView = async () => {
+    if (!openView) return;
+    setSavingView(true);
+    try {
+      await saveView(ctx, { id: openView.id, ...look, ...(openView.mine ? {} : { managing: true }) });
+      await views.reload();
+      resetLook();
+    } catch (error) {
+      setDropError(refusal(error, "The view could not be saved."));
+    } finally {
+      setSavingView(false);
+    }
+  };
+  // Made from what was shown: the change is in the new view, so what it was made from goes back.
+  const seenMade = useRef(views.made);
+  const madeFrom = useRef(resetLook);
+  if (seenMade.current === views.made) madeFrom.current = resetLook;
+  useEffect(() => { if (seenMade.current !== views.made) { seenMade.current = views.made; madeFrom.current(); } }, [views.made]);
   // Calendar: the month shown (null = this month) and the "No date" list, per board.
   const [calendarMonth, setCalendarMonth] = useAppletUiState<string | null>(ctx, `rp:stageCalendarMonth:${ctx.resourceId}`, null);
   const [calendarNoDate, setCalendarNoDate] = useAppletUiState<boolean>(ctx, `rp:stageCalendarNoDate:${ctx.resourceId}`, true);
@@ -2381,6 +2325,8 @@ function StagesPageContent({ stageId }: { stageId: string }) {
     if (!hasStageLoaded || !workspaces?.setFooter) return;
     const text = `${shownCount} ${shownCount === 1 ? "ticket" : "tickets"}`;
     const label = pipelines.selected ? `Pipeline ${pipelines.selected.title}`
+      : openView ? openView.name
+      : viewsShown ? "Views"
       : taskGroups.group === ALL_TASKS ? "All tickets"
       : taskGroups.group === ARCHIVE ? "Archive"
       : taskGroups.feed ? "Feed"
@@ -2395,7 +2341,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       items.push({ text: `${doneCount}/${shownCount} done`, title: `${doneCount} of ${shownCount} done (${percent}%)`, tone: "muted", progress: { value: doneCount, max: shownCount } });
     }
     void Promise.resolve(workspaces.setFooter({ ...(label ? { label } : {}), items })).catch(() => {});
-  }, [ctx, hasStageLoaded, shownCount, doneCount, taskGroups.group, taskGroups.groupsState, pipelines.selected]);
+  }, [ctx, hasStageLoaded, shownCount, doneCount, taskGroups.group, taskGroups.groupsState, pipelines.selected, openView, viewsShown]);
   useEffect(() => () => { void Promise.resolve(ctx.sdk?.workspaces?.setFooter?.(null)).catch(() => {}); }, [ctx]);
 
   // Container size tracking
@@ -2632,6 +2578,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       remove: (taskId) => { void show((tasks) => withoutTask(tasks, taskId), () => deleteTaskUnified(projectId, board, taskId)).catch(() => {}); },
     };
   }, [activeRef, unsaved, reload, placeInGroup, addTaskUnified, updateTaskUnified, deleteTaskUnified]);
+  const listEdits = useMemo<RowEdits>(() => ({ ...rowEdits, add: (place) => { const id = rowEdits.add(place); keepNew(id); return id; } }), [rowEdits, keepNew]);
   // Calendar and Gantt: a drag or a drop sets dates; a refused change (a due before the start) keeps the old ones.
   const changeDates = useCallback(async (taskId: string, input: UpdateTaskInput) => {
     if (!activeRef || readOnly) return;
@@ -2927,35 +2874,41 @@ function StagesPageContent({ stageId }: { stageId: string }) {
             <TabsContent value="tasks" className={TAB_CONTENT_CLASS} forceMount>
               <div className="stage-tasks absolute inset-0 flex flex-col">
                   {/* Toolbar — spans the views and the docked detail, which sit below it; the Feed has its own */}
-                  {!feedShown && !decisionsShown && !messagesShown && !insightsShown && <StageToolbar
+                  {!feedShown && !decisionsShown && !messagesShown && !insightsShown && !viewsShown && <StageToolbar
                     searchQuery={searchQuery}
                     onSearchQueryChange={setSearchQuery}
                     searchOpen={taskSearch.open}
                     onSearchToggle={taskSearch.toggle}
                     onSearchClose={taskSearch.close}
                     searchFocusRequest={taskSearch.focusRequest}
-                    filterLabels={filterLabels}
-                    onFilterLabelsChange={setFilterLabels}
-                    filterStatuses={filterStatuses}
-                    onFilterStatusesChange={setFilterStatuses}
-                    labels={labels}
-                    hasActiveFilters={hasActiveFilters}
-                    onClear={clearFilters}
+                    title={openView && <ViewTitle view={openView} readOnly={readOnly} onStar={() => views.star(openView)} menu={() => views.menu(viewRow(openView.id))} onMenu={setTaskCtxMenu} />}
+                    filterMenu={!openView && look.filters.length === 0 && <AddFilter filters={look.filters} choices={filterChoices} onChange={(filters) => changeLook({ filters })} button={FilterButton} />}
+                    look={look}
+                    onLookChange={changeLook}
                     viewMode={stageViewMode}
                     onViewModeChange={setStageViewMode}
-                    // Only List and Table read it; the other views show no switch that changes nothing.
-                    splitByStatus={stageViewMode === "list" || stageViewMode === "table" ? splitByStatus : null}
-                    onSplitByStatusChange={setSplitByStatus}
                     viewControlsRef={setViewControlsHost}
-                    ownFilters={stageViewMode === "table"}
+                    ownFilters={!filtersApply}
                     onNew={readOnly ? undefined : () => {
                       void (async () => {
                         const created = await addTaskUnified(activeRef.projectId, activeRef.stageId, withGroup({ title: "", parentId: null, afterId: null }, viewGroups.groupFor));
+                        keepNew(created.id);
                         await reload();
                         openTask(created.id);
                       })().catch((err) => console.warn("[@rightplace/task] new ticket failed:", err));
                     }}
                   />}
+                  {!feedShown && !decisionsShown && !messagesShown && !insightsShown && !viewsShown && filtersApply && (openView || look.filters.length > 0) && (
+                    <FilterBar filters={look.filters} saved={openView ? openView.filters : undefined} choices={filterChoices} onChange={(filters) => changeLook({ filters })}>
+                      {(openView ? viewChanged : true) && <Button type="button" variant="ghost" onClick={resetLook}>{openView ? "Reset" : "Clear"}</Button>}
+                      {!readOnly && (openView ? viewChanged : true) && (
+                        <Button type="button" variant="outline" onClick={() => views.edit({ look, ...(openView ? { name: `${openView.name} copy` } : {}) })}>{openView ? "Save as new" : "Save as view"}</Button>
+                      )}
+                      {openView && viewChanged && views.mayChange(openView) && (
+                        <Button type="button" disabled={savingView} onClick={() => void saveOpenView()}>Save</Button>
+                      )}
+                    </FilterBar>
+                  )}
               <div ref={stageContainerRef} className={`stage-task-views relative flex-1 min-h-0 flex ${effectiveDetailDock === "bottom" ? "flex-col" : ""} ${isResizing ? "select-none" : ""}`}>
                 <div className="stage-task-views__body relative flex flex-1 min-w-0 min-h-0">
                 {taskGroups.rail}
@@ -2968,7 +2921,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onStatus={bulkStatus} onArchive={(archived) => void bulkArchive(archived)}
                       onDelete={() => void bulkDelete()} onClear={clearSelection} />
                   )}
-                  <KeptViews shown={decisionsShown ? "decisions" : messagesShown ? "messages" : insightsShown ? "insights" : feedShown ? "feed" : `${stageViewMode}:${viewGroup}`}>
+                  <KeptViews shown={decisionsShown ? "decisions" : messagesShown ? "messages" : insightsShown ? "insights" : feedShown ? "feed" : viewsShown ? "views" : `${stageViewMode}:${viewGroup}`}>
                   {decisionsShown ? (
                     <DecisionsView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} pipelineTitles={pipelineTitles} focusId={decisionFocus}
                       onOpenTicket={openTask} onOpenPipeline={(id) => pipelines.select(id)} />
@@ -2979,13 +2932,16 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onOpenTicket={openTask} onOpenPipeline={(id) => pipelines.select(id)} onOpenDecision={openDecision} onOpenGroup={taskGroups.select} />
                   ) : feedShown ? (
                     <FeedView ctx={ctx} resourceId={ctx.resourceId} ticketPrefix={stage?.ticketPrefix} onOpenItem={openFeedItem} groups={graphGroups} />
-                  ) : !viewScroll.ready ? null : stageViewMode === "graph" && stage ? (
+                  ) : viewsShown ? (
+                    <ViewsPage views={views.list} loaded={views.loaded} counts={views.counts} onOpen={(id) => taskGroups.select(viewRow(id))} onStar={views.star} menu={views.menu} onContextMenu={setTaskCtxMenu}
+                      onNew={readOnly ? undefined : () => views.edit({ look: NEW_VIEW })} />
+                  ) : !viewScroll.ready || !factsReady ? null : stageViewMode === "graph" && stage ? (
                     <TaskGraphView
                       key={`graph:${viewGroup}`}
-                      stage={pipelines.selected ? { ...stage, tasks: pipelineTasks(stage.tasks, pipelines.selected) } : stage}
+                      stage={pipelines.selected || keep ? { ...stage, tasks: groupTasks } : stage}
                       groups={pipelines.selected ? NO_GRAPH_GROUPS : graphGroups}
                       groupOf={graphGroupOf}
-                      focusGroup={pipelines.selected || viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? null : viewGroup}
+                      focusGroup={pipelines.selected || openView || viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? null : viewGroup}
                       pipeline={pipelines.selected}
                       ticketPrefix={stage.ticketPrefix}
                       selectedTaskId={selectedTaskId ?? focusedTaskId}
@@ -3019,7 +2975,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       key={`gantt:${viewGroup}`}
                       controlsHost={viewControlsHost}
                       tasks={groupTasks}
-                      groups={viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? graphGroups : null}
+                      groups={openView || viewGroup === ALL_TASKS || viewGroup === ARCHIVE ? graphGroups : null}
                       groupOf={graphGroupOf}
                       relations={stage?.relations ?? []}
                       stateKey={groupScopedKey(`rp:stageGantt:${ctx.resourceId}`, viewGroup)}
@@ -3048,14 +3004,17 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onOpen={openTask}
                       liveTitleMap={liveTitleMap}
                       onNewLabel={openNewLabelModal}
-                      visibleStatuses={filterStatuses}
+                      visibleStatuses={shownStatuses(shownFilters)}
+                      placesFixed={keep !== null || compare !== null}
                       path={boardPath}
                       onPathChange={setBoardPath}
                     />
                   ) : stageViewMode === "list" ? (
                     <TodoListView
                       key={`list:${viewGroup}`}
-                      tasks={groupTasks}
+                      tasks={placeTasks}
+                      keep={keep}
+                      compare={compare}
                       newTaskGroup={viewGroups.groupFor}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labelsMap={labelsMap}
@@ -3071,22 +3030,24 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                       onOpen={openTask}
                       liveTitleMap={liveTitleMap}
                       onNewLabel={openNewLabelModal}
-                      splitByStatus={splitByStatus}
-                      edits={rowEdits}
+                      grouping={grouping}
+                      edits={listEdits}
                     />
                   ) : (
                     <TaskTableView
                       key={`table:${viewGroup}`}
                       initialScroll={viewScroll.tableSpot}
                       onScrollChange={viewScroll.onTableScroll}
-                      statusSections={splitByStatus ? TODO_STATUS_ORDER : null}
+                      grouping={grouping}
+                      keep={keep}
+                      compare={compare}
                       ticketPrefix={stage?.ticketPrefix}
                       groups={viewGroups}
                       selection={selection}
                       onCountChange={setTableCount}
-                      tasks={tableTasks}
+                      tasks={stage?.tasks ?? EMPTY_TASKS}
                       allTasks={stage?.tasks ?? []}
-                      filtering={tableSearch}
+                      filtering={keep !== null}
                       focusedTaskId={selectedTaskId ?? focusedTaskId}
                       labels={labels}
                       labelsMap={labelsMap}

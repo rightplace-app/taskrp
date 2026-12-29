@@ -8,6 +8,7 @@ import { ARCHIVE } from "./archive";
 import { FEED } from "../feed/feedApi";
 import { DECISIONS } from "../decisions/decisionsApi";
 import { INSIGHTS } from "../insights/insightsApi";
+import { isViewsRow, VIEWS } from "../views/viewRows";
 import { isFolder, isMessagesRow, MESSAGES, placeOfRow } from "../messages/messagesApi";
 import { groupStrings } from "./groupStrings";
 import { agoText } from "../graph/pipelineOverlay";
@@ -202,7 +203,7 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
 
 export interface GroupSidebarInput {
   /** "Decisions", "Feed", "Messages" with the rows under it, "Insights", "All tasks" and "Archive" first, then the default group and the user's groups. */
-  items: readonly { id: string; label: string; count: number; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean; hint?: string; shared?: boolean; toggle?: "open" | "closed" }[];
+  items: readonly { id: string; label: string; count: number; /** Without its number. */ noCount?: boolean; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean; hint?: string; shared?: boolean; toggle?: "open" | "closed" }[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
   /** Whether the store offers groups. */
@@ -235,7 +236,7 @@ export interface GroupSidebarInput {
   loading?: { views?: boolean; groups?: boolean };
 }
 
-const isView = (id: string) => id === DECISIONS || id === FEED || isMessagesRow(id) || id === INSIGHTS || id === ALL_TASKS || id === ARCHIVE;
+const isView = (id: string) => id === DECISIONS || id === FEED || isMessagesRow(id) || id === INSIGHTS || isViewsRow(id) || id === ALL_TASKS || id === ARCHIVE;
 /** The group's ring: done (green), review (yellow) and in progress (blue) arcs clockwise from the
  *  top; `value` is the done count for a host that draws one arc. An empty group is an empty ring. */
 function ringOf(item: GroupSidebarInput["items"][number]) {
@@ -285,7 +286,10 @@ const toItem = (item: GroupSidebarInput["items"][number], contexts?: SidebarCont
     if (item.id === INSIGHTS) return { id: item.id, label: item.label, icon: "ChartColumn" };
     // Decisions: the open count, none when nothing waits for an answer.
     if (item.id === DECISIONS) return { id: item.id, label: item.label, icon: "MessageCircleQuestion", ...(item.count > 0 ? { count: item.count } : item.note ? { trailing: item.note } : {}) };
-    return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "Layers" : "Archive", trailing: String(item.count) };
+    // The saved views, and under them the ones this person starred with their number of tickets (owner, 2026-12-29).
+    if (item.id === VIEWS) return { id: item.id, label: item.label, icon: "Layers", ...(item.noCount ? {} : { trailing: String(item.count) }) };
+    if (isViewsRow(item.id)) return { id: item.id, label: item.label, icon: "Star", indent: 1, ...(item.noCount ? {} : { trailing: String(item.count) }) };
+    return { id: item.id, label: item.label, icon: item.id === ALL_TASKS ? "ListTodo" : "Archive", trailing: String(item.count) };
   }
   // A group: done of all as a ring in the icon slot and "done/total" on the right (a host without
   // "itemIconProgress" ignores the ring and draws the icon).

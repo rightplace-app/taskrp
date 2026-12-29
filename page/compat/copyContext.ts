@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { useConfirm } from "@rightplace/ui";
 import { useAppletCtx } from "./appletCtx.js";
 import { withoutLinks } from "../mentions/mentionText";
+import { VIEWS as VIEWS_ROW, viewOfRow, viewRow } from "../views/viewRows";
 
 const TTL_SECONDS = 30 * 86_400;
 /** A command for the agent's shell. An id can come from somebody else on the board, so nothing in it may end the quotes; without
@@ -77,11 +78,20 @@ const VIEWS: Record<string, { what: string; read: (resourceId: string) => string
   archive: { what: "The archived tickets", read: (resourceId) => `${run("getStage", { resourceId, texts: false })}: the tickets with archivedAt, with their sub-tickets.` },
   feed: { what: "The Feed (comments, changes and pipeline events, newest first)", read: (resourceId) => run("listFeed", { resourceId }) },
   insights: { what: "Insights (what waits, what moves, the numbers of the last days)", read: (resourceId) => `${run("insights", { resourceId, limit: 200 })}. Add utcOffsetMinutes, the person's offset from UTC (540 for Seoul), or its days are UTC days.` },
+  [VIEWS_ROW]: { what: "The saved views (filters over the tickets)", read: (resourceId) => `${run("listViews", { resourceId, count: true })}. The tickets of one: getView with its id.` },
   decisions: { what: "The Decisions (questions for the person)", read: (resourceId) => `${run("listDecisions", { resourceId, state: "open" })} for the open ones; state "all" for all. The answers are the person's: give none for them.` },
 };
 
-/** A view: Feed, Insights, Decisions, All tasks, Archive. `null` for a row that is none. */
+/** A view: Feed, Insights, Decisions, All tasks, Archive, or one that was saved (`view:<id>`). `null` for a row that is none. */
 export function viewContext(board: Board, view: { id: string; title: string }): ContextRequest | null {
+  const saved = viewOfRow(view.id);
+  if (saved) {
+    return request(board, "task.view", "task.view", saved, view.title, [
+      "A saved view of a RightPlace Task board: a filter over its tickets with its own order.",
+      `Its tickets: ${run("getView", { resourceId: board.resourceId, id: saved })} (more with offset: next). A ticket's text: getTaskText.`,
+      "Change the view only when asked: saveView with its id (skill use-views).",
+    ].join("\n"));
+  }
   const known = VIEWS[view.id];
   return known ? request(board, "task.view", "task.view", view.id, view.title, [`${known.what} of a RightPlace Task board.`, `Read it: ${known.read(board.resourceId)}`].join("\n")) : null;
 }
@@ -184,6 +194,7 @@ export function itemContext(board: Board, { type, id, label, taskId, pipelineId 
     // Its hash stands in the text too: only one that is a hash.
     case "task.attachment": return /^[\w-]+$/.test(id) ? part("attachment", "File") : null;
     case "task.label": return labelContext(board, item("Label"));
+    case "task.view": return viewContext(board, { id: viewRow(id), title: item("View").title });
     case "task.relation": return relationContext(board, item("Relation"));
     default:
       // The other lines of the Feed are events of a pipeline.
@@ -236,6 +247,7 @@ export function useContextRecipes() {
     const recipe = ({ kind, title, refs, text, ttlSeconds }: ContextRequest) => JSON.stringify({ kind, title, refs, text, ttlSeconds });
     return {
       task: (task: { id: string; title: string }) => recipe(taskContext(board(), task)),
+      view: (view: { id: string; title: string }) => recipe(viewContext(board(), { ...view, id: viewRow(view.id) })!),
       message: (thread: { id: string; title: string }) => recipe(messagesContext(board(), [thread])),
       /** The requests themselves, for the app sidebar's rows (`SidebarItem.context`). */
       requests: {

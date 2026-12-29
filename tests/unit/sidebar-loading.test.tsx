@@ -49,15 +49,15 @@ const NO_MESSAGES = { account: "a", items: [], next: null, counts: {}, folders: 
 
 it("a part shows when all its numbers are read, also when a read failed", async () => {
   const page = await open(["listLoading", "sectionLoading"]);
-  expect([page.views(), page.groups()]).toEqual([[0, 8], [0, true]]);
+  expect([page.views(), page.groups()]).toEqual([[0, 9], [0, true]]);
   await page.draw(true);
   await act(async () => { page.ends.groups({ groups: [{ id: "g1", title: "HQ" }], assignment: {} }); });
   await act(async () => { page.ends.decisions(NO_DECISIONS); });
   await wait();
-  expect([page.views(), page.groups()]).toEqual([[0, 8], [2, undefined]]);
+  expect([page.views(), page.groups()]).toEqual([[0, 9], [2, undefined]]);
   await act(async () => { page.fails.messages(new Error("busy")); });
   await wait();
-  expect(page.views()).toEqual([8, undefined]);
+  expect(page.views()).toEqual([9, undefined]);
   // Never a list with empty numbers on the way.
   expect(page.sent.map((model) => model.body.find((block) => block.id === VIEWS_BLOCK)!).filter((block) => block.items!.length > 0 && block.loadingRows)).toEqual([]);
   await page.close();
@@ -69,17 +69,17 @@ it("a number that never comes does not keep the rows away", async () => {
     const page = await open(["listLoading"], true, (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); }));
     await page.draw(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(LONGEST_SKELETON_MS - 100); });
-    expect(page.views()).toEqual([0, 8]);
+    expect(page.views()).toEqual([0, 9]);
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-    expect(page.views()).toEqual([8, undefined]);
+    expect(page.views()).toEqual([9, undefined]);
     await page.close();
   } finally { vi.useRealTimers(); }
 });
 
 it("an app that cannot draw them gets the views at once", async () => {
   const page = await open(["sectionLoading"]);
-  expect(page.views()).toEqual([8, undefined]);
+  expect(page.views()).toEqual([9, undefined]);
   await page.close();
 });
 
@@ -90,6 +90,6 @@ it("the list inside the page does the same", async () => {
   await page.draw(true);
   await act(async () => { page.ends.groups({ groups: [], assignment: {} }); page.ends.decisions(NO_DECISIONS); page.ends.messages(NO_MESSAGES); });
   await wait();
-  expect(rows()).toEqual([0, 9]);
+  expect(rows()).toEqual([0, 10]);
   await page.close();
 });

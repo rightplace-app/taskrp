@@ -7,6 +7,7 @@ import { DecisionsSkeleton } from "../../decisions/DecisionsSkeleton";
 import { FEED } from "../../feed/feedApi";
 import { FeedSkeleton } from "../../feed/FeedSkeleton";
 import { INSIGHTS } from "../../insights/insightsApi";
+import { VIEWS } from "../../views/viewRows";
 import { InsightsSkeleton } from "../../insights/InsightsSkeleton";
 import { isMessagesRow } from "../../messages/messagesApi";
 import { MessagesSkeleton } from "../../messages/MessagesSkeleton";
@@ -32,6 +33,7 @@ async function readOpening(ctx: Ctx): Promise<Opening> {
     if (group === DECISIONS) return { view: "decisions" };
     if (group === FEED) return { view: "feed" };
     if (group === INSIGHTS) return { view: "insights" };
+    if (group === VIEWS) return { view: "table" };
     if (isMessagesRow(group)) return { view: "messages" };
   }
   const [own, board] = await Promise.all([

@@ -1,6 +1,6 @@
 // Row building for the Task table: indented subtask rows, expand / collapse, filters keeping parents.
 import { describe, expect, it } from "vitest";
-import { ALL_TASKS, buildRows, buildStatusSections, countTasks, DEFAULT_GROUP } from "../../page/table/buildRows";
+import { ALL_TASKS, buildRows, buildSections, countTasks, DEFAULT_GROUP } from "../../page/table/buildRows";
 import { EMPTY_GROUPS, tasksInGroup } from "../../page/table/groups";
 import type { Task } from "../../page/compat/stageAtoms";
 
@@ -67,25 +67,36 @@ describe("groups", () => {
   });
 });
 
-describe("buildStatusSections", () => {
+describe("buildSections", () => {
   const mixed: Task[] = [
     task("a", { children: [task("a1", { status: "in-progress" }), task("a2")] }),
     task("b", { status: "done" }),
   ];
-  it("puts a header row before each non-empty status section, in the given order", () => {
-    const rows = buildStatusSections(mixed, new Set(), ["in-progress", "todo", "done", "backlog"]);
+  const heads = (...keys: string[]) => keys.map((key) => ({ key, label: key.toUpperCase() }));
+  const keyOf = (one: Task) => one.status;
+  it("puts a header row before each non-empty section, in the given order", () => {
+    const rows = buildSections(mixed, new Set(), heads("in-progress", "todo", "done", "backlog"), { keyOf });
     expect(rows.map((row) => [row.id, row.depth, row.section?.count ?? null, row.context ?? null])).toEqual([
-      ["__status-section__:in-progress", 0, 1, null],
+      ["__section__:in-progress", 0, 1, null],
       ["a1", 0, null, "a"],
-      ["__status-section__:todo", 0, 2, null],
+      ["__section__:todo", 0, 2, null],
       ["a", 0, null, null],
       ["a2", 1, null, null],
-      ["__status-section__:done", 0, 1, null],
+      ["__section__:done", 0, 1, null],
       ["b", 0, null, null],
     ]);
+    expect(rows[0].section?.label).toBe("IN-PROGRESS");
   });
   it("hides the descendants of a collapsed task in every section", () => {
-    const rows = buildStatusSections(mixed, new Set(["a"]), ["in-progress", "todo", "done"]);
-    expect(rows.map((row) => row.id)).toEqual(["__status-section__:todo", "a", "__status-section__:done", "b"]);
+    const rows = buildSections(mixed, new Set(["a"]), heads("in-progress", "todo", "done"), { keyOf });
+    expect(rows.map((row) => row.id)).toEqual(["__section__:todo", "a", "__section__:done", "b"]);
+  });
+  it("keeps only what a filter lets through; a subtask without its parent names it", () => {
+    const rows = buildSections(mixed, new Set(), null, { keep: new Set(["a2", "b"]), forceExpand: true });
+    expect(rows.map((row) => [row.id, row.depth, row.context ?? null])).toEqual([["a2", 0, "a"], ["b", 0, null]]);
+  });
+  it("sorts inside a section, each row by itself", () => {
+    const rows = buildSections(mixed, new Set(), null, { compare: (x, y) => y.id.localeCompare(x.id), forceExpand: true });
+    expect(rows.map((row) => [row.id, row.depth, row.context ?? null])).toEqual([["b", 0, null], ["a2", 0, "a"], ["a1", 0, "a"], ["a", 0, null]]);
   });
 });

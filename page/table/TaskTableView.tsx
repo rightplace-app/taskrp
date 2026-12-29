@@ -8,7 +8,7 @@ import { ticketLabel } from "../lib/ticketNumber";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import type { Label, Task } from "../compat/stageAtoms";
 import { relativeTime } from "../pages/stages/TaskDetailEditor";
-import { buildRows, buildStatusSections, countTasks, DRAFT_ROW_ID, draftRow, isSectionRow, type TaskRow } from "./buildRows";
+import { buildRows, buildSections, countTasks, DRAFT_ROW_ID, draftRow, isSectionRow, type TaskRow } from "./buildRows";
 import { DraftTaskInput } from "./DraftTaskInput";
 import { LabelCellEditor } from "./LabelCellEditor";
 import { TitleCellEditor } from "./TitleCellEditor";
@@ -27,6 +27,7 @@ import { TaskDateField } from "../pages/stages/TaskDateField";
 import { datePatch, isOverdue } from "../lib/taskDates";
 import { usePipelineActions } from "../pipelines/pipelineActions";
 import { useReadOnly } from "../lib/readOnly";
+import { useSections, type Grouping } from "../views/sections";
 import { StatusIcon } from "../pages/stages/statusMeta";
 
 interface Props {
@@ -35,8 +36,12 @@ interface Props {
   onScrollChange?: (top: number, left: number) => void;
   /** Ticket number prefix of the board ("TASK" in TASK-12). */
   ticketPrefix?: string;
-  /** Show one section per status, in this order (null: all statuses together). */
-  statusSections?: readonly Task["status"][] | null;
+  /** "Group by" and what its sections are made of; none: every ticket together. */
+  grouping?: Grouping | null;
+  /** The tickets the filters let through; null: every one. */
+  keep?: ReadonlySet<string> | null;
+  /** "Sort by"; none: the board's own order. */
+  compare?: ((a: Task, b: Task) => number) | null;
   tasks: Task[];
   allTasks: Task[];
   /** A search or label/status filter is active: collapsed rows stay open so every match shows. */
@@ -62,6 +67,8 @@ interface Props {
   selection?: TaskSelection;
 }
 
+const UNGROUPED: Grouping = { by: "none", groups: [], groupOf: () => "", labels: [] };
+
 const separator: ContextMenuItem = { label: "", separator: true, onAction: () => {} };
 
 /** A status section's header is not edited: close the editor the table opened. */
@@ -72,7 +79,7 @@ function CancelEdit({ onCancel }: { onCancel: () => void }) {
 
 export function TaskTableView(props: Props) {
   const { tasks, allTasks, filtering, focusedTaskId, labels, labelsMap, statuses, liveTitleMap, store } = props;
-  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection, initialScroll, onScrollChange, statusSections, ticketPrefix } = props;
+  const { onFocus, onUnfocus, onOpen, onReload, onNewLabel, onContextMenu, onCountChange, groups, selection, initialScroll, onScrollChange, grouping, keep = null, compare = null, ticketPrefix } = props;
   const ctx = useAppletCtx();
   const [collapsedArr, setCollapsedArr] = useAppletUiState<string[]>(ctx, `rp:stageTableCollapsed:${ctx.resourceId}`, []);
   // null until a view was saved: SmartTable then takes the stored list when it arrives.
@@ -92,7 +99,9 @@ export function TaskTableView(props: Props) {
   }, [collapsedArr, setCollapsedArr]);
 
   const groupTasks = useMemo(() => inGroup(tasks), [tasks, inGroup]);
-  useEffect(() => { onCountChange?.(countTasks(groupTasks)); }, [groupTasks, onCountChange]);
+  useEffect(() => { onCountChange?.(keep ? keep.size : countTasks(groupTasks)); }, [groupTasks, keep, onCountChange]);
+  const { heads, keyOf } = useSections(grouping ?? UNGROUPED, groupTasks);
+  const headIcons = useMemo(() => new Map(heads?.map((head) => [head.key, head.icon])), [heads]);
   // The empty row shows only while no filter, sort or search is on (the table's or the
   // page's), so it always stays the last row and a new task never hides under a filter.
   const [tableFilters, setTableFilters] = useState<FilterState[]>([]);
@@ -104,12 +113,13 @@ export function TaskTableView(props: Props) {
   const rows = useMemo(() => {
     const titleOf = (task: Task) => liveTitleMap?.[task.id] ?? task.title;
     // Sections only while the table itself does not sort, filter or search: those work on single rows.
-    const built = (statusSections && !tableNarrowed
-      ? buildStatusSections(groupTasks, collapsed, statusSections, filtering, titleOf)
+    const sections = tableNarrowed ? null : heads;
+    const built = (sections || keep || compare
+      ? buildSections(groupTasks, collapsed, sections, { keyOf, keep, compare: tableNarrowed ? null : compare, forceExpand: filtering || keep !== null || compare !== null, titleOf })
       : buildRows(groupTasks, collapsed, filtering, titleOf))
       .filter((row) => row.id !== draftTaskId);
-    return tableNarrowed || filtering || groups.archive || readOnly ? built : [...built, draftRow()];
-  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed, groups.archive, statusSections, readOnly]);
+    return tableNarrowed || filtering || keep || compare || groups.archive || readOnly ? built : [...built, draftRow()];
+  }, [groupTasks, collapsed, filtering, liveTitleMap, draftTaskId, tableNarrowed, groups.archive, heads, keyOf, keep, compare, readOnly]);
   const [taskById, parentOf] = useMemo(() => {
     const map = new Map<string, Task>();
     const parents = new Map<string, string>();
@@ -197,8 +207,8 @@ export function TaskTableView(props: Props) {
       ),
       cell: ({ row }) => row.section ? (
         <span className="comp-task-table__section">
-          <StatusIcon status={row.section.status} />
-          <span className="comp-task-table__section-label">{statusByValue.get(row.section.status)?.label ?? row.section.status}</span>
+          {headIcons.get(row.section.key)}
+          <span className="comp-task-table__section-label">{row.section.label}</span>
           <span className="comp-task-table__section-count">{row.section.count}</span>
         </span>
       ) : row.draft ? (
@@ -382,8 +392,8 @@ export function TaskTableView(props: Props) {
             rowClassName={(row) => (row.section ? "comp-task-table__row--section" : row.draft ? "comp-task-table__row--draft"
               : selection?.ids.has(row.id) ? "comp-task-table__row--selected"
               : row.id === focusedTaskId ? "comp-task-table__row--focused" : "")}
-            rowAnchor={(row) => (row.section ? { type: "task.section", label: statusByValue.get(row.section.status)?.label ?? row.section.status } : row.draft ? { type: "task.draft", label: "New ticket" } : { type: TASK_ITEM_TYPE, label: row.title, context: contextRecipe.task({ id: row.id, title: row.title }) })}
-            emptyMessage={filtering ? "No tickets match." : "No tickets yet."}
+            rowAnchor={(row) => (row.section ? { type: "task.section", label: row.section.label } : row.draft ? { type: "task.draft", label: "New ticket" } : { type: TASK_ITEM_TYPE, label: row.title, context: contextRecipe.task({ id: row.id, title: row.title }) })}
+            emptyMessage={filtering || keep ? "No tickets match." : "No tickets yet."}
             initialScrollTop={initialScroll?.top} initialScrollLeft={initialScroll?.left} onScrollChange={onScrollChange}
           />
         </div>

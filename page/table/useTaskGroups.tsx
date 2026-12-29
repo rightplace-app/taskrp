@@ -2,17 +2,17 @@
 // the group list (the app's left sidebar, or the in-page rail as the fallback) and its actions.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { itemActions } from "../messages/messageAbout";
-import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, Mail, MailOpen, MessageCircleQuestion, Rows3, Send, SquarePen } from "lucide-react";
+import { Activity, Archive, ChartColumn, Folder, FolderPlus, Layers, ListFilter, ListTodo, Mail, MailOpen, MessageCircleQuestion, Pencil, Plus, Rows3, Send, SquarePen, Star } from "lucide-react";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { useConfirm, type ContextMenuItem, type ContextMenuState } from "@rightplace/ui";
 import { setAppletUiState, useAppletUiState, useSidebarHost, type SidebarHostMenuPresenter } from "@rightplace/applet-sdk/v2";
 import { buildSidebarFolderTree, SIDEBAR_FOLDER_ID_PREFIX, useSidebarFolders, type SidebarFolderChange, type SidebarFolderNode } from "../compat/sidebarFolders";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import { useContextRecipes, useCopyContext } from "../compat/copyContext";
-import type { Task } from "../compat/stageAtoms";
+import type { Stage, Task } from "../compat/stageAtoms";
 import { ALL_TASKS, countStatuses, countTasks, DEFAULT_GROUP } from "./buildRows";
 import {
-  addGroup as addGroupIn, changeFolders as changeFoldersIn, countInGroup, deleteGroup as deleteGroupIn, deletionTarget, EMPTY_GROUPS, folderStateOf, listGroups,
+  addGroup as addGroupIn, changeFolders as changeFoldersIn, countInGroup, deleteGroup as deleteGroupIn, deletionTarget, EMPTY_GROUPS, folderStateOf, groupIdOfRoot, listGroups,
   moveTaskToGroup as moveTaskIn, renameGroup as renameGroupIn, tasksInGroup, type GroupsState,
 } from "./groups";
 import { moveRows, oneAtATime, PendingChanges } from "../lib/pendingChanges";
@@ -26,6 +26,10 @@ import { ARCHIVE, archivedTasks, withoutArchived } from "./archive";
 import { FEED, useFeedNewest } from "../feed/feedApi";
 import { DECISIONS, decisionListKey, useDecisionCounts } from "../decisions/decisionsApi";
 import { INSIGHTS } from "../insights/insightsApi";
+import { matching, needsFacts, type Facts } from "../views/filter";
+import { ViewDialog, type ViewDialogRequest } from "../views/ViewDialog";
+import { deleteView, saveView, starView, useTicketFacts, useViews, type View } from "../views/viewsApi";
+import { isViewsRow, viewOfRow, viewRow, VIEWS } from "../views/viewRows";
 import { FolderFilterModal } from "../messages/FolderFilterModal";
 import { FolderNameModal } from "../messages/FolderNameModal";
 import { deleteFolder, isMessagesRow, markPlacesRead, MESSAGES, placeOfRow, placeRow, saveFolder, useMailbox, type Folder as MessageFolder } from "../messages/messagesApi";
@@ -56,6 +60,8 @@ export interface TaskGroups {
   dialogs: ReactNode;
   /** The Insights view is shown instead of the tasks. */
   insights: boolean;
+  /** The saved views (docs/views-design.md). */
+  views: BoardViews;
   groupsState: GroupsState;
   groupStore?: GroupStore;
   /** The tasks of the selected group (a subtask follows its root). */
@@ -72,6 +78,32 @@ export interface TaskGroups {
   /** Show a group (a group id, ALL_TASKS or ARCHIVE). */
   select(group: string): void;
 }
+
+export interface BoardViews {
+  list: View[];
+  loaded: boolean;
+  /** The Views page is shown instead of the tasks. */
+  page: boolean;
+  /** The view that is open: its tickets are shown. */
+  open: View | null;
+  /** Number of tickets by view; none while what its filters need is being read. */
+  counts: ReadonlyMap<string, number>;
+  /** What the filters need beside the tickets, and whether it is read. */
+  facts: Facts;
+  factsReady: boolean;
+  /** Opens the window that names a new view or changes one. */
+  edit(request: ViewDialogRequest): void;
+  /** Counts up when a view was made from what is shown. */
+  made: number;
+  star(view: View): void;
+  reload(): Promise<void>;
+  menu(row: string): ContextMenuItem[];
+  /** Whether this person may change the view. */
+  mayChange(view: View): boolean;
+}
+
+/** What the page says of itself to the filters: the board's relations, and whether the filters or the order shown need facts. */
+export interface ViewNeeds { board?: Pick<Stage, "relations" | "readiness"> | null; facts: boolean; manages: boolean }
 
 /** The Pipelines block of the sidebar: the rows and what its clicks do (the board page owns the pipelines). */
 export interface PipelineSidebar {
@@ -101,7 +133,7 @@ export interface TicketSearch {
 /** The views show without their numbers after this long. */
 export const LONGEST_SKELETON_MS = 5_000;
 
-export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar, tickets?: TicketSearch, tasksLoaded = true): TaskGroups {
+export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undefined, onContextMenu: (state: ContextMenuState) => void, pipelines?: PipelineSidebar, tickets?: TicketSearch, tasksLoaded = true, needs?: ViewNeeds): TaskGroups {
   const ctx = useAppletCtx();
   // Who may only look reads the groups; the store that changes them is not there for them.
   const readOnly = useReadOnly();
@@ -235,13 +267,32 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       ] : []),
     ];
   }, [mailbox.folders, mailbox.counts, messagesOpen]);
+  // The saved views: under Views the ones this person starred.
+  const saved = useViews(ctx, ctx.resourceId);
+  const starred = useMemo(() => saved.views.filter((view) => view.starred), [saved.views]);
+  const viewsPage = savedGroup === VIEWS;
+  const counted = viewsPage ? saved.views : starred;
+  const factsNeeded = needs?.facts === true || counted.some((view) => needsFacts(view.filters, view.sortBy));
+  const ticketFacts = useTicketFacts(ctx, ctx.resourceId, factsNeeded);
+  const facts = useMemo<Facts>(() => ({
+    ...ticketFacts.facts, me: mailbox.account, groupOf: (rootId) => groupIdOfRoot(groupsState, rootId), placement: groupsState.placement,
+    parents: Object.fromEntries((groupsState.folders ?? []).map((folder) => [folder.id, folder.parentId])), relations: needs?.board?.relations, readiness: needs?.board?.readiness,
+  }), [ticketFacts.facts, mailbox.account, groupsState, needs?.board?.relations, needs?.board?.readiness]);
+  const viewCounts = useMemo(() => new Map(counted.filter((view) => ticketFacts.ready || !needsFacts(view.filters)).map((view) => [
+    view.id, matching(activeTasks, view.filters, facts, { subtasks: view.subtasks })?.size ?? countTasks(activeTasks),
+  ])), [counted, ticketFacts.ready, activeTasks, facts]);
+  const viewItems = useMemo<RailItem[]>(() => [
+    { id: VIEWS, label: "Views", count: saved.views.length, noCount: saved.views.length === 0, Icon: Layers, view: true },
+    ...starred.map((view) => ({ id: viewRow(view.id), label: view.name, count: viewCounts.get(view.id) ?? 0, noCount: !viewCounts.has(view.id), Icon: Star, view: true, depth: 1 })),
+  ], [saved.views.length, starred, viewCounts]);
   const groupItems = useMemo<RailItem[]>(() => [
     ...(decisionCounts.open > 0 ? [decisionsItem] : []),
     { id: FEED, label: "Feed", count: 0, noCount: true, Icon: Activity, view: true, ...(feedFresh ? { fresh: true } : {}) },
     ...messageItems,
     { id: INSIGHTS, label: "Insights", count: 0, noCount: true, Icon: ChartColumn, view: true },
-    { id: ALL_TASKS, label: "All tickets", count: countTasks(activeTasks), Icon: Layers, view: true },
+    { id: ALL_TASKS, label: "All tickets", count: countTasks(activeTasks), Icon: ListTodo, view: true },
     ...(decisionCounts.open > 0 ? [] : [decisionsItem]),
+    ...viewItems,
     { id: ARCHIVE, label: "Archive", count: countTasks(archivedTasks(allTasks)), Icon: Archive, view: true },
     ...listGroups(groupsState).map((entry) => ({
       id: entry.id, label: entry.title, count: countInGroup(activeTasks, entry.id, groupsState), Icon: Rows3,
@@ -250,17 +301,22 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         return { done: counts.done, review: counts.review, inProgress: counts.inProgress };
       })(),
     })),
-  ], [allTasks, activeTasks, groupsState, decisionCounts.open, answeredDecisions, feedFresh, messageItems]);
+  ], [allTasks, activeTasks, groupsState, decisionCounts.open, answeredDecisions, feedFresh, messageItems, viewItems]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
   // A folder of messages that is gone, or whose rows are closed, reads as the inbox.
-  const group = groupItems.some((item) => item.id === savedGroup) ? savedGroup : isMessagesRow(savedGroup) ? MESSAGES : ALL_TASKS;
+  // A view that is gone reads as the Views page.
+  const openViewId = viewOfRow(savedGroup);
+  const openView = saved.views.find((view) => view.id === openViewId) ?? null;
+  const group = openViewId ? (openView || !saved.loaded ? savedGroup : VIEWS) : groupItems.some((item) => item.id === savedGroup) ? savedGroup : isMessagesRow(savedGroup) ? MESSAGES : ALL_TASKS;
+  /** The sidebar's row of what is shown: an open view without a star is under Views. */
+  const groupRow = isViewsRow(group) && !groupItems.some((item) => item.id === group) ? VIEWS : group;
 
   const inGroup = useCallback((tasks: Task[]) => (
-    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED || group === DECISIONS || isMessagesRow(group) || group === INSIGHTS ? ALL_TASKS : group, groupsState) as Task[]
+    group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED || group === DECISIONS || isMessagesRow(group) || isViewsRow(group) || group === INSIGHTS ? ALL_TASKS : group, groupsState) as Task[]
   ), [group, groupsState]);
   const groupFor = useCallback((afterId: string | null) => {
     const assigned = afterId ? groupsState.assignment[afterId] : undefined;
-    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE && group !== FEED && group !== DECISIONS && !isMessagesRow(group) && group !== INSIGHTS ? group : undefined);
+    const target = assigned ?? (group !== ALL_TASKS && group !== ARCHIVE && group !== FEED && group !== DECISIONS && !isMessagesRow(group) && !isViewsRow(group) && group !== INSIGHTS ? group : undefined);
     return target && target !== DEFAULT_GROUP.id && groupsState.groups.some((entry) => entry.id === target) ? target : undefined;
   }, [group, groupsState]);
 
@@ -305,9 +361,35 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     onAction: () => void copy(contexts.folder(folderId, groupsState.folders?.find((entry) => entry.id === folderId)?.title ?? "Folder")),
   }), [copy, contexts, groupsState.folders]);
 
+  // The window that names a view, and what the menus of the views do.
+  const [viewDialog, setViewDialog] = useState<ViewDialogRequest | null>(null);
+  const [madeViews, setMadeViews] = useState(0);
+  const manages = needs?.manages === true;
+  const mayChange = useCallback((view: View) => !readOnly && (view.mine || manages), [readOnly, manages]);
+  const changeView = useCallback((change: Promise<unknown>) => void change.then(saved.reload).catch(() => setGroupError("The view could not be changed.")), [saved.reload]);
+  const starOf = useCallback((view: View) => changeView(starView(ctx, view.id, !view.starred)), [ctx, changeView]);
+  const newView = useCallback(() => setViewDialog({ look: { filters: [], layout: "list", groupBy: "status", sortBy: "manual", subtasks: true } }), []);
+  const savedViewMenu = useCallback((row: string): ContextMenuItem[] => {
+    const view = saved.views.find((one) => one.id === viewOfRow(row));
+    if (readOnly) return [];
+    if (!view) return row === VIEWS ? [separator, { label: "New view", icon: Plus, onAction: newView }] : [];
+    return [
+      separator,
+      { label: view.starred ? "Remove from the sidebar" : "Put in the sidebar", icon: Star, onAction: () => starOf(view) },
+      { label: "Duplicate…", onAction: () => setViewDialog({ look: view, name: `${view.name} copy` }) },
+      ...(mayChange(view) ? [
+        { label: "Edit…", icon: Pencil, onAction: () => setViewDialog({ look: view, view }) },
+        { label: "Delete view", danger: true, onAction: async () => {
+          const ok = await confirm({ title: `Delete “${view.name}”?`, description: `${view.who === "board" ? "It is deleted for everyone on this board. " : ""}No ticket changes.`, confirmLabel: "Delete", cancelLabel: "Cancel", variant: "warning" });
+          if (ok) changeView(deleteView(ctx, view.id, !view.mine));
+        } },
+      ] : []),
+    ];
+  }, [saved.views, readOnly, newView, starOf, mayChange, confirm, changeView, ctx]);
+
   /** The menu of a view: Messages and what is under it, the Feed, Insights, Decisions, All tasks, Archive. */
   const viewMenuItems = useCallback((row: string): ContextMenuItem[] => {
-    const request = viewRequest(contexts, row, groupItems.find((item) => item.id === row)?.label ?? "");
+    const request = viewRequest(contexts, row, saved.views.find((view) => view.id === viewOfRow(row))?.name ?? groupItems.find((item) => item.id === row)?.label ?? "");
     const own: ContextMenuItem[] = [...itemActions(ctx, "view", row), ...(request ? [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => void copy(request) }] : [])];
     const folder = mailbox.folders.find((entry) => placeRow(entry.id) === row);
     // All that is in it (owner, 2026-12-28). Messages with its rows closed speaks for the folders too, as its number does.
@@ -319,6 +401,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         .catch(() => setGroupError("The messages could not be marked as read.")).finally(mailbox.reload),
     }] : [];
     if (!folder) {
+      if (isViewsRow(row)) return [...own, ...savedViewMenu(row)];
       return row !== MESSAGES ? [...own, ...markRead] : [
         ...own,
         ...markRead,
@@ -338,7 +421,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         if (ok) await deleteFolder(ctx, folder.id).then(mailbox.reload, (error) => setGroupError(String(error)));
       } },
     ];
-  }, [mailbox, messagesOpen, selectGroup, confirm, ctx, contexts, copy, groupItems]);
+  }, [mailbox, messagesOpen, selectGroup, confirm, ctx, contexts, copy, groupItems, saved.views, savedViewMenu]);
 
   const openGroupMenu = useCallback((id: string, event: MouseEvent) => {
     const items = id.startsWith(RAIL_FOLDER) ? [folderContextItem(id.slice(RAIL_FOLDER.length))]
@@ -418,7 +501,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       contexts,
       ...(search ? { search } : {}),
       // One selection in the sidebar: a shown pipeline takes it from the group.
-      items: groupItems, selected: pipelines?.selected ? "" : group, canAdd: !!groupStore, renamingId, error: groupError,
+      items: groupItems, selected: pipelines?.selected ? "" : groupRow, canAdd: !!groupStore, renamingId, error: groupError,
       unreadDot: hostFeatures?.includes("itemUnread") === true,
       countBadge: hostFeatures?.includes("itemCount") === true,
       nested: hostFeatures?.includes("itemIndent") === true && hostFeatures.includes("itemToggle"),
@@ -431,7 +514,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
       folded,
       loading: { views: viewsLoading && hostFeatures?.includes("listLoading") === true, groups: groupsLoading },
     }),
-    [contexts, search, groupItems, group, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines, allPipelines, folded, viewsLoading, groupsLoading],
+    [contexts, search, groupItems, groupRow, groupStore, renamingId, groupError, folders.block, folders.editing, pipelines?.rows, pipelines?.selected, pipelines?.canAdd, pipelines?.onReorder, pipelines?.loading, hostFeatures, pipelineOpen, pipelineClosed, flatPipelines, allPipelines, folded, viewsLoading, groupsLoading],
   );
   const menu = (host: SidebarHostMenuPresenter, token: string, items: Parameters<SidebarHostMenuPresenter["presentMenu"]>[1]) => {
     const shown = menuFor(readOnly, items);
@@ -539,7 +622,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   const rail = hostSidebar ? null : (
     <nav ref={navPanel} id="comp-task-table-nav" className="comp-task-table__rail" style={{ width: navWidth }} aria-label="Ticket groups">
       {groupError && <div className="comp-task-table__group-error" role="alert">{groupError}</div>}
-      <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : group} onSelect={selectGroup} onMenu={openGroupMenu} loading={{ views: viewsLoading, groups: groupsLoading }}
+      <TaskGroupRail items={railItems} selected={pipelines?.selected ? "" : groupRow} onSelect={selectGroup} onMenu={openGroupMenu} loading={{ views: viewsLoading, groups: groupsLoading }}
         actions={groupStore ? { renamingId, onAdd: startAddGroup, onRenameCommit: commitRename, onRenameCancel: () => setRenamingId(null) } : undefined} />
       <PaneDivider owner={navPanel} width={navWidth} change={(width, save) => {
         setLiveNavWidth(save ? null : width);
@@ -549,10 +632,19 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   );
 
   const dialogs = <>
+    <ViewDialog request={viewDialog} onClose={() => setViewDialog(null)} onSave={async (input) => {
+      const view = await saveView(ctx, { ...input, ...(viewDialog?.view && !viewDialog.view.mine ? { managing: true } : {}) });
+      await saved.reload();
+      if (viewDialog?.view) return;
+      setMadeViews((n) => n + 1);
+      selectGroup(viewRow(view.id));
+    }} />
     <FolderNameModal open={namedFolder !== null} folder={namedFolder?.id ? namedFolder as MessageFolder : null} onClose={() => setNamedFolder(null)}
       onSave={async (name, shared) => { await saveFolder(ctx, name, namedFolder?.id, shared); mailbox.reload(); }} />
     {filteredFolder && <FolderFilterModal key={filteredFolder.id} ctx={ctx} resourceId={ctx.resourceId} folder={filteredFolder} onSaved={mailbox.reload} onClose={() => setFilteredFolder(null)} />}
   </>;
 
-  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, messages: isMessagesRow(group) ? placeOfRow(group) : null, composeMessage, account: mailbox.account, dialogs, insights: group === INSIGHTS, groupsState, groupStore, inGroup, groupFor, placeNew, moveTask, setGroupError, rail, select: selectGroup };
+  return { group, archive: group === ARCHIVE, feed: group === FEED, decisions: group === DECISIONS, messages: isMessagesRow(group) ? placeOfRow(group) : null, composeMessage, account: mailbox.account, dialogs, insights: group === INSIGHTS,
+    views: { list: saved.views, loaded: saved.loaded, page: group === VIEWS, open: openView, counts: viewCounts, facts, factsReady: ticketFacts.ready, edit: setViewDialog, made: madeViews, star: starOf, reload: saved.reload, menu: viewMenuItems, mayChange },
+    groupsState, groupStore, inGroup, groupFor, placeNew, moveTask, setGroupError, rail, select: selectGroup };
 }

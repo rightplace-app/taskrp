@@ -26,6 +26,7 @@ beforeEach(async () => {
     listDecisions: { items: [], next: null, total: 0, counts: { open: 0, waiting: 0, settled: 0 } },
     listMessageThreads: { account: "a", items: [{ id: "T1" }, { id: "T2" }], next: null, counts: { F1: { threads: 5, unread: 2 }, inbox: { threads: 3, unread: 0 } }, folders: [{ id: "F1", name: "Bills" }], notify: "all" },
     markMessages: { changed: 2 },
+    listViews: { items: [{ id: "v1", name: "V", mine: true, starred: true, who: "me", filters: [] }, { id: "v2", name: "Not starred", mine: false, starred: false, who: "board", filters: [] }] },
   };
   const ctx = {
     resourceId: "r1",
@@ -55,7 +56,7 @@ it("offers it first on every row, and names what the row shows", async () => {
   }
   expect(seen).toEqual([
     ["task.view", "Feed", "feed"], ["task.messages", "Messages", "inbox"], ["task.messages", "Bills", "F1"], ["task.messages", "Sent", "sent"], ["task.messages", "Archive", "archive"],
-    ["task.view", "Insights", "insights"], ["task.view", "All tickets", "all"], ["task.view", "Decisions", "decisions"], ["task.view", "Archive", "archive"],
+    ["task.view", "Insights", "insights"], ["task.view", "All tickets", "all"], ["task.view", "Decisions", "decisions"], ["task.view", "Views", "views"], ["task.view", "V", "v1"], ["task.view", "Archive", "archive"],
     ["task.group-folder", "Work", "d1"], ["task.group", "HQ", "g1"], ["task.group", "Tasks", "tasks"],
   ]);
 });

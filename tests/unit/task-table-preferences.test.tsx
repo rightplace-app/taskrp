@@ -21,7 +21,8 @@ vi.mock("@rightplace/applet-sdk/v2", async () => {
   };
 });
 
-import { useTaskFilters } from "../../page/table/useTaskFilters";
+import { useLook, type LookState } from "../../page/views/useLook";
+import { readView, type View } from "../../page/views/viewsApi";
 import { resolveViewMode } from "../../page/table/viewMode";
 
 describe("resolveViewMode", () => {
@@ -45,13 +46,13 @@ describe("resolveViewMode", () => {
 
 let host: HTMLDivElement;
 let root: Root;
-let api: ReturnType<typeof useTaskFilters>;
-function Probe({ resourceId }: { resourceId: string }) {
-  api = useTaskFilters({ resourceId } as never);
+let api: LookState;
+function Probe({ resourceId, view }: { resourceId: string; view: View | null }) {
+  api = useLook({ resourceId } as never, { view, group: "g", layoutKey: `mode:${resourceId}` });
   return null;
 }
-async function mountFor(resourceId: string) {
-  await act(async () => { root.render(<Probe key={resourceId} resourceId={resourceId} />); });
+async function mountFor(resourceId: string, view: View | null = null) {
+  await act(async () => { root.render(<Probe key={`${resourceId}:${view?.id}`} resourceId={resourceId} view={view} />); });
 }
 beforeEach(() => {
   ui.store.clear();
@@ -61,36 +62,44 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); });
 
-describe("useTaskFilters", () => {
-  it("starts empty with no active filters", async () => {
-    await mountFor("r1");
-    expect(api).toMatchObject({ searchQuery: "", filterLabels: [], filterStatuses: [], hasActiveFilters: false });
-    expect(ui.writes).toEqual([]);
-  });
+const bug = { field: "label" as const, op: "any" as const, values: ["bug"] };
 
-  it("remembers search, labels and statuses under per-resource keys", async () => {
+describe("useLook", () => {
+  it("outside a view: the filters are the board's, the List stands by status and the Table does not", async () => {
     await mountFor("r1");
-    await act(async () => { api.setSearchQuery("bug"); api.setFilterLabels(["l1"]); api.setFilterStatuses(["done"]); });
-    expect(ui.writes).toEqual([
-      ["rp:stageSearch:r1", "bug"], ["rp:stageFilterLabels:r1", ["l1"]], ["rp:stageFilterStatuses:r1", ["done"]],
-    ]);
-    expect(api.hasActiveFilters).toBe(true);
-  });
-
-  it("restores what was stored for that resource only", async () => {
-    ui.store.set("rp:stageSearch:r1", "bug");
-    ui.store.set("rp:stageFilterStatuses:r1", ["done"]);
-    await mountFor("r1");
-    expect(api).toMatchObject({ searchQuery: "bug", filterStatuses: ["done"], hasActiveFilters: true });
+    expect(api.look).toEqual({ filters: [], layout: "list", groupBy: "status", sortBy: "manual", subtasks: true });
+    await act(async () => { api.change({ filters: [bug], sortBy: "due" }); });
+    expect(ui.writes).toEqual([["rp:stageFilters:r1", [bug]], ["rp:stageSortBy:r1:group:g:list", "due"]]);
+    expect(api).toMatchObject({ changed: false, look: { filters: [bug], sortBy: "due" } });
+    await act(async () => { api.change({ layout: "table" }); });
+    expect(api.look).toMatchObject({ layout: "table", filters: [bug] });
+    await act(async () => { api.reset(); });
+    expect(api.look.filters).toEqual([]);
     await mountFor("r2");
-    expect(api.searchQuery).toBe("");
+    expect(api.look).toMatchObject({ layout: "list", filters: [] });
   });
 
-  it("clear empties all three", async () => {
-    ui.store.set("rp:stageSearch:r1", "bug");
-    ui.store.set("rp:stageFilterLabels:r1", ["l1"]);
+  it("goes on with the earlier switch of the statuses", async () => {
+    ui.store.set("rp:stageStatusSplit:r1:group:g:list", false);
     await mountFor("r1");
-    await act(async () => { api.clear(); });
-    expect(api).toMatchObject({ searchQuery: "", filterLabels: [], filterStatuses: [], hasActiveFilters: false });
+    expect(api.look.groupBy).toBe("none");
+  });
+
+  it("a view brings its own look; a change stays here until it is saved or taken back", async () => {
+    const view = readView({ id: "v", name: "Bugs", filters: [bug], layout: "table", groupBy: "priority", sortBy: "due", who: "me", mine: true });
+    await mountFor("r1", view);
+    expect(api).toMatchObject({ changed: false, look: { filters: [bug], layout: "table", groupBy: "priority", sortBy: "due", subtasks: true } });
+    await act(async () => { api.change({ layout: "kanban" }); });
+    expect(api).toMatchObject({ changed: true, look: { layout: "kanban", filters: [bug] } });
+    expect(ui.writes.map(([key]) => key)).toEqual(["rp:stageViewDraft:r1:v"]);
+    await act(async () => { api.change({ layout: "table" }); });
+    expect(api.changed).toBe(false);
+    await act(async () => { api.change({ filters: [] }); });
+    await act(async () => { api.reset(); });
+    expect(api).toMatchObject({ changed: false, look: { filters: [bug] } });
+  });
+
+  it("reads what a newer Task wrote as the usual", () => {
+    expect(readView({ id: "v", name: "x", layout: "globe", groupBy: "mood", sortBy: "luck" })).toMatchObject({ layout: "list", groupBy: "none", sortBy: "manual", filters: [], subtasks: true, color: "gray" });
   });
 });

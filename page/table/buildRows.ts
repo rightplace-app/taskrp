@@ -23,9 +23,9 @@ export interface TaskRow {
   dueTime?: string;
   /** The empty last row where typing starts a new task. */
   draft?: boolean;
-  /** A status section's header row (Table split by status): the section's status and task count. */
-  section?: { status: Task["status"]; count: number };
-  /** In a status section, the path of a subtask whose parent is in another section ("1 Parent / 1.2 Child"). */
+  /** A section's header row (Table with "Group by"): what stands in it, and how many. */
+  section?: { key: string; label: string; count: number };
+  /** The path of a subtask whose parent does not stand above it ("1 Parent / 1.2 Child"). */
   context?: string;
 }
 
@@ -101,61 +101,67 @@ export function countStatuses(tasks: readonly Task[]): { done: number; review: n
   return total;
 }
 
-export const SECTION_ROW_PREFIX = "__status-section__:";
+export const SECTION_ROW_PREFIX = "__section__:";
 export const isSectionRow = (rowId: string) => rowId.startsWith(SECTION_ROW_PREFIX);
 
+export interface SectionOptions {
+  /** The section of a task (`sectionKey`). */
+  keyOf?(task: Task, rootId: string): string;
+  /** Only these tasks; null: every one. */
+  keep?: ReadonlySet<string> | null;
+  /** The order inside a section; none: the tree's. */
+  compare?: ((a: Task, b: Task) => number) | null;
+  forceExpand?: boolean;
+  titleOf?(task: Task): string;
+}
+
 /**
- * The rows split into one section per status, in `order`: a header row, then the tasks of that status in tree
- * order. A subtask whose parent is in another section starts at the left and names its parents in `context`.
+ * The rows in the sections `heads`, in that order: a header row, then the tasks of that section in tree order. A subtask
+ * whose parent does not stand above it starts at the left and names its parents in `context`; sorted rows all do.
  * A collapsed task hides its descendants in every section (unless `forceExpand`). Empty sections are left out.
+ * `heads` null: one section without a header.
  */
-export function buildStatusSections(
-  tasks: readonly Task[],
-  collapsed: ReadonlySet<string>,
-  order: readonly Task["status"][],
-  forceExpand = false,
-  titleOf: (task: Task) => string = (task) => task.title,
-): TaskRow[] {
-  const bySection = new Map<Task["status"], TaskRow[]>(order.map((status) => [status, []]));
-  // depthIn: the depth a task got in its own section, so a child in the same section indents under it.
-  const depthIn = new Map<string, number>();
-  const walk = (list: readonly Task[], parent: Task | null, path: string[]) => {
+export function buildSections(tasks: readonly Task[], collapsed: ReadonlySet<string>, heads: readonly { key: string; label: string }[] | null, options: SectionOptions = {}): TaskRow[] {
+  const { keyOf, keep, compare, forceExpand = false, titleOf = (task: Task) => task.title } = options;
+  const bySection = new Map<string, { task: Task; row: TaskRow }[]>((heads ?? [{ key: "" }]).map(({ key }) => [key, []]));
+  // The section and depth of each shown task, so a child in the same section indents under it.
+  const placed = new Map<string, { key: string; depth: number }>();
+  const walk = (list: readonly Task[], parent: Task | null, rootId: string | null, path: string[]) => {
     for (const task of list) {
-      const section = bySection.get(task.status);
+      const root = rootId ?? task.id;
+      const key = heads ? keyOf?.(task, root) ?? "" : "";
       const hasChildren = task.children.length > 0;
       const expanded = hasChildren && (forceExpand || !collapsed.has(task.id));
-      const sameSection = parent !== null && parent.status === task.status && depthIn.has(parent.id);
-      const depth = sameSection ? depthIn.get(parent!.id)! + 1 : 0;
-      depthIn.set(task.id, depth);
-      section?.push({
-        id: task.id,
-        title: titleOf(task),
-        status: task.status,
-        labels: task.labels ?? [],
-        updatedAt: task.updatedAt,
-        parentId: parent?.id ?? null,
-        depth,
-        hasChildren,
-        expanded,
-        ...(typeof task.number === "number" ? { number: task.number } : {}),
-        ...(task.priority ? { priority: task.priority } : {}),
-        ...(task.assignee ? { assignee: task.assignee } : {}),
-        ...datesOf(task),
-        ...(parent && !sameSection ? { context: path.join(" / ") } : {}),
-      });
-      if (expanded) walk(task.children, task, [...path, titleOf(task) || "Untitled"]);
+      const section = bySection.get(key);
+      if (section && (!keep || keep.has(task.id))) {
+        const above = parent ? placed.get(parent.id) : undefined;
+        const under = !compare && above?.key === key;
+        const depth = under ? above!.depth + 1 : 0;
+        placed.set(task.id, { key, depth });
+        section.push({
+          task,
+          row: {
+            id: task.id, title: titleOf(task), status: task.status, labels: task.labels ?? [], updatedAt: task.updatedAt,
+            parentId: parent?.id ?? null, depth, hasChildren, expanded,
+            ...(typeof task.number === "number" ? { number: task.number } : {}),
+            ...(task.priority ? { priority: task.priority } : {}),
+            ...(task.assignee ? { assignee: task.assignee } : {}),
+            ...datesOf(task),
+            ...(parent && !under ? { context: path.join(" / ") } : {}),
+          },
+        });
+      }
+      if (expanded) walk(task.children, task, root, [...path, titleOf(task) || "Untitled"]);
     }
   };
-  walk(tasks, null, []);
+  walk(tasks, null, null, []);
   const rows: TaskRow[] = [];
-  for (const status of order) {
-    const items = bySection.get(status)!;
+  for (const { key, label } of heads ?? [{ key: "", label: "" }]) {
+    const items = bySection.get(key)!;
     if (items.length === 0) continue;
-    rows.push({
-      id: SECTION_ROW_PREFIX + status, title: "", status, labels: [], updatedAt: 0, parentId: null, depth: 0,
-      hasChildren: false, expanded: false, section: { status, count: items.length },
-    });
-    rows.push(...items);
+    if (compare) items.sort((a, b) => compare(a.task, b.task));
+    if (heads) rows.push({ id: SECTION_ROW_PREFIX + key, title: "", status: "todo", labels: [], updatedAt: 0, parentId: null, depth: 0, hasChildren: false, expanded: false, section: { key, label, count: items.length } });
+    rows.push(...items.map((item) => item.row));
   }
   return rows;
 }
