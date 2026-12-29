@@ -266,7 +266,11 @@
     { "id": "relations", "label": "Relations" },
     { "id": "pipelines", "label": "Pipelines" },
     { "id": "decisions", "label": "Decisions" },
-    { "id": "messages", "label": "Messages" }
+    { "id": "messages", "label": "Messages" },
+    {
+      "id": "views",
+      "label": "Views"
+    }
   ],
   "methods": [
     {
@@ -5493,7 +5497,7 @@
       },
       "tags": [
         "kind:getter",
-        "safety:read"
+        "safety:read-only"
       ]
     },
     {
@@ -5611,7 +5615,7 @@
       },
       "tags": [
         "kind:getter",
-        "safety:read"
+        "safety:read-only"
       ]
     },
     {
@@ -5887,7 +5891,7 @@
       },
       "tags": [
         "kind:getter",
-        "safety:read"
+        "safety:read-only"
       ]
     },
     {
