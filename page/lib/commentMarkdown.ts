@@ -21,6 +21,19 @@ export const escapeHtml = (md: string) =>
 
 /** How the tickets of the board are now, while one text is rendered. */
 let look: TicketLook | undefined;
+/** The small picture of a file of the board's folder that the text shows; null where it did not come with the text. */
+export type PictureLook = (place: string) => { id: string; src: string | null; width?: number | null } | null;
+let pictures: PictureLook | undefined;
+
+/** A picture of the text: a button that opens it large. `label` and `place` are escaped. */
+function picture(label: string, place: string): string {
+  const found = pictures?.(place.replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+  const name = label || place.slice(place.lastIndexOf("/") + 1);
+  if (!found) return `<span class="rp-md-picture rp-md-picture--missing">Picture not sent with this message: ${name}</span>`;
+  const id = escapeHtml(found.id);
+  if (!found.src || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(found.src)) return `<button type="button" class="rp-md-picture rp-md-picture--name" data-picture="${id}">${name}</button>`;
+  return `<button type="button" class="rp-md-picture" data-picture="${id}" aria-label="Open ${name}"><img src="${found.src}" alt="${name}"${found.width ? ` style="width:${Math.round(found.width)}px"` : ""}></button>`;
+}
 
 /** A link, or the chip of a mention. `label` and `address` are escaped. */
 function mention(label: string, address: string, link: string): string {
@@ -41,16 +54,26 @@ function mention(label: string, address: string, link: string): string {
   return `<a class="rp-mention" href="${address}" data-ticket="${place.taskId}"><span class="rp-mention__head"><i class="rp-mention__status" data-status="${now.status}"></i>${escapeHtml(head)}</span>${escapeHtml(rest)}</a>`;
 }
 
+/** Pictures are taken out before the other marks: a file's name can hold any of them. */
+function withPictures(text: string, marks: (text: string) => string): string {
+  if (!pictures) return marks(text);
+  return text.split(/(!\[[^\]]*\]\(files\/[^)\s]+\))/g).map((part, i) => {
+    if (i % 2 === 0) return marks(part);
+    const [, label, place] = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(part)!;
+    return picture(label, place);
+  }).join("");
+}
+
 /** Inline marks on already escaped text. Code spans are kept apart so their text is not marked. */
 function inline(text: string): string {
   const parts = text.split(/(`[^`]+`)/g);
   return parts
     .map((part) => {
       if (/^`[^`]+`$/.test(part)) return `<code class="rp-md-code">${part.slice(1, -1)}</code>`;
-      return part
+      return withPictures(part, (text) => text
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-        .replace(/\[((?:\\[\\[\]]|[^\]\\]|\\(?![\\[\]]))+)\]\((https?:\/\/[^)\s]+|mention:[^)\s]+)\)/g, (link, label: string, address: string) => mention(unescaped(label), address, link));
+        .replace(/\[((?:\\[\\[\]]|[^\]\\]|\\(?![\\[\]]))+)\]\((https?:\/\/[^)\s]+|mention:[^)\s]+)\)/g, (link, label: string, address: string) => mention(unescaped(label), address, link)));
     })
     .join("");
 }
@@ -99,9 +122,10 @@ function list(lines: readonly string[], at: number): [string, number] {
   return [`${open}${items.map((item) => `<li${/^[☐☑] /.test(item) ? ' class="rp-md-check"' : ""}>${item}</li>`).join("")}</${start ? "ol" : "ul"}>`, i];
 }
 
-export function renderCommentMarkdown(md: string, tickets?: TicketLook): string {
+export function renderCommentMarkdown(md: string, tickets?: TicketLook, shown?: PictureLook): string {
   look = tickets;
-  try { return render(md); } finally { look = undefined; }
+  pictures = shown;
+  try { return render(md); } finally { look = undefined; pictures = undefined; }
 }
 
 function render(md: string): string {

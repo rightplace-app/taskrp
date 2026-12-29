@@ -1,6 +1,6 @@
 // The files of a message: pictures as pictures, the others by name. What this computer has is shown and opened from its folder;
 // of a picture on another computer the small one shows, and the original comes when the person opens it.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ExternalLink, File, FileText, Film, FolderOpen, Globe, Image as ImageIcon, Loader2, X } from "lucide-react";
 import { Button, Modal } from "@rightplace/ui";
 import { openHtmlFile, OPENS_IN_BROWSER, useOpensInBrowser } from "../lib/htmlFile";
@@ -41,23 +41,32 @@ function waitText(file: Attachment, original: Original): string {
   return original.reason ?? `Getting the original from ${file.deviceName || "the other computer"}. It comes while RightPlace runs there.`;
 }
 
-export function Attachments({ ctx, files }: { ctx: unknown; files: readonly Attachment[] }) {
+/** Opens a picture large, and the window it opens in. */
+export function usePictureWindow(ctx: unknown): [(file: Attachment) => void, ReactNode] {
   const [open, setOpen] = useState<Attachment | null>(null);
-  if (files.length === 0) return null;
-  const pictures = files.filter((file) => isImage(file.mime));
   // In the widget's column a picture would open no larger than it is there.
   const outside = pictureWindow(ctx);
+  return [outside ?? setOpen, (
+    <Modal open={open !== null} onClose={() => setOpen(null)} aria-label={open?.name ?? "Picture"} maxWidth={1200} className="comp-task-messages-picture flex flex-col overflow-hidden">
+      {open && <PictureView key={open.id} ctx={ctx} file={open} onClose={() => setOpen(null)} />}
+    </Modal>
+  )];
+}
+
+/** The files under a message: without the pictures that its text shows. */
+export function Attachments({ ctx, files }: { ctx: unknown; files: readonly Attachment[] }) {
+  const [open, picture] = usePictureWindow(ctx);
+  if (files.length === 0) return null;
+  const pictures = files.filter((file) => isImage(file.mime));
   return (
     <div className="comp-task-messages__files">
       {pictures.length > 0 && (
         <div className="comp-task-messages__pictures">
-          {pictures.map((file) => <PictureButton key={file.id} ctx={ctx} file={file} onOpen={() => (outside ? outside(file) : setOpen(file))} />)}
+          {pictures.map((file) => <PictureButton key={file.id} ctx={ctx} file={file} onOpen={() => open(file)} />)}
         </div>
       )}
       {files.filter((file) => !pictures.includes(file)).map((file) => <FileButton key={file.id} ctx={ctx} file={file} />)}
-      <Modal open={open !== null} onClose={() => setOpen(null)} aria-label={open?.name ?? "Picture"} maxWidth={1200} className="comp-task-messages-picture flex flex-col overflow-hidden">
-        {open && <PictureView key={open.id} ctx={ctx} file={open} onClose={() => setOpen(null)} />}
-      </Modal>
+      {picture}
     </div>
   );
 }

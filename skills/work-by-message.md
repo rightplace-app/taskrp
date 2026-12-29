@@ -114,7 +114,11 @@ title the person gave themselves you change only when the subject is another one
 
 ## Markdown (the default)
 
-Headings, lists (nested, with checkboxes), tables, quotes, code, bold, italic and `http(s)` links. No pictures and no HTML.
+Headings, lists (nested, with checkboxes), tables, quotes, code, bold, italic and `http(s)` links. No HTML.
+
+**A picture where it belongs in the text:** copy the file into the board's `files/` folder (`resolveFilePath` `{"relativePath":"files/result-a.png"}`
+answers where that is, inside the project folder), and write `![What it shows](files/result-a.png)`. It goes with the message: every computer of
+the person shows it small in its place, and the original when they click it. png, jpg, webp or gif, at most 10 files with a message.
 
 ```json
 {

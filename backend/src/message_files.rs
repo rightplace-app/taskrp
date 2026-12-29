@@ -152,9 +152,71 @@ pub fn given(o: &Obj) -> Result<Vec<Given>, MethodError> {
                 return Err(refuse("message_picture_invalid", format!("The small picture is a JPEG as {PICTURE}…, at most {} KB.", PICTURE_MAX / 1024), json!({ "file": rel })));
             }
             let number = |key: &str| item.get(key).filter(|v| v.as_i64().is_some_and(|n| n > 0)).cloned();
-            Ok((json!({ "position": position, "file": rel, "name": name, "mime": mime, "width": number("width"), "height": number("height") }), picture))
+            let mut record = json!({ "position": position, "file": rel, "name": name, "mime": mime, "width": number("width"), "height": number("height") });
+            // Forwarded: the place in the text it stands for.
+            if let Some(shown) = opt_str(item, "inText")?.filter(|p| p.len() <= 512) {
+                record["inText"] = json!(shown);
+            }
+            Ok((record, picture))
         })
         .collect()
+}
+
+/// The pictures a markdown text shows, `![name](files/…)`, go with the message as its files (owner, 2026-12-29): the text alone
+/// would name a file only this computer has. `inText` says which place a file stands for. One that is not here is refused to an
+/// agent, which can still send it; a person's text is sent as it is.
+pub fn with_shown(ctx: &Ctx, entry: &Bound, mut files: Vec<Given>, body: &str, person: bool) -> Res<Vec<Given>> {
+    for (name, rel) in shown(body) {
+        if files.iter().any(|(file, _)| file["inText"] == rel.as_str()) {
+            continue;
+        }
+        if let Some((file, _)) = files.iter_mut().find(|(file, _)| file["file"] == rel.as_str()) {
+            file["inText"] = json!(rel);
+            continue;
+        }
+        if checked(&rel).is_err() || size_of(ctx, &path_of(ctx, entry, &rel)?)?.is_none() {
+            if person {
+                continue;
+            }
+            return Err(E::Method(missing(&rel)));
+        }
+        if files.len() >= FILES_MAX {
+            return Err(E::Method(refuse("message_too_many_files", format!("A message takes at most {FILES_MAX} files, the pictures in its text included."), json!({ "max": FILES_MAX }))));
+        }
+        let own = rel.rsplit('/').next().unwrap_or_default();
+        let name: String = if name.trim().is_empty() { own.into() } else { name.chars().filter(|c| !c.is_control()).take(255).collect() };
+        files.push((json!({ "position": files.len(), "file": rel, "name": name, "mime": mime_of(own), "width": null, "height": null, "inText": rel }), None));
+    }
+    Ok(files)
+}
+
+/// `(name, place)` of every picture of the board's folder in a markdown text, each place once; not in code.
+fn shown(body: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut fenced = false;
+    for line in body.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        // Every second part stands between backticks.
+        for text in line.split('`').step_by(2) {
+            let mut rest = text;
+            while let Some(at) = rest.find("![") {
+                rest = &rest[at + 2..];
+                let Some((name, after)) = rest.split_once("](") else { break };
+                let Some((place, after)) = after.split_once(')') else { break };
+                if !name.contains('[') && place.starts_with("files/") && mime_of(place).starts_with("image/") && !out.iter().any(|(_, known)| known == place) {
+                    out.push((name.to_owned(), place.to_owned()));
+                }
+                rest = after;
+            }
+        }
+    }
+    out
 }
 
 fn mime_of(name: &str) -> &'static str {

@@ -411,6 +411,11 @@ place of its own. A message can be files only. Its text can still be changed unt
 
 **Deleting** a thread removes the rows and the files on the computer where it is deleted. A copy that another computer fetched stays there.
 
+**Pictures in the text** (owner, 2026-12-29). A markdown text shows `![name](files/…)` where it stands. `sendMessage` makes each such place a file of
+the message (`message_files::with_shown`), copied and stored like any other, with `inText` the place it stands for; the page draws the small picture
+there and leaves it out of the files below. A picture that is not on the sending computer is refused to an agent (`message_file_missing`). A text of
+before, whose picture did not go along, says "Picture not sent with this message".
+
 An image an agent sends gets its small picture from the backend (`preview.rs`, 2026-12-29); the page makes those of a person.
 
 **Not done:** a search in names, films and PDF shown in place, and an original while its computer is off. The last one needs files on the

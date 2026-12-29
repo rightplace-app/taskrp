@@ -24,4 +24,4 @@ export function forwardedBody(note: string, forwarded: Forwarded): Pick<NewMessa
 }
 
 export const forwardedFiles = (message: Message): NewMessage["attachments"] =>
-  (message.attachments ?? []).map(({ file, name, mime, width, height, picture }: Attachment) => ({ file, name, mime, width, height, ...(picture ? { picture } : {}) }));
+  (message.attachments ?? []).map(({ file, name, mime, width, height, picture, inText }: Attachment) => ({ file, name, mime, width, height, ...(picture ? { picture } : {}), ...(inText ? { inText } : {}) }));

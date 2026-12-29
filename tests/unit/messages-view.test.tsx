@@ -1282,3 +1282,21 @@ it("the title of an opened thread is changed in its place, and from the thread's
   await type("Another", "Enter");
   expect([opened(), host.querySelector(".comp-task-messages__error")?.textContent]).toEqual(["Titles of messages", "The title could not be changed."]);
 });
+
+it("a picture in the text shows where it stands, and opens large; one that was not sent says so", async () => {
+  const file = { id: "P1", file: "files/messages/p.png", name: "New page", mime: "image/png", size: 10, width: 1600, height: 900, picture: "data:image/jpeg;base64,AAAA", inText: "files/new & page.png".replace(/ /g, "_") };
+  board = [{ ...make("T1"), messages: [
+    message("T1", { readAt: 1, body: "Before\n\n![New page](files/new_&_page.png)\n\nAfter `![x](files/new_&_page.png)`", attachments: [file, { ...file, id: "P2", name: "under.png", inText: undefined }] }),
+    message("T2", { readAt: 1, replyTo: "T1", body: "![Old one](files/old.png)" }),
+  ] }];
+  await again();
+  await click(rows()[0]);
+  const at = (id: string) => host.querySelector(`[data-message="${id}"]`)!;
+  const shown = at("T1").querySelector<HTMLElement>(".comp-task-messages__body [data-picture]")!;
+  expect(shown.querySelector("img")!.getAttribute("src")).toBe(file.picture);
+  expect(at("T1").querySelectorAll(".comp-task-messages__picture")).toHaveLength(1);
+  expect(at("T1").querySelector("code")!.textContent).toBe("![x](files/new_&_page.png)");
+  expect(at("T2").textContent).toContain("Picture not sent with this message: Old one");
+  await click(shown);
+  expect(document.querySelector(".comp-task-messages-picture__name")?.textContent).toBe("New page");
+});

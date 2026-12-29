@@ -2465,3 +2465,20 @@ fn a_message_says_whether_its_agent_runs_on_the_device_that_reads_it() {
     set_caller(Some(Caller { kind: "user".into(), name: "Ryan".into(), via: "page".into(), account_id: Some("ryan".into()), ..Default::default() }));
     assert_eq!(thread("A")["messages"][0]["senderHere"], Value::Null);
 }
+
+#[test]
+fn a_picture_in_the_text_goes_with_the_message() {
+    board();
+    agent_of("ryan", "mac", "c1", "conn-1");
+    DISK.with(|d| d.borrow_mut().insert(("mac".into(), "/stage/files/a.png".into()), "YQ==".into()));
+    let body = "Look:\n\n![The **new** page](files/a.png)\n\n`![no](files/code.png)` and ![again](files/a.png)\n```\n![no](files/fence.png)\n```";
+    let sent = send("A", json!({"body": body})).unwrap();
+    assert_eq!(sent["preview"], "Look:", "{sent}");
+    let files = thread("A")["messages"][0]["attachments"].clone();
+    assert_eq!(files.as_array().unwrap().len(), 1, "{files}");
+    assert_eq!((&files[0]["inText"], &files[0]["name"], &files[0]["mime"]), (&json!("files/a.png"), &json!("The **new** page"), &json!("image/png")));
+    assert!(files[0]["file"].as_str().unwrap().starts_with("files/messages/"));
+    assert!(format!("{:?}", send("B", json!({"body": "![x](files/none.png)"})).unwrap_err()).contains("message_file_missing"));
+    ryan();
+    assert!(send("C", json!({"replyTo": "A", "body": "![x](files/none.png)"})).is_ok(), "a person's text is sent as it is");
+}

@@ -4371,7 +4371,7 @@
           },
           "body": {
             "type": "string",
-            "description": "Outcome first. At most 256 KiB. Empty only with attachments."
+            "description": "Outcome first. At most 256 KiB. Empty only with attachments. Markdown shows a picture of the board's folder where it stands: ![name](files/a.png)."
           },
           "format": {
             "type": "string",
@@ -4478,8 +4478,9 @@
                 },
                 "picture": {
                   "type": "string",
-                  "description": "A small JPEG as a data: address, at most 48 KB; the page makes it."
-                }
+                  "description": "A small JPEG as a data: address, at most 48 KB; made by itself when it is left out."
+                },
+                "inText": { "type": "string", "description": "Leave it out: the picture of the text this file stands for, when a message is forwarded." }
               },
               "required": [
                 "file"

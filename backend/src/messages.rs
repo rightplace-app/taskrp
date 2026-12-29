@@ -142,7 +142,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     if reply_to.is_some() && title.is_some() {
         return Err(refuse("message_reply_has_title", "A reply has the title of its thread. Leave title out, or leave replyTo out to start a new thread. renameMessageThread changes the title of a thread.".into(), json!({ "field": "title" })));
     }
-    let files = message_files::given(&o)?;
+    let mut files = message_files::given(&o)?;
     let who = decisions::who(&o)?;
     let person = decisions::is_person(&who);
     // An agent says so when its work stops without an answer (owner, 2026-12-24); a person writes to agents.
@@ -171,6 +171,9 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     let author = party_key(&sender);
     let writer = writer(&o, &sender)?;
     let rid = bound_resource(ctx, &o)?;
+    if format == "markdown" {
+        files = message_files::with_shown(ctx, &resolve_bound_stage(ctx, &rid)?, files, &body, person)?;
+    }
     let (mut sent, told) = db::locked(ctx, &rid, |entry| {
         if let Some(sent) = already_sent(ctx, key.as_deref(), &author)? {
             let same = sent["format"] == format.as_str() && sent["body"] == body.as_str() && sent_title(&sent).as_str() == title.as_deref() && sent["replyTo"].as_str() == reply_to.as_deref();

@@ -67,7 +67,8 @@ export interface ThreadItem {
 }
 
 /** A file with a message. The original is on the computer it was added on; `picture` is a small one of an image. */
-export interface Attachment { id: string; file: string; name: string; mime: string; size?: number | null; width?: number | null; height?: number | null; picture?: string; deviceName?: string | null }
+export interface Attachment { id: string; file: string; name: string; mime: string; size?: number | null; width?: number | null; height?: number | null; picture?: string; deviceName?: string | null;
+  /** The place in the message's text this picture stands for: it is drawn there. */ inText?: string }
 /** What is given to a message, or taken back. */
 export type Given = { emoji: string } | { text: string };
 /** Of a message: an emoji with everybody who gave it, or one person's or agent's text. */

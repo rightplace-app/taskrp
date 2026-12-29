@@ -74,6 +74,8 @@ fn plain(line: &str) -> String {
             // Emphasis touches a word; "2 * 3" keeps its star.
             '*' if !(out.ends_with(' ') && after.starts_with(' ')) => {}
             '|' => out.push(' '),
+            // A picture: its name.
+            '!' if after.strip_prefix('[').is_some_and(|name| link(name).is_some()) => {}
             '[' => match link(after) {
                 Some((text, end)) => {
                     out.push_str(&text.replace("\\[", "[").replace("\\]", "]"));

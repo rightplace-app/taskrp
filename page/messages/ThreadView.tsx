@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUp, Copy, MoreHorizontal, Reply } from "lucide-react";
 import { Button, useConfirm } from "@rightplace/ui";
 import type { Label } from "../compat/stageAtoms";
 import { copyText } from "../compat/copyContext";
-import { renderCommentMarkdown } from "../lib/commentMarkdown";
+import { renderCommentMarkdown, type PictureLook } from "../lib/commentMarkdown";
 import { openWebLink } from "../lib/openWebLink";
 import { MentionField } from "../mentions/MentionField";
 import { useMentionBoard, useTicketLook } from "../mentions/mentionBoard";
@@ -19,7 +19,7 @@ import { OtherComputer, othersAccount } from "../lib/OtherComputer";
 import { ActorName, agentName, usePeople, useWho } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { Ago } from "./Ago";
-import { Attachments } from "./Attachments";
+import { Attachments, usePictureWindow } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
 import { MessageComposer, SEND_KEYS, SendKeys, useAddressees, withParty } from "./MessageComposer";
 import { Waiting } from "./Waiting";
@@ -28,7 +28,7 @@ import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { canFind, ThreadFind } from "./ThreadFind";
 import { isWebAddress } from "./messageHtml";
-import { isOpen, partyKey, quoted, refusal, renameThread, TITLE_MAX, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
+import { isOpen, partyKey, quoted, refusal, renameThread, TITLE_MAX, useThread, type Attachment, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
 import { deliveryText, fullTime, partyText, pasteText, toWhom } from "./messageText";
 
 /** So many messages are drawn when a thread opens, and each time the person comes near the end of them. */
@@ -381,6 +381,8 @@ const PICKED_UP = "It was picked up already, so it stays as it is. Send another 
 function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
   const who = useWho();
   const all = usePeople();
+  /** Somebody else's computer is not named. */
+  const files = useMemo(() => (othersAccount(all.me, message.sender.accountId) ? (message.attachments ?? []).map((file) => ({ ...file, deviceName: null })) : message.attachments ?? []), [all.me, message.sender.accountId, message.attachments]);
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
   const [editing, setEditing] = useState<{ body: string; mentions: Mention[]; to: Party[]; error?: string } | null>(null);
   /** The change is on its way to the board. */
@@ -431,8 +433,8 @@ function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen,
         </div>
         {answered && <button type="button" className="comp-task-messages__quote" onClick={() => onJump(answered.id)}><Reply size={13} aria-hidden /><span>{answered.own ? "You" : who({ author: answered.sender.name, actor: answered.sender })}: {wordsOf(answered).slice(0, 160)}</span></button>}
         {editing ? <Editor {...editing} ctx={ctx} resourceId={resourceId} mayBeEmpty={mayBeEmpty} toNobody={message.replyTo !== null} onChange={(next) => setEditing({ body: editing.body, mentions: editing.mentions, to: editing.to, ...next })} onSave={() => void save()} onCancel={() => setEditing(null)} />
-          : message.body !== "" && <Body message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
-        <Attachments ctx={ctx} files={othersAccount(all.me, message.sender.accountId) ? (message.attachments ?? []).map((file) => ({ ...file, deviceName: null })) : message.attachments ?? []} />
+          : message.body !== "" && <Body ctx={ctx} files={files} message={message} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />}
+        <Attachments ctx={ctx} files={files.filter((file) => !file.inText || message.format !== "markdown" || !message.body.includes(`](${file.inText})`))} />
         {!message.sending && message.deliveries.map((delivery) => (
           <DeliveryLine key={partyKey(delivery.to)} ctx={ctx} delivery={delivery} now={now} name={message.deliveries.length > 1 ? agentName(all, delivery.to) : null} paste={() => pasteText(message, title, resourceId ?? "")} />
         ))}
@@ -492,17 +494,25 @@ function DeliveryLine({ ctx, delivery, now, name, paste }: DeliveryLineProps) {
   );
 }
 
-function Body({ message, title, scroller, onOpenLink, smooth }: Pick<MessageItemProps, "message" | "title" | "scroller" | "onOpenLink" | "smooth">) {
+function Body({ ctx, files, message, title, scroller, onOpenLink, smooth }: Pick<MessageItemProps, "ctx" | "message" | "title" | "scroller" | "onOpenLink" | "smooth"> & { files: readonly Attachment[] }) {
   const tickets = useTicketLook();
+  const [openPicture, picture] = usePictureWindow(ctx);
+  // As text: the list is another object after every read.
+  const shown = JSON.stringify(files.filter((file) => file.inText).map(({ id, inText, picture: src, width }) => ({ id, inText, src: src ?? null, width })));
+  const pictureOf = useMemo<PictureLook>(() => { const all = JSON.parse(shown) as { id: string; inText: string; src: string | null; width?: number | null }[]; return (place) => all.find((file) => file.inText === place) ?? null; }, [shown]);
   // The same object for the same text: React writes the text anew for another one, and with it goes what is selected or found in it.
-  const html = useMemo(() => ({ __html: message.format === "markdown" ? renderCommentMarkdown(message.body, tickets) : "" }), [message.format, message.body, tickets]);
+  const html = useMemo(() => ({ __html: message.format === "markdown" ? renderCommentMarkdown(message.body, tickets, pictureOf) : "" }), [message.format, message.body, tickets, pictureOf]);
   if (message.format === "html") return <MessageHtmlFrame html={message.body} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />;
   // A format this version does not know is shown as the text it is.
   if (message.format !== "markdown") return <pre className="comp-task-messages__plain">{message.body}</pre>;
   return (
+    <>
     <div
       className="comp-task-messages__body"
       onClick={(event) => {
+        const pressed = (event.target as Element).closest("[data-picture]")?.getAttribute("data-picture");
+        const file = pressed && files.find((one) => one.id === pressed);
+        if (file) { openPicture(file); return; }
         const href = (event.target as Element).closest("a")?.getAttribute("href");
         if (!href) return;
         // RightPlace opens its own places itself.
@@ -513,5 +523,7 @@ function Body({ message, title, scroller, onOpenLink, smooth }: Pick<MessageItem
       }}
       dangerouslySetInnerHTML={html}
     />
+    {picture}
+    </>
   );
 }
