@@ -934,7 +934,7 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
         let ids: Vec<&Value> = taken.iter().map(|r| &r["id"]).collect();
         let read = mailbox::read_marks(ctx, &box_, &ids)?;
         let deliveries = pickup::deliveries(ctx, &ids)?;
-        let files = message_files::of(ctx, &ids, person)?;
+        let files = message_files::of(ctx, &ids, !decisions::asked_by_an_agent())?;
         let mut reactions = message_reactions::of(ctx, &ids, &party_key(&who))?;
         let rows = query(ctx, "SELECT record, body FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY sent_at, id", json!([json!(ids).to_string()]))?;
         let this_device = decisions::this_device();
