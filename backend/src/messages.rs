@@ -555,6 +555,7 @@ pub fn people(ctx: &Ctx) -> Res<Vec<Value>> {
         "SELECT account, name, max(at) AS at FROM ( \
            SELECT json_extract(record,'$.sender.accountId') AS account, json_extract(record,'$.sender.name') AS name, sent_at AS at FROM messages WHERE author>='user:' \
            UNION ALL SELECT json_extract(record,'$.answeredBy.accountId'), json_extract(record,'$.answeredBy.name'), json_extract(record,'$.answeredAt') FROM decisions WHERE json_extract(record,'$.answeredBy.kind')='user' \
+           UNION ALL SELECT json_extract(record,'$.actor.accountId'), json_extract(record,'$.actor.name'), json_extract(record,'$.createdAt') FROM comments WHERE json_extract(record,'$.actor.kind')='user' AND json_extract(record,'$.actor.name')<>'You' \
            UNION ALL SELECT json_extract(record,'$.actor.accountId'), json_extract(record,'$.actor.name'), json_extract(record,'$.createdAt') FROM activity WHERE json_extract(record,'$.actor.kind')='user' AND json_extract(record,'$.actor.name')<>'You') \
          WHERE account IS NOT NULL GROUP BY account ORDER BY name",
         json!([]),

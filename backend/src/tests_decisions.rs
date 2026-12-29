@@ -1221,3 +1221,120 @@ fn an_answer_of_another_person_says_so_to_the_agent() {
     let told = POSTED.with(|p| p.borrow().last().unwrap()["text"].as_str().unwrap().to_owned());
     assert!(told.contains("skipped") && told.contains(OTHER), "{told}");
 }
+
+// ---------------------------------------------------------------------------
+// Recipients (docs/decision-recipients-design.md)
+
+fn someone(account: &str, name: &str) -> Caller {
+    Caller { kind: "user".into(), name: name.into(), via: "page".into(), account_id: Some(account.into()), ..Default::default() }
+}
+fn worker(n: u8, account: &str) -> Caller {
+    Caller {
+        kind: "agent".into(), name: format!("Worker {n}"), via: "cli".into(), account_id: Some(account.into()),
+        agent: Some(CallerAgent { product: "claude-code".into(), conversation: format!("w{n}"), connection_id: Some(format!("conn-w{n}")) }), ..Default::default()
+    }
+}
+/// Ryan and Helen, an agent of each, all known on the board. Asked by Ryan's: D1 anyone, D2 Helen, D3 Helen's agent.
+fn shared_board() {
+    board();
+    for (device, who) in [("mac", someone("ryan", "Ryan")), ("air", someone("helen", "Helen")), ("air", worker(2, "helen")), ("mac", worker(1, "ryan"))] {
+        on(device, who);
+        call("addComment", json!({"taskId": "T1", "body": "here"})).unwrap();
+        call("updateTask", json!({"taskId": "T1", "input": {"title": format!("T1 {device}")}})).unwrap();
+        call("updateTask", json!({"taskId": "T1", "input": {"title": "T1"}})).unwrap();
+    }
+    for (id, to) in [("D1", json!("anyone")), ("D2", json!({"kind": "user", "accountId": "helen"})), ("D3", json!({"kind": "agent", "connectionId": "conn-w2"}))] {
+        uuid(id);
+        later(1000);
+        ask(json!({"to": to, "dedupeKey": id})).unwrap();
+    }
+}
+
+#[test]
+fn a_question_is_seen_by_whom_it_asks_and_counted_for_the_filter() {
+    shared_board();
+    on("mac", someone("ryan", "Ryan"));
+    assert_eq!(listed("open"), ["D1"]);
+    let all = call("listDecisions", json!({"recipient": "all", "recipients": true})).unwrap();
+    assert_eq!((all["total"].as_i64(), all["counts"]["open"].as_i64()), (Some(3), Some(3)));
+    let keys: Vec<&str> = all["recipients"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["anyone", "user:helen", "agent:conn-w2"].iter().filter(|k| keys.contains(k)).copied().collect::<Vec<_>>());
+    assert_eq!(keys.len(), 3);
+    let of = |key: &str| call("listDecisions", json!({"recipient": key})).unwrap()["items"][0]["id"].clone();
+    assert_eq!((of("user:helen"), of("agent:conn-w2"), of("anyone")), (json!("D2"), json!("D3"), json!("D1")));
+    assert_eq!(call("listDecisions", json!({"recipient": "user:helen"})).unwrap()["items"][0]["to"]["name"], "Helen");
+    assert_eq!(call("resourceCount", json!({})).unwrap()["count"], 1);
+    on("air", someone("helen", "Helen"));
+    assert_eq!(listed("open"), ["D2", "D1"]);
+    on("air", worker(2, "helen"));
+    assert_eq!(listed("open"), ["D3", "D2", "D1"], "an agent sees its own and its person's");
+    on("mac", worker(1, "ryan"));
+    assert_eq!(listed("open"), ["D3", "D2", "D1"], "who asked sees all of its own");
+}
+
+#[test]
+fn a_question_for_somebody_is_not_in_the_log_and_calls_nobody_else() {
+    shared_board();
+    let log = call("listLog", json!({"taskId": "T1"})).unwrap().to_string();
+    assert!(log.contains("asked: Which engine?") && log.contains("asked Helen a question") && log.contains("asked Worker 2 a question"), "{log}");
+    assert_eq!(log.matches("Which engine?").count(), 1, "{log}");
+    other_device();
+    on("mac", Caller { kind: "system".into(), account_id: Some("ryan".into()), device_id: Some("mac".into()), ..Default::default() });
+    call("relayToAgents", json!({"scheduleRef": "s", "scheduledAt": 1})).unwrap();
+    assert_eq!(notified().len(), 1);
+    other_device();
+    on("air", Caller { kind: "system".into(), account_id: Some("helen".into()), device_id: Some("air".into()), ..Default::default() });
+    call("relayToAgents", json!({"scheduleRef": "s", "scheduledAt": 1})).unwrap();
+    assert_eq!(notified().len(), 2);
+}
+
+#[test]
+fn only_who_is_asked_answers_or_an_owner_in_their_place() {
+    shared_board();
+    on("mac", someone("ryan", "Ryan"));
+    let one = json!({"optionIds": ["o1"]});
+    assert!(code(answer("D2", 1, one.clone())).contains("decision_not_for_you"));
+    assert!(code(call("cancelDecision", json!({"id": "D2", "reason": "Skipped"}))).contains("decision_not_for_you"));
+    let done = call("answerDecision", json!({"id": "D2", "revision": 1, "answer": one, "managing": true})).unwrap();
+    assert_eq!((done["answeredBy"]["name"].as_str(), done["state"].as_str()), (Some("Ryan"), Some("answered")));
+    on("mac", worker(1, "ryan"));
+    assert!(code(answer("D3", 1, one.clone())).contains("decision_person_only"));
+    on("air", worker(2, "helen"));
+    assert!(code(answer("D1", 1, one.clone())).contains("decision_person_only"));
+    POSTED.with(|p| p.borrow_mut().clear());
+    assert_eq!(answer("D3", 1, one).unwrap()["answeredBy"]["name"], "Worker 2");
+    on("mac", worker(1, "ryan"));
+    let got = call("pickUpDecisions", json!({})).unwrap();
+    assert!(got["answers"].as_str().unwrap().contains("Worker 2, an agent, not a person: no approval"), "{}", got["answers"]);
+}
+
+#[test]
+fn an_agent_that_is_asked_is_told_once_on_its_own_device_and_again_after_a_change() {
+    shared_board();
+    assert!(!POSTED.with(|p| p.borrow().iter().any(|m| m["text"].as_str().unwrap().contains("asks you"))), "not from the asker's device");
+    POSTED.with(|p| p.borrow_mut().clear());
+    assert_eq!(tick("air").0, 1);
+    let told = POSTED.with(|p| p.borrow().clone());
+    assert_eq!(told[0]["connectionId"], "conn-w2");
+    let text = told[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("Worker 1 asks you, not a person, on task T1: \"Which engine?\" Options: o1 \"SQLite\", o2 \"Redis\"."), "{text}");
+    assert!(text.contains("answerDecision {\"resourceId\":\"R1\",\"id\":\"D3\",\"revision\":1"), "{text}");
+    assert_eq!(tick("air").0, 0);
+    on("mac", worker(1, "ryan"));
+    call("editDecision", json!({"id": "D3", "question": "Which one?"})).unwrap();
+    assert_eq!(tick("air").0, 1);
+    on("mac", worker(1, "ryan"));
+    assert_eq!(call("editDecision", json!({"id": "D3", "to": "anyone"})).unwrap()["to"], Value::Null);
+    assert_eq!(tick("air").0, 0);
+}
+
+#[test]
+fn an_unknown_recipient_and_oneself_are_refused() {
+    shared_board();
+    let refused = |to: Value| code(ask(json!({"to": to})));
+    let text = refused(json!({"kind": "user", "accountId": "nobody"}));
+    assert!(text.contains("decision_recipient_unknown") && text.contains("Helen"), "{text}");
+    assert!(refused(json!({"kind": "agent", "connectionId": "x"})).contains("decision_recipient_unknown"));
+    assert!(refused(json!("any agent")).contains("decision_recipient_unknown"));
+    assert!(refused(json!({"kind": "agent", "connectionId": "conn-w1"})).contains("decision_recipient_self"));
+}

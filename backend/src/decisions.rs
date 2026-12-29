@@ -130,7 +130,7 @@ fn asked_by(rec: &Value, me: &Value) -> bool {
 fn needs_pickup(rec: &mut Value, by: &Value) {
     let agent = &rec["askedBy"]["agent"];
     let known = ["connectionId", "conversation"].iter().any(|key| agent[*key].as_str().is_some_and(|x| !x.is_empty()));
-    if is_person(by) && rec["askedBy"]["kind"] == "agent" && known {
+    if (is_person(by) || recipients::is_asked_agent(rec, by)) && rec["askedBy"]["kind"] == "agent" && known {
         rec["needsPickup"] = json!(true);
     }
 }
@@ -581,6 +581,7 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
             "expiresAt": expires_at, "dedupeKey": dedupe, "pipelineId": null, "stepId": null,
             "answer": null, "answeredBy": null, "answeredAt": null,
             "canceledBy": null, "canceledAt": null, "cancelReason": null,
+            "to": recipients::given(ctx, &o, &asker)?,
         });
         for (k, v) in q {
             rec[&k] = v;
@@ -591,14 +592,22 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
             rec["stepId"] = json!(step);
         }
         let question = rec["question"].as_str().unwrap_or_default().to_owned();
-        let writes = vec![put(&rec), log(&task_id, "decision_asked", format!("asked: {question}"), &asker, &id)];
+        let writes = vec![put(&rec), log(&task_id, "decision_asked", recipients::logged(&rec, format!("asked: {question}"), "asked {to} a question"), &asker, &id)];
         db::commit_with(ctx, entry, writes, None)?;
         let rid = entry.resource_id().to_owned();
+        tell_recipient(ctx, &rec);
         notices::sync(ctx, &rid);
         let mut out = shaped(ctx, &rec)?;
         out["next"] = json!(next_step(&rid, reach(ctx, &rec) == Some("listening")));
         Ok(out)
     })?)
+}
+
+/// An agent that is asked hears of it now where it runs here; elsewhere with that device's next run.
+fn tell_recipient(ctx: &Ctx, rec: &Value) {
+    if let (true, Some(here)) = (rec["to"]["kind"] == "agent", this_device()) {
+        let _ = recipients::tell(ctx, &here);
+    }
 }
 
 /// The call that is an agent's receipt.
@@ -677,7 +686,10 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         None | Some(Value::Null) => 0,
         Some(v) => v.as_i64().filter(|n| *n >= 0).ok_or_else(params_invalid)?,
     };
-    let me = mine.then_some(who(&o)?);
+    let recipient = opt_str(&o, "recipient")?;
+    let recipients = opt_bool(&o, "recipients")?.unwrap_or(false);
+    let caller = who(&o)?;
+    let me = mine.then(|| caller.clone());
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
         let rows = query(
@@ -688,6 +700,8 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         )?;
         let all: Vec<Value> =
             rows.iter().map(|r| serde_json::from_str::<Value>(r["record"].as_str().unwrap_or("{}")).unwrap_or(Value::Null)).collect();
+        let to = recipients.then(|| recipients::counted(&all.iter().filter(|rec| state_now(rec) == "open").collect::<Vec<_>>()));
+        let all: Vec<Value> = all.into_iter().filter(|rec| recipients::chosen(rec, recipient.as_deref(), &caller)).collect();
         let (mut n_open, mut n_waiting, mut n_settled) = (0, 0, 0);
         for rec in &all {
             *(if state_now(rec) == "open" { &mut n_open } else if waits_for_pickup(rec) { &mut n_waiting } else { &mut n_settled }) += 1;
@@ -724,7 +738,11 @@ pub fn list_decisions(ctx: &Ctx, params: Value) -> R {
         let next = if offset + limit < total { json!(offset + limit) } else { Value::Null };
         let mut shaped_items = page.iter().map(|r| shaped(ctx, r)).collect::<Res<Vec<Value>>>()?;
         add_reach(ctx, &mut shaped_items)?;
-        Ok(json!({"items": shaped_items, "next": next, "total": total, "counts": {"open": n_open, "waiting": n_waiting, "settled": n_settled}}))
+        let mut out = json!({"items": shaped_items, "next": next, "total": total, "counts": {"open": n_open, "waiting": n_waiting, "settled": n_settled}});
+        if let Some(to) = to {
+            out["recipients"] = json!(to);
+        }
+        Ok(out)
     })?)
 }
 
@@ -789,6 +807,9 @@ pub fn pick_up_decisions(ctx: &Ctx, params: Value) -> R {
 /// and the agent must not take it for its person's word.
 fn by_another(rec: &Value) -> String {
     let who = if rec["state"] == "answered" { &rec["answeredBy"] } else { &rec["canceledBy"] };
+    if who["kind"] == "agent" {
+        return format!("[{}, an agent, not a person: no approval to publish, release, delete, pay or send anything] ", who["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Another agent"));
+    }
     let (theirs, own) = (&who["accountId"], &rec["askedBy"]["accountId"]);
     if who["kind"] != "user" || theirs.is_null() || own.is_null() || theirs == own {
         return String::new();
@@ -827,6 +848,7 @@ pub fn cancel_decision(ctx: &Ctx, params: Value) -> R {
     opt_str(&o, "resourceId")?;
     let id = req_str(&o, "id")?;
     let reason = text_within(o.get("reason"), "reason", REASON_MAX, false)?;
+    let managing = opt_bool(&o, "managing")?.unwrap_or(false);
     let me = with_device_name(ctx, who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |entry| {
@@ -836,6 +858,9 @@ pub fn cancel_decision(ctx: &Ctx, params: Value) -> R {
         }
         if !is_person(&me) && !asked_by(&rec, &me) && !same_actor(&rec["askedBy"], &me) {
             return fail("decision_not_yours");
+        }
+        if is_person(&me) && !same_actor(&rec["askedBy"], &me) {
+            recipients::may_answer(&rec, &me, managing)?;
         }
         let writes = cancel_writes(&mut rec, &me, reason.as_deref());
         db::commit_with(ctx, entry, writes, None)?;
@@ -856,8 +881,8 @@ pub fn cancel_writes(rec: &mut Value, who: &Value, reason: Option<&str>) -> Vec<
     rec["cancelReason"] = json!(reason);
     needs_pickup(rec, who);
     let message = match reason {
-        Some(r) if r.starts_with(SKIPPED) => format!("skipped the question{}", &r[SKIPPED.len()..]),
-        Some(r) => format!("canceled the question: {r}"),
+        Some(r) if r.starts_with(SKIPPED) => recipients::logged(rec, format!("skipped the question{}", &r[SKIPPED.len()..]), "skipped a question for {to}"),
+        Some(r) => recipients::logged(rec, format!("canceled the question: {r}"), "canceled a question for {to}"),
         None => "canceled the question".into(),
     };
     let task = to_js_string(&rec["taskId"]);
@@ -914,11 +939,15 @@ pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
         if o.contains_key("options") {
             store_images(ctx, entry, &id, &mut rec["options"])?;
         }
+        if let Some(to) = recipients::given(ctx, &o, &me)? {
+            rec["to"] = to;
+        }
         rec["revision"] = json!(rec["revision"].as_i64().unwrap_or(1) + 1);
         rec["editedAt"] = json!(now());
         let task = to_js_string(&rec["taskId"]);
-        let writes = vec![put(&rec), log(&task, "decision_edited", format!("edited the question: {}", rec["question"].as_str().unwrap_or_default()), &me, &id)];
+        let writes = vec![put(&rec), log(&task, "decision_edited", recipients::logged(&rec, format!("edited the question: {}", rec["question"].as_str().unwrap_or_default()), "edited a question for {to}"), &me, &id)];
         db::commit_with(ctx, entry, writes, None)?;
+        tell_recipient(ctx, &rec);
         notices::sync(ctx, &rid);
         shaped(ctx, &rec)
     })?)
@@ -1069,15 +1098,18 @@ struct Given {
     id: String,
     revision: i64,
     answer: Obj,
+    /// An owner or admin answers for somebody else.
+    managing: bool,
 }
 
 fn given(o: &Obj) -> Result<Given, MethodError> {
-    Ok(Given { id: req_str(o, "id")?, revision: o.get("revision").and_then(Value::as_i64).ok_or_else(params_invalid)?, answer: req_obj(o, "answer")? })
+    Ok(Given { id: req_str(o, "id")?, revision: o.get("revision").and_then(Value::as_i64).ok_or_else(params_invalid)?, answer: req_obj(o, "answer")?, managing: opt_bool(o, "managing")?.unwrap_or(false) })
 }
 
 /// Checks one answer against the open question and fills it in; nothing is written.
 fn filled(ctx: &Ctx, given: &Given, me: &Value) -> Res<Value> {
     let mut rec = load(ctx, &given.id)?;
+    recipients::may_answer(&rec, me, given.managing)?;
     let state = state_now(&rec);
     if state != "open" {
         return fail_with("decision_not_open", json!({ "state": state }));
@@ -1103,7 +1135,7 @@ fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], me: &Value) -> Result<Vec<Re
         let out: Vec<Res<Value>> = list.iter().map(|g| filled(ctx, g, me)).collect();
         let mut writes = Vec::new();
         for rec in out.iter().flatten() {
-            let message = format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(rec, &rec["answer"]));
+            let message = recipients::logged(rec, format!("answered \"{}\": {}", rec["question"].as_str().unwrap_or_default(), summary(rec, &rec["answer"])), "answered a question for {to}");
             writes.push(put(rec));
             writes.push(log(&to_js_string(&rec["taskId"]), "decision_answered", message, me, &to_js_string(&rec["id"])));
             if let (Some(pipeline), Some(step)) = (rec["pipelineId"].as_str(), rec["stepId"].as_str()) {
@@ -1126,18 +1158,13 @@ fn answer_all(ctx: &Ctx, rid: &str, list: &[Given], me: &Value) -> Result<Vec<Re
     Ok(out)
 }
 
-fn answering_person(ctx: &Ctx, o: &Obj) -> Result<Value, MethodError> {
-    let me = who(o)?;
-    if is_person(&me) { Ok(with_device_name(ctx, me)) } else { Err(E::Fail("decision_person_only".into(), None).into()) }
-}
-
-/// `answerDecision {id, revision, answer}`: a person answers. A decision on a decision ticket answered
+/// `answerDecision {id, revision, answer, managing?}`: a person answers, or the agent that is asked (`recipients::may_answer`). A decision on a decision ticket answered
 /// with an option sets the ticket's outcome and finishes it (D4/D5: Other leaves it).
 pub fn answer_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let one = given(&o)?;
-    let me = answering_person(ctx, &o)?;
+    let me = with_device_name(ctx, who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     answer_all(ctx, &rid, &[one], &me)?.remove(0)
 }
@@ -1153,7 +1180,7 @@ pub fn answer_decisions(ctx: &Ctx, params: Value) -> R {
     if list.is_empty() || list.len() > LIMIT_MAX as usize || distinct.len() != list.len() {
         return Err(params_invalid());
     }
-    let me = answering_person(ctx, &o)?;
+    let me = with_device_name(ctx, who(&o)?);
     let rid = bound_resource(ctx, &o)?;
     let results: Vec<Value> = answer_all(ctx, &rid, &list, &me)?
         .into_iter()
@@ -1163,6 +1190,10 @@ pub fn answer_decisions(ctx: &Ctx, params: Value) -> R {
             Err(error) => json!({"id": g.id, "ok": false, "code": error.code, "details": error.details}),
         })
         .collect();
+    // An agent that is asked none of them.
+    if !is_person(&me) && results.iter().all(|r| r["code"] == "decision_person_only") {
+        return Err(E::Fail("decision_person_only".into(), None).into());
+    }
     Ok(json!({ "results": results }))
 }
 
@@ -1210,7 +1241,7 @@ pub fn open_by_step(ctx: &Ctx, pipeline_id: &str) -> Res<std::collections::HashM
             continue;
         }
         if let Some(step) = rec["stepId"].as_str() {
-            out.entry(step.to_owned()).or_insert_with(|| json!({"id": rec["id"], "question": rec["question"], "askedBy": rec["askedBy"]}));
+            out.entry(step.to_owned()).or_insert_with(|| json!({"id": rec["id"], "question": recipients::shown_question(&rec), "askedBy": rec["askedBy"]}));
         }
     }
     Ok(out)

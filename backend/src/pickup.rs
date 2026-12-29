@@ -561,7 +561,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     }
     let ask = |read_here: &Res<Value>, looked_at: &Value, looks: &stored::Looks| {
         let asked = db::Read { sql: "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1".into(), columns: &["id"], params: Vec::new() };
-        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at), stored::work_read(&here, looks)];
+        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at), stored::work_read(&here, looks), recipients::asked_read(&here)];
         if let Ok(read_here) = read_here {
             reads.extend(notices::reads(read_here));
         }
@@ -574,7 +574,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
         (read_here, looked_at, looks) = both(ctx);
         found = ask(&read_here, &looked_at, &looks);
     }
-    let [answers, mail, asked, late, files] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
+    let [answers, mail, asked, late, files, questions] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
     // Before anything is announced: a filter may take it out of the inbox. Neither fails the run: a Viewer cannot file, and the
     // next run makes the rest good.
     let filed = late.ok().filter(|late| !late.is_empty()).map_or(0, |late| filters::file_late(ctx, &rid, &late).unwrap_or(0));
@@ -610,6 +610,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     let mut waiting: Vec<String> = decisions::answers_in(&answers?).iter().map(|r| to_js_string(&r["id"])).collect();
     let (held, mail): (Vec<_>, Vec<_>) = mail_in(mail?).into_iter().partition(|(_, row)| is_held(&parsed(row, "record")));
     waiting.extend(mail.into_iter().map(|(id, _)| id));
+    waiting.extend(decisions::answers_in(&questions?).iter().filter(|rec| decisions::state_now(rec) == "open").map(recipients::mark));
     // Held on another computer after its agent here was told: taken back, and told anew when it is let go.
     if !held.is_empty() {
         let open = untold(ctx, &held.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?;
@@ -622,7 +623,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     }
     Ok(db::locked(ctx, &rid, |_| {
         // Read again under the board's lock: an open page may have done it meanwhile.
-        let answers = decisions::tell_answers(ctx, &here)?;
+        let answers = decisions::tell_answers(ctx, &here)? + recipients::tell(ctx, &here)?;
         let mail = mail_to_tell(ctx, &here)?;
         let told: Vec<String> = mail
             .iter()

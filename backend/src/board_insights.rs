@@ -315,7 +315,7 @@ pub fn insights(ctx: &Ctx, params: Value) -> R {
             if let (Some(p), Some(s)) = (rec["pipelineId"].as_str(), rec["stepId"].as_str()) {
                 asked.insert((p.to_owned(), s.to_owned()));
             }
-            decisions.push(json!({"kind": "decision", "id": rec["id"], "taskId": t.id, "number": t.number, "title": rec["question"],
+            decisions.push(json!({"kind": "decision", "id": rec["id"], "taskId": t.id, "number": t.number, "title": crate::recipients::shown_question(&rec),
                                   "groupId": t.group, "group": title_of(&t.group), "at": rec["askedAt"]}));
         }
         let (runs, held) = load_runs(ctx, now, &skipped, &asked, reports)?;

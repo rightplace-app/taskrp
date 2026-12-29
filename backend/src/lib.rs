@@ -10,6 +10,7 @@ mod messages;
 mod message_files;
 mod stored;
 mod preview;
+mod recipients;
 mod message_text;
 mod mentions;
 mod message_reactions;

@@ -1821,6 +1821,7 @@
           "resourceId": {
             "type": "string"
           },
+          "managing": { "type": "boolean", "description": "The page sets it when an owner or admin closes a question that asks somebody else." },
           "id": {
             "type": "string"
           },
@@ -1906,6 +1907,7 @@
             "items": {
               "type": "object",
               "properties": {
+                "managing": { "type": "boolean", "description": "The page sets it when an owner or admin closes a question that asks somebody else." },
                 "id": {
                   "type": "string"
                 },
@@ -2003,6 +2005,7 @@
           "resourceId": {
             "type": "string"
           },
+          "to": { "description": "Whom it asks: \"anyone\" (every person, the default), {kind: \"user\", accountId} or {kind: \"agent\", connectionId}, ids from listMessageContacts." },
           "taskId": {
             "type": "string"
           },
@@ -2388,6 +2391,8 @@
           "resourceId": {
             "type": "string"
           },
+          "recipient": { "type": "string", "description": "Left out: what asks you or anyone. all, anyone, or a key of recipients." },
+          "recipients": { "type": "boolean", "description": "Also counts the open ones by recipient." },
           "state": {
             "type": "string",
             "enum": [
@@ -2468,6 +2473,7 @@
           "resourceId": {
             "type": "string"
           },
+          "managing": { "type": "boolean", "description": "The page sets it when an owner or admin closes a question that asks somebody else." },
           "id": {
             "type": "string"
           },
@@ -2513,6 +2519,7 @@
           "resourceId": {
             "type": "string"
           },
+          "to": { "description": "Whom it asks: \"anyone\" (every person, the default), {kind: \"user\", accountId} or {kind: \"agent\", connectionId}, ids from listMessageContacts." },
           "id": {
             "type": "string"
           },

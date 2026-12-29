@@ -137,7 +137,8 @@ fn unread(rid: &str, rows: &[Value]) -> Vec<Value> {
 /// The entry of a stored decision, or `None` when it is not open any more.
 fn entry(rid: &str, row: &Value) -> Option<Value> {
     let rec: Value = serde_json::from_str(row["record"].as_str()?).ok()?;
-    if decisions::state_now(&rec) != "open" {
+    // Only whom it asks: a question for somebody else, or for an agent, calls nobody here.
+    if decisions::state_now(&rec) != "open" || !recipients::is_for(&rec, &json!({ "kind": "user", "accountId": decisions::core_caller().unwrap_or_default()["accountId"] })) {
         return None;
     }
     let id = rec["id"].as_str()?;
