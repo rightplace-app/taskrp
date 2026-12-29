@@ -1,6 +1,6 @@
 # Views
 
-Status: design, not built (2026-12-29). Owner's request: board message 7082afe6; ticket e456ffaa. Mockup:
+Status: built 2026-12-29, as approved the same day. Owner's request: board message 7082afe6; ticket e456ffaa. Mockup:
 [views-mockup.html](mockups/views-mockup.html).
 
 A view is a saved filter over the board's tickets with its own look. The model is Linear's (read 2026-12-29: linear.app/docs `custom-views`, `filters`,
@@ -33,10 +33,10 @@ The pages do not say what happens to a saved view when somebody changes a filter
 
 "Me" and relative dates are stored as words: a shared view shows each person their own.
 
-## Stored (new, needs the owner's yes)
+## Stored (approved 2026-12-29)
 
 - `views(id TEXT PRIMARY KEY, record TEXT NOT NULL)`, synced: name, description, icon colour, owner (account), `who` (`me` or `board`), filters, layout,
-  group by, sort by, rank. One row for each view.
+  group by, sort by, subtasks, and the time zone its words for days mean. One row for each view; they are listed by name.
 - Stars: a row for each account and view in the table that already keeps one person's message folders (`message_mine`), kind `view-star`.
 - "Only me" is left out of everybody else's page. It is in the same database, so it is hidden and not protected, as with decisions.
 - The change of an open view that is not saved: Applet State, on this computer.
@@ -58,3 +58,15 @@ The pages do not say what happens to a saved view when somebody changes a filter
 
 1. Filter engine and bar, with tests over every operator. 2. Table, methods, Views page, sidebar, stars. 3. Group by and sort by in the layouts. 4. Methods
 for agents, skill. The board has 1,265 tickets: filtering runs in the page over what it already holds, no new read.
+
+## As built
+
+- Two engines with the same rules: `page/views/filter.ts` for the page, `backend/src/views.rs` for agents (`listViews`, `getView`), both tested over
+  `tests/shared/view-filters.json`. A new operator goes into all three.
+- Who made a ticket, when it was done, what waits for a decision and which pipeline has it are read (`ticketFacts`) only while a filter or an order asks.
+- A filter shows exactly what matches. A subtask without its parent stands by itself with the names above it; a ticket made while a filter is on stays in
+  sight until the filter changes.
+- Sorted or filtered, a drag changes the status and never the board's own order.
+- Outside a view the Table keeps its own filter row and the bar's filters do not narrow it (owner, 2026-12-25). In a view they do.
+- Core tells a backend no roles: the page says `managing` for an owner or admin.
+- Later: subscribe, a link to a view, OR between filters.

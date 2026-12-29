@@ -2323,7 +2323,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   useEffect(() => {
     const workspaces = ctx.sdk?.workspaces;
     if (!hasStageLoaded || !workspaces?.setFooter) return;
-    const text = `${shownCount} ${shownCount === 1 ? "ticket" : "tickets"}`;
+    const text = viewsShown ? `${views.list.length} ${views.list.length === 1 ? "view" : "views"}` : `${shownCount} ${shownCount === 1 ? "ticket" : "tickets"}`;
     const label = pipelines.selected ? `Pipeline ${pipelines.selected.title}`
       : openView ? openView.name
       : viewsShown ? "Views"
@@ -2336,12 +2336,12 @@ function StagesPageContent({ stageId }: { stageId: string }) {
       : listGroups(taskGroups.groupsState).find((entry) => entry.id === taskGroups.group)?.title;
     const items: { text: string; title?: string; tone?: "muted"; progress?: { value: number; max: number } }[] = [{ text }];
     // `progress` is plain data: a host without the bar ignores it and still shows "M/N done".
-    if (shownCount > 0) {
+    if (shownCount > 0 && !viewsShown) {
       const percent = Math.round((doneCount / shownCount) * 100);
       items.push({ text: `${doneCount}/${shownCount} done`, title: `${doneCount} of ${shownCount} done (${percent}%)`, tone: "muted", progress: { value: doneCount, max: shownCount } });
     }
     void Promise.resolve(workspaces.setFooter({ ...(label ? { label } : {}), items })).catch(() => {});
-  }, [ctx, hasStageLoaded, shownCount, doneCount, taskGroups.group, taskGroups.groupsState, pipelines.selected, openView, viewsShown]);
+  }, [ctx, hasStageLoaded, shownCount, doneCount, taskGroups.group, taskGroups.groupsState, pipelines.selected, openView, viewsShown, views.list.length]);
   useEffect(() => () => { void Promise.resolve(ctx.sdk?.workspaces?.setFooter?.(null)).catch(() => {}); }, [ctx]);
 
   // Container size tracking
