@@ -2285,7 +2285,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
   const [projectPlaces, setProjectPlaces] = useState<Workspace[]>([]);
   // Search and filters are remembered per Task.
   const { searchQuery, setSearchQuery, filterLabels, setFilterLabels, filterStatuses, setFilterStatuses, hasActiveFilters, clear: clearFilters } = useTaskFilters(ctx);
-  const taskSearch = useTaskSearch(searchQuery, setSearchQuery);
+  const taskSearch = useTaskSearch(searchQuery, setSearchQuery, Boolean(messagesShown));
   const LABEL_DISPLAY_KEY = activeRef ? scopedKey(`rp:labelDisplay:${activeRef.stageId}`) : null;
   const [labelDisplayMode, setLabelDisplayModeRaw] = useState<"dots" | "badges">("dots");
   const setLabelDisplayMode = useCallback((mode: "dots" | "badges") => {

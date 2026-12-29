@@ -252,7 +252,7 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         </section>
       ) : (!narrow || openId) && (
         <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={openItem && openItem.place !== "archive" ? folders.filter((folder) => openItem.folders.includes(folder.id)).map((folder) => folder.name).join(", ") || undefined : undefined} readOnly={readOnly} hint={items.length > 0}
-          onShown={markShown} onMenu={(thread, event, onRename) => showMenu([thread], event, undefined, onRename)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} onBack={narrow && !opened ? () => setOpenId(null) : undefined} />
+          onShown={markShown} onMenu={(thread, event, onRename) => showMenu([thread], event, undefined, onRename)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} narrow={narrow} onBack={narrow && !opened ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
       <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name, shared) => {

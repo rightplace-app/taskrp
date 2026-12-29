@@ -5,7 +5,7 @@
 .comp-task-messages { position: absolute; inset: 0; display: flex; min-width: 0; background: var(--background); }
 .comp-task-messages__inbox { position: relative; display: flex; flex-direction: column; flex: none; min-height: 0; border-right: 0.5px solid var(--header-border, var(--border)); }
 .comp-task-messages--narrow .comp-task-messages__inbox { flex: 1; border-right: 0; }
-.comp-task-messages__reader { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.comp-task-messages__reader { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 /* A message's frame would take the pointer while the column is dragged over it. */
 .comp-task-messages--resizing { user-select: none; }
 .comp-task-messages--resizing .comp-task-messages__frame { pointer-events: none; }
@@ -76,6 +76,7 @@
 .comp-task-messages__label { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 /* One thread: a line runs from the place to answer down from avatar to avatar, the newest first. */
 .comp-task-messages__message { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 0 0 18px; }
+.comp-task-messages__message[hidden] { display: none; }
 .comp-task-messages__message > .comp-task-messages__avatar:not(.comp-task-messages__avatar--person) { width: 28px; height: 28px; }
 .comp-task-messages__message > .comp-task-messages__avatar--app svg { width: 24px; height: 24px; }
 .comp-task-messages__message:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: 6px; left: 13px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 13%, transparent); }

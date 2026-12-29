@@ -25,6 +25,7 @@ import { Waiting } from "./Waiting";
 import { MessageActions, wordsOf, type MessageDeeds } from "./MessageActions";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
+import { canFind, ThreadFind } from "./ThreadFind";
 import { isWebAddress } from "./messageHtml";
 import { isOpen, partyKey, quoted, refusal, renameThread, TITLE_MAX, useThread, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
 import { deliveryText, fullTime, partyText, pasteText, toWhom } from "./messageText";
@@ -57,9 +58,10 @@ export interface ThreadViewProps {
   onMessageMenu(thread: ThreadItem, message: Message, event: MouseEvent): void;
   /** In a narrow pane: to the list. */
   onBack?: () => void;
+  narrow?: boolean;
 }
 
-export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onForward, onArchive, onMessageMenu, onBack }: ThreadViewProps) {
+export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onForward, onArchive, onMessageMenu, onBack, narrow = false }: ThreadViewProps) {
   const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited, item.reacted]) : null;
   const { page, error, loadEarlier, send, change, cancel, react } = useThread(ctx, resourceId, id, version);
   const confirm = useConfirm();
@@ -69,6 +71,9 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
   /** The message that is answered in particular. */
   const [answering, setAnswering] = useState<Message | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  /** Something is looked for in the thread. */
+  const [finding, setFinding] = useState(false);
+  const unfold = useRef(() => {});
   const stopAnswering = useCallback(() => setAnswering(null), []);
   const cancelOne = useCallback(async (message: Message) => {
     const hold = holdMessages(ctx, { ids: [message.id] });
@@ -121,6 +126,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
           <Button variant="ghost" size="sm" className="comp-task-messages__back" onClick={onBack}><ArrowLeft aria-hidden />Messages</Button>
         </header>
       )}
+      {canFind && id && messages && <ThreadFind key={id} ctx={ctx} scroller={scroller} narrow={narrow} onFinding={setFinding} unfold={unfold} />}
       {!id ? hint && <div className="comp-task-messages__hint">Pick a message to read it.</div>
         : gone ? <div className="comp-task-messages__hint">This message is no longer here.</div>
         : (
@@ -146,7 +152,7 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
                 </div>
               )}
               {problem && <div className="comp-task-messages__error" role="alert">{problem}</div>}
-              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} deeds={deeds} onEarlier={page.next ? loadEarlier : undefined} />
+              {messages ? <Messages key={id} ctx={ctx} resourceId={resourceId} title={thread?.title ?? ""} messages={messages} now={now} account={page.account} scroller={scroller} finding={finding} unfold={unfold} onOpenLink={openLink} onChange={readOnly ? undefined : change} onCancel={readOnly ? undefined : cancelOne} deeds={deeds} onEarlier={page.next ? loadEarlier : undefined} />
                 : error != null ? <div className="comp-task-messages__error" role="alert">The message could not be read.</div>
                 : <ThreadSkeleton />}
             </article>
@@ -218,6 +224,10 @@ interface MessagesProps {
   now: number;
   account: string | undefined;
   scroller: RefObject<HTMLDivElement | null>;
+  /** Folded messages are there, though not to be seen, and earlier ones are read. */
+  finding: boolean;
+  /** Set here: shows the folded messages. */
+  unfold: RefObject<() => void>;
   onOpenLink(url: string): void;
   /** Changes one of the person's messages. */
   onChange?: (id: string, body: string, to?: Party[]) => Promise<void>;
@@ -237,7 +247,7 @@ export function folded(messages: readonly Pick<Message, "own" | "readAt">[]): nu
   return end >= 2 ? end : 0;
 }
 
-function Messages({ ctx, resourceId, title, messages, now, account, scroller, onOpenLink, onChange, onCancel, deeds, onEarlier }: MessagesProps) {
+function Messages({ ctx, resourceId, title, messages, now, account, scroller, finding, unfold, onOpenLink, onChange, onCancel, deeds, onEarlier }: MessagesProps) {
   // Decided when the thread opens: what is read while it is open does not fold under the person's eyes.
   const [fold, setFold] = useState(() => {
     const count = folded(messages);
@@ -300,6 +310,12 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
     setLoading(true);
     void onEarlier().catch(() => {}).finally(() => setLoading(false));
   };
+  unfold.current = () => setFold(null);
+  // What is looked for may stand in messages that are not read yet. Page by page; one that is refused ends it.
+  useEffect(() => {
+    if (!finding || !onEarlier) return;
+    onEarlier().catch(() => {});
+  }, [finding, onEarlier]);
   return (
     <>
       {above && (
@@ -308,9 +324,10 @@ function Messages({ ctx, resourceId, title, messages, now, account, scroller, on
         </div>
       )}
       {shown.map((message, i) => (
-        fold?.has(message.id)
-          ? !fold.has(shown[i - 1]?.id) && <button key="fold" type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>
-          : <MessageItem key={message.id} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} nameOf={(party) => partyText(party, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} deeds={message.sending ? undefined : deeds} newest={i === 0} answered={quoted(messages, message)} onJump={jump} smooth={!first.has(message.id)} />
+        <Fragment key={message.id}>
+          {fold?.has(message.id) && !fold.has(shown[i - 1]?.id) && <button type="button" className="comp-task-messages__earlier" onClick={() => setFold(null)}>{fold.size} earlier messages</button>}
+          {(finding || !fold?.has(message.id)) && <MessageItem hidden={fold?.has(message.id)} ctx={ctx} resourceId={resourceId} title={title} message={message} now={now} to={toWhom(message, account, names)} nameOf={(party) => partyText(party, account, names)} chosen={chosenIn(messages, message)} scroller={scroller} onOpenLink={onOpenLink} onChange={isOpen(message) ? onChange : undefined} onCancel={isOpen(message) ? onCancel : undefined} deeds={message.sending ? undefined : deeds} newest={i === 0} answered={quoted(messages, message)} onJump={jump} smooth={!first.has(message.id)} />}
+        </Fragment>
       ))}
       {onEarlier && <button type="button" className="comp-task-messages__earlier" onClick={earlier} disabled={loading}>Show earlier messages</button>}
     </>
@@ -324,6 +341,8 @@ function chosenIn(messages: readonly Message[], message: Message): Party[] {
 }
 
 interface MessageItemProps {
+  /** Folded away. */
+  hidden?: boolean;
   ctx: unknown;
   resourceId: string | null | undefined;
   title: string;
@@ -348,7 +367,7 @@ interface MessageItemProps {
 
 const PICKED_UP = "It was picked up already, so it stays as it is. Send another message.";
 
-function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
+function MessageItem({ hidden, ctx, resourceId, title, message, now, to, nameOf, chosen, scroller, onOpenLink, onChange, onCancel, deeds, newest, answered, onJump, smooth }: MessageItemProps) {
   const who = useWho();
   const all = usePeople();
   /** The text and whom it goes to, while they are changed, and why they were not stored. */
@@ -381,7 +400,7 @@ function MessageItem({ ctx, resourceId, title, message, now, to, nameOf, chosen,
     setSaving(false);
   };
   return (
-    <div className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
+    <div hidden={hidden} className="comp-task-messages__message" data-message={message.id} data-rp-id={message.id} data-rp-type="task.message.part" data-rp-label={message.body.slice(0, 80) || message.attachments?.map((file) => file.name).join(", ")}>
       <ActorIcon actor={message.sender} size={28} />
       <div className="comp-task-messages__content">
         <div className="comp-task-messages__meta">
@@ -469,7 +488,8 @@ function DeliveryLine({ ctx, delivery, now, name, paste }: DeliveryLineProps) {
 
 function Body({ message, title, scroller, onOpenLink, smooth }: Pick<MessageItemProps, "message" | "title" | "scroller" | "onOpenLink" | "smooth">) {
   const tickets = useTicketLook();
-  const html = useMemo(() => (message.format === "markdown" ? renderCommentMarkdown(message.body, tickets) : ""), [message, tickets]);
+  // The same object for the same text: React writes the text anew for another one, and with it goes what is selected or found in it.
+  const html = useMemo(() => ({ __html: message.format === "markdown" ? renderCommentMarkdown(message.body, tickets) : "" }), [message.format, message.body, tickets]);
   if (message.format === "html") return <MessageHtmlFrame html={message.body} title={title} scroller={scroller} onOpenLink={onOpenLink} smooth={smooth} />;
   // A format this version does not know is shown as the text it is.
   if (message.format !== "markdown") return <pre className="comp-task-messages__plain">{message.body}</pre>;
@@ -485,7 +505,7 @@ function Body({ message, title, scroller, onOpenLink, smooth }: Pick<MessageItem
         event.preventDefault();
         if (isWebAddress(href)) onOpenLink(href);
       }}
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={html}
     />
   );
 }

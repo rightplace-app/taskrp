@@ -2,7 +2,7 @@
 //   1. parsed inertly (DOMParser runs and loads nothing) and stripped of everything active;
 //   2. written into a frame of an opaque origin, under a policy of its own that refuses every request
 //      and every script but the lines below, which carry a nonce made for this one showing.
-// Those lines tell the page which link was clicked and take the theme. Nothing here may be put into
+// Those lines tell the page which link was clicked, take the theme, and mark what is found in the text (messageFind.ts). Nothing here may be put into
 // the page's own document.
 
 /** Marks the messages between the page and the lines in the frame. */
@@ -101,7 +101,10 @@ const BASE = `
 :where(th,td){border:1px solid var(--report-border);padding:4px 10px;text-align:left;vertical-align:top}
 :where(pre,code,kbd,samp){font-family:inherit}:where(pre){white-space:pre-wrap}
 :where(hr){border:0;border-top:1px solid var(--report-border)}
-:where(blockquote){margin:.8em 0;padding-left:12px;border-left:3px solid var(--report-border);color:var(--report-muted)}`;
+:where(blockquote){margin:.8em 0;padding-left:12px;border-left:3px solid var(--report-border);color:var(--report-muted)}
+::highlight(rp-find){background-color:#ffe27a;color:#111}
+::highlight(rp-find-similar){background-color:rgb(217 142 4/.18);text-decoration:underline 2px #d98e04}
+::highlight(rp-find-now){background-color:#ff9f33;color:#111}`;
 
 const LINES = `(function(){
 var page=window.parent,FRAME="${FRAME}";
@@ -124,11 +127,43 @@ told=h;page.postMessage({source:FRAME,type:"height",height:h},"*");
 document.documentElement.style.overflowY=h>${MOST_PX}?"auto":"hidden";
 }
 new ResizeObserver(size).observe(document.documentElement);
+// Marks what is found: places in the text of the whole document, as messageFind.ts counts them.
+var now=null;
+function find(marks){
+var sets={},at=0,node,walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+now=null;
+while((node=walk.nextNode())){
+for(var i=0;i<marks.length;i++){
+var from=Math.max(marks[i][0],at),to=Math.min(marks[i][1],at+node.length);
+if(from>=to)continue;
+var range=document.createRange();
+range.setStart(node,from-at);range.setEnd(node,to-at);
+(sets[marks[i][2]]=sets[marks[i][2]]||[]).push(range);
+if(marks[i][2]==="rp-find-now"&&!now)now=range;
+}
+at+=node.length;
+}
+if(!window.CSS||!CSS.highlights||typeof Highlight==="undefined")return;
+["rp-find","rp-find-similar","rp-find-now"].forEach(function(name){
+if(!sets[name]){CSS.highlights.delete(name);return}
+var made=new Highlight();
+sets[name].forEach(function(range){made.add(range)});
+made.priority=name==="rp-find-now"?2:name==="rp-find"?1:0;
+CSS.highlights.set(name,made);
+});
+}
+function place(){
+var box=now&&now.getBoundingClientRect();
+page.postMessage({source:FRAME,type:"place",top:box?box.top:null,bottom:box?box.bottom:null},"*");
+}
 document.addEventListener("click",open,true);
 document.addEventListener("auxclick",open,true);
 window.addEventListener("message",function(e){
 var d=e.data;
-if(e.source!==page||!d||d.source!==FRAME||d.type!=="theme")return;
+if(e.source!==page||!d||d.source!==FRAME)return;
+if(d.type==="find"){find(d.marks);return}
+if(d.type==="place"){place();return}
+if(d.type!=="theme")return;
 for(var name in d.variables)document.documentElement.style.setProperty(name,d.variables[name]);
 });
 })();`;

@@ -8,8 +8,8 @@ import { useAppletVisibility } from "@rightplace/applet-sdk/v2";
 import { useAppletCtx } from "../compat/appletCtx.js";
 import "./task-search.css";
 
-/** The search field's open state; it starts open when a stored search is active. */
-export function useTaskSearch(query: string, setQuery: (query: string) => void) {
+/** The search field's open state; it starts open when a stored search is active. `away`: a view without the field is shown. */
+export function useTaskSearch(query: string, setQuery: (query: string) => void, away = false) {
   const [open, setOpenRaw] = useState(query !== "");
   // A search restored after the page opened shows its field too.
   useEffect(() => { if (query !== "") setOpenRaw(true); }, [query]);
@@ -26,16 +26,16 @@ export function useTaskSearch(query: string, setQuery: (query: string) => void) 
   const toggleRef = useRef(toggle);
   toggleRef.current = toggle;
   useEffect(() => {
-    if (visibility !== "visible") return;
+    if (away || visibility !== "visible") return;
     const commands = (ctx.sdk as { commands?: { on?: (name: string, cb: () => void) => (() => void) | void } } | undefined)?.commands;
     const off = commands?.on?.("find", () => {
       if (document.activeElement?.closest(".comp-task-detail-editor")) return;
       toggleRef.current();
     });
     return () => { if (typeof off === "function") off(); };
-  }, [ctx, visibility]);
+  }, [ctx, visibility, away]);
   useEffect(() => {
-    if (visibility !== "visible") return;
+    if (away || visibility !== "visible") return;
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
       if (event.target instanceof Element && event.target.closest(".comp-task-detail-editor")) return;
@@ -45,7 +45,7 @@ export function useTaskSearch(query: string, setQuery: (query: string) => void) 
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
-  }, [toggle, visibility]);
+  }, [toggle, visibility, away]);
 
   return { open, show, close, toggle, focusRequest };
 }
