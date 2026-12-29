@@ -12,6 +12,11 @@ use std::collections::{HashMap, HashSet};
 /// 017: additive; older builds do not read it.
 pub const VIEWS_MIGRATION: &str = "CREATE TABLE views (id TEXT PRIMARY KEY, record TEXT NOT NULL);";
 
+/// Fails on a board that was not opened since views came: the regular run makes its tables then (`pickup::relay_to_agents`).
+pub fn table_read() -> db::Read {
+    db::Read { sql: "SELECT id FROM views LIMIT 1".into(), columns: &["id"], params: Vec::new() }
+}
+
 const STAR: &str = "view-star";
 const NAME_MAX: usize = 80;
 const TEXT_MAX: usize = 300;

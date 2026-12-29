@@ -91,3 +91,35 @@ fn facts_say_who_made_a_ticket_and_when_it_was_done() {
     assert_eq!((&facts["creators"], &facts["doneAt"], &facts["waiting"], &facts["pipelines"]), (&json!({"a":"user:ryan"}), &json!({"a":1_700_000_500_000i64}), &json!([]), &json!({})));
     set_caller(None);
 }
+
+/// A board that syncs but was not opened since Task was updated has no table for the views that arrive.
+#[test]
+fn the_regular_run_makes_the_table_on_a_board_not_opened_yet() {
+    use crate::tests::sql;
+    use std::{cell::Cell, rc::Rc};
+    let file = board();
+    let open = |file: &std::path::Path| rusqlite::Connection::open(file).unwrap();
+    open(&file).execute_batch("DROP TABLE views").unwrap();
+    let made = Rc::new(Cell::new(0));
+    let count = made.clone();
+    rp_applet_guest::testing::set_op_handler(move |op, p| match op {
+        "resources.get" => Ok(json!({"id":"R1","resourceType":BOARD_RESOURCE_TYPE,"name":"Board"})),
+        "resource.getConfig" => Ok(Value::Null),
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        "lock.release" | "cron.requestTick" | "eventEmit" | "activity.create" => Ok(Value::Null),
+        _ if !op.starts_with("resourceDb.") => Err(("unavailable".into(), op.into())),
+        _ => {
+            let device = p["database"] == "device";
+            let path = if device { file.with_extension("device.db") } else { file.clone() };
+            if op == "resourceDb.migrate" && !device {
+                count.set(count.get() + 1);
+                let _ = open(&path).execute_batch(views::VIEWS_MIGRATION);
+            }
+            sql(&mut open(&path), op, &p, false).map_err(|e| ("failed".into(), e.to_string()))
+        }
+    });
+    set_caller(Some(rp_applet_guest::Caller { kind: "system".into(), device_id: Some("mac".into()), ..Default::default() }));
+    call("relayToAgents", json!({})).unwrap();
+    assert!(made.get() > 0, "the tables were made");
+    set_caller(None);
+}

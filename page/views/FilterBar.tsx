@@ -135,20 +135,20 @@ export function AddFilter({ filters, choices, onChange, button }: { filters: Vie
         {button ?? <Button type="button" variant="ghost" className="comp-task-view-filters__add"><Plus />Filter</Button>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="comp-task-view-filter__menu">
-        {open && (made ? (
+        {made ? (
           <><DropdownMenuLabel>{FIELD_LABEL[made.field]}</DropdownMenuLabel><FilterEditor key={made.field} filter={made} options={options[made.field]} onChange={put} /></>
         ) : FIELDS.map((field) => (
           <DropdownMenuItem key={field} data-field={field} onSelect={(event) => { event.preventDefault(); setMade({ field, op: OPS[field][0], values: [] }); }}>{FIELD_LABEL[field]}</DropdownMenuItem>
-        )))}
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-/** The button of the bar where no filter is set yet. */
+/** The button of the bar outside a view. It stays when the first filter is set: the menu would close with it. */
 export const FilterButton = <Button type="button" variant="outline" aria-label="Filter" className="comp-stage-toolbar__filter-btn"><ListFilter />Filter</Button>;
 
-export function FilterBar({ filters, saved, choices, onChange, children }: {
+export function FilterBar({ filters, saved, choices, onChange, children, addsElsewhere = false }: {
   filters: ViewFilter[];
   /** What the open view has saved: the others are marked as changed. */
   saved?: ViewFilter[];
@@ -156,6 +156,8 @@ export function FilterBar({ filters, saved, choices, onChange, children }: {
   onChange(next: ViewFilter[]): void;
   /** At the right: Reset, Save. */
   children?: ReactNode;
+  /** "+ Filter" stands elsewhere. */
+  addsElsewhere?: boolean;
 }) {
   const options = useOptions(choices);
   /** The filter whose menu is open, as it is now: one that says nothing stays until the menu closes. */
@@ -177,14 +179,14 @@ export function FilterBar({ filters, saved, choices, onChange, children }: {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="comp-task-view-filter__menu">
-                {open === index && <FilterEditor filter={filter} options={options[filter.field]} onChange={(next) => put(index, next)} />}
+                <FilterEditor filter={filter} options={options[filter.field]} onChange={(next) => put(index, next)} />
               </DropdownMenuContent>
             </DropdownMenu>
             <button type="button" className="comp-task-view-filter__remove" aria-label={`Remove: ${name}`} onClick={() => onChange(filters.filter((_, i) => i !== index))}><X size={12} aria-hidden /></button>
           </span>
         );
       })}
-      <AddFilter filters={filters} choices={choices} onChange={onChange} />
+      {!addsElsewhere && <AddFilter filters={filters} choices={choices} onChange={onChange} />}
       {children && <span className="comp-task-view-filters__end">{children}</span>}
     </div>
   );

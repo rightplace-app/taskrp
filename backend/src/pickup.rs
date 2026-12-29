@@ -561,7 +561,7 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     }
     let ask = |read_here: &Res<Value>, looked_at: &Value, looks: &stored::Looks| {
         let asked = db::Read { sql: "SELECT id FROM message_attachments WHERE asked IS NOT NULL LIMIT 1".into(), columns: &["id"], params: Vec::new() };
-        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at), stored::work_read(&here, looks), recipients::asked_read(&here)];
+        let mut reads = vec![decisions::answers_read(&here), mail_read(&here), asked, filters::late_read(&account, looked_at), stored::work_read(&here, looks), recipients::asked_read(&here), views::table_read()];
         if let Ok(read_here) = read_here {
             reads.extend(notices::reads(read_here));
         }
@@ -569,12 +569,12 @@ pub fn relay_to_agents(ctx: &Ctx, params: Value) -> R {
     };
     let mut found = ask(&read_here, &looked_at, &looks);
     // Opened before, but not since Task was updated: the new tables are made now, or nothing could sync into them.
-    if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !(has_table(ctx, db::BOARD_DB, "stored_files")? && has_table(ctx, db::DEVICE_DB, "files_here")?) {
+    if (read_here.is_err() || found.as_slice().iter().any(Res::is_err)) && !(has_table(ctx, db::BOARD_DB, "views")? && has_table(ctx, db::DEVICE_DB, "files_here")?) {
         db::locked(ctx, &rid, |_| Ok(()))?;
         (read_here, looked_at, looks) = both(ctx);
         found = ask(&read_here, &looked_at, &looks);
     }
-    let [answers, mail, asked, late, files, questions] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
+    let [answers, mail, asked, late, files, questions, _] = std::array::from_fn(|_| found.next().unwrap_or_else(|| Ok(Vec::new())));
     // Before anything is announced: a filter may take it out of the inbox. Neither fails the run: a Viewer cannot file, and the
     // next run makes the rest good.
     let filed = late.ok().filter(|late| !late.is_empty()).map_or(0, |late| filters::file_late(ctx, &rid, &late).unwrap_or(0));

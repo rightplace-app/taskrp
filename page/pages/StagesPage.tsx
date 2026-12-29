@@ -481,7 +481,7 @@ interface StageToolbarProps {
   searchFocusRequest: number;
   /** The open view's name, star and menu, at the left. */
   title?: React.ReactNode;
-  /** Adds the first filter; absent where one is set already, or the view has its own. */
+  /** Adds a filter; an open view has it beside its filters. */
   filterMenu?: React.ReactNode;
   look: Look;
   onLookChange: (next: Partial<Look>) => void;
@@ -2882,7 +2882,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     onSearchClose={taskSearch.close}
                     searchFocusRequest={taskSearch.focusRequest}
                     title={openView && <ViewTitle view={openView} readOnly={readOnly} onStar={() => views.star(openView)} menu={() => views.menu(viewRow(openView.id))} onMenu={setTaskCtxMenu} />}
-                    filterMenu={!openView && look.filters.length === 0 && <AddFilter filters={look.filters} choices={filterChoices} onChange={(filters) => changeLook({ filters })} button={FilterButton} />}
+                    filterMenu={!openView && <AddFilter filters={look.filters} choices={filterChoices} onChange={(filters) => changeLook({ filters })} button={FilterButton} />}
                     look={look}
                     onLookChange={changeLook}
                     viewMode={stageViewMode}
@@ -2899,7 +2899,7 @@ function StagesPageContent({ stageId }: { stageId: string }) {
                     }}
                   />}
                   {!feedShown && !decisionsShown && !messagesShown && !insightsShown && !viewsShown && filtersApply && (openView || look.filters.length > 0) && (
-                    <FilterBar filters={look.filters} saved={openView ? openView.filters : undefined} choices={filterChoices} onChange={(filters) => changeLook({ filters })}>
+                    <FilterBar filters={look.filters} saved={openView ? openView.filters : undefined} addsElsewhere={!openView} choices={filterChoices} onChange={(filters) => changeLook({ filters })}>
                       {(openView ? viewChanged : true) && <Button type="button" variant="ghost" onClick={resetLook}>{openView ? "Reset" : "Clear"}</Button>}
                       {!readOnly && (openView ? viewChanged : true) && (
                         <Button type="button" variant="outline" onClick={() => views.edit({ look, ...(openView ? { name: `${openView.name} copy` } : {}) })}>{openView ? "Save as new" : "Save as view"}</Button>
