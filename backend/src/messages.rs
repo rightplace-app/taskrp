@@ -909,7 +909,6 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
     let limit = limit(&o, THREAD_LIMIT)?;
     let who = decisions::who(&o)?;
     // An agent has no use for a picture in its answer: it opens the file.
-    let person = decisions::is_person(&who);
     let box_ = Mailbox::of(&who);
     let rid = bound_resource(ctx, &o)?;
     Ok(db::locked(ctx, &rid, |_| {
