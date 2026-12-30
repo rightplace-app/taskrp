@@ -47,3 +47,24 @@ fn nothing_is_made_of_what_is_no_item() {
     }
     assert_eq!(call("getStage", json!({ "resourceId": "R1" })).unwrap()["tasks"].as_array().map(Vec::len), Some(0));
 }
+
+/// What the window of "Add to Task" sends (`page/receive/NewTicketPage.tsx`): the person's own title and text, and a group.
+#[test]
+fn the_window_sends_what_the_person_wrote_and_where_it_goes() {
+    board();
+    uuids(&["g1"]);
+    call("addGroup", json!({ "resourceId": "R1", "input": { "title": "Checkout" } })).unwrap();
+    let group = call("listGroups", json!({ "resourceId": "R1" })).unwrap()["groups"][0]["id"].clone();
+    let source = json!({ "applet": "@acme/pages", "url": "https://desk.example/chairs" });
+    let mut item = note("> Buy now");
+    item["label"] = json!("Price is wrong");
+    // The text was taken out: only the way back stands there, not the item's words again.
+    for key in ["markdown", "value"] {
+        item[key] = json!("");
+    }
+    uuids(&["t1"]);
+    let made = call("createFromData", json!({ "resourceId": "R1", "groupId": group, "items": [item], "source": source })).unwrap();
+    assert_eq!(made["label"], "Created #1 Price is wrong");
+    assert_eq!(text(&made["ids"][0]), json!("From [https://desk.example/chairs](https://desk.example/chairs)"));
+    assert_eq!(call("listGroups", json!({ "resourceId": "R1" })).unwrap()["assignment"]["t1"], group);
+}
