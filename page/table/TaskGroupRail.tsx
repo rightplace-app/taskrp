@@ -7,6 +7,8 @@ import "../pages/stages/task-skeleton.css";
 export interface RailItem {
   id: string;
   label: string;
+  /** A closed row's own rows, for the host sidebar's hover list. */
+  flyout?: RailItem[];
   count: number;
   /** Done tasks among `count` (groups only): drawn as a ring beside the count. */
   done?: number;

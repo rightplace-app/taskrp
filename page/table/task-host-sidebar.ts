@@ -201,9 +201,27 @@ export function pipelineSidebarItem(row: PipelineSidebarRow): SidebarItem {
   };
 }
 
+export interface GroupSidebarRow {
+  id: string;
+  label: string;
+  count: number;
+  /** Without its number. */
+  noCount?: boolean;
+  done?: number;
+  review?: number;
+  inProgress?: number;
+  note?: string;
+  fresh?: boolean;
+  hint?: string;
+  shared?: boolean;
+  toggle?: "open" | "closed";
+  /** The rows of a closed one, listed beside the sidebar on hover. */
+  flyout?: readonly GroupSidebarRow[];
+}
+
 export interface GroupSidebarInput {
   /** "Decisions", "Feed", "Messages" with the rows under it, "Insights", "All tasks" and "Archive" first, then the default group and the user's groups. */
-  items: readonly { id: string; label: string; count: number; /** Without its number. */ noCount?: boolean; done?: number; review?: number; inProgress?: number; note?: string; fresh?: boolean; hint?: string; shared?: boolean; toggle?: "open" | "closed" }[];
+  items: readonly GroupSidebarRow[];
   /** The selected group or view; "" while a pipeline is shown (one selection in the sidebar). */
   selected: string;
   /** Whether the store offers groups. */
@@ -314,12 +332,13 @@ export function buildGroupSidebarModel({ items, selected, canAdd, renamingId, er
   const views = items.filter((item) => isView(item.id));
   /** The rows under Messages on a host that does not indent them. */
   const flat = (row: SidebarItem): SidebarItem => {
-    const { indent, toggle: _toggle, ...plain } = row;
+    const { indent, toggle: _toggle, flyout: _flyout, ...plain } = row as SidebarRow;
     return indent ? { ...plain, label: `↳ ${row.label}` } : plain;
   };
-  const viewItem = (item: GroupSidebarInput["items"][number]): SidebarItem => {
+  const viewItem = (item: GroupSidebarRow): SidebarRow => {
     const context = contexts && viewRequest(contexts, item.id, item.label);
-    const shown = { ...toItem(item), ...(context ? { context } : {}) };
+    const under = item.flyout?.map(viewItem).map(({ indent: _indent, ...row }) => row);
+    const shown = { ...toItem(item), ...(context ? { context } : {}), ...(under ? { flyout: under } : {}) };
     const { count, ...plain } = shown as SidebarItem & { count?: number };
     const row = count !== undefined && !countBadge ? { ...plain, trailing: String(count) } : shown;
     if (unreadDot || !row.unread) return row;

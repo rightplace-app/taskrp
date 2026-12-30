@@ -253,20 +253,26 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
   }, [ctx.resourceId, tasksLoaded, numbersRead]);
   const viewsLoading = !tasksLoaded || (!numbersRead && !waited);
   const groupsLoading = !tasksLoaded || !readStore || readStore.store !== storedGroups;
-  const messageItems = useMemo<RailItem[]>(() => {
+  /** The rows under Messages, whether they are open or not. */
+  const messageRows = useMemo<RailItem[]>(() => {
     const unread = (place: string) => mailbox.counts[place]?.unread ?? 0;
     const row = (place: string, label: string, Icon: RailItem["Icon"], count = 0): RailItem => ({ id: placeRow(place), label, count, noCount: count === 0, Icon, view: true, depth: 1 });
+    return [
+      ...mailbox.folders.map((folder) => ({ ...row(folder.id, folder.name, Folder, unread(folder.id)), ...(folder.shared ? { shared: true } : {}) })),
+      { ...row("sent", "Sent", Send, mailbox.counts.sent?.waiting ?? 0), hint: "Not picked up yet" },
+      row("archive", "Archive", Archive),
+    ];
+  }, [mailbox.folders, mailbox.counts]);
+  const messageItems = useMemo<RailItem[]>(() => {
+    const unread = (place: string) => mailbox.counts[place]?.unread ?? 0;
     // With its rows closed it speaks for the folders too: a filter may have put there what nobody has seen.
     const waiting = unread("inbox") + (messagesOpen ? 0 : unread("folders"));
     return [
-      { id: MESSAGES, label: "Messages", count: waiting, noCount: waiting === 0, waiting: true, Icon: Mail, view: true, toggle: messagesOpen ? "open" : "closed" },
-      ...(messagesOpen ? [
-        ...mailbox.folders.map((folder) => ({ ...row(folder.id, folder.name, Folder, unread(folder.id)), ...(folder.shared ? { shared: true } : {}) })),
-        { ...row("sent", "Sent", Send, mailbox.counts.sent?.waiting ?? 0), hint: "Not picked up yet" },
-        row("archive", "Archive", Archive),
-      ] : []),
+      // Closed, the host lists its rows beside the sidebar while the pointer is on it.
+      { id: MESSAGES, label: "Messages", count: waiting, noCount: waiting === 0, waiting: true, Icon: Mail, view: true, toggle: messagesOpen ? "open" : "closed", ...(messagesOpen ? {} : { flyout: messageRows }) },
+      ...(messagesOpen ? messageRows : []),
     ];
-  }, [mailbox.folders, mailbox.counts, messagesOpen]);
+  }, [messageRows, mailbox.counts, messagesOpen]);
   // The saved views: under Views the ones this person starred.
   const saved = useViews(ctx, ctx.resourceId);
   const starred = useMemo(() => saved.views.filter((view) => view.starred), [saved.views]);
@@ -303,13 +309,15 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
     })),
   ], [allTasks, activeTasks, groupsState, decisionCounts.open, answeredDecisions, feedFresh, messageItems, viewItems]);
   // A stored group that no longer exists reads as "All tasks" (the missing-group read rule).
-  // A folder of messages that is gone, or whose rows are closed, reads as the inbox.
+  // A folder of messages that is gone reads as the inbox; one whose rows are closed stays shown.
   // A view that is gone reads as the Views page.
   const openViewId = viewOfRow(savedGroup);
   const openView = saved.views.find((view) => view.id === openViewId) ?? null;
-  const group = openViewId ? (openView || !saved.loaded ? savedGroup : VIEWS) : groupItems.some((item) => item.id === savedGroup) ? savedGroup : isMessagesRow(savedGroup) ? MESSAGES : ALL_TASKS;
+  const group = openViewId ? (openView || !saved.loaded ? savedGroup : VIEWS) : groupItems.some((item) => item.id === savedGroup) || messageRows.some((item) => item.id === savedGroup) ? savedGroup : isMessagesRow(savedGroup) ? MESSAGES : ALL_TASKS;
   /** The sidebar's row of what is shown: an open view without a star is under Views. */
-  const groupRow = isViewsRow(group) && !groupItems.some((item) => item.id === group) ? VIEWS : group;
+  // One that does not show is marked on the row above it.
+  const groupRow = isViewsRow(group) && !groupItems.some((item) => item.id === group) ? VIEWS
+    : !messagesOpen && messageRows.some((item) => item.id === group) ? MESSAGES : group;
 
   const inGroup = useCallback((tasks: Task[]) => (
     group === ARCHIVE ? archivedTasks(tasks) : tasksInGroup(withoutArchived(tasks), group === FEED || group === DECISIONS || isMessagesRow(group) || isViewsRow(group) || group === INSIGHTS ? ALL_TASKS : group, groupsState) as Task[]
@@ -389,7 +397,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
 
   /** The menu of a view: Messages and what is under it, the Feed, Insights, Decisions, All tasks, Archive. */
   const viewMenuItems = useCallback((row: string): ContextMenuItem[] => {
-    const request = viewRequest(contexts, row, saved.views.find((view) => view.id === viewOfRow(row))?.name ?? groupItems.find((item) => item.id === row)?.label ?? "");
+    const request = viewRequest(contexts, row, saved.views.find((view) => view.id === viewOfRow(row))?.name ?? [...groupItems, ...messageRows].find((item) => item.id === row)?.label ?? "");
     const own: ContextMenuItem[] = [...itemActions(ctx, "view", row), ...(request ? [{ label: groupStrings.copyContext, icon: CopyContextIcon, onAction: () => void copy(request) }] : [])];
     const folder = mailbox.folders.find((entry) => placeRow(entry.id) === row);
     // All that is in it (owner, 2026-12-28). Messages with its rows closed speaks for the folders too, as its number does.
@@ -421,7 +429,7 @@ export function useTaskGroups(allTasks: Task[], storedGroups: GroupStore | undef
         if (ok) await deleteFolder(ctx, folder.id).then(mailbox.reload, (error) => setGroupError(String(error)));
       } },
     ];
-  }, [mailbox, messagesOpen, selectGroup, confirm, ctx, contexts, copy, groupItems, saved.views, savedViewMenu]);
+  }, [mailbox, messagesOpen, messageRows, selectGroup, confirm, ctx, contexts, copy, groupItems, saved.views, savedViewMenu]);
 
   const openGroupMenu = useCallback((id: string, event: MouseEvent) => {
     const items = id.startsWith(RAIL_FOLDER) ? [folderContextItem(id.slice(RAIL_FOLDER.length))]
