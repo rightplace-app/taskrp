@@ -273,7 +273,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         if let Some(sent) = already_sent(ctx, key.as_deref(), &author)? {
             let same = sent["format"] == format.as_str() && sent["body"] == body.as_str() && sent_title(&sent).as_str() == title.as_deref() && sent["replyTo"].as_str() == reply_to.as_deref() && (continues.is_none() || !sent["continues"].is_null());
             if same {
-                return Ok((answer(sent, true), Vec::new()));
+                return Ok((answer(ctx, &box_.account, sent, true), Vec::new()));
             }
             let message = format!("You already sent another message with this dedupeKey{}. A new message needs a new key.", sent["title"].as_str().map(|t| format!(" (\"{t}\")")).unwrap_or_default());
             return Err(E::Method(refuse("message_key_used", message, json!({ "id": sent["id"], "title": sent["title"], "sentAt": sent["sentAt"] }))));
@@ -319,7 +319,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         // The message and its files are one write: never one without the other.
         writes.extend(message_files::attach(ctx, entry, &id, &files)?);
         db::commit_with(ctx, entry, writes, None)?;
-        Ok((answer(rec, false), agents.into_iter().map(|agent| (agent, subject.clone())).collect::<Vec<_>>()))
+        Ok((answer(ctx, &box_.account, rec, false), agents.into_iter().map(|agent| (agent, subject.clone())).collect::<Vec<_>>()))
     })?;
     // After the message is safe. What Core does not take now, the relay tells (`pickup::relay`).
     let told_body = message_files::said(&body, &files);
@@ -450,7 +450,7 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
     if !decisions::is_person(&who) {
         return Err(refuse("message_person_only", "Only a person changes a message they sent. Send another one.".into(), Value::Null));
     }
-    let author = Mailbox::of(&who).author;
+    let Mailbox { author, account, .. } = Mailbox::of(&who);
     let asked = addressed(&o)?;
     let rid = bound_resource(ctx, &o)?;
     let (rec, told) = db::locked(ctx, &rid, |entry| {
@@ -522,16 +522,21 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         }
         notices::sync(ctx, &rid);
     }
-    Ok(answer(rec, false))
+    Ok(answer(ctx, &account, rec, false))
 }
 
-/// What `sendMessage` answers with.
-fn answer(mut rec: Value, duplicate: bool) -> Value {
+/// What `sendMessage` and `editMessage` answer `account` with. A message can carry `continues` of somebody else, from a first
+/// one that was cancelled: only who has a part in that thread gets its id.
+fn answer(ctx: &Ctx, account: &str, mut rec: Value, duplicate: bool) -> Value {
+    let hidden = rec["continues"].as_str().is_some_and(|thread| continued(ctx, thread, account).is_err());
     if let Some(fields) = rec.as_object_mut() {
         fields.remove("body");
         fields.remove("dedupeKey");
         fields.remove("filters");
         fields.remove("sentTitle");
+        if hidden {
+            fields.remove("continues");
+        }
     }
     rec["duplicate"] = json!(duplicate);
     rec
@@ -1139,6 +1144,8 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
                     fields.remove("dedupeKey");
                     fields.remove("filters");
                     fields.remove("sentTitle");
+                    // The thread says it, to who has a part in that one (`links`).
+                    fields.remove("continues");
                 }
                 m
             })

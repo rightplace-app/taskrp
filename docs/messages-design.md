@@ -507,7 +507,8 @@ thread, and the page goes on saying so. This stage only settles who a thread is 
 - **Continue with more people**: `sendMessage {title, to, continues}` starts a new thread. `continues` is kept in its first message (cancelled, the
   next one has it). Refused with `message_continues_unknown` for a thread that is not there or that the caller has no part in. No message
   is copied. `getMessageThread` answers `thread.continues` and `thread.continuedBy` (`{id, title}`); for a thread the reader has no part in, the
-  first is `{id: null}` and the second leaves it out.
+  first is `{id: null}` and the second leaves it out. No other answer names that thread to them: its messages come without `continues`,
+  and `sendMessage` and `editMessage` leave it out.
 - **On the page**: somebody else in To shows a line with **Continue in a new message**, which takes the text, the files and everybody along. The list
   of people has **Continue with more people**. Under the title stands which thread it continues, and which continue it.
 - `people` of a thread, in the list too: `[{accountId, name}]`, or null for a thread to everyone.

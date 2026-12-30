@@ -2630,3 +2630,30 @@ fn a_thread_keeps_what_it_continues_without_its_first_message() {
     call("cancelMessage", json!({"id": "N"})).unwrap();
     assert_eq!(thread("O")["thread"]["continues"]["title"], "Plan");
 }
+
+/// Who has no part in the earlier thread gets its id from no answer: not with the messages, and not for a message of
+/// their own that carries it since the first one was cancelled.
+#[test]
+fn the_earlier_thread_is_not_named_to_somebody_outside_it() {
+    board();
+    agent(1);
+    send("EARLIER", json!({"title": "Plan"})).unwrap();
+    ryan();
+    at(1);
+    let both = json!([{"kind": "agent", "connectionId": "conn-1"}, {"kind": "user", "accountId": "jay"}]);
+    send("N", json!({"title": "More", "to": both, "continues": "EARLIER"})).unwrap();
+    jay();
+    assert!(!thread("N").to_string().contains("EARLIER"));
+    at(2);
+    reply("O", "N");
+    ryan();
+    call("cancelMessage", json!({"id": "N"})).unwrap();
+    assert_eq!(thread("O")["thread"]["continues"]["id"], "EARLIER");
+    assert!(thread("O")["messages"][0].get("continues").is_none());
+    jay();
+    assert_eq!(thread("O")["thread"]["continues"], json!({"id": null, "title": null}));
+    let changed = call("editMessage", json!({"id": "O", "body": "Mine, changed"})).unwrap();
+    for answer in [thread("O"), changed] {
+        assert!(!answer.to_string().contains("EARLIER"), "{answer}");
+    }
+}
