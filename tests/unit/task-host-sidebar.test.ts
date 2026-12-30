@@ -49,6 +49,17 @@ describe("buildGroupSidebarModel", () => {
     expect(block(false).items[0]).not.toHaveProperty("flyout");
   });
 
+  it("a closed Messages row carries its rows for the hover list, unindented", () => {
+    const sent = { id: "messages:sent", label: "Sent", count: 0, noCount: true };
+    const rows = (messages: object) => {
+      const model = buildGroupSidebarModel({ items: [messages as never], selected: "", canAdd: false, renamingId: null, error: null, nested: true });
+      return (model.body[0] as { items: SidebarRow[] }).items;
+    };
+    const [closed] = rows({ id: "messages", label: "Messages", count: 0, toggle: "closed", flyout: [sent] });
+    expect(closed.flyout?.map((item) => [item.id, item.label, item.indent])).toEqual([["messages:sent", "Sent", undefined]]);
+    expect(rows({ id: "messages", label: "Messages", count: 0, toggle: "open" })[0]).not.toHaveProperty("flyout");
+  });
+
   describe("the pipelines above the groups", () => {
     const row = (id: string, over: Partial<PipelineSidebarRow> = {}): PipelineSidebarRow => ({ id, title: id, state: "running", passedCount: 0, stepCount: 2, quietSec: 60, ...over });
     const DAY = 86_400;
