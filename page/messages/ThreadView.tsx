@@ -22,14 +22,14 @@ import { Participants } from "./Participants";
 import { Ago } from "./Ago";
 import { Attachments, usePictureWindow } from "./Attachments";
 import { ContactPicker } from "./ContactPicker";
-import { MessageComposer, SEND_KEYS, SendKeys, useAddressees, withParty } from "./MessageComposer";
+import { answered as answeredTo, MessageComposer, SEND_KEYS, SendKeys, useAddressees, withParty, type Continued, type Draft } from "./MessageComposer";
 import { Waiting } from "./Waiting";
 import { MessageActions, wordsOf, type MessageDeeds } from "./MessageActions";
 import { MessageHtmlFrame } from "./MessageHtmlFrame";
 import { ThreadSkeleton } from "./MessagesSkeleton";
 import { canFind, ThreadFind } from "./ThreadFind";
 import { isWebAddress } from "./messageHtml";
-import { isOpen, partyKey, quoted, refusal, renameThread, TITLE_MAX, useThread, type Attachment, type Delivery, type Given, type Message, type Party, type ThreadItem } from "./messagesApi";
+import { isOpen, partyKey, quoted, refusal, renameThread, TITLE_MAX, useThread, type Attachment, type Delivery, type Given, type Message, type Party, type ThreadItem, type ThreadLink } from "./messagesApi";
 import { deliveryText, fullTime, partyText, pasteText, toWhom } from "./messageText";
 
 /** So many messages are drawn when a thread opens, and each time the person comes near the end of them. */
@@ -57,6 +57,10 @@ export interface ThreadViewProps {
   /** The thread is gone with the message the person cancelled. */
   onGone(): void;
   onForward(message: Message, title: string): void;
+  /** A new message that goes on from this thread. */
+  onContinue(from: Continued): void;
+  /** Another thread, which this one continues or which continues it. */
+  onOpenThread(id: string): void;
   onArchive(thread: ThreadItem): void;
   /** The menu of one message of the thread. */
   onMessageMenu(thread: ThreadItem, message: Message, event: MouseEvent): void;
@@ -65,7 +69,7 @@ export interface ThreadViewProps {
   narrow?: boolean;
 }
 
-export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onForward, onArchive, onMessageMenu, onBack, narrow = false }: ThreadViewProps) {
+export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, readOnly, hint, onShown, onMenu, onSent, onGone, onForward, onContinue, onOpenThread, onArchive, onMessageMenu, onBack, narrow = false }: ThreadViewProps) {
   const version = item ? JSON.stringify([item.count, item.delivery, item.last.id, item.edited, item.reacted]) : null;
   const { page, error, loadEarlier, send, change, cancel, react } = useThread(ctx, resourceId, id, version);
   const confirm = useConfirm();
@@ -112,6 +116,16 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
     onMore: (message, event) => onMessageMenu(thread, message, event),
   }), [readOnly, thread, reactTo, onForward, onArchive, onMessageMenu]);
   const messages = page?.messages;
+  const people = page?.thread?.people, account = page?.account;
+  /** With everybody who is in the thread, and whom the person added. */
+  const goOn = (draft?: Draft) => {
+    if (!id || !messages || !people) return;
+    const to = new Map<string, Party>();
+    const add = (party: Party) => { if (partyKey(party) !== partyKey({ kind: "user", accountId: account })) to.set(partyKey(party), party); };
+    people.filter((person) => page.participants?.some((one) => one.kind === "user" && one.accountId === person.accountId)).forEach(({ accountId, name }) => add({ kind: "user", accountId, name }));
+    (draft?.to ?? answeredTo(messages)).filter((party) => party.kind !== "agent" || party.agent?.connectionId).forEach(add);
+    onContinue({ id, title: thread?.title ?? "Message", to: [...to.values()], ...(draft ? { draft } : {}) });
+  };
   const board = useMentionBoard();
   const openLink = useCallback((url: string) => {
     const place = placeOf(url);
@@ -145,14 +159,15 @@ export function ThreadView({ ctx, resourceId, id, item, now, labels, folder, rea
                       </h1>
                     )}
                   <button type="button" className="comp-task-messages__more" title="More" aria-label="More" onClick={(event) => onMenu(thread, event, readOnly ? undefined : startRename)}><MoreHorizontal size={16} aria-hidden /></button>
-                  {page?.participants && <Participants participants={page.participants} />}
+                  {page?.participants && <Participants participants={page.participants} onContinue={readOnly || !people ? undefined : () => goOn()} />}
+                  <Links thread={page?.thread} onOpen={onOpenThread} />
                   <Tags thread={thread} labels={labels} folder={folder} />
                 </div>
               )}
               {messages && !readOnly && (
                 <div className="comp-task-messages__message comp-task-messages__message--write">
                   <ActorIcon actor={{ kind: "user", name: ownName(messages), accountId: page.account }} size={28} />
-                  <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages, send }} answers={answering} onAnswered={stopAnswering} onSent={onSent} />
+                  <MessageComposer key={`write:${id}`} ctx={ctx} resourceId={resourceId} thread={{ id, messages, send, people, account, onContinue: goOn }} answers={answering} onAnswered={stopAnswering} onSent={onSent} />
                 </div>
               )}
               {problem && <div className="comp-task-messages__error" role="alert">{problem}</div>}
@@ -206,6 +221,19 @@ function useMarkShown(thread: ThreadItem | null, messages: Message[] | undefined
     kinds.forEach((kind) => el.addEventListener(kind, seen, { passive: true }));
     return () => kinds.forEach((kind) => el.removeEventListener(kind, seen));
   }, [scroller, mark, thread?.id]);
+}
+
+/** The thread this one goes on from, and those that go on from it. */
+function Links({ thread, onOpen }: { thread: ThreadItem | null | undefined; onOpen(id: string): void }) {
+  const { continues, continuedBy = [] } = thread ?? {};
+  if (!continues && continuedBy.length === 0) return null;
+  const link = ({ id, title }: ThreadLink) => <button key={id} type="button" className="comp-task-messages__link" data-rp-type="task.message" data-rp-id={id!} data-rp-label={title ?? "No subject"} onClick={() => onOpen(id!)}>{title ?? "No subject"}</button>;
+  return (
+    <div className="comp-task-messages__links">
+      {continues && <span>Continues {continues.id ? link(continues) : "an earlier conversation"}</span>}
+      {continuedBy.length > 0 && <span>Continued in {continuedBy.map((one, i) => <Fragment key={one.id}>{i > 0 && ", "}{link(one)}</Fragment>)}</span>}
+    </div>
+  );
 }
 
 function Tags({ thread, labels, folder }: { thread: ThreadItem; labels: readonly Label[]; folder: string | undefined }) {

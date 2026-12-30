@@ -62,8 +62,23 @@ export interface ThreadItem {
   deliverySince?: number | null;
   /** The message the row is about: the last one of somebody else, in Sent the person's own. */
   last: { id: string; preview: string; format: string; sender: TaskActor; writer: { name: string } | null; to?: Party[]; sentAt: number };
+  /** Whom an answer can go to: these people and their agents. null: anybody; absent: not said (an older Task). */
+  people?: ThreadPerson[] | null;
+  /** Of an opened thread: the one it goes on from (`id: null`: one the person has no part in), and those that go on from it. */
+  continues?: ThreadLink | null;
+  continuedBy?: ThreadLink[];
   /** In a search: the message that was found, and the place in it when the row does not show it already. */
   hit?: { id: string; sentAt: number; excerpt: string | null };
+}
+
+export interface ThreadPerson { accountId: string; name: string | null }
+export interface ThreadLink { id: string | null; title: string | null }
+
+/** Those of `to` that are not in a thread of `people`, which stay the same: an agent counts as the person it works for. */
+export function outsiders(to: readonly Party[], people: readonly ThreadPerson[] | null | undefined, account: string | undefined): Party[] {
+  if (!people) return [];
+  const there = new Set([account, ...people.map((person) => person.accountId)]);
+  return to.filter((party) => party.kind === "everyone" || (!!party.accountId && !there.has(party.accountId)));
 }
 
 /** A file with a message. The original is on the computer it was added on; `picture` is a small one of an image. */
@@ -460,7 +475,7 @@ export function useThread(ctx: unknown, resourceId: string | null | undefined, i
   return { ...state, loadEarlier, send, change, cancel, react };
 }
 
-export interface NewMessage { title?: string; replyTo?: string; /** `replyTo` was chosen by the person. */ quote?: boolean; format?: "html"; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }
+export interface NewMessage { title?: string; replyTo?: string; /** The thread a new one goes on from. */ continues?: string; /** `replyTo` was chosen by the person. */ quote?: boolean; format?: "html"; body: string; to?: Party[]; attachments?: Omit<Attachment, "id" | "deviceName">[]; dedupeKey: string }
 
 /** A party as the backend takes it. */
 const address = ({ kind, name, accountId, agent }: Party) => (kind === "agent" ? { kind, connectionId: agent?.connectionId } : kind === "user" ? { kind, accountId, ...(name ? { name } : {}) } : { kind });
@@ -501,6 +516,8 @@ export const placeOfMessage = (ctx: unknown, id: string): Promise<string> =>
 /** A refusal of the backend in words a person reads; else what is given. */
 export function refusal(error: unknown, otherwise: string): string {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  // The backend's words tell an agent what to call.
+  if (code === "message_people_fixed") return "Somebody you added is not in this conversation. Its people stay the same.";
   return /^(message|view)_/.test(code ?? "") && message && !message.startsWith("AppletMethodError") ? message : otherwise;
 }
 

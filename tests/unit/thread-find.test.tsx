@@ -30,7 +30,7 @@ const ctx = { resourceId: "r1", methods: { "@rightplace/task.getMessageThread": 
 const settle = (ms = 20) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 const nothing = () => {};
 const render = async (narrow = false) => {
-  await act(async () => { root.render(<ConfirmProvider><AppletCtxProvider value={ctx as never}><ThreadView ctx={ctx} resourceId="r1" id="t" item={undefined} now={Date.now()} labels={[]} folder={undefined} readOnly={false} hint={false} narrow={narrow} onShown={nothing} onMenu={nothing} onSent={nothing} onGone={nothing} onForward={nothing} onArchive={nothing} onMessageMenu={nothing} /></AppletCtxProvider></ConfirmProvider>); });
+  await act(async () => { root.render(<ConfirmProvider><AppletCtxProvider value={ctx as never}><ThreadView ctx={ctx} resourceId="r1" id="t" item={undefined} now={Date.now()} labels={[]} folder={undefined} readOnly={false} hint={false} narrow={narrow} onShown={nothing} onMenu={nothing} onSent={nothing} onGone={nothing} onForward={nothing} onContinue={() => {}} onOpenThread={() => {}} onArchive={nothing} onMessageMenu={nothing} /></AppletCtxProvider></ConfirmProvider>); });
   await settle();
 };
 beforeEach(() => { refused = false; host = document.body.appendChild(document.createElement("div")); root = createRoot(host); pages = [[message("m1", "One **메시지** here"), message("m2", "Another")]]; getMessageThread.mockClear(); });

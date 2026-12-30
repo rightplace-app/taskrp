@@ -29,6 +29,97 @@ macro_rules! subject {
 pub(crate) use subject;
 pub const SUBJECT: &str = subject!();
 
+/// Whether `x`, one of the `to` of a message, is the person `$account` (a parameter of the statement) or everyone. The one place in
+/// SQL that decides whether somebody takes part in a thread they did not write in; `takes_part` is the same for records.
+macro_rules! goes_to {
+    ($account:literal) => {
+        concat!("(json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=", $account, "))")
+    };
+}
+pub(crate) use goes_to;
+
+/// Whether one of `messages` is from the person or to them: the thread is in one of their places. Being the person of an agent that
+/// was written to is not enough for that, though they are one of its people (`people_of`).
+pub fn takes_part(messages: &[Value], account: &str) -> bool {
+    let key = format!("user:{account}");
+    messages.iter().any(|m| party_key(&m["sender"]) == key || m["to"].as_array().into_iter().flatten().any(|to| to["kind"] == "everyone" || party_key(to) == key))
+}
+
+/// The people of a thread (docs/messages-design.md section 16): who wrote in it, whom its messages go to, and the person of each agent
+/// among them.
+#[derive(Default)]
+struct People {
+    /// `{accountId, name}`, in the order they came into it.
+    list: Vec<Value>,
+    everyone: bool,
+}
+
+impl People {
+    fn add(&mut self, party: &Value, sender: &str) {
+        let person = party["kind"] == "user";
+        if party["kind"] == "everyone" {
+            self.everyone = true;
+            return;
+        }
+        let account = account_of(party, sender);
+        let name = if person { party["name"].clone() } else { Value::Null };
+        match self.list.iter_mut().find(|p| p["accountId"] == account.as_str()) {
+            // The name it had last.
+            Some(known) if !name.is_null() => known["name"] = name,
+            Some(_) => {}
+            None => self.list.push(json!({"accountId": account, "name": name})),
+        }
+    }
+
+    fn read(&mut self, message: &Value) {
+        let sender = account_of(&message["sender"], mailbox::LOCAL);
+        self.add(&message["sender"], &sender);
+        message["to"].as_array().into_iter().flatten().for_each(|to| self.add(to, &sender));
+    }
+
+    fn has(&self, account: &str) -> bool {
+        self.everyone || self.list.iter().any(|p| p["accountId"] == account)
+    }
+
+    /// `null` for a thread to everyone, which anybody may be named in.
+    fn shown(self) -> Value {
+        if self.everyone { Value::Null } else { json!(self.list) }
+    }
+}
+
+/// The account of a person, of an agent that of the person it works for. An older record of an agent may have none: it counts as the sender's.
+fn account_of(party: &Value, sender: &str) -> String {
+    let given = party["accountId"].as_str().filter(|id| !id.is_empty());
+    given.unwrap_or(if party["kind"] == "user" { mailbox::LOCAL } else { sender }).to_owned()
+}
+
+fn people_of(messages: &[Value]) -> People {
+    let mut people = People::default();
+    messages.iter().for_each(|m| people.read(m));
+    people
+}
+
+/// An answer brings nobody new into a thread (owner, 2026-12-29): what was written there was not written to them.
+fn same_people(thread: &str, messages: &[Value], sender: &Value, to: &[Value]) -> Res<()> {
+    let people = people_of(messages);
+    if people.everyone {
+        return Ok(());
+    }
+    let own = account_of(sender, mailbox::LOCAL);
+    let added: Vec<String> = to
+        .iter()
+        .filter_map(|party| match party["kind"].as_str() {
+            Some("everyone") => Some("everyone".to_owned()),
+            _ => Some(account_of(party, &own)).filter(|account| *account != own && !people.has(account)),
+        })
+        .collect();
+    if added.is_empty() {
+        return Ok(());
+    }
+    let message = format!("The people of a thread stay the same. To bring in somebody else, start a new thread to all of them: sendMessage with title, body, to and continues \"{thread}\". They do not get the earlier messages.");
+    Err(E::Method(refuse("message_people_fixed", message, json!({ "threadId": thread, "added": unique(added.into_iter()) }))))
+}
+
 const FORMATS: [&str; 2] = ["markdown", "html"];
 const TITLE_MAX: usize = 200;
 /// Bytes. Far under what a call (4 MiB) and a synced value (16 MiB) may hold: a person reads it.
@@ -132,6 +223,10 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
     let reply_to = opt_str(&o, "replyTo")?.filter(|id| !id.is_empty());
+    let continues = opt_str(&o, "continues")?.filter(|id| !id.is_empty());
+    if continues.is_some() && reply_to.is_some() {
+        return Err(refuse("message_reply_continues", "An answer belongs to its thread. Leave replyTo out to go on in a new thread with continues.".into(), json!({ "field": "continues" })));
+    }
     let title = opt_str(&o, "title")?.map(|t| one_line(&t)).filter(|t| !t.is_empty());
     let body = req_str(&o, "body")?;
     let format = opt_str(&o, "format")?.unwrap_or_else(|| FORMATS[0].into());
@@ -176,7 +271,7 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
     }
     let (mut sent, told) = db::locked(ctx, &rid, |entry| {
         if let Some(sent) = already_sent(ctx, key.as_deref(), &author)? {
-            let same = sent["format"] == format.as_str() && sent["body"] == body.as_str() && sent_title(&sent).as_str() == title.as_deref() && sent["replyTo"].as_str() == reply_to.as_deref();
+            let same = sent["format"] == format.as_str() && sent["body"] == body.as_str() && sent_title(&sent).as_str() == title.as_deref() && sent["replyTo"].as_str() == reply_to.as_deref() && (continues.is_none() || !sent["continues"].is_null());
             if same {
                 return Ok((answer(sent, true), Vec::new()));
             }
@@ -196,7 +291,11 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
             Some(thread) => query(ctx, "SELECT id, author, record FROM messages WHERE thread_id=? ORDER BY sent_at, id", json!([thread]))?.iter().map(|row| parsed(row, "record")).collect(),
             None => Vec::new(),
         };
+        let continued = continues.as_deref().map(|id| continued(ctx, id, &box_.account)).transpose()?;
         let to = with_named(ctx, recipients(ctx, &sender, person, asked, &messages, reply_to.as_deref())?, &format, &body, &sender)?;
+        if let Some(thread) = &thread {
+            same_people(thread, &messages, &sender, &to)?;
+        }
         let mut rec = json!({
             "id": id, "threadId": thread.as_deref().unwrap_or(&id), "replyTo": reply_to, "title": title, "format": format, "preview": if trim(&body).is_empty() { message_files::names(&files) } else { preview(&format, &body) },
             "sender": sender, "writer": writer, "to": to, "sentAt": now(), "dedupeKey": key, "quote": quote,
@@ -209,6 +308,9 @@ pub fn send_message(ctx: &Ctx, params: Value) -> R {
         }
         if important {
             rec["important"] = json!(true);
+        }
+        if let Some(thread) = continued {
+            rec["continues"] = json!(thread);
         }
         let mut writes = vec![stmt("INSERT INTO messages(id,thread_id,sent_at,author,record,body) VALUES(?,?,?,?,?,?)", json!([rec["id"], rec["threadId"], rec["sentAt"], author, rec.to_string(), body]))];
         let agents: Vec<Value> = to.iter().filter(|p| p["kind"] == "agent").cloned().collect();
@@ -310,7 +412,7 @@ pub fn rename_message_thread(ctx: &Ctx, params: Value) -> R {
 
 /// `cancelMessage {id}` → `{threadGone}`: a person takes back what they wrote, while no agent has picked it up (owner,
 /// 2026-12-24). It leaves the board with its files, and the agents are not told of it any more. A thread it was alone in goes too;
-/// where it was the first of several, the next one carries the title.
+/// where it was the first of several, the next one carries the title and what the thread continues.
 pub fn cancel_message(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -327,7 +429,7 @@ pub fn cancel_message(ctx: &Ctx, params: Value) -> R {
         let thread = to_js_string(&rec["threadId"]);
         let next = query(ctx, "SELECT id FROM messages WHERE thread_id=? AND id<>? ORDER BY sent_at, id LIMIT 1", json!([thread, id]))?;
         let title = match next.first() {
-            Some(next) if !rec["title"].is_null() => vec![stmt("UPDATE messages SET record=json_set(record,'$.title',?) WHERE id=?", json!([rec["title"], next["id"]]))],
+            Some(next) if !rec["title"].is_null() => vec![stmt("UPDATE messages SET record=json_set(record,'$.title',?,'$.continues',?) WHERE id=?", json!([rec["title"], rec["continues"], next["id"]]))],
             _ => Vec::new(),
         };
         let gone: &[&str] = if next.is_empty() { &[&thread] } else { &[] };
@@ -362,6 +464,11 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
             }
         };
         let to = with_named(ctx, to, rec["format"].as_str().unwrap_or_default(), &body, &rec["sender"])?;
+        let thread: Vec<Value> = query(ctx, "SELECT record FROM messages WHERE thread_id=? ORDER BY sent_at, id", json!([rec["threadId"]]))?.iter().map(|row| parsed(row, "record")).collect();
+        // Alone in its thread, it says whom the thread is for.
+        if thread.len() > 1 {
+            same_people(rec["threadId"].as_str().unwrap_or_default(), &thread, &rec["sender"], &to)?;
+        }
         let keys = |list: &[Value]| list.iter().map(party_key).collect::<std::collections::BTreeSet<_>>();
         let same_text = row["body"] == body.as_str();
         // It was held while the person changed it (`holdMessages`), so nobody knows of it now.
@@ -389,7 +496,6 @@ pub fn edit_message(ctx: &Ctx, params: Value) -> R {
         let had = keys(&kept);
         let new: Vec<Value> = to.into_iter().filter(|p| p["kind"] == "agent" && !had.contains(&party_key(p))).collect();
         // For the people it did not go to before it arrives now.
-        let thread: Vec<Value> = query(ctx, "SELECT record FROM messages WHERE thread_id=? ORDER BY sent_at, id", json!([rec["threadId"]]))?.iter().map(|row| parsed(row, "record")).collect();
         let (filed, _) = filters::arriving(ctx, row["subject"].as_str().unwrap_or_default(), &thread, &rec, &body, true).unwrap_or_default();
         let mut writes = vec![stmt("UPDATE messages SET record=?, body=? WHERE id=?", json!([rec.to_string(), body, id]))];
         writes.extend(gone.iter().map(|to| stmt("DELETE FROM message_deliveries WHERE message_id=? AND reader=?", json!([id, agent_key(to)]))));
@@ -448,6 +554,49 @@ fn thread_of(ctx: &Ctx, id: &str) -> Res<String> {
         Some(row) => Ok(to_js_string(&row["thread_id"])),
         None => fail_with("message_not_found", json!({ "id": id })),
     }
+}
+
+/// The thread of `id` that a new one goes on from. Only one of its people can do that.
+fn continued(ctx: &Ctx, id: &str, account: &str) -> Res<String> {
+    let rows = query(ctx, "SELECT thread_id, record FROM messages WHERE thread_id=(SELECT thread_id FROM messages WHERE id=?1 OR thread_id=?1 LIMIT 1) ORDER BY sent_at, id", json!([id]))?;
+    let thread = rows.first().map(|row| to_js_string(&row["thread_id"])).filter(|thread| mentions::ticket_of(thread).is_none());
+    let messages: Vec<Value> = rows.iter().map(|row| parsed(row, "record")).collect();
+    match thread {
+        Some(thread) if people_of(&messages).has(account) => Ok(thread),
+        _ => Err(E::Method(refuse("message_continues_unknown", "continues must be a thread of this board that you are part of.".into(), json!({ "id": id })))),
+    }
+}
+
+/// `continues`, the thread this one goes on from, and `continuedBy`, those that go on from it: `{id, title}`. One that the person has no
+/// part in is not named; that there is an earlier one is said (`id: null`). A thread that was deleted leaves nothing.
+fn links(ctx: &Ctx, thread: &str, account: &str) -> Res<(Value, Value)> {
+    let rows = query(
+        ctx,
+        "SELECT m.thread_id, m.record, f.earlier FROM messages m JOIN ( \
+           SELECT json_extract(record,'$.continues') AS thread_id, 1 AS earlier FROM messages WHERE thread_id=?1 AND json_extract(record,'$.continues') IS NOT NULL \
+           UNION SELECT thread_id, 0 FROM messages WHERE json_extract(record,'$.continues')=?1) f ON f.thread_id=m.thread_id ORDER BY m.sent_at, m.id",
+        json!([thread]),
+    )?;
+    let mut found: Vec<(String, bool, Vec<Value>)> = Vec::new();
+    for row in &rows {
+        let (id, earlier, rec) = (to_js_string(&row["thread_id"]), row["earlier"] == 1, parsed(row, "record"));
+        match found.iter_mut().find(|(known, was, _)| *known == id && *was == earlier) {
+            Some((.., messages)) => messages.push(rec),
+            None => found.push((id, earlier, vec![rec])),
+        }
+    }
+    let (mut continues, mut by) = (Value::Null, Vec::new());
+    for (id, earlier, messages) in found {
+        let known = people_of(&messages).has(account);
+        let title = messages.iter().map(|m| &m["title"]).find(|t| !t.is_null()).cloned().unwrap_or_default();
+        match (earlier, known) {
+            (true, true) => continues = json!({"id": id, "title": title}),
+            (true, false) => continues = json!({"id": null, "title": null}),
+            (false, true) => by.push(json!({"id": id, "title": title})),
+            (false, false) => {}
+        }
+    }
+    Ok((continues, json!(by)))
 }
 
 /// `to` with everybody the text names (`mentions`).
@@ -642,7 +791,9 @@ pub const THREADS: &str = concat!(
  mine AS (SELECT * FROM (SELECT t.*, f.shared, CASE WHEN json_extract(p.record,'$.archived')>=t.n THEN 'archive' WHEN f.tier<2 OR (f.tier=2 AND t.heard IS NOT NULL) THEN f.folder WHEN NOT t.part THEN f.folder \
    WHEN t.heard IS NULL THEN 'sent' ELSE 'inbox' END AS place \
    FROM (SELECT t.*, (t.said IS NOT NULL OR EXISTS(SELECT 1 FROM messages m, json_each(m.record,'$.to') x WHERE m.thread_id=t.thread_id \
-     AND (json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?1)))) AS part FROM t) t LEFT JOIN message_mine p ON p.account=?1 AND p.kind='place' AND p.id=t.thread_id LEFT JOIN filed f ON f.thread_id=t.thread_id) WHERE part OR shared>0) "
+     AND ",
+    goes_to!("?1"),
+    ")) AS part FROM t) t LEFT JOIN message_mine p ON p.account=?1 AND p.kind='place' AND p.id=t.thread_id LEFT JOIN filed f ON f.thread_id=t.thread_id) WHERE part OR shared>0) "
 );
 
 /// The threads of each place, a thread in several folders in each of them; `folders` those that are in folders only, once.
@@ -779,6 +930,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         answered: bool,
         /// Somebody else said so of a message.
         important: bool,
+        people: People,
         /// When a message in it was changed last: it has the same messages, and what shows them reads them again.
         edited: Option<i64>,
     }
@@ -793,6 +945,7 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         thread.answered = row["author"] == box_.author.as_str();
         thread.others += i64::from(!thread.answered);
         thread.edited = thread.edited.max(rec["editedAt"].as_i64());
+        thread.people.read(&rec);
         thread.important |= !thread.answered && rec["important"] == true;
         *(if thread.answered { &mut thread.mine } else { &mut thread.theirs }) = rec;
     }
@@ -823,12 +976,14 @@ fn shaped(ctx: &Ctx, box_: &Mailbox, rows: Vec<Value>, own: bool) -> Res<Vec<Val
         .into_iter()
         .map(|row| {
             let id = to_js_string(&row["thread_id"]);
-            let thread = threads.remove(&id).unwrap_or_default();
+            let mut thread = threads.remove(&id).unwrap_or_default();
             let got = deliveries.get(thread.mine["id"].as_str().unwrap_or_default());
             let last = if thread.theirs.is_null() || (own && !thread.mine.is_null()) { &thread.mine } else { &thread.theirs };
             json!({
                 "id": id, "title": thread.title, "count": row["n"], "others": thread.others, "unread": row["fresh"], "place": row["place"],
                 "folders": folders.remove(&id).unwrap_or_default().into_iter().filter(|(_, at_once)| *at_once || thread.others > 0).map(|(folder, _)| folder).collect::<Vec<_>>(), "labels": labels.remove(&id).unwrap_or_default(), "important": said.get(&id).copied().unwrap_or(thread.important), "edited": thread.edited, "reacted": reacted.remove(&id),
+                // Whom an answer can go to; null: anybody.
+                "people": std::mem::take(&mut thread.people).shown(),
                 // Since when it waits: changed, it starts again.
                 "deliverySince": got.map(|_| thread.mine["editedAt"].as_i64().or(thread.mine["sentAt"].as_i64())),
                 "delivery": got.map(|list| if list.iter().all(|d| d["pickedUpAt"].is_number()) { "picked-up" } else { "waiting" }),
@@ -900,8 +1055,6 @@ fn search(ctx: &Ctx, box_: &Mailbox, here: &Value, words: &[String], mut before:
     Ok((items, if more { json!({"at": before.0, "id": before.1}) } else { Value::Null }))
 }
 
-/// `getMessageThread {id, before?, limit?}` → `{thread, messages, next, account}`: `id` of a thread or of any message in it; the
-/// newest messages, oldest first, with their bodies. Reading marks nothing: agents read too.
 /// Who is part of a thread, in the order they came into it, with how many messages each wrote (0: only written to). Read over
 /// the whole thread, not the page that is shown.
 fn participants(ctx: &Ctx, thread: &str) -> Res<Vec<Value>> {
@@ -926,6 +1079,8 @@ fn participants(ctx: &Ctx, thread: &str) -> Res<Vec<Value>> {
     Ok(out.into_iter().map(|(_, mut party, wrote)| { party["wrote"] = json!(wrote); party }).collect())
 }
 
+/// `getMessageThread {id, before?, limit?}` → `{thread, messages, next, account, participants}`: `id` of a thread or of any message in it;
+/// the newest messages, oldest first, with their bodies. Reading marks nothing: agents read too. `thread` has its `links` too.
 pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -992,7 +1147,11 @@ pub fn get_message_thread(ctx: &Ctx, params: Value) -> R {
         let row = query(ctx, &format!("{THREADS}SELECT thread_id, n, fresh, place FROM mine WHERE thread_id=?4"), json!([box_.account, box_.author, here, thread]))?;
         // One that somebody else on the board has with their agent: readable, in no place of this person.
         let row = if row.is_empty() { query(ctx, "SELECT thread_id, count(*) AS n, 0 AS fresh, NULL AS place FROM messages WHERE thread_id=? GROUP BY thread_id", json!([thread]))? } else { row };
-        Ok(json!({"thread": shaped(ctx, &box_, row, false)?.pop(), "messages": with_reach(ctx, messages), "next": next, "account": box_.account, "participants": participants(ctx, &thread)?}))
+        let mut item = shaped(ctx, &box_, row, false)?.pop().unwrap_or_default();
+        let (continues, by) = links(ctx, &thread, &box_.account)?;
+        item["continues"] = continues;
+        item["continuedBy"] = by;
+        Ok(json!({"thread": item, "messages": with_reach(ctx, messages), "next": next, "account": box_.account, "participants": participants(ctx, &thread)?}))
     })?)
 }
 

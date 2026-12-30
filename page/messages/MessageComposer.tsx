@@ -11,8 +11,8 @@ import { wordsOf } from "./MessageActions";
 import { dropIsOver } from "../lib/dropOver";
 import { MentionField } from "../mentions/MentionField";
 import { agentAddress, personAddress, withLinks, type Mention } from "../mentions/mentionText";
-import { sdkOf, sizeLabel, stageBytes, stagePaths, useStagedFiles } from "./messageFiles";
-import { partyKey, partyOf, refusal, sameAgent, sendMessage, useContacts, type Message, type NewMessage, type Party } from "./messagesApi";
+import { sdkOf, sizeLabel, moveStagedFiles, stageBytes, stagePaths, useStagedFiles } from "./messageFiles";
+import { outsiders, partyKey, partyOf, refusal, sameAgent, sendMessage, useContacts, type Message, type NewMessage, type Party, type ThreadPerson } from "./messagesApi";
 import { REACH } from "./messageText";
 
 const MAC = navigator.platform.startsWith("Mac");
@@ -21,7 +21,7 @@ export const SEND_KEYS = MAC ? "Meta+Enter" : "Control+Enter";
 export const SendKeys = () => <span className="comp-task-messages__keys" aria-hidden>{MAC ? "⌘ Enter" : "Ctrl Enter"}</span>;
 
 /** `mentions`: what words of the body stand for. */
-interface Draft { title: string; body: string; mentions?: Mention[]; to: Party[] | null }
+export interface Draft { title: string; body: string; mentions?: Mention[]; to: Party[] | null }
 const EMPTY: Draft = { title: "", body: "", to: null };
 /** Typing rests this long before it is kept. */
 const KEEP_MS = 400;
@@ -30,9 +30,11 @@ const KEEP_MS = 400;
 const isBlank = ({ title, body, to }: Draft) => title.trim() === "" && body.trim() === "" && (to ?? []).length === 0;
 
 /** The draft of one thread, or of a new message: kept while it is typed, gone once it is stored on the board. */
-function useDraft(ctx: unknown, resourceId: string | null | undefined, of: string, first: Draft) {
+function useDraft(ctx: unknown, resourceId: string | null | undefined, of: string, first: Draft, brought: boolean) {
   const [kept, keep] = useAppletUiState<Draft>(ctx as never, `rp:messageDraft:${resourceId ?? ""}:${of}`, EMPTY);
-  const [typed, setTyped] = useState<Draft | null>(null);
+  // What was brought along was typed just now: it stands before an older text.
+  const [typed, setTyped] = useState<Draft | null>(brought ? first : null);
+  useEffect(() => { if (brought) keep(first); }, []);
   const now = useRef<Draft | null>(null);
   now.current = typed;
   const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; store(): void } | null>(null);
@@ -97,11 +99,21 @@ export function useAddressees(ctx: unknown, resourceId: string | null | undefine
   }, [written, people]);
 }
 
+/** `draft`: what was typed in the thread. */
+export interface Continued { id: string; title: string; to: Party[]; draft?: Draft }
+const continuedKey = (id: string) => `continue:${id}`;
+
 export interface MessageComposerProps {
   ctx: unknown;
   resourceId: string | null | undefined;
   /** The thread that is answered, which shows the answer at once; absent: a new message. */
-  thread?: { id: string; messages: readonly Message[]; send(message: NewMessage): Promise<string> };
+  thread?: {
+    id: string; messages: readonly Message[]; send(message: NewMessage): Promise<string>;
+    /** Who is in it and the person's own account: an answer goes to nobody else. */
+    people?: readonly ThreadPerson[] | null; account?: string;
+    /** Goes on in a new thread, with what is typed and whom it goes to. */
+    onContinue?(draft: Draft): void;
+  };
   /** The message of the thread that is answered in particular, and the end of that. */
   answers?: Message | null;
   onAnswered?(): void;
@@ -109,15 +121,17 @@ export interface MessageComposerProps {
   forwarded?: Forwarded;
   /** A new message about an item of the board, which its text begins with. */
   about?: { key: string; mention: Mention };
+  /** A new message that goes on from a thread with more people. */
+  continued?: Continued;
   onSent(threadId: string): void;
   /** Closes a new message; its text stays as a draft. */
   onClose?(): void;
 }
 
-export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, forwarded, about, onSent, onClose }: MessageComposerProps) {
-  const of = thread?.id ?? (forwarded ? `forward:${forwarded.id}` : about ? `about:${about.key}` : "new");
-  const [first] = useState<Draft>(() => (forwarded ? { ...EMPTY, title: forwardTitle(forwarded.title) } : about ? { ...EMPTY, title: about.mention.token, body: `${about.mention.token}\n`, mentions: [about.mention] } : EMPTY));
-  const { draft, set, leave, done, back } = useDraft(ctx, resourceId, of, first);
+export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, forwarded, about, continued, onSent, onClose }: MessageComposerProps) {
+  const of = thread?.id ?? (forwarded ? `forward:${forwarded.id}` : about ? `about:${about.key}` : continued ? continuedKey(continued.id) : "new");
+  const [first] = useState<Draft>(() => (forwarded ? { ...EMPTY, title: forwardTitle(forwarded.title) } : about ? { ...EMPTY, title: about.mention.token, body: `${about.mention.token}\n`, mentions: [about.mention] } : continued ? { ...continued.draft ?? EMPTY, title: continued.title, to: continued.to } : EMPTY));
+  const { draft, set, leave, done, back } = useDraft(ctx, resourceId, of, first, continued?.draft !== undefined);
   const attached = useStagedFiles(ctx, `${resourceId ?? ""}:${of}`);
   const { files, add } = attached;
   const all = usePeople();
@@ -131,7 +145,8 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
   const usual = useMemo(() => (thread ? answered(answers ? [answers] : thread.messages).flatMap((party) => party.kind !== "agent" ? party : known(party) ?? (party.agent?.connectionId ? party : [])) : []), [thread, answers, known]);
   const to = draft.to ?? usual;
   const mentions = draft.mentions ?? NONE;
-  const ready = !attached.adding && (thread ? draft.body.trim() !== "" || files.length > 0 : draft.title.trim() !== "" && to.length > 0);
+  const outside = thread ? outsiders(to, thread.people, thread.account) : [];
+  const ready = !attached.adding && outside.length === 0 && (thread ? draft.body.trim() !== "" || files.length > 0 : draft.title.trim() !== "" && to.length > 0);
   // One key for one text: a second try after an error sends nothing twice.
   const keys = useRef(new Map<string, string>());
   const send = async () => {
@@ -144,7 +159,7 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
     const message = { ...words, to, attachments: [...files, ...(forwarded ? forwardedFiles(forwarded.message)! : [])], dedupeKey };
     const last = thread && [...thread.messages].reverse().find((m) => !m.sending);
     setError(null);
-    const sent = thread ? thread.send({ ...message, ...(answers ? { replyTo: answers.id, quote: true } : { replyTo: last?.id ?? thread.id }) }) : sendMessage(ctx, { ...message, title: draft.title.trim() }).then(({ threadId }) => threadId);
+    const sent = thread ? thread.send({ ...message, ...(answers ? { replyTo: answers.id, quote: true } : { replyTo: last?.id ?? thread.id }) }) : sendMessage(ctx, { ...message, title: draft.title.trim(), ...(continued ? { continues: continued.id } : {}) }).then(({ threadId }) => threadId);
     if (thread) { leave(); attached.set([]); setOpen(false); onAnswered?.(); } else setSending(true);
     try {
       const threadId = await sent;
@@ -162,6 +177,13 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
       setSending(false);
     }
   };
+  /** What is typed goes along; nothing of it stays in the thread. */
+  const goOn = () => {
+    moveStagedFiles(`${resourceId ?? ""}:${of}`, `${resourceId ?? ""}:${continuedKey(thread!.id)}`);
+    done(draft);
+    thread!.onContinue!({ ...draft, to });
+  };
+  const nameOf = (party: Party) => (party.kind === "user" ? personName(all, party) : party.kind === "agent" ? agentName(all, party) || "The agent" : "Everyone");
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); }
   };
@@ -178,6 +200,8 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
     setOpen(true);
     field.current?.focus();
   }, [answering]);
+  // Whom it goes to is chosen already: the list of contacts would stand over the text.
+  useEffect(() => { if (continued?.draft) { field.current?.focus(); field.current?.setSelectionRange(field.current.value.length, field.current.value.length); } }, []);
   const picker = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const addBytes = (given: FileList | null) => { const list = [...given ?? []]; if (list.length > 0) void add(() => stageBytes(ctx, list)); };
@@ -218,7 +242,7 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
   return (
     <div ref={root} className={`comp-task-messages__composer${thread ? "" : " comp-task-messages__composer--new"}${whole ? "" : " comp-task-messages__composer--closed"}`} onKeyDown={onKey} onFocus={() => setOpen(true)}
       onPaste={onPaste} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={onDrop}>
-      {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} onDone={() => (thread ? field : subject).current?.focus()} autoFocus={!thread} />}
+      {whole && <ContactPicker to={to} contacts={contacts} onChange={(next) => set({ ...draft, to: next })} onOpen={contacts.reload} onDone={() => (thread ? field : subject).current?.focus()} autoFocus={!thread && !continued?.draft} />}
       {!thread && (
         <input ref={subject} className="comp-task-messages__subject" value={draft.title} maxLength={200} placeholder="Subject" aria-label="Subject"
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={(event) => set({ ...draft, title: event.target.value })}
@@ -264,6 +288,13 @@ export function MessageComposer({ ctx, resourceId, thread, answers, onAnswered, 
           <p>{forwardHead(forwarded)}</p>
           <div>{wordsOf(forwarded.message).slice(0, 600)}</div>
           {(forwarded.message.attachments?.length ?? 0) > 0 && <p><Paperclip size={13} aria-hidden /> {forwarded.message.attachments!.map((file) => file.name).join(", ")}</p>}
+        </div>
+      )}
+      {continued && <div className="comp-task-messages__continued">Continues “{continued.title}”. The earlier messages are not copied.</div>}
+      {outside.length > 0 && (
+        <div className="comp-task-messages__outside" role="alert">
+          <span>{outside.map(nameOf).join(", ")} {outside.length === 1 ? "is" : "are"} not in this conversation, and its people stay the same.</span>
+          {thread?.onContinue && <Button size="sm" variant="outline" onClick={goOn}>Continue in a new message</Button>}
         </div>
       )}
       {(error ?? attached.problem) && <div className="comp-task-messages__error" role="alert">{error ?? attached.problem}</div>}

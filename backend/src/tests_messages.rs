@@ -1648,12 +1648,14 @@ fn everybody_has_their_own_filters_also_for_a_message_to_everyone() {
     assert_eq!((within("R"), inbox()), (vec!["B".to_owned()], vec!["A".to_owned()]));
     jay();
     assert_eq!((within("J"), inbox()), (vec!["A".to_owned()], vec![]));
-    // Somebody the thread reaches later: all of it counts.
+    // Somebody the thread reaches later, as an older Task still lets it: all of it counts.
     folder("K", json!({"body": ["Body of B."]}));
     at(1);
     agent(1);
-    send("B2", json!({"replyTo": "B", "body": "Look", "to": [{"kind": "user", "accountId": "jay"}]})).unwrap();
+    send("B2", json!({"replyTo": "B", "body": "Look"})).unwrap();
+    older_task_adds_jay("B2");
     jay();
+    relay_reads();
     assert_eq!(within("K"), ["B"]);
 }
 
@@ -1971,8 +1973,9 @@ fn a_late_message_that_brings_somebody_in_shows_them_the_whole_thread() {
     send("A", json!({"body": "Here is the invoice."})).unwrap();
     ryan();
     at(2);
-    send("A2", json!({"replyTo": "A", "body": "Please look at this", "to": [{"kind": "user", "accountId": "jay"}]})).unwrap();
-    from_elsewhere("DELETE FROM message_mine WHERE kind='in'; UPDATE messages SET record=json_remove(record,'$.filters') WHERE id='A2'");
+    send("A2", json!({"replyTo": "A", "body": "Please look at this"})).unwrap();
+    older_task_adds_jay("A2");
+    from_elsewhere("DELETE FROM message_mine WHERE kind='in'");
     jay();
     relay_reads();
     assert_eq!(within("J"), ["A"]);
@@ -1983,8 +1986,9 @@ fn an_edit_brings_nothing_back_and_one_reading_serves_all_filters() {
     board();
     jay();
     for n in 0..12 {
-        folder(&format!("J{n:02}"), json!({"body": [if n == 11 { "Body of A." } else { "nothing" }]}));
+        folder(&format!("J{n:02}"), json!({"body": [if n == 11 { "Look" } else { "nothing" }]}));
     }
+    // Known to the board, and in a thread of its own.
     agent(1);
     send("A", json!({})).unwrap();
     ryan();
@@ -1997,19 +2001,19 @@ fn an_edit_brings_nothing_back_and_one_reading_serves_all_filters() {
     };
     at(1);
     let mut first = to(true);
-    first["replyTo"] = json!("A");
+    first["title"] = json!("Look here");
     first.as_object_mut().unwrap().remove("id");
     READS.with(|n| n.set(0));
     send("M", first).unwrap();
     assert!(READS.with(Cell::get) < 25, "{}", READS.with(Cell::get));
     jay();
-    assert_eq!(within("J11"), ["A"]);
-    call("moveMessages", json!({"threadIds": ["A"], "to": "inbox"})).unwrap();
+    assert_eq!(within("J11"), ["M"]);
+    call("moveMessages", json!({"threadIds": ["M"], "to": "inbox"})).unwrap();
     ryan();
     call("editMessage", to(false)).unwrap();
     call("editMessage", to(true)).unwrap();
     jay();
-    assert_eq!((within("J11"), inbox()), (vec![], vec!["A".to_owned()]));
+    assert_eq!((within("J11"), inbox()), (vec![], vec!["M".to_owned()]));
 }
 
 #[test]
@@ -2501,4 +2505,128 @@ fn a_thread_says_who_is_part_of_it() {
     send("C", json!({"title": "Alone", "body": "Not answered", "to": [{"kind": "agent", "connectionId": "conn-1"}]})).unwrap();
     let asked = thread("C");
     assert_eq!(asked["participants"].as_array().unwrap().iter().map(|p| p["wrote"].as_i64().unwrap()).collect::<Vec<_>>(), [1, 0]);
+}
+
+/// An older Task on another computer lets an answer bring somebody in.
+fn older_task_adds_jay(id: &str) {
+    from_elsewhere(&format!("UPDATE messages SET record=json_remove(json_insert(record,'$.to[#]',json('{{\"kind\":\"user\",\"accountId\":\"jay\",\"name\":\"Jay\"}}')),'$.filters') WHERE id='{id}'"));
+}
+fn count(thread: &str) -> usize {
+    call("getMessageThread", json!({"id": thread})).unwrap()["messages"].as_array().unwrap().len()
+}
+fn accounts(people: &Value) -> Vec<&str> {
+    people.as_array().unwrap().iter().map(|p| p["accountId"].as_str().unwrap()).collect()
+}
+const JAY: &str = r#"[{"kind":"user","accountId":"jay"}]"#;
+fn to_jay() -> Value {
+    serde_json::from_str(JAY).unwrap()
+}
+
+/// What was written in a thread was not written to somebody who is named later (section 16).
+#[test]
+fn an_answer_brings_nobody_new_into_a_thread() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    at(1);
+    let refused = call("sendMessage", json!({"replyTo": "A", "body": "Look", "to": to_jay()})).unwrap_err();
+    assert_eq!(refused.code.as_deref(), Some("message_people_fixed"));
+    assert_eq!(refused.details.unwrap(), json!({"threadId": "A", "added": ["jay"]}));
+    // Named in the text, or everyone at once, is the same.
+    assert!(code(send("B", json!({"replyTo": "A", "body": "Ask [@Jay](mention:user/jay)"}))).contains("message_people_fixed"));
+    assert!(code(send("B", json!({"replyTo": "A", "to": "everyone"}))).contains("message_people_fixed"));
+    assert_eq!(count("A"), 1, "nothing was written");
+    // Without `to` it goes to the same as before, and so does one that names an agent of theirs.
+    assert_eq!(names(&reply("C", "A")["to"]), ["agent:conn-1"]);
+    at(2);
+    agent(2);
+    send("D", json!({})).unwrap();
+    ryan();
+    assert!(send("E", json!({"replyTo": "A", "to": [{"kind": "agent", "connectionId": "conn-2"}]})).is_ok());
+    // The agent of somebody else is that person.
+    agent_of("jay", "jays-mac", "c3", "conn-3");
+    send("F", json!({})).unwrap();
+    ryan();
+    assert!(code(send("G", json!({"replyTo": "A", "to": [{"kind": "agent", "connectionId": "conn-3"}]}))).contains("message_people_fixed"));
+}
+
+#[test]
+fn a_thread_to_everyone_takes_anybody_and_two_people_stay_two() {
+    board();
+    ryan();
+    send("A", json!({"to": "everyone"})).unwrap();
+    send("B", json!({"to": to_jay()})).unwrap();
+    at(1);
+    assert!(send("A2", json!({"replyTo": "A", "to": [{"kind": "user", "accountId": "kim"}]})).is_ok());
+    assert!(code(send("B2", json!({"replyTo": "B", "to": [{"kind": "user", "accountId": "kim"}]}))).contains("message_people_fixed"));
+    jay();
+    assert_eq!(names(&reply("B3", "B")["to"]), ["user:ryan"]);
+    let all = list(json!({"view": "all"}));
+    let people = |id: &str| all["items"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap()["people"].clone();
+    assert_eq!(people("A"), Value::Null, "anybody");
+    assert_eq!(accounts(&people("B")), ["ryan", "jay"]);
+    assert_eq!(people("B")[1]["name"], "Jay", "the name they write under");
+    assert_eq!(thread("B")["thread"]["people"], people("B"));
+}
+
+/// Whom a message goes to can be changed while nobody answered: it is what says whom the thread is for.
+#[test]
+fn a_change_brings_somebody_in_only_while_the_message_is_alone() {
+    board();
+    agent(1);
+    send("A", json!({})).unwrap();
+    ryan();
+    let to = json!([{"kind": "agent", "connectionId": "conn-1"}, {"kind": "user", "accountId": "jay"}]);
+    send("M", json!({"to": [{"kind": "agent", "connectionId": "conn-1"}]})).unwrap();
+    call("editMessage", json!({"id": "M", "body": "Both", "to": to})).unwrap();
+    assert_eq!(accounts(&thread("M")["thread"]["people"]), ["ryan", "jay"]);
+    at(1);
+    reply("B", "A");
+    assert!(code(call("editMessage", json!({"id": "B", "body": "Both", "to": to}))).contains("message_people_fixed"));
+    assert_eq!(thread("A")["messages"][1]["body"], "Body of B.");
+}
+
+#[test]
+fn a_new_thread_goes_on_from_another_with_more_people() {
+    board();
+    agent(1);
+    send("A", json!({"title": "Plan"})).unwrap();
+    ryan();
+    at(1);
+    let sent = send("N", json!({"title": "Plan, with Jay", "to": to_jay(), "continues": "A"})).unwrap();
+    assert_eq!(sent["continues"], "A");
+    assert_eq!(thread("N")["thread"]["continues"], json!({"id": "A", "title": "Plan"}));
+    assert_eq!(thread("A")["thread"]["continuedBy"], json!([{"id": "N", "title": "Plan, with Jay"}]));
+    assert_eq!((count("N"), thread("A")["thread"]["continues"].clone()), (1, Value::Null), "no message is copied");
+    // Jay learns that there was an earlier one, not which.
+    jay();
+    assert_eq!(thread("N")["thread"]["continues"], json!({"id": null, "title": null}));
+    // Only from a thread one is part of, and one that is there.
+    for id in ["A", "gone"] {
+        assert!(code(send("X", json!({"to": [{"kind": "user", "accountId": "ryan"}], "continues": id}))).contains("message_continues_unknown"));
+    }
+    assert!(code(send("X", json!({"replyTo": "N", "continues": "N"}))).contains("message_reply_continues"));
+    // With the earlier thread its link is gone.
+    ryan();
+    call("deleteMessages", json!({"threadIds": ["A"]})).unwrap();
+    assert_eq!(thread("N")["thread"]["continues"], Value::Null);
+}
+
+/// The first message carries what the thread goes on from: cancelled, the next one does.
+#[test]
+fn a_thread_keeps_what_it_continues_without_its_first_message() {
+    board();
+    agent(1);
+    send("A", json!({"title": "Plan"})).unwrap();
+    ryan();
+    at(1);
+    let both = json!([{"kind": "agent", "connectionId": "conn-1"}, {"kind": "user", "accountId": "jay"}]);
+    send("N", json!({"title": "More", "to": both, "continues": "A"})).unwrap();
+    jay();
+    at(2);
+    reply("O", "N");
+    ryan();
+    call("cancelMessage", json!({"id": "N"})).unwrap();
+    assert_eq!(thread("O")["thread"]["continues"]["title"], "Plan");
 }

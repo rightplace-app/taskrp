@@ -182,9 +182,9 @@ pub fn move_messages(ctx: &Ctx, params: Value) -> R {
         let ids = json!(ids).to_string();
         let threads = query(
             ctx,
-            "SELECT t.thread_id, t.n, p.record AS place, EXISTS(SELECT 1 FROM messages m WHERE m.thread_id=t.thread_id AND (m.author=?3 OR EXISTS(SELECT 1 FROM json_each(m.record,'$.to') x \
-               WHERE json_extract(x.value,'$.kind')='everyone' OR (json_extract(x.value,'$.kind')='user' AND json_extract(x.value,'$.accountId')=?2)))) AS part FROM (SELECT thread_id, count(*) AS n FROM messages WHERE thread_id IN (SELECT value FROM json_each(?1)) GROUP BY thread_id) t \
-             LEFT JOIN message_mine p ON p.account=?2 AND p.kind='place' AND p.id=t.thread_id",
+            concat!("SELECT t.thread_id, t.n, p.record AS place, EXISTS(SELECT 1 FROM messages m WHERE m.thread_id=t.thread_id AND (m.author=?3 OR EXISTS(SELECT 1 FROM json_each(m.record,'$.to') x \
+               WHERE ", messages::goes_to!("?2"), "))) AS part FROM (SELECT thread_id, count(*) AS n FROM messages WHERE thread_id IN (SELECT value FROM json_each(?1)) GROUP BY thread_id) t \
+             LEFT JOIN message_mine p ON p.account=?2 AND p.kind='place' AND p.id=t.thread_id"),
             json!([ids, box_.account, box_.author]),
         )?;
         let mut within: HashMap<String, Vec<String>> = HashMap::new();

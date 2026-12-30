@@ -164,6 +164,10 @@ You are the sender. When another agent or a person wrote the text, name them: `"
 
 - `messages_waiting`, `decisions_waiting`: pick up what waits first (section 1; skill `ask-decision` section 3), then repeat the call if
   it still fits.
+- `message_people_fixed`: an answer brings nobody new into a thread, by `to` or by a name in the text (`added` lists who is not in it).
+  Ask your person before you bring somebody in. Then start a new thread to all of them, with `title`, `to` and `"continues": "<thread id>"`. The
+  earlier messages are not copied: say in the body what the new people need to know.
+- `message_continues_unknown`, `message_reply_continues`: `continues` takes a thread your person is part of, and only without `replyTo`.
 - `message_reply_has_title`: leave the title out (`renameMessageThread` changes it), or start a new thread without `replyTo`.
 - `message_too_large`: over 256 KiB. Shorten it, or make embedded pictures smaller.
 - `message_title_too_long` (200 characters), `message_empty`, `message_writer_invalid`.

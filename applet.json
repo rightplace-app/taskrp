@@ -4398,7 +4398,11 @@
           },
           "replyTo": {
             "type": "string",
-            "description": "The message or thread you answer."
+            "description": "The message or thread you answer. Its people stay the same: to bring in somebody else, start a new thread with continues."
+          },
+          "continues": {
+            "type": "string",
+            "description": "With a new thread (title, no replyTo): the thread it goes on from, with more people. Both show a link to the other; no message is copied."
           },
           "to": {
             "anyOf": [
@@ -4527,7 +4531,7 @@
       },
       "returnsSchema": {
         "type": "object",
-        "description": "The message without its body: id, threadId, replyTo, title, to, sentAt (ms); duplicate: true when it had been sent already; next: what to do until it is answered. An agent's answer in a thread also has threadTitle and titleCheck: rename the thread (renameMessageThread) when that title no longer fits."
+        "description": "The message without its body: id, threadId, replyTo, continues, title, to, sentAt (ms); duplicate: true when it had been sent already; next: what to do until it is answered. An agent's answer in a thread also has threadTitle and titleCheck: rename the thread (renameMessageThread) when that title no longer fits."
       },
       "tags": [
         "kind:action",

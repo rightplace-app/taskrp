@@ -85,6 +85,11 @@
 .comp-task-participants__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-task-participants__note { flex: none; }
 .comp-task-participants__line { margin-top: 8px; padding-top: 10px; border-top: 0.5px solid var(--border); }
+.comp-task-participants__continue { align-self: flex-start; margin-top: 8px; }
+.comp-task-messages__links { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 2px 14px; color: var(--muted-foreground); }
+.comp-task-messages__link { color: var(--foreground); text-align: left; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.comp-task-messages__continued, .comp-task-messages__outside { padding: 8px 12px; color: var(--muted-foreground); }
+.comp-task-messages__outside { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .comp-task-messages__tags { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted-foreground); }
 .comp-task-messages__tag { display: inline-flex; align-items: center; gap: 6px; }
 .comp-task-messages__label { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }

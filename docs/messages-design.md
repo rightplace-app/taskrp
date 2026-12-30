@@ -115,7 +115,7 @@ a page's drag ends at its own edge.
 - **A message no agent has picked up can be cancelled** (owner, 2026-12-24): **Cancel** beside Edit, after a question.
   `cancelMessage {id}`: only the person who wrote it, refused with `message_picked_up` as an edit is. It leaves the board with its files,
   and the text its agent was woken with is taken back; an agent that saw it already gets nothing at its pickup, and is told to leave it.
-  A thread it was alone in goes too. Where it was the first of several, the next message carries the title.
+  A thread it was alone in goes too. Where it was the first of several, the next message carries the title and what the thread continues.
 - **Reactions** (owner, 2026-12-24): people and agents give an emoji, as in Slack, or a **text of up to 256 characters** that stands
   as a bubble under the message and shows its words on hover. `reactMessage {id, emoji | text, on?}`; any one emoji, at most 20
   different ones of one author; one text per author, another one replaces it. Table `message_reactions` (migration 015; the owner chose a
@@ -493,3 +493,25 @@ Owner, 2026-12-24 (message 72322d2d, Decision e917cc1d): a folder can be for eve
 **Storage**: the rows of a folder (`folder`, `filter`, `in`) under the account `*`, which nobody has; the filter with `savedBy`. Who put a thread
 there by hand has an `in` row of their own for it, with `hand`, which takes it out of their inbox. No table and no migration; a Task before 0.58
 reads only its own account's rows and shows none of these folders.
+
+## 16. The people of a thread
+Owner, 2026-12-29 (ticket a17801bf, Decision 98cbc0ad): stage 0 of the private-threads plan (`rightplace-project`,
+`docs/proposals/2026-12-29-private-threads-implementation-plan.md`). **Nothing is private yet:** everybody on the board can read every
+thread, and the page goes on saying so. This stage only settles who a thread is for.
+
+- **Its people** are who wrote in it, the people it goes to, and the person of each agent among them (`people_of`). An agent of an older
+  record without an account counts as the sender's.
+- **An answer brings nobody new in**: not by `to`, not by a name in the text, not with "everyone", and not by a change of a message that is
+  not alone in its thread. Refused with `message_people_fixed` (`threadId`, `added`), and nothing is written. An agent of somebody in the thread can still be
+  added. A thread to everyone takes anybody; a ticket's thread is answered on the ticket, as before.
+- **Continue with more people**: `sendMessage {title, to, continues}` starts a new thread. `continues` is kept in its first message (cancelled, the
+  next one has it). Refused with `message_continues_unknown` for a thread that is not there or that the caller has no part in. No message
+  is copied. `getMessageThread` answers `thread.continues` and `thread.continuedBy` (`{id, title}`); for a thread the reader has no part in, the
+  first is `{id: null}` and the second leaves it out.
+- **On the page**: somebody else in To shows a line with **Continue in a new message**, which takes the text, the files and everybody along. The list
+  of people has **Continue with more people**. Under the title stands which thread it continues, and which continue it.
+- `people` of a thread, in the list too: `[{accountId, name}]`, or null for a thread to everyone.
+- **Taking part is narrower** (`takes_part`, `goes_to!`): a thread is in the places of who wrote in it and whom it goes to, not of somebody whose agent
+  alone was written to. As before this section.
+- **Not closed here**: whoever can open a thread can still answer in it, and is then one of its people. A computer with an older Task can still bring
+  somebody in; such a thread then has them too.

@@ -1,7 +1,7 @@
 // Who is part of a thread, under its title (owner, 2026-12-29): their pictures in a row, and on a click the list, with who else
 // can read it. Until threads are kept apart (private-threads plan) that is everybody on the board, and the list says so.
 import { useState } from "react";
-import { Modal } from "@rightplace/ui";
+import { Button, Modal } from "@rightplace/ui";
 import { ActorName, agentName, isMe, personName, usePeople } from "../lib/people";
 import { ActorIcon } from "./ActorIcon";
 import { partyKey, type Party } from "./messagesApi";
@@ -14,7 +14,8 @@ const SHOWN = 8;
 const ROLES: Record<string, string> = { owner: "Owner", admin: "Admin" };
 const rank = (role: string | undefined) => (role === "owner" ? 0 : role === "admin" ? 1 : 2);
 
-export function Participants({ participants }: { participants: readonly Participant[] }) {
+/** `onContinue`: goes on in a new thread with more people; absent where anybody can be named, and for who only reads. */
+export function Participants({ participants, onContinue }: { participants: readonly Participant[]; onContinue?: () => void }) {
   const [open, setOpen] = useState(false);
   const all = usePeople();
   const nameOf = (party: Party) => party.kind === "everyone" ? "Everyone on this board" : party.kind === "user" ? personName(all, party) : agentName(all, party) || "Agent";
@@ -48,6 +49,7 @@ export function Participants({ participants }: { participants: readonly Particip
               <ul>{participants.map((party) => row(party, party.wrote === 0 ? "Not written yet" : party.wrote === 1 ? "1 message" : `${party.wrote} messages`))}</ul>
               {readers.length > 0 && <><h3 className="comp-task-participants__head">Can read ({readers.length})</h3><ul>{readers.map((person) => row({ kind: "user", accountId: person.accountId, name: person.name }, undefined))}</ul></>}
               {all.shared && <p className="comp-task-participants__line">Everyone on this board can read this.</p>}
+              {onContinue && <Button size="sm" variant="outline" className="comp-task-participants__continue" onClick={() => { setOpen(false); onContinue(); }}>Continue with more people</Button>}
             </div>
           </Modal.Body>
         </Modal>

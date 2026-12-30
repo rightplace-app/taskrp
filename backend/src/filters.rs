@@ -60,7 +60,7 @@ impl Filter {
     }
 
     fn takes_part(&self, messages: &[Value]) -> bool {
-        self.who().is_some_and(|who| takes_part(messages, who))
+        self.who().is_some_and(|who| messages::takes_part(messages, who))
     }
 
     fn values(&self, field: &str) -> &[Value] {
@@ -123,12 +123,6 @@ struct Thread {
     title: String,
     labels: HashSet<String>,
     messages: Vec<Value>,
-}
-
-/// Whether one of `messages` is from the person or to them, as `messages::THREADS` decides it.
-fn takes_part(messages: &[Value], account: &str) -> bool {
-    let key = format!("user:{account}");
-    messages.iter().any(|m| party_key(&m["sender"]) == key || m["to"].as_array().into_iter().flatten().any(|to| to["kind"] == "everyone" || party_key(to) == key))
 }
 
 const FILTERS: &str = "SELECT f.account, f.id AS folder, f.record AS filter FROM message_mine f \
@@ -337,7 +331,7 @@ pub fn labelled(ctx: &Ctx, ids: &[String], added: &[String], by: &str) -> Res<Ve
         }
         let new: HashSet<String> = new.into_iter().cloned().collect();
         if filters.iter().any(|f| f.shared() && f.values("labels").iter().any(|v| v.as_str().is_some_and(|l| new.contains(l))))
-            && !takes_part(&thread.messages, by)
+            && !messages::takes_part(&thread.messages, by)
             && !mailbox::among_shared(ctx, std::slice::from_ref(&id))?.contains_key(&id)
         {
             return Err(E::Method(refuse("message_not_yours", "This label puts a conversation into a folder for everyone. Only somebody who takes part in it can add the label.".into(), json!({ "threadId": id }))));

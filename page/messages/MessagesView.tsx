@@ -25,7 +25,7 @@ import { ActorIcon } from "./ActorIcon";
 import { Waiting } from "./Waiting";
 import { Ago } from "./Ago";
 import { FolderNameModal } from "./FolderNameModal";
-import { MessageComposer } from "./MessageComposer";
+import { MessageComposer, type Continued } from "./MessageComposer";
 import { MessageSelectionBar, type ThreadActions } from "./MessageSelectionBar";
 import { MessagesSkeleton } from "./MessagesSkeleton";
 import { ThreadView } from "./ThreadView";
@@ -83,8 +83,10 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
   const [newMessage, setNewMessage] = useState(false);
   /** The message that is sent on to somebody else. */
   const [forwarded, setForwarded] = useState<Forwarded | null>(null);
-  const writing = newMessage || forwarded !== null;
-  const setWriting = useCallback((on: boolean) => { setNewMessage(on); setForwarded(null); }, []);
+  /** The thread that goes on in a new one, with more people. */
+  const [continued, setContinued] = useState<Continued | null>(null);
+  const writing = newMessage || forwarded !== null || continued !== null;
+  const setWriting = useCallback((on: boolean) => { setNewMessage(on); setForwarded(null); setContinued(null); }, []);
   // Back to the list ends a message that is sent on, too.
   useEffect(() => { if (opened && opened.id === null) setWriting(false); }, [opened?.id, setWriting]);
   const asked = useRef(compose);
@@ -177,6 +179,8 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
     clearSelection();
     setForwarded({ id: message.id, title, message, from: message.own ? "you" : who({ author: message.sender.name, actor: message.sender }) });
   }, [clearSelection, who]);
+  const goOn = useCallback((from: Continued) => { clearSelection(); setContinued(from); }, [clearSelection]);
+  const openThread = useCallback((id: string) => { clearSelection(); setWriting(false); setOpenId(id); }, [clearSelection, setWriting, setOpenId]);
   const archiveOne = useCallback((thread: ThreadItem) => actions.move([thread], { to: "archive" }), [actions]);
   const board = useMentionBoard();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -261,17 +265,17 @@ export function MessagesView({ ctx, resourceId, place, labels, focus, onFocused,
         </section>
       )}
       {writing ? (
-        <section key={forwarded?.id ?? "new"} className="comp-task-messages__reader" aria-label={forwarded ? "Forward message" : "New message"}>
+        <section key={forwarded?.id ?? continued?.id ?? "new"} className="comp-task-messages__reader" aria-label={forwarded ? "Forward message" : "New message"}>
           {narrow && <header className="comp-task-messages__toolbar" style={{ height: "var(--toolbar-height)" }}><Button variant="ghost" size="sm" className="comp-task-messages__back" onClick={() => setWriting(false)}><ArrowLeft aria-hidden />Messages</Button></header>}
           <div className="comp-task-messages__scroll">
             <div className="comp-task-messages__new">
-              <MessageComposer ctx={ctx} resourceId={resourceId} forwarded={forwarded ?? undefined} onSent={(threadId) => { setWriting(false); setOpenId(threadId); void threads.refresh(); }} onClose={narrow ? undefined : () => setWriting(false)} />
+              <MessageComposer ctx={ctx} resourceId={resourceId} forwarded={forwarded ?? undefined} continued={continued ?? undefined} onSent={(threadId) => { setWriting(false); setOpenId(threadId); void threads.refresh(); }} onClose={narrow ? undefined : () => setWriting(false)} />
             </div>
           </div>
         </section>
       ) : (!narrow || openId) && (
         <ThreadView key={openId} ctx={ctx} resourceId={resourceId} id={openId} item={openItem} now={now} labels={labels} folder={openItem && openItem.place !== "archive" ? folders.filter((folder) => openItem.folders.includes(folder.id)).map((folder) => folder.name).join(", ") || undefined : undefined} readOnly={readOnly} hint={items.length > 0}
-          onShown={markShown} onMenu={(thread, event, onRename) => showMenu([thread], event, undefined, onRename)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onArchive={archiveOne} onMessageMenu={messageMenu} narrow={narrow} onBack={narrow && !opened ? () => setOpenId(null) : undefined} />
+          onShown={markShown} onMenu={(thread, event, onRename) => showMenu([thread], event, undefined, onRename)} onSent={() => void threads.refresh()} onGone={() => { setOpenId(null); void threads.refresh(); }} onForward={forward} onContinue={goOn} onOpenThread={openThread} onArchive={archiveOne} onMessageMenu={messageMenu} narrow={narrow} onBack={narrow && !opened ? () => setOpenId(null) : undefined} />
       )}
       <ContextMenu state={menu} onClose={() => setMenu(null)} keyboard />
       <FolderNameModal open={folderFor !== null} onClose={() => setFolderFor(null)} onSave={async (name, shared) => {

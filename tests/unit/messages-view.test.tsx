@@ -14,7 +14,7 @@ import { MessagesView } from "../../page/messages/MessagesView";
 import { MessageAboutModal } from "../../page/messages/MessageAboutModal";
 import { itemActions, SEND_ABOUT } from "../../page/messages/messageAbout";
 import { firstDrawn } from "../../page/messages/ThreadView";
-import { reacted, type Given, type Message, type Party } from "../../page/messages/messagesApi";
+import { reacted, type Given, type Message, type Party, type ThreadItem } from "../../page/messages/messagesApi";
 import { deliveryText, pasteText, toWhom } from "../../page/messages/messageText";
 import { buildGroupSidebarModel, VIEWS_BLOCK } from "../../page/table/task-host-sidebar";
 
@@ -27,7 +27,7 @@ const AGENT: Party = { kind: "agent", name: "Release work", agent: { product: "c
 const OTHER: Party = { kind: "agent", name: "Sync tests", agent: { product: "codex", conversation: "c2", connectionId: "conn-2" } };
 const START = Date.now() - 3_600_000;
 
-interface Thread { id: string; title: string; place: string; labels: string[]; important?: boolean; messages: Message[] }
+interface Thread { id: string; title: string; place: string; labels: string[]; important?: boolean; messages: Message[]; links?: Pick<ThreadItem, "people" | "continues" | "continuedBy">; participants?: (Party & { wrote: number })[] }
 const message = (id: string, more: Partial<Message> = {}): Message => ({
   id, threadId: id, replyTo: null, format: "markdown", body: `## Done\n\n[link](https://ok.example/${id})`, sender: AGENT as Message["sender"], writer: null, to: [RYAN], sentAt: START, own: false, readAt: null, deliveries: [], ...more,
 });
@@ -62,7 +62,7 @@ const listMessageThreads = vi.fn(async ({ limit, before, query, view, folderId, 
 const getMessageThread = vi.fn(async ({ id }: { id: string }) => {
   const t = board.find((one) => one.id === id);
   if (!t) throw new Error("message_not_found");
-  return { thread: item(t), messages: t.messages, next: null, account: "ryan" };
+  return { thread: { ...item(t), ...t.links }, messages: t.messages, next: null, account: "ryan", participants: t.participants };
 });
 const edit = (ids: string[], change: (t: Thread) => Thread) => { board = board.map((t) => (ids.includes(t.id) ? change(t) : t)); return {}; };
 const markOn = async ({ threadIds, messageIds, read = true }: { threadIds?: string[]; messageIds?: string[]; read?: boolean }) => {
@@ -1299,4 +1299,63 @@ it("a picture in the text shows where it stands, and opens large; one that was n
   expect(at("T2").textContent).toContain("Picture not sent with this message: Old one");
   await click(shown);
   expect(document.querySelector(".comp-task-messages-picture__name")?.textContent).toBe("New page");
+});
+
+const PLAN = (): Thread => ({ ...make("T1"), title: "Plan", messages: [message("T1", { readAt: 1 })], links: { people: [{ accountId: "ryan", name: "Ryan" }], continues: null, continuedBy: [] }, participants: [{ ...AGENT, wrote: 1 }, { ...RYAN, wrote: 0 }] });
+const choose = async (name: string) => {
+  await act(async () => { (host.querySelector('[aria-label="To"]') as HTMLElement).focus(); });
+  await click([...host.querySelectorAll(".comp-task-messages__contact")].find((el) => el.textContent!.includes(name))!);
+};
+
+it("an answer brings nobody new in: what is typed goes on in a new message to all of them", async () => {
+  board = [PLAN()];
+  await again();
+  await click(rows()[0]);
+  await type("Reply", "Jay should see this");
+  expect(host.querySelector(".comp-task-messages__outside")).toBeNull();
+  await choose("Jay");
+  expect(host.querySelector(".comp-task-messages__outside")!.textContent).toContain("Jay is not in this conversation, and its people stay the same.");
+  expect([...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Send"))!.disabled).toBe(true);
+  await click(button("Continue in a new message")!);
+  expect([field("Subject").value, field("Message").value, chips()]).toEqual(["Plan", "Jay should see this", ["Release work", "JJay"]]);
+  expect([document.activeElement, host.querySelector(".comp-task-messages__contacts")]).toEqual([field("Message"), null]);
+  expect(host.querySelector(".comp-task-messages__continued")!.textContent).toBe("Continues “Plan”. The earlier messages are not copied.");
+  await sendIt();
+  expect(sendMessage.mock.lastCall![0]).toMatchObject({ title: "Plan", body: "Jay should see this", continues: "T1", to: [{ kind: "agent", connectionId: "conn-1" }, { kind: "user", accountId: "jay" }] });
+  expect(sendMessage.mock.lastCall![0].replyTo).toBeUndefined();
+  // Nothing of it stays behind in the thread.
+  await click(rows().find((r) => r.dataset.rpId === "T1")!);
+  expect(field("Reply").value).toBe("");
+});
+
+it("the list of people goes on with more of them, and both threads link to each other", async () => {
+  board = [{ ...PLAN(), links: { ...PLAN().links, continuedBy: [{ id: "T2", title: "Plan, with Jay" }] } }, { ...make("T2", { readAt: 1 }), title: "Plan, with Jay", links: { people: [], continues: { id: "T1", title: "Plan" } } }];
+  await again();
+  await click(rows()[0]);
+  const links = () => host.querySelector(".comp-task-messages__links")!.textContent;
+  expect(links()).toBe("Continued in Plan, with Jay");
+  await click(host.querySelector(".comp-task-participants")!);
+  await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Continue with more people")!);
+  expect([field("Subject").value, chips()]).toEqual(["Plan", ["Release work"]]);
+  await click(rows()[0]);
+  await click(button("Plan, with Jay")!);
+  expect([opened(), links()]).toEqual(["Plan, with Jay", "Continues Plan"]);
+  // Somebody who has no part in the earlier one learns only that there is one.
+  edit(["T2"], (t) => ({ ...t, links: { people: [], continues: { id: null, title: null } }, messages: [...t.messages, message("T3", { readAt: 1 })] }));
+  await again();
+  expect(links()).toBe("Continues an earlier conversation");
+});
+
+it("a thread to everyone, or one of an older Task, takes anybody", async () => {
+  for (const people of [null, undefined]) {
+    board = [{ ...PLAN(), id: `T${String(people)}`, links: { people } }];
+    await again();
+    await click(rows()[0]);
+    await type("Reply", "Hello");
+    await choose("Jay");
+    expect(host.querySelector(".comp-task-messages__outside")).toBeNull();
+    await click(host.querySelector(".comp-task-participants")!);
+    expect(document.body.textContent).not.toContain("Continue with more people");
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  }
 });

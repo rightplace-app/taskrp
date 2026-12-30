@@ -132,6 +132,14 @@ export const discard = (ctx: unknown, file: StagedFile) => void call(ctx, "disca
 const drafts = new Map<string, StagedFile[]>();
 const NONE: StagedFile[] = [];
 
+/** What was added to one draft goes with its text to another one that is not open yet. */
+export function moveStagedFiles(from: string, to: string): void {
+  const files = drafts.get(from);
+  if (!files) return;
+  drafts.set(to, files);
+  drafts.delete(from);
+}
+
 export function useStagedFiles(ctx: unknown, key: string) {
   const [files, setFiles] = useState<StagedFile[]>(() => drafts.get(key) ?? NONE);
   const [adding, setAdding] = useState(0);
