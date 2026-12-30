@@ -1,0 +1,10 @@
+/* The window of a new ticket from another Applet's item (NewTicketPage.tsx). */
+.comp-task-receive { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; padding: 16px; background: var(--background); color: var(--foreground); }
+.comp-task-receive__form { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; }
+.comp-task-receive__place { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.comp-task-receive__field { display: flex; flex: none; flex-direction: column; gap: 4px; min-width: 0; }
+.comp-task-receive__field--text { flex: 1; min-height: 140px; }
+.comp-task-receive__text { flex: 1; min-height: 0; resize: none; }
+.comp-task-receive__name, .comp-task-receive__more { color: var(--muted-foreground); }
+.comp-task-receive__actions { display: flex; flex: none; justify-content: flex-end; }
+.comp-task-receive__made { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; overflow-wrap: anywhere; }

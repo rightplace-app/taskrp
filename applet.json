@@ -39,6 +39,13 @@
             "method": "createFromData",
             "resourceType": "rightplace.task.item",
             "mode": "method"
+          },
+          {
+            "id": "addToTask",
+            "label": "Add to Task",
+            "method": "createFromData",
+            "resourceType": "rightplace.task.item",
+            "mode": "page"
           }
         ]
       }

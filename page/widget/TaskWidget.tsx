@@ -41,7 +41,7 @@ import "./task-widget.css";
 /** Its id in applet.json. */
 export const WIDGET_PATH = "panel/task-widget";
 /** The board the person picked, on this device. */
-const BOARD_KEY = "rp:taskWidgetBoard";
+export const BOARD_KEY = "rp:taskWidgetBoard";
 
 type Tab = "messages" | "groups" | "decisions";
 /** The messages are one page, whose `id` is the opened thread: the list and the thread are the board's own view. */
@@ -52,7 +52,7 @@ const TABS: readonly Tab[] = ["messages", "groups", "decisions"];
 const isNew = (page: Page, id: string) => page.kind === "new" && page.id === id;
 
 /** The boards on this computer. */
-async function readBoards({ sdk }: AppletCtx): Promise<BoardChoice[]> {
+export async function readBoards({ sdk }: AppletCtx): Promise<BoardChoice[]> {
   const [boards, projects] = await Promise.all([sdk.resources!.listByType(BOARD_TYPE), sdk.projects?.list().catch(() => []) ?? []]);
   const names = new Map(projects.map((project) => [project.id, project.name]));
   return boards.map(({ id, name, projectId }) => ({ id, name, projectId, project: names.get(projectId) ?? null }));
