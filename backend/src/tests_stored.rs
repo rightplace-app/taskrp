@@ -369,7 +369,7 @@ fn the_regular_run_stores_a_tickets_file_and_the_other_computer_gets_it() {
 fn a_picture_of_an_open_decision_is_stored_and_goes_when_it_is_answered() {
     let ctx = boards();
     run(&ctx, "A");
-    let rec = |state: &str| json!({ "taskId": "t1", "id": "D1", "state": state, "options": [{ "id": "o1", "label": "A", "image": PNG, "picture": "data:image/jpeg;base64,xx" }, { "id": "o2", "label": "B" }] });
+    let rec = |state: &str| json!({ "taskId": "t1", "id": "D1", "state": state, "options": [{ "id": "o1", "label": "A", "image": PNG, "picture": "data:image/jpeg;base64,xx" }, { "id": "o2", "label": "B" }], "pictures": [{ "id": "p1", "image": PNG, "picture": "data:image/jpeg;base64,yy" }] });
     let write = |state: &str| db::batch_in(&ctx, db::BOARD_DB, vec![decisions::put(&rec(state))]).ok().unwrap();
     write("open");
     put(PNG);
@@ -387,6 +387,7 @@ fn a_picture_of_an_open_decision_is_stored_and_goes_when_it_is_answered() {
     assert_eq!(here["state"], "here");
     assert!(here["path"].as_str().unwrap().ends_with(PNG));
     assert!(decisions::get_decision_image(&ctx, json!({ "resourceId": "R1", "id": "D1", "optionId": "o2" })).is_err());
+    assert_eq!(decisions::get_decision_image(&ctx, json!({ "resourceId": "R1", "id": "D1", "optionId": "p1" })).unwrap()["state"], "here");
     on("A");
     write("answered");
     let kept = query(&ctx, "SELECT record FROM decisions WHERE id='D1'", json!([])).ok().unwrap();

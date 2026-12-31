@@ -2008,7 +2008,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options that exclude each other, recommended first), multi (options that can go together: use it whenever the person might want more than one; min..max optional), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision with next: what to do until it is answered. The question stays yours until pickUpDecisions returned its answer. Keep it short: a question of about 60 characters, labels of 1-5 words, option detail of at most 8 words, detail left out or 1-2 short sentences. A retry with the same dedupeKey returns the same open decision.",
+      "description": "Ask the person to decide something on a ticket and wait for the answer (skill ask-decision). kind: choice (2-4 options that exclude each other, recommended first), multi (options that can go together: use it whenever the person might want more than one; min..max optional), form (typed fields), text. On a decision ticket pass fromOutcome: true (its outcome options; recommended = an option id). Returns the decision with next: what to do until it is answered. The question stays yours until pickUpDecisions returned its answer. Keep it short: a question of about 60 characters, labels of 1-5 words, option detail of at most 8 words, detail left out or 1-2 short sentences. Whoever reads only the card must know what is decided: name the thing itself, not \"this\"; put mockups, background and the link to the message in more. A retry with the same dedupeKey returns the same open decision.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2036,6 +2036,10 @@
           "detail": {
             "type": "string",
             "description": "Markdown: why it matters, what each choice costs (at most 4000)."
+          },
+          "more": {
+            "type": "string",
+            "description": "Markdown the person can fold out under the question: what it is about, for somebody who has not followed the work (at most 12000). Pictures of the board's folder show there: ![name](files/a.png), at most 8. A link to a message: [the thread](https://rightplace.app/open#/resource/<board id>?item=message:<message id>)."
           },
           "options": {
             "type": "array",
@@ -2302,7 +2306,7 @@
       "category": "decisions",
       "permission": "stage:read",
       "defaultEnabled": true,
-      "description": "The original picture of an option of a decision, with its path on this computer, inside the project folder. One that was asked on another computer is downloaded: state coming, path null; call it again after a few seconds until path is there. state waiting: the other computer has not stored it yet. state failed says why.",
+      "description": "The original picture of an option of a decision, or of its more (optionId: the id in pictures), with its path on this computer, inside the project folder. One that was asked on another computer is downloaded: state coming, path null; call it again after a few seconds until path is there. state waiting: the other computer has not stored it yet. state failed says why.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2522,7 +2526,7 @@
       "category": "decisions",
       "permission": "stage:write",
       "defaultEnabled": true,
-      "description": "Change an open decision you asked (question, detail, options, min, max, fields, placeholder; the kind stays). The revision goes up, so an answer to the old wording is refused and the person sees the new one.",
+      "description": "Change an open decision you asked (question, detail, more, options, min, max, fields, placeholder; the kind stays). The revision goes up, so an answer to the old wording is refused and the person sees the new one.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2541,6 +2545,10 @@
           "detail": {
             "type": "string",
             "description": "Markdown: why it matters, what each choice costs (at most 4000)."
+          },
+          "more": {
+            "type": "string",
+            "description": "Markdown the person can fold out under the question: what it is about, for somebody who has not followed the work (at most 12000). Pictures of the board's folder show there: ![name](files/a.png), at most 8. A link to a message: [the thread](https://rightplace.app/open#/resource/<board id>?item=message:<message id>)."
           },
           "options": {
             "type": "array",

@@ -37,7 +37,8 @@ const UNNAMED_MS: i64 = 60 * 60 * 1000;
 const AT_ONCE: usize = 20;
 
 const NAMED: &str = "SELECT json_extract(record,'$.relPath') AS path FROM attachments UNION SELECT json_extract(record,'$.file') FROM message_attachments WHERE part=0 \
-UNION SELECT json_extract(o.value,'$.image') FROM decisions d, json_each(d.record,'$.options') o WHERE json_extract(d.record,'$.state')='open'";
+UNION SELECT json_extract(o.value,'$.image') FROM decisions d, json_each(d.record,'$.options') o WHERE json_extract(d.record,'$.state')='open'
+UNION SELECT json_extract(o.value,'$.image') FROM decisions d, json_each(d.record,'$.pictures') o WHERE json_extract(d.record,'$.state')='open'";
 
 /// The code Core refused with, `None` for anything else.
 fn code_of(error: &E) -> Option<String> {

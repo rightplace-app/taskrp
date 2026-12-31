@@ -20,6 +20,9 @@ const KINDS: [&str; 4] = ["choice", "multi", "form", "text"];
 const FIELD_TYPES: [&str; 7] = ["text", "longtext", "number", "slider", "date", "toggle", "select"];
 const QUESTION_MAX: usize = 300;
 const DETAIL_MAX: usize = 4000;
+const MORE_MAX: usize = 12_000;
+/// Pictures that `more` can show.
+const PICTURES_MAX: usize = 8;
 const LABEL_MAX: usize = 120;
 const OPTION_DETAIL_MAX: usize = 300;
 const HELP_MAX: usize = 200;
@@ -322,6 +325,13 @@ fn question(o: &Obj, kind: &str, outcome: Option<&[(String, String)]>) -> Result
     let mut q = Obj::new();
     q.insert("question".into(), json!(text_within(o.get("question"), "question", QUESTION_MAX, true)?));
     q.insert("detail".into(), json!(text_within(o.get("detail"), "detail", DETAIL_MAX, false)?));
+    let more = text_within(o.get("more"), "more", MORE_MAX, false)?;
+    let pictures: Vec<Value> = pictures_of(more.as_deref().unwrap_or_default()).iter().enumerate().map(|(i, place)| json!({"id": format!("p{}", i + 1), "image": place})).collect();
+    if pictures.len() > PICTURES_MAX {
+        return Err(invalid("more"));
+    }
+    q.insert("more".into(), json!(more));
+    q.insert("pictures".into(), json!(pictures));
     match kind {
         "choice" | "multi" => {
             let options = match outcome {
@@ -374,7 +384,22 @@ fn question(o: &Obj, kind: &str, outcome: Option<&[(String, String)]>) -> Result
     Ok(q)
 }
 
-/// Option images: a stage file (`files/…`) that exists, or `{name, data:[bytes]}` saved under
+/// The board files that a text shows as `![name](files/…)`, each once, as the page finds them (`commentMarkdown.ts`).
+fn pictures_of(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("![") {
+        rest = &rest[at + 2..];
+        let Some(end) = rest.find(']') else { break };
+        let Some(place) = rest[end + 1..].strip_prefix('(').and_then(|x| x.split_once(')')).map(|(place, _)| place) else { continue };
+        if place.starts_with("files/") && !place.contains(char::is_whitespace) && !found.contains(&place) {
+            found.push(place);
+        }
+    }
+    found
+}
+
+/// Option images, and the pictures of `more`: a stage file (`files/…`) that exists, or `{name, data:[bytes]}` saved under
 /// `files/decisions/<id>/`. The record keeps the relative path, and while it is open a small picture (`picture`, with the
 /// original's `width` and `height`): another computer shows that and gets the original when somebody enlarges it.
 fn store_images(ctx: &Ctx, entry: &Bound, id: &str, options: &mut Value) -> Res<()> {
@@ -429,7 +454,7 @@ fn store_images(ctx: &Ctx, entry: &Bound, id: &str, options: &mut Value) -> Res<
     Ok(())
 }
 
-/// `getDecisionImage {id, optionId}`: the original picture of an option, as `getAttachmentFile` gives a ticket's file.
+/// `getDecisionImage {id, optionId}`: the original picture of an option or of `more`, as `getAttachmentFile` gives a ticket's file.
 pub fn get_decision_image(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     opt_str(&o, "resourceId")?;
@@ -437,7 +462,7 @@ pub fn get_decision_image(ctx: &Ctx, params: Value) -> R {
     let rid = bound_resource(ctx, &o)?;
     let entry = resolve_bound_stage(ctx, &rid)?;
     let rec = load(ctx, &id)?;
-    let path = rec["options"].as_array().into_iter().flatten().find(|op| op["id"] == option.as_str()).and_then(|op| op["image"].as_str());
+    let path = [&rec["pictures"], &rec["options"]].into_iter().filter_map(Value::as_array).flatten().find(|op| op["id"] == option.as_str()).and_then(|op| op["image"].as_str());
     let Some(path) = path else { return Err(E::Fail("decision_image_missing".into(), Some(json!({ "optionId": option }))).into()) };
     fetched(ctx, &entry, path)
 }
@@ -469,9 +494,11 @@ pub fn asked_by_an_agent() -> bool {
 }
 
 fn without_pictures(rec: &mut Value) {
-    for op in rec["options"].as_array_mut().into_iter().flatten() {
-        if let Some(op) = op.as_object_mut() {
-            op.shift_remove("picture");
+    for list in ["options", "pictures"] {
+        for op in rec[list].as_array_mut().into_iter().flatten() {
+            if let Some(op) = op.as_object_mut() {
+                op.shift_remove("picture");
+            }
         }
     }
 }
@@ -531,7 +558,7 @@ pub fn running_step_of(ctx: &Ctx, task_id: &str) -> Res<Option<(String, String)>
 // ---------------------------------------------------------------------------
 // Methods
 
-/// `askDecision {taskId, kind, question, detail?, options?|fromOutcome, recommended?, min?, max?,
+/// `askDecision {taskId, kind, question, detail?, more?, options?|fromOutcome, recommended?, min?, max?,
 /// fields?, placeholder?, expiresAt?, dedupeKey?}` → the decision.
 pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -587,6 +614,7 @@ pub fn ask_decision(ctx: &Ctx, params: Value) -> R {
             rec[&k] = v;
         }
         store_images(ctx, entry, &id, &mut rec["options"])?;
+        store_images(ctx, entry, &id, &mut rec["pictures"])?;
         if let Some((pipeline, step)) = running_step_of(ctx, &task_id)? {
             rec["pipelineId"] = json!(pipeline);
             rec["stepId"] = json!(step);
@@ -889,7 +917,7 @@ pub fn cancel_writes(rec: &mut Value, who: &Value, reason: Option<&str>) -> Vec<
     vec![put(rec), log(&task, "decision_canceled", message, who, rec["id"].as_str().unwrap_or_default())]
 }
 
-/// `editDecision {id, question?, detail?, options?, min?, max?, fields?, placeholder?}`: the asker,
+/// `editDecision {id, question?, detail?, more?, options?, min?, max?, fields?, placeholder?}`: the asker,
 /// while open. The kind stays; `revision` goes up so an answer to the old question is refused.
 pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
@@ -907,7 +935,7 @@ pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
         }
         // Unchanged parts keep their stored values: merge the params over the stored question.
         let mut merged = Obj::new();
-        for key in ["question", "detail", "placeholder", "min", "max"] {
+        for key in ["question", "detail", "more", "placeholder", "min", "max"] {
             if let Some(v) = o.get(key).or_else(|| rec.get(key).filter(|v| !v.is_null())) {
                 merged.insert(key.into(), v.clone());
             }
@@ -939,6 +967,7 @@ pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
         if o.contains_key("options") {
             store_images(ctx, entry, &id, &mut rec["options"])?;
         }
+        store_images(ctx, entry, &id, &mut rec["pictures"])?;
         if let Some(to) = recipients::given(ctx, &o, &me)? {
             rec["to"] = to;
         }

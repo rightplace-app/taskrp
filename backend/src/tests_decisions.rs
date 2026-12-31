@@ -336,6 +336,32 @@ fn option_images_must_be_stage_files_or_bytes() {
 }
 
 #[test]
+fn a_question_keeps_the_text_and_the_pictures_that_explain_it() {
+    board();
+    agent("c1");
+    uuid("D1");
+    let more = "Before and after:\n\n![Before](files/a.png) ![Again](files/a.png)\n\n[The thread](https://rightplace.app/open#/resource/R1?item=message:M1)";
+    let d = ask(json!({"more": more})).unwrap();
+    assert_eq!((&d["more"], d["pictures"].as_array().unwrap().len()), (&json!(more), 1));
+    assert_eq!((&d["pictures"][0]["id"], &d["pictures"][0]["image"], &d["pictures"][0]["picture"]), (&json!("p1"), &json!("files/a.png"), &Value::Null), "an agent reads no picture");
+    person("page");
+    assert!(call("getDecision", json!({"id": "D1"})).unwrap()["pictures"][0]["picture"].as_str().unwrap().starts_with(preview::START));
+    agent("c1");
+    // An edit of something else keeps it; one of it replaces it with its pictures.
+    let edited = call("editDecision", json!({"id": "D1", "question": "Which one?"})).unwrap();
+    assert_eq!((&edited["more"], edited["pictures"].as_array().unwrap().len()), (&json!(more), 1));
+    let edited = call("editDecision", json!({"id": "D1", "more": "Only words"})).unwrap();
+    assert_eq!((&edited["more"], &edited["pictures"]), (&json!("Only words"), &json!([])));
+    // A picture that is not there is said, before anybody is asked.
+    assert!(code(ask(json!({"more": "![x](files/missing.png)"}))).contains("decision_image_missing"));
+    assert!(code(ask(json!({"more": "![x](files/../secret.png)"}))).contains("decision_invalid"));
+    let many: String = (0..9).map(|n| format!("![x](files/{n}.png)")).collect();
+    assert!(code(ask(json!({"more": many}))).contains("decision_invalid"));
+    // Not a picture of the board: it stays text.
+    assert_eq!(ask(json!({"more": "![x](https://example.com/a.png) ![open"})).unwrap()["pictures"], json!([]));
+}
+
+#[test]
 fn deleting_the_ticket_deletes_its_decisions() {
     board();
     agent("c1");

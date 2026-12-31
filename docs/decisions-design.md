@@ -97,6 +97,12 @@ Validation on `answerDecision` (nothing written on refusal): option ids exist; c
 lengths within limits. Codes: `decision_not_open`, `decision_changed` (the page answered an older
 revision, see section 7), `decision_answer_invalid` (with the field id), `decision_person_only`.
 
+**`more` (owner, 2026-12-30: "a question alone on its card says too little").** Optional markdown, at most 12,000
+characters, under a fold ("Details", closed at first) on the card: what the question is about, for somebody who has not followed
+the work. `![name](files/…)` shows a picture of the board's folder there, at most 8; the record lists them in
+`pictures: [{id, image, picture, width, height}]`, kept, stored and fetched as an option's image (`getDecisionImage` with the id).
+Links lead to a message, ticket or decision. An older Task shows the card without it.
+
 ## 4. Agent side
 
 ### 4.1 Methods (all `@rightplace/task.*`, bound to the board Resource)

@@ -60,6 +60,13 @@
 .comp-task-decision--closed .comp-task-decision__question { margin-top: 4px; }
 .comp-task-decision__detail { margin-top: 2px; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
 .comp-task-decision__detail p { margin: 4px 0; }
+.comp-task-decision__more { margin-top: 6px; }
+.comp-task-decision__more-toggle { display: inline-flex; align-items: center; gap: 5px; margin-left: -3px; color: var(--foreground); font-weight: 500; cursor: pointer; }
+.comp-task-decision__more-toggle:hover { text-decoration: underline; }
+.comp-task-decision__more-toggle .comp-task-decision__muted { font-weight: 400; }
+.comp-task-decision__more-open { transform: rotate(90deg); }
+.comp-task-decision__more-text { margin-top: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.comp-task-decision__more-text img { max-width: 100%; height: auto; }
 .comp-task-decision__notice { margin-top: 8px; color: var(--foreground); font-weight: 500; }
 .comp-task-decision__answer { margin-top: 2px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .comp-task-decision__form { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }

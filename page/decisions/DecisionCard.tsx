@@ -18,6 +18,7 @@ import { actorName as recordedName, ago, answerDecision, answerPrompt, answerSum
 import { copyText, useCopyContext } from "../compat/copyContext";
 import { CopyContextIcon } from "../compat/CopyContextIcon";
 import { asksMe, ClosedBy, RecipientChip, recipientName } from "./recipients";
+import { DecisionMore } from "./DecisionMore";
 import { DecisionForm, draftAnswer, emptyDraft, pickOption, type Draft } from "./DecisionForm";
 import { useReadOnly } from "../lib/readOnly";
 
@@ -253,6 +254,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
         <>
           {!mine && !readOnly && <div className="comp-task-decision__instead">{recipientName(all, d.to)} is asked. You can answer in their place.</div>}
           {d.detail && <div className="comp-task-decision__detail" dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(d.detail, tickets) }} />}
+          <DecisionMore decision={d} />
           {changed && <div className="comp-task-decision__notice">The question changed.</div>}
           <DecisionForm
             decision={d}
@@ -275,6 +277,7 @@ export function DecisionCard({ ctx, decision: d, ticketPrefix, pipelineTitle, hi
       ) : (
         <>
           <div className="comp-task-decision__answer">{closedLine}</div>
+          <DecisionMore decision={d} />
           {(closed || d.pickedUpAt) && (
             <div className="comp-task-decision__receipt">
               {closed && <span className="comp-task-decision__closed-on">{byName ? <ClosedBy done={closed.done} by={closed.by} /> : closed.done}{elsewhere && <> <OtherComputer actor={closed.by} here={false} className="comp-task-decision__machine" /></>}</span>}

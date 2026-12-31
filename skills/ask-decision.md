@@ -61,9 +61,29 @@ RightPlace knows who you are: your entries show the name of your conversation. P
     that sets it apart; leave it out when the label says it.
   - `detail`: leave it out, or one or two short sentences the person needs to
     choose; the card shows all of it. A plan, background,
-    build steps or defaults you chose go in a ticket comment, not here.
+    build steps or defaults you chose go in `more` or a ticket comment, not here.
   - One question per decision. Do not name files, tables or code unless the
     choice is about them.
+- **The card must make sense on its own.** The person sees it between questions of
+  other sessions and has not followed your work. Read your question as if you
+  knew nothing else: if you would ask "what is this about?", it is not ready.
+  - Name the thing itself in the question. Not "Build it like this mockup?" but
+    "Build the window that connects an agent like this?".
+  - Put what the person needs to see into `more`: it folds out under the
+    question ("Details"). Never write only "the mockups are in the thread".
+    - pictures: copy them into the board's `files/` folder first (as for an
+      option's `image`), then `![Connect window](files/connect-a.png)`; at most 8.
+    - the message, ticket or decision it comes from, as a link:
+      `[The thread about workflows](https://rightplace.app/open#/resource/<rid>?item=message:<message id>)`
+      (`item=task:<id>` for a ticket, `item=decision:<id>` for a decision).
+    - a few sentences: what there is today, what changes, what you recommend and why.
+  - A question that explains itself ("Release 0.67.0 now?") needs no `more`.
+
+```json
+{"taskId":"…","kind":"choice","question":"Build the window that connects an agent like this?",
+ "options":[{"label":"Build it","recommended":true},{"label":"Change it first"}],
+ "more":"![Connect window](files/connect-a.png)\n\nToday an agent is connected by hand in Settings. This window does it from the workflow.\n\n[The thread with all five mockups](https://rightplace.app/open#/resource/<rid>?item=message:<id>)"}
+```
 - `to`: whom it asks. Leave it out to ask **anyone**: every person on the board. Name one when only one can know:
   - a person: `{"kind":"user","accountId":"…"}`. Others do not see the question in their list.
   - an agent: `{"kind":"agent","connectionId":"…"}`, for something another agent knows ("Is the build ready to test?"). There is no "any
@@ -168,7 +188,7 @@ decide, say so in the answer (`{"other":"Only my person can decide this"}`).
 - The question is no longer needed: `@rightplace/task.cancelDecision`
   `{"id":"…","reason":"…"}`.
 - You must change it while it is open: `@rightplace/task.editDecision`
-  `{"id":"…","question":"…","options":[…]}`, also `"to"` (the kind stays). An answer to
+  `{"id":"…","question":"…","options":[…]}`, also `"more"` and `"to"` (the kind stays). An answer to
   the old wording is refused and the person sees the new one.
 - `@rightplace/task.listDecisions` `{"mine":true}` lists yours; `{"state":"open"}`
   everything that waits for the person.

@@ -57,6 +57,9 @@ export interface Decision {
   kind: DecisionKind;
   question: string;
   detail?: string | null;
+  /** Markdown under a fold: what the question is about. Its pictures are in `pictures`. */
+  more?: string | null;
+  pictures?: Pick<DecisionOption, "id" | "image" | "picture" | "width" | "height">[];
   options?: DecisionOption[];
   min?: number;
   max?: number;
@@ -115,7 +118,7 @@ export function answerDecision(ctx: unknown, decision: Pick<Decision, "id" | "re
   return call(ctx, "answerDecision", { id: decision.id, revision: decision.revision, answer, ...(managing ? { managing } : {}), ...ME }) as Promise<Decision>;
 }
 
-/** The original of an option's picture; asked again until it is here. */
+/** The original of an option's picture, or of one in `more`; asked again until it is here. */
 export function getDecisionImage(ctx: unknown, id: string, optionId: string): Promise<FetchedFile> {
   return call(ctx, "getDecisionImage", { id, optionId }) as Promise<FetchedFile>;
 }

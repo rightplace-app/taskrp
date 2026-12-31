@@ -164,7 +164,7 @@ fn asking(ctx: &Ctx, rec: &Value) -> String {
         to_js_string(&rec["taskId"]),
         cut(&rec["question"], 300),
         if options.is_empty() { String::new() } else { format!(" Options: {}.", options.join(", ")) },
-        rec["detail"].as_str().map(|d| format!(" {}", d.chars().take(500).collect::<String>())).unwrap_or_default(),
+        rec["detail"].as_str().map(|d| format!(" {}", d.chars().take(500).collect::<String>())).unwrap_or_default() + if rec["more"].is_string() { " More: getDecision." } else { "" },
         ctx.resource_id.as_deref().unwrap_or_default(),
         to_js_string(&rec["id"]),
         rec["revision"],
