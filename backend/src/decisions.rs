@@ -935,7 +935,7 @@ pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
         }
         // Unchanged parts keep their stored values: merge the params over the stored question.
         let mut merged = Obj::new();
-        for key in ["question", "detail", "more", "placeholder", "min", "max"] {
+        for key in ["question", "detail", "placeholder", "min", "max"] {
             if let Some(v) = o.get(key).or_else(|| rec.get(key).filter(|v| !v.is_null())) {
                 merged.insert(key.into(), v.clone());
             }
@@ -960,14 +960,30 @@ pub fn edit_decision(ctx: &Ctx, params: Value) -> R {
         } else {
             None
         };
-        let q = question(&merged, &kind, outcome.as_deref()).map_err(E::Method)?;
+        // As with the options: only pictures that this call names are looked up and sent from this computer. A stored text can
+        // come from another one, and name any file here.
+        let explained = o.contains_key("more");
+        if explained {
+            merged.insert("more".into(), o["more"].clone());
+        }
+        let mut q = question(&merged, &kind, outcome.as_deref()).map_err(E::Method)?;
+        if !explained {
+            q.shift_remove("more");
+            q.shift_remove("pictures");
+        }
+        // The stored options have their small pictures, which the check above leaves out.
+        if !from_outcome && !o.contains_key("options") {
+            q.shift_remove("options");
+        }
         for (k, v) in q {
             rec[&k] = v;
         }
         if o.contains_key("options") {
             store_images(ctx, entry, &id, &mut rec["options"])?;
         }
-        store_images(ctx, entry, &id, &mut rec["pictures"])?;
+        if explained {
+            store_images(ctx, entry, &id, &mut rec["pictures"])?;
+        }
         if let Some(to) = recipients::given(ctx, &o, &me)? {
             rec["to"] = to;
         }

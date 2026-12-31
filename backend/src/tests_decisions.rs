@@ -350,6 +350,17 @@ fn a_question_keeps_the_text_and_the_pictures_that_explain_it() {
     // An edit of something else keeps it; one of it replaces it with its pictures.
     let edited = call("editDecision", json!({"id": "D1", "question": "Which one?"})).unwrap();
     assert_eq!((&edited["more"], edited["pictures"].as_array().unwrap().len()), (&json!(more), 1));
+    // Somebody else's device can have put another file's name into the row: an edit of something else does not send it from here.
+    let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("R1".into()) };
+    let mut rec = decisions::load(&ctx, "D1").ok().unwrap();
+    assert!(rec["pictures"][0]["picture"].is_string(), "the small picture stays with an edit of something else");
+    rec["more"] = json!("![x](files/b.png)");
+    rec["pictures"] = json!([{"id": "p1", "image": "files/b.png"}]);
+    db::batch_in(&ctx, db::BOARD_DB, vec![decisions::put(&rec)]).ok().unwrap();
+    let edited = call("editDecision", json!({"id": "D1", "question": "Which?"})).unwrap();
+    assert_eq!(edited["pictures"][0]["image"], "files/b.png");
+    let here = db::query_in(&ctx, db::DEVICE_DB, "SELECT path FROM files_here WHERE path='files/b.png'", json!([])).ok().unwrap();
+    assert!(here.is_empty());
     let edited = call("editDecision", json!({"id": "D1", "more": "Only words"})).unwrap();
     assert_eq!((&edited["more"], &edited["pictures"]), (&json!("Only words"), &json!([])));
     // A picture that is not there is said, before anybody is asked.
