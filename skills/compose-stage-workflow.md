@@ -10,7 +10,7 @@ Build a kanban-style stage that orchestrates a multi-step workflow — create th
 ## Steps
 
 1. **Resolve target project.** A stage is project-scoped. If the user did not specify, default to the active project resolved from context.
-2. **Create the stage.** Call `@rightplace/task.create` with `{ projectId, input: { title, description? } }`. The result is the new `Stage` record (`{ id, title, slug, version, createdAt, updatedAt, tasks: [], canvasJson? }`).
+2. **Create the stage.** Call `@rightplace/task.create` with `{ projectId, operationId, input: { title, description? } }`: `operationId` is any id you make up, and the same one again on a retry makes no second board. The result is the new `Stage` record (`{ id, title, slug, version, createdAt, updatedAt, tasks: [], canvasJson? }`).
 3. **Add tasks.** For each top-level task, call `@rightplace/task.addTask` with `{ projectId, stageId, input: { title, parentId?: null, afterId?: null } }`. To create a child, pass the parent task's `id` as `parentId`. To order, pass the previous sibling's `id` as `afterId`.
 4. **Update task content** (optional). `@rightplace/task.updateTask` with `{ projectId, stageId, taskId, input: { title?, content?, status?, labels?, resources?, places?, tabs? } }`. The `content` field accepts HTML produced by the bundled TipTap editor — keep it minimal for agent-authored content.
 5. **Surface the result.** Return the `stageId`, root task list, and any deep-link URI (`rightplace://app/stage/<stageId>`) so the user can open it in the panel.

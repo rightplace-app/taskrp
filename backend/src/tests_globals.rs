@@ -1,4 +1,6 @@
 use super::*;
+use crate::tests::call;
+use rp_applet_guest::testing::set_op_handler;
 use rp_applet_guest::OpError;
 /// `?` on `methods.invoke` and `rethrow` keep a delegated `ctx.fail`'s
 /// forwarded code and details; without a marker the message code is used.
@@ -49,4 +51,24 @@ fn long_lock_keys_are_bounded() {
     let key = bound::lock_key(&long);
     assert!(key.len() <= 256);
     assert_ne!(key, bound::lock_key(&format!("{long}x")));
+}
+
+/// Core refuses both steps of a creation without the binding this call asked for (`stale_context`).
+#[test]
+fn a_new_board_is_made_with_the_binding_of_its_call() {
+    set_op_handler(|op, p| match op {
+        "lock.acquire" => Ok(json!({"lockRef":"held"})),
+        "lock.release" => Ok(Value::Null),
+        "session.bindCurrent" => Ok(json!({"bindingRef":"B"})),
+        "resources.prepareCreate" | "resources.createWithOperation" if p["bindingRef"] != "B" => Err(("stale_context".into(), "native binding was not created by this invocation".into())),
+        "resources.prepareCreate" => {
+            assert_eq!((&p["operationId"], &p["params"]["name"]), (&json!("op-1"), &json!("Launch")));
+            Ok(json!({"operationId":"op-1","resourceId":"R9"}))
+        }
+        "resources.createWithOperation" => Ok(json!({"id":"R9"})),
+        "methods.invoke" => Ok(json!({"name":p["name"],"resourceId":p["params"]["resourceId"]})),
+        _ => panic!("unexpected operation {op}"),
+    });
+    let made = call("create", json!({"projectId":"P1","operationId":"op-1","input":{"title":"Launch"}})).unwrap();
+    assert_eq!(made, json!({"name":"@rightplace/task.bootstrap","resourceId":"R9"}));
 }

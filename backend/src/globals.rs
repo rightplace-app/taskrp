@@ -142,10 +142,12 @@ pub fn create(ctx: &Ctx, params: Value) -> R {
         let config = json!({"folderPath":folder,"description":description});
         let create = json!({"projectId":project,"name":title,"resourceType":BOARD_RESOURCE_TYPE,"provider":crate::APPLET_ID,
             "environment":null,"externalId":null,"status":"active","origin":"applet","configJson":config.to_string()});
-        let receipt = ctx.op("resources.prepareCreate", json!({"params":create,"operationId":operation}))?;
+        // Core makes a Resource only for a binding of this same call.
+        let binding = ctx.op("session.bindCurrent", json!({}))?["bindingRef"].clone();
+        let receipt = ctx.op("resources.prepareCreate", json!({"params":create,"operationId":operation,"bindingRef":binding}))?;
         let row = ctx.op(
             "resources.createWithOperation",
-            json!({"params":create,"operationId":receipt["operationId"]}),
+            json!({"params":create,"operationId":receipt["operationId"],"bindingRef":binding}),
         )?;
         if row["id"] != receipt["resourceId"] {
             return fail_with("stage_create_receipt_conflict", json!({"operationId":operation}));
